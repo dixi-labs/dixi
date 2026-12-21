@@ -92,13 +92,14 @@ Your data ──read-only──► Semantic layer ──► AI drafts the report
 
 ```bash
 git clone https://github.com/dixi-labs/dixi.git
-cd dixi
-cp .env.example .env
-docker compose up
+cd dixi/src
+./install.sh --local
 ```
 
-Open <http://localhost:8080> and sign in with the demo account printed in the logs.
-The demo ships with sample data for a fictional retailer, *Harbor Lane Market* — no real data needed.
+The installer builds the image, creates the settings with random secrets and the account `admin`, and prints its password once.
+Then open <https://localhost:8443> (accept the warning about the local self-signed certificate) and sign in.
+Under *Getting started → Load samples* Dixi adds three sample reports for a fictional retailer, *Harbor Lane Market* — no real data needed.
+Needs Docker with Compose v2 and `bash` (Linux, macOS, or Windows with WSL / Git Bash). Details: [docs/install.md](docs/install.md).
 
 Then connect Claude, ChatGPT or any MCP client and ask it to build a report: see [docs/mcp.md](docs/mcp.md).
 
@@ -142,6 +143,11 @@ Dixi is probably *not* for you if you need ad-hoc drag-and-drop exploration — 
 | Delivery to web, email, Telegram                      | Commercial license (if AGPL does not fit)   |
 
 Everything you need to run Dixi for your own team is in this repository.
+
+## Privacy
+
+Dixi keeps all data on your server. Once a day an admin-facing check reads `https://usedixi.com/version.json` to tell you when a newer
+version exists; it sends nothing about your installation. Turn it off with `DIXI_UPDATE_CHECK=0`.
 
 ## Documentation
 

@@ -3,18 +3,19 @@
 This guide is for the administrator who installs Dixi on your organization's server. Allow about
 **30 minutes**. Basic Linux and Docker skills are required; programming is not.
 
-## 1. What is in the package
+## 1. What is in the folder
+
+The `src/` folder of the repository:
 
 ```
-dixi-<version>/
-├─ install.sh                 installer: loads the image, prepares settings, starts Dixi
-├─ VERSION                    version, build date
+src/
+├─ install.sh                 installer: prepares settings, builds the image, starts Dixi
+├─ Dockerfile                 the Dixi image
 ├─ docker-compose.yml         the services: app, caddy (HTTPS + sign-in), oauth2-proxy (single sign-on)
 ├─ .env.example               all settings, with comments
 ├─ deploy/                    Caddy configuration for name-and-password or single sign-on
-├─ images/                   the Docker images: Dixi, Caddy, oauth2-proxy (the install needs no registry)
-├─ docs/                      this guide and the other customer guides
-└─ SHA256SUMS                 checksums of every file
+├─ app/                       the Dixi server
+└─ docs/customer/             this guide and the other guides
 ```
 
 Dixi keeps **all data on your server**. It never sends your data or user information to the vendor.
@@ -29,7 +30,7 @@ Dixi keeps **all data on your server**. It never sends your data or user informa
 | Network in | Ports **80** and **443** open to your users | Port 80 is used once to obtain the HTTPS certificate (Let's Encrypt), then to redirect to https |
 | Network out | HTTPS to your data sources and to Let's Encrypt | If access is only through a proxy, see “Outbound proxy” below |
 
-Dixi itself uses about 150 MB of memory at rest; the package caps it at 1 GB (`DIXI_MEM_LIMIT`).
+Dixi itself uses about 150 MB of memory at rest; the compose file caps it at 1 GB (`DIXI_MEM_LIMIT`).
 
 **Outbound proxy.** If the server reaches the internet only through a proxy, add
 `HTTPS_PROXY=http://proxy.example.com:3128` to `.env`: data refreshes (the queries to your sources) use it.
@@ -37,16 +38,15 @@ Dixi itself uses about 150 MB of memory at rest; the package caps it at 1 GB (`D
 
 ## 3. Install
 
-### 3.1 Copy and unpack
+### 3.1 Get the code
 
 ```bash
 # on the server
-sha256sum -c dixi-<version>.tar.gz.sha256      # check the download
-tar xzf dixi-<version>.tar.gz
-cd dixi-<version>
+git clone https://github.com/dixi-labs/dixi.git
+cd dixi/src
 ```
 
-Keep this folder: it holds your settings (`.env`) and sign-in list. Upgrades replace the other files.
+Keep this folder: it holds your settings (`.env`) and sign-in list. Upgrades (`git pull`) replace the other files.
 
 ### 3.2 First run: create the settings
 
@@ -54,7 +54,7 @@ Keep this folder: it holds your settings (`.env`) and sign-in list. Upgrades rep
 sudo ./install.sh
 ```
 
-The first run loads the Docker image and creates `.env` with two random secrets (`DIXI_SECRET_KEY`,
+The first run creates `.env` with two random secrets (`DIXI_SECRET_KEY`,
 `DIXI_PROXY_SECRET`). It then stops and prompts you to edit `.env`.
 
 ### 3.3 Edit `.env`
@@ -203,20 +203,20 @@ Always set the proxy secret. Without it, any other process on the server could i
 
 ## 8. Upgrade
 
-1. Unpack the new package **next to** the current folder (same parent folder).
-2. In the new folder: `sudo ./install.sh`. It finds the old folder beside it, copies its settings (`.env`) and
-   sign-in list (`deploy/users.caddy`), loads the new image and restarts the **same** installation. Your data
-   volume, sign-ins and address do not change.
+In the folder you installed from (`dixi/src`):
 
-If there are several Dixi folders side by side, the installer prompts you to copy the settings manually:
-`cp ../dixi-<old>/.env .` and `cp ../dixi-<old>/deploy/users.caddy deploy/`. If that `.env` has no
-`COMPOSE_PROJECT_NAME` line (packages up to 1.0.0), add the old installation's name before running
-`./install.sh`: the old folder name in lower case without dots, e.g. `COMPOSE_PROJECT_NAME=dixi-100` for `dixi-1.0.0`
-(`docker compose ls` in the old folder shows it). Without it the new version starts as a second, empty installation.
+```bash
+git pull
+./install.sh
+```
 
-Your reports, history and settings are stored in the Docker volume and are kept. To return to the previous version, run
-`./install.sh` in the old folder. Read the release notes (`docs/release-notes.md`) first: some versions require a backup.
-The current version is shown under **Settings → About** and at `/_dixi/version`.
+The installer rebuilds the image and restarts the **same** installation. Your settings (`.env`), sign-in list
+(`deploy/users.caddy`) and data volume are not touched, so reports, history and the address stay the same.
+If the Docker Compose project name was not pinned (`COMPOSE_PROJECT_NAME` in `.env`), the installer pins it to `dixi`;
+keep the same folder name until then, or the new version would start on an empty data volume.
+
+Take a backup first (section 9): some versions change how data is stored. The current version is shown under
+**Settings → About** and at `/_dixi/version`.
 
 ## 9. Backup and restore
 
@@ -303,5 +303,5 @@ Then delete the installation folder: it holds `.env` (with the secret key) and t
 
 ## Support
 
-Send the output of `docker compose ps`, `docker compose logs --tail 200 app` and the contents of `VERSION`
+Send the output of `docker compose ps`, `docker compose logs --tail 200 app` and the version shown in Settings → About
 with your question in [GitHub Discussions](https://github.com/dixi-labs/dixi/discussions) or a GitHub issue. Never send `.env`.

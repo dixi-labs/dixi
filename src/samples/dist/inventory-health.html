@@ -1,0 +1,173 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inventory Health — Harbor Lane Market</title><style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.viz-root{color-scheme:light;--bg:#F7F7FB;--surface-1:#ffffff;--surface-2:#f2f2f7;--line:#e6e6ee;
+--text-primary:#191919;--text-secondary:#666666;--brand:#4C3FE0;--ink:#16123F;
+--series-1:#257de0;--series-2:#f47230;--series-3:#00b894;--good:#0aac23;--warning:#fbb315;--critical:#dc3c3d;
+--good-text:#006c10;--warn-text:#8a5a00;--crit-text:#b3261e;--gray-mid:#efefef;
+--seq-1:#cce3fd;--seq-2:#9dc8f7;--seq-3:#6aabf1;--seq-4:#338ced;--seq-5:#2370cd;--seq-6:#1757ac;--seq-7:#0e3d7e}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;
+--bg:#111018;--surface-1:#191919;--surface-2:#222228;--line:#33333b;--text-primary:#efefef;--text-secondary:#9c9c9c;
+--series-1:#338ced;--series-2:#e76624;--series-3:#00a888;--good-text:#4fd06a;--warn-text:#fbb315;--crit-text:#ff8a80;--gray-mid:#383838;
+--seq-1:#0f3a70;--seq-2:#1757ac;--seq-3:#2370cd;--seq-4:#338ced;--seq-5:#6aabf1;--seq-6:#9dc8f7;--seq-7:#cce3fd}}
+/* Dark: sequential scale reversed — close to the background = less, brighter = more; the lightest step of the ordinal scale stays ≥ step 600. */
+*{box-sizing:border-box}html,body{margin:0}
+body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.viz-root{background:var(--bg);color:var(--text-primary);min-height:100vh;padding:0 0 40px}
+.top{background:var(--ink);color:#fff;padding:18px 28px}
+.top h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.01em}
+.top .sub{opacity:.75;font-size:13px;margin-top:2px}
+.demo{display:inline-block;margin-left:10px;background:#FF6A3D;color:#16123F;font-size:11px;font-weight:700;
+padding:2px 8px;border-radius:99px;vertical-align:middle;letter-spacing:.02em}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 24px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:16px}
+.tile{background:var(--surface-1);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.tile .k{color:var(--text-secondary);font-size:12.5px}
+.tile .v{font-size:26px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
+.tile .d{font-size:12.5px;margin-top:2px;color:var(--text-secondary)}
+.up{color:var(--good-text)}.down{color:var(--crit-text)}
+.grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}
+@media (max-width:860px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--surface-1);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px;min-width:0}
+.card h2{font-size:15px;margin:0;font-weight:650}
+.card .cap{color:var(--text-secondary);font-size:12.5px;margin:2px 0 10px}
+.card .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.btn{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--surface-2);color:var(--text-primary);
+border-radius:8px;padding:4px 10px;cursor:pointer}
+.btn:hover{border-color:var(--text-secondary)}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--text-secondary);margin:0 0 6px}
+.legend i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.legend i.sq{height:10px;width:10px;border-radius:2px}
+svg text{fill:var(--text-secondary);font-size:11.5px;font-variant-numeric:tabular-nums}
+svg text.lbl{fill:var(--text-primary);font-weight:600}
+.gridl{stroke:var(--line);stroke-width:1}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:12px;color:var(--text-secondary);font-weight:600;position:sticky;top:0;background:var(--surface-1)}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+th.sort{cursor:pointer}th.sort:hover{color:var(--text-primary)}
+.tbl{max-height:none;overflow:auto}
+/* Phones: a 5–10 column table scrolls sideways inside its card instead of widening the page (it pushed the
+   page to ~440px on a 375px phone and the browser zoomed everything out). */
+@media (max-width:640px){table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}
+.hidden{display:none}
+.tip{position:fixed;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--line);
+box-shadow:0 6px 24px rgba(0,0,0,.14);border-radius:8px;padding:8px 10px;font-size:12.5px;z-index:9;display:none;min-width:140px}
+.tip b{display:block;margin-bottom:2px}
+.tip .row{display:flex;justify-content:space-between;gap:14px}
+.tip .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.status{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px}
+.status .dot{width:9px;height:9px;border-radius:50%}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 14px}
+.filters select,.filters input{font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);
+background:var(--surface-1);color:var(--text-primary)}
+.foot{color:var(--text-secondary);font-size:12px;margin-top:6px}
+</style></head>
+<body><div class="viz-root">
+<div class="top"><h1>Inventory Health<span class="demo">DEMO · FICTIONAL DATA</span></h1><div class="sub">Harbor Lane Market · Week 49 · as of Dec 11, 2026</div></div>
+<div class="wrap">
+<div class="tiles" id="tiles"></div>
+<div class="grid2">
+ <div class="card"><div class="hd"><div><h2>Days of supply by category</h2><div class="cap">Weeks 42–49 · stronger color = more stock on hand</div></div><button class="btn" id="b1">Table</button></div>
+  <div id="c1"></div><div id="t1" class="tbl hidden"></div>
+  <div class="legend" id="lg1" style="margin-top:8px"></div></div>
+ <div class="card"><div class="hd"><div><h2>Inventory value by age</h2><div class="cap">At cost, as of Dec 11</div></div><button class="btn" id="b2">Table</button></div>
+  <div id="c2"></div><div id="t2" class="tbl hidden"></div></div>
+</div>
+<div class="card"><h2>Top out-of-stock items</h2><div class="cap">Last 7 days · estimated lost sales · click a column to sort</div>
+<table id="t3"><thead><tr><th class="sort l">Item</th><th class="sort l">Category</th><th class="sort">Stores out</th><th class="sort">Avg days out</th><th class="sort">Est. lost sales</th></tr></thead><tbody></tbody></table></div>
+
+<div class="foot">All figures are generated sample data for a fictional retailer, for demonstration only. Built with Dixi.</div>
+</div></div>
+<script>
+const $=s=>document.querySelector(s);
+const NS='http://www.w3.org/2000/svg';
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;};
+const css=v=>getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(v).trim();
+const fmt=(n,d=0)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const money=n=>Math.abs(n)>=1e6?'$'+fmt(n/1e6,2)+'M':Math.abs(n)>=1e3?'$'+fmt(n/1e3,1)+'K':'$'+fmt(n);
+const pct=(n,d=1)=>(n>0?'+':'')+fmt(n*100,d)+'%';
+const tip=document.createElement('div');tip.className='tip';document.querySelector('.viz-root').appendChild(tip);
+function showTip(html,ev){tip.innerHTML=html;tip.style.display='block';
+  const w=tip.offsetWidth,h=tip.offsetHeight;let x=ev.clientX+14,y=ev.clientY+14;
+  if(x+w>innerWidth-8)x=ev.clientX-w-14;if(y+h>innerHeight-8)y=ev.clientY-h-14;tip.style.left=x+'px';tip.style.top=y+'px';}
+function hideTip(){tip.style.display='none';}
+function niceMax(v){const p=Math.pow(10,Math.floor(Math.log10(v)));const m=v/p;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*p;}
+function tableToggle(btn,chart,table){btn.addEventListener('click',()=>{const t=table.classList.toggle('hidden');
+  chart.classList.toggle('hidden',!t);btn.textContent=t?'Table':'Chart';});}
+/* Lines: several series, one axis, crosshair + tooltip, end-of-line labels. */
+function lineChart(host,o){
+  const W=host.clientWidth||700,H=o.h||260,m={l:52,r:78,t:12,b:28};
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',height:H,role:'img','aria-label':o.label},host);
+  const n=o.x.length,iw=W-m.l-m.r,ih=H-m.t-m.b;
+  const st=niceMax(Math.max(...o.series.flatMap(s=>s.v))/4),mx=st*Math.ceil(Math.max(...o.series.flatMap(s=>s.v))/st);
+  const X=i=>m.l+iw*i/(n-1),Y=v=>m.t+ih*(1-v/mx);
+  for(let v=0;v<=mx+1e-9;v+=st){const y=Y(v);el('line',{x1:m.l,x2:W-m.r,y1:y,y2:y,class:'gridl'},svg);
+    el('text',{x:m.l-8,y:y+4,'text-anchor':'end'},svg).textContent=o.fy(v);}
+  o.x.forEach((t,i)=>{if(i%o.every===0||i===n-1)el('text',{x:X(i),y:H-8,'text-anchor':'middle'},svg).textContent=t;});
+  o.series.forEach(s=>{const d=s.v.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(' ');
+    if(s.area)el('path',{d:d+` L${X(n-1)} ${Y(0)} L${X(0)} ${Y(0)} Z`,fill:css(s.color),opacity:.1},svg);
+    el('path',{d,fill:'none',stroke:css(s.color),'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},svg);
+    const lv=s.v[n-1];el('circle',{cx:X(n-1),cy:Y(lv),r:4.5,fill:css(s.color),stroke:css('--surface-1'),'stroke-width':2},svg);
+    const t=el('text',{x:X(n-1)+9,y:Y(lv)+(s.dy||0)+4,class:'lbl'},svg);t.textContent=s.name+' '+o.fy(lv);});
+  const cross=el('line',{y1:m.t,y2:H-m.b,stroke:css('--text-secondary'),'stroke-width':1,opacity:0},svg);
+  const dots=o.series.map(s=>el('circle',{r:4.5,fill:css(s.color),stroke:css('--surface-1'),'stroke-width':2,opacity:0},svg));
+  const hit=el('rect',{x:m.l,y:m.t,width:iw,height:ih,fill:'transparent'},svg);
+  hit.addEventListener('mousemove',ev=>{const r=svg.getBoundingClientRect(),sx=(ev.clientX-r.left)*W/r.width;
+    const i=Math.max(0,Math.min(n-1,Math.round((sx-m.l)/iw*(n-1))));cross.setAttribute('x1',X(i));cross.setAttribute('x2',X(i));cross.setAttribute('opacity',.5);
+    dots.forEach((d,k)=>{d.setAttribute('cx',X(i));d.setAttribute('cy',Y(o.series[k].v[i]));d.setAttribute('opacity',1);});
+    showTip('<b>'+o.xFull[i]+'</b>'+o.series.map(s=>`<div class="row"><span><span class="sw" style="background:${css(s.color)}"></span>${s.name}</span><span>${o.fy(s.v[i])}</span></div>`).join('')+(o.extra?o.extra(i):''),ev);});
+  hit.addEventListener('mouseleave',()=>{cross.setAttribute('opacity',0);dots.forEach(d=>d.setAttribute('opacity',0));hideTip();});
+}
+/* Horizontal bars, one series, sorted descending, value at the end of each bar. */
+function barH(host,o){
+  const W=host.clientWidth||420,row=34,m={l:o.ml||108,r:64,t:4,b:6},H=m.t+m.b+row*o.items.length;
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',height:H,role:'img','aria-label':o.label},host);
+  const mx=Math.max(...o.items.map(d=>d.v)),iw=W-m.l-m.r;
+  o.items.forEach((d,i)=>{const y=m.t+i*row,bh=Math.min(20,row-10),w=Math.max(2,iw*d.v/mx),yy=y+(row-bh)/2;
+    el('text',{x:m.l-10,y:y+row/2+4,'text-anchor':'end'},svg).textContent=d.k;
+    const r=4,x0=m.l,p=`M${x0} ${yy} H${x0+w-r} Q${x0+w} ${yy} ${x0+w} ${yy+r} V${yy+bh-r} Q${x0+w} ${yy+bh} ${x0+w-r} ${yy+bh} H${x0} Z`;
+    const b=el('path',{d:p,fill:css(d.color||o.color)},svg);
+    el('text',{x:x0+w+8,y:y+row/2+4,class:'lbl'},svg).textContent=o.fv(d.v);
+    const hit=el('rect',{x:0,y,width:W,height:row,fill:'transparent'},svg);
+    hit.addEventListener('mousemove',ev=>{b.setAttribute('opacity',.85);showTip('<b>'+d.k+'</b>'+o.tip(d),ev);});
+    hit.addEventListener('mouseleave',()=>{b.setAttribute('opacity',1);hideTip();});});
+}
+/* Sparklines in the table. */
+function spark(v,color){const W=96,H=24,mn=Math.min(...v),mx=Math.max(...v),X=i=>2+(W-4)*i/(v.length-1),Y=x=>H-3-(H-6)*(x-mn)/((mx-mn)||1);
+  const d=v.map((x,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(x).toFixed(1)).join(' ');
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(v.length-1)}" cy="${Y(v[v.length-1])}" r="2.6" fill="${color}"/></svg>`;}
+function sortable(tbl){tbl.querySelectorAll('th.sort').forEach((th,ci)=>{th.addEventListener('click',()=>{
+  const idx=[...th.parentNode.children].indexOf(th),tb=tbl.tBodies[0],rows=[...tb.rows],dir=th.dataset.dir==='a'?'d':'a';th.dataset.dir=dir;
+  rows.sort((a,b)=>{const x=a.cells[idx].dataset.v??a.cells[idx].textContent,y=b.cells[idx].dataset.v??b.cells[idx].textContent;
+    const nx=parseFloat(x),ny=parseFloat(y);const c=isNaN(nx)||isNaN(ny)?String(x).localeCompare(String(y)):nx-ny;return dir==='a'?c:-c;});
+  rows.forEach(r=>tb.appendChild(r));});});}
+
+const D={"weeks": ["W42", "W43", "W44", "W45", "W46", "W47", "W48", "W49"], "hm": [{"k": "Fresh produce", "v": [2.7, 2.8, 2.6, 2.5, 2.9, 2.9, 3.1, 3.0]}, {"k": "Dairy & eggs", "v": [6.2, 6.3, 6.1, 6.1, 6.9, 6.4, 6.7, 7.2]}, {"k": "Bakery", "v": [1.8, 2.0, 2.0, 1.8, 1.8, 1.7, 1.6, 1.5]}, {"k": "Meat & seafood", "v": [5.0, 5.4, 5.9, 6.5, 7.2, 7.9, 7.7, 7.7]}, {"k": "Beverages", "v": [27.7, 25.3, 22.3, 21.3, 23.2, 22.6, 21.0, 22.1]}, {"k": "Snacks", "v": [38.4, 42.9, 39.0, 39.4, 37.3, 34.4, 33.3, 36.0]}, {"k": "Frozen", "v": [22.6, 21.2, 21.9, 21.4, 24.0, 26.7, 30.3, 34.1]}, {"k": "Household", "v": [40.1, 45.5, 45.3, 45.4, 42.1, 41.4, 40.4, 44.3]}, {"k": "Personal care", "v": [33.7, 34.0, 32.5, 31.9, 31.5, 35.8, 40.2, 38.2]}, {"k": "Pantry staples", "v": [19.5, 21.6, 21.9, 19.7, 17.9, 16.7, 17.4, 18.5]}], "age": [{"k": "0\u201330 days", "v": 1940000}, {"k": "31\u201360 days", "v": 820000}, {"k": "61\u201390 days", "v": 365000}, {"k": "> 90 days", "v": 214000}], "oos": [{"k": "Baby spinach 200g", "stores": 14, "days": 1.2, "lost": 9702, "cat": "Bakery"}, {"k": "Oat milk 1L", "stores": 10, "days": 3.9, "lost": 7701, "cat": "Beverages"}, {"k": "Basmati rice 5kg", "stores": 14, "days": 2.6, "lost": 7054, "cat": "Bakery"}, {"k": "Avocados (4)", "stores": 6, "days": 4.5, "lost": 6586, "cat": "Fresh produce"}, {"k": "Salmon fillet 400g", "stores": 9, "days": 6.3, "lost": 6308, "cat": "Fresh produce"}, {"k": "Granola 500g", "stores": 12, "days": 3.8, "lost": 5829, "cat": "Beverages"}, {"k": "Sparkling water 12pk", "stores": 12, "days": 6.3, "lost": 5632, "cat": "Dairy & eggs"}, {"k": "Greek yogurt 500g", "stores": 7, "days": 5.1, "lost": 5413, "cat": "Snacks"}, {"k": "Dish soap 750ml", "stores": 9, "days": 6.1, "lost": 5276, "cat": "Beverages"}, {"k": "Free-range eggs 12pk", "stores": 11, "days": 3.5, "lost": 5246, "cat": "Bakery"}, {"k": "Cold brew 330ml", "stores": 14, "days": 3.3, "lost": 5032, "cat": "Dairy & eggs"}, {"k": "Sourdough loaf", "stores": 8, "days": 4.9, "lost": 3916, "cat": "Beverages"}], "kpi": {"inv": 3339000, "dos": 21.4, "dosLw": 22.9, "oos": 0.031, "oosLw": 0.027, "aged": 214000}};
+const k=D.kpi;
+$('#tiles').innerHTML=[['Inventory at cost',money(k.inv),''],['Days of supply',fmt(k.dos,1),`<span class="up">▼ ${fmt(k.dosLw-k.dos,1)}</span> days vs last week`],
+ ['Out-of-stock rate',fmt(k.oos*100,1)+'%',`<span class="down">▲ ${fmt((k.oos-k.oosLw)*100,1)}</span> pts vs last week`],['Aged stock > 90 days',money(k.aged),fmt(k.aged/k.inv*100,1)+'% of inventory']]
+ .map(t=>`<div class="tile"><div class="k">${t[0]}</div><div class="v">${t[1]}</div><div class="d">${t[2]}</div></div>`).join('');
+/* Heatmap: one blue hue, light → dark by days of stock. */
+(function(){const host=$('#c1'),W=host.clientWidth||640,cw=(W-120)/D.weeks.length,ch=26,H=D.hm.length*ch+22;
+ const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',height:H,role:'img','aria-label':'Days of supply heatmap'},host);
+ const bins=[3,7,14,21,30,40],steps=['--seq-1','--seq-2','--seq-3','--seq-4','--seq-5','--seq-6','--seq-7'];
+ const bin=v=>{let i=0;while(i<bins.length&&v>bins[i])i++;return i;};
+ D.weeks.forEach((w,j)=>el('text',{x:120+cw*j+cw/2,y:H-6,'text-anchor':'middle'},svg).textContent=w);
+ D.hm.forEach((r,i)=>{el('text',{x:112,y:i*ch+ch/2+4,'text-anchor':'end'},svg).textContent=r.k;
+  r.v.forEach((v,j)=>{const b=bin(v),c=el('rect',{x:120+cw*j+1,y:i*ch+1,width:cw-2,height:ch-2,rx:3,fill:css(steps[b])},svg);
+   c.addEventListener('mousemove',ev=>{c.setAttribute('stroke',css('--text-primary'));showTip(`<b>${r.k}</b><div class="row"><span>${D.weeks[j]}</span><span>${fmt(v,1)} days</span></div>`,ev);});
+   c.addEventListener('mouseleave',()=>{c.removeAttribute('stroke');hideTip();});});});
+ const lab=['≤3','4–7','8–14','15–21','22–30','31–40','>40'];
+ $('#lg1').innerHTML='Days: '+steps.map((s,i)=>`<span><i class="sq" style="background:var(${s})"></i>${lab[i]}</span>`).join('');})();
+$('#t1').innerHTML='<table><thead><tr><th>Category</th>'+D.weeks.map(w=>`<th>${w}</th>`).join('')+'</tr></thead><tbody>'+
+ D.hm.map(r=>`<tr><td>${r.k}</td>${r.v.map(v=>`<td>${fmt(v,1)}</td>`).join('')}</tr>`).join('')+'</tbody></table>';
+tableToggle($('#b1'),$('#c1'),$('#t1'));
+/* Stock age: one-hue ordinal scale starting at step 250 so the lightest step stays visible. */
+const ord=['--seq-3','--seq-4','--seq-5','--seq-7'];
+barH($('#c2'),{label:'Inventory value by age bucket',items:D.age.map((a,i)=>Object.assign({color:ord[i]},a)),fv:money,ml:84,
+ tip:a=>`<div class="row"><span>Value at cost</span><span>${money(a.v)}</span></div><div class="row"><span>Share</span><span>${fmt(a.v/k.inv*100,1)}%</span></div>`});
+$('#t2').innerHTML='<table><thead><tr><th>Age</th><th>Value</th><th>Share</th></tr></thead><tbody>'+D.age.map(a=>`<tr><td>${a.k}</td><td>${money(a.v)}</td><td>${fmt(a.v/k.inv*100,1)}%</td></tr>`).join('')+'</tbody></table>';
+tableToggle($('#b2'),$('#c2'),$('#t2'));
+$('#t3 tbody').innerHTML=D.oos.map(o=>`<tr><td>${o.k}</td><td>${o.cat}</td><td data-v="${o.stores}">${o.stores}</td><td data-v="${o.days}">${fmt(o.days,1)}</td><td data-v="${o.lost}">${money(o.lost)}</td></tr>`).join('');
+sortable($('#t3'));
+</script></body></html>

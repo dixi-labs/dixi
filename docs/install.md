@@ -1,17 +1,37 @@
 # Install
 
+Dixi runs as Docker containers: the app, Caddy (HTTPS and sign-in) and, optionally, oauth2-proxy (single sign-on).
+The installer lives in `src/`.
+
 ## Requirements
-- Docker 24+ and Docker Compose
-- 2 vCPU, 4 GB RAM for a small team (more for many live reports)
+- Docker 24+ with Docker Compose v2, and `bash` (Linux, macOS, or Windows with WSL / Git Bash)
+- 1 vCPU and 2 GB RAM for a small team (more for many live reports)
 
-## Steps
-1. `cp .env.example .env` and set `DIXI_SECRET` and `DIXI_BASE_URL`.
-2. `docker compose up -d`
-3. Open `DIXI_BASE_URL`, create the first admin.
-4. Add a connection (use a **read-only** database user).
+## Try it on your computer
 
-## HTTPS
-Put Dixi behind a reverse proxy (Caddy, Nginx, Traefik) with a TLS certificate.
+```bash
+git clone https://github.com/dixi-labs/dixi.git
+cd dixi/src
+./install.sh --local
+```
+
+The first run builds the image (a few minutes), creates `.env` with random secrets, creates the account `admin`
+and prints its password **once**. Open <https://localhost:8443>, accept the browser's warning about the
+self-signed certificate, sign in, then use *Getting started → Load samples* to add three sample reports.
+
+## Install on a server
+1. Point a domain name at the server and open ports 80 and 443.
+2. `cd dixi/src && ./install.sh` — the first run creates `.env` and stops.
+3. Edit `.env`: at least `DIXI_DOMAIN`, `DIXI_ORG_NAME`, `DIXI_EMAIL_DOMAINS`, `ADMIN_EMAILS`, `DIXI_BASIC_DOMAIN`.
+4. `./install.sh` again — it builds, starts Dixi, and prints the address and the `admin` password.
+5. Add a connection (use a **read-only** database user).
+
+Sign-in with name and password is the default; single sign-on (Entra ID, Google, Okta, any OIDC provider) works through
+oauth2-proxy. The full guide — people and sign-in, public addresses, your own reverse proxy, upgrade, backup, security
+checklist — is [src/docs/customer/install.md](../src/docs/customer/install.md).
+
+## Upgrade
+`git pull`, then `./install.sh` again. Your settings (`.env`) and data (the `dixi-data` volume) are kept.
 
 ## Backups
-Back up the Postgres database and the `dixi-data` volume daily, and test a restore.
+Dixi saves its whole data folder every night (Settings → Backups). Copy the backups off the server and test a restore.

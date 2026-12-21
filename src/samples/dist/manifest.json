@@ -1,0 +1,20 @@
+[
+ {
+  "id": "sales-weekly",
+  "title": "Weekly Sales Review (demo)",
+  "period": "2026-12-11",
+  "bytes": 17150
+ },
+ {
+  "id": "store-scorecard",
+  "title": "Store Scorecard (demo)",
+  "period": "2026-12-11",
+  "bytes": 19931
+ },
+ {
+  "id": "inventory-health",
+  "title": "Inventory Health (demo)",
+  "period": "2026-12-11",
+  "bytes": 17865
+ }
+]

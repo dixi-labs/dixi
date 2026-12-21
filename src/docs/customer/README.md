@@ -1,6 +1,6 @@
 # Documents for customers
 
-Everything in this folder ships with the Docker Compose package. It is written for the customer's
+These guides are also served inside Dixi (`help/<name>`). They are written for the customer's
 administrator: English, no internal names, example addresses only (`dixi.example.com`).
 
 | Document | When the customer needs it |
