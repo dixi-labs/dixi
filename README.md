@@ -50,6 +50,7 @@ Then the same questions came back, every week:
 - **Where are the metrics and decisions written down?** Which revenue definition, which filters, which targets — in a versioned spec, not in someone's head.
 - **Where do all these reports live?** Not scattered across chat threads, inboxes and download folders.
 - **How does each reader see only their own numbers?** A store manager sees their store; a regional lead sees their region.
+- **How does AI build reports fast — and get the numbers right?** A generic chat guesses column names and metric definitions. It needs your model, your templates and a way to hand the result over.
 
 Dixi is our answer: **let AI do what it does best — design the report — and give everything after that a proper home.**
 
@@ -61,6 +62,18 @@ Dixi is our answer: **let AI do what it does best — design the report — and 
 | Write down metrics and decisions   | A `spec.json` per report and a shared semantic layer, reviewed before publishing |
 | One place for every report         | Workspaces, one permanent link per report, version history                     |
 | Right people, right numbers        | Row-level security per person or group, with a “view as” preview               |
+| Fast, correct reports from AI      | A Claude skill/plugin and an MCP server for Claude and ChatGPT: the AI reads your semantic layer and templates, builds the report and submits it to Dixi as a preview — one review, then publish |
+
+## Build with AI, publish in one step
+
+Ask in plain language — *“weekly revenue by region vs. last year, one page, mobile-friendly”* — and your AI does the rest:
+
+1. **Reads your model** – metrics, dimensions and access rules come from Dixi through MCP, so the AI uses your definitions instead of guessing.
+2. **Builds from your templates** – charts, layout and brand stay consistent across reports.
+3. **Submits to Dixi** – the report arrives as a preview with its `spec.json` and queries; nothing goes live yet.
+4. **You review and publish** – one click gives it a permanent link, a refresh schedule and row-level access.
+
+Works with **Claude** (Dixi skill/plugin + MCP), **ChatGPT** and any MCP client. No MCP? Dixi writes a brief to paste into any chat and checks the answer the same way. See [docs/mcp.md](docs/mcp.md).
 
 ## What Dixi is
 
