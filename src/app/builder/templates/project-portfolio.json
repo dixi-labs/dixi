@@ -1,0 +1,96 @@
+{
+ "id": "project-portfolio",
+ "label": "Project portfolio",
+ "group": "Operations",
+ "audience": "PMO, project managers",
+ "description": "Active and frozen projects, budget and spend, budget utilization, projects by category, status and priority, workload per manager.",
+ "useWhen": "The user asks about projects, budgets per project, status/priority or project manager workload.",
+ "keywords": [
+  "projects",
+  "project management",
+  "pmo",
+  "budget utilization",
+  "status",
+  "priority",
+  "workload"
+ ],
+ "questions": [
+  "How many projects are running and on budget?",
+  "Which projects overspend?",
+  "Who is overloaded?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "Project portfolio",
+   "meta": {
+    "note": "Overview · Details"
+   }
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Active projects",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Total budget",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Total expense",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Budget utilization",
+   "meta": {}
+  },
+  {
+   "chart": "table",
+   "w": 12,
+   "h": 320,
+   "title": "Project timeline",
+   "meta": {}
+  },
+  {
+   "chart": "bullet",
+   "w": 6,
+   "h": 320,
+   "title": "Budget utilization by project",
+   "meta": {}
+  },
+  {
+   "chart": "stacked",
+   "w": 6,
+   "h": 320,
+   "title": "Projects by status and priority",
+   "meta": {}
+  },
+  {
+   "chart": "hbar",
+   "w": 6,
+   "h": 320,
+   "title": "Workload by project manager",
+   "meta": {}
+  },
+  {
+   "chart": "donut",
+   "w": 6,
+   "h": 320,
+   "title": "Projects by category",
+   "meta": {}
+  }
+ ]
+}

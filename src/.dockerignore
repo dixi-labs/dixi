@@ -1,0 +1,10 @@
+.git
+.env
+data
+tools
+deploy
+*.md
+# The setup guides are served inside Dixi (Dockerfile → /app/help).
+!docs/customer/*.md
+node_modules
+app/node_modules

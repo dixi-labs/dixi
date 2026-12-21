@@ -1,0 +1,10 @@
+.env
+data/
+*.pem
+*.key
+users.caddy
+node_modules/
+__pycache__/
+dist/
+deploy/oauth2-proxy.env
+

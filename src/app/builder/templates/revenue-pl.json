@@ -1,0 +1,89 @@
+{
+ "id": "revenue-pl",
+ "label": "Revenue and P&L",
+ "group": "Finance",
+ "audience": "CFO, accountants",
+ "description": "12-month revenue against expenses, invoice status, profit bridge, revenue by customer and a P&L table.",
+ "useWhen": "The user asks for profit and loss, revenue vs expenses, invoices or accounting data (QuickBooks, Xero…).",
+ "keywords": [
+  "p&l",
+  "profit and loss",
+  "revenue",
+  "expenses",
+  "invoices",
+  "accounting",
+  "quickbooks"
+ ],
+ "questions": [
+  "Are we profitable each month?",
+  "What moved profit between periods?",
+  "Which customers bring the revenue?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "Revenue and P&L",
+   "meta": {
+    "note": "P&L · Cash · Customers"
+   }
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Revenue",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Expenses",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Net profit",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Net margin",
+   "meta": {}
+  },
+  {
+   "chart": "table",
+   "w": 7,
+   "h": 400,
+   "title": "Profit and loss statement",
+   "meta": {}
+  },
+  {
+   "chart": "waterfall",
+   "w": 5,
+   "h": 400,
+   "title": "Profit bridge",
+   "meta": {}
+  },
+  {
+   "chart": "combo",
+   "w": 8,
+   "h": 320,
+   "title": "Revenue vs expenses, last 12 months",
+   "meta": {}
+  },
+  {
+   "chart": "donut",
+   "w": 4,
+   "h": 320,
+   "title": "Invoices by status",
+   "meta": {}
+  }
+ ]
+}

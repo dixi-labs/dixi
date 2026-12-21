@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "dixi": {
+      "type": "http",
+      "url": "https://usedixi.com/mcp"
+    }
+  }
+}

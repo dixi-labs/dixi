@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en" data-app="<!--NAME-->">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard Builder · <!--NAME--></title>
+<!--ICON-->
+<script src="_i18n.js"></script>
+<link rel="stylesheet" href="builder.css">
+<style>/*BAR*/</style>
+</head>
+<body class="edit">
+<header class="bar">
+  <a class="brand" href="../" title="Back to reports" aria-label="Back to reports"><svg class="back" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><!--LOGO--></a>
+  <span class="sep"></span>
+  <span class="code" id="dashCode" title="Dashboard code" hidden></span>
+  <input id="dashName" class="name" placeholder="Untitled dashboard" maxlength="120" aria-label="Dashboard name">
+  <span class="status" id="status"></span>
+  <span class="grow"></span>
+  <button class="btn" id="btnOpen" title="Templates, charts and your dashboards">Library</button>
+  <button class="btn" id="btnAdd" title="Add a chart">＋ Add chart</button>
+  <button class="btn" id="btnMode" title="Switch between edit and view">View</button>
+  <button class="btn" id="btnVersions" title="Version history">Versions</button>
+  <div class="dd">
+    <button class="btn" id="btnMore" aria-haspopup="true" aria-expanded="false" aria-label="More actions" title="More actions">⋯</button>
+    <div class="dd-menu" id="ddMore" hidden>
+      <button id="btnImport" title="Import a .json file">Import a layout (.json)…</button>
+      <div class="dd-h">Download</div>
+      <button data-dl="json">Current layout (.json)</button>
+      <button data-dl="html">Current layout (.html)</button>
+      <button data-dl="csv">Metric sheet (.csv)</button>
+      <button data-dl="ai">For AI (.md)</button>
+    </div>
+  </div>
+  <button class="btn primary" id="btnSave" title="Save a new version (Ctrl+S)">Save version</button>
+</header>
+
+<main id="main">
+  <div id="xchips" class="dxb-chips" hidden></div>
+  <div id="grid" class="grid" aria-label="Dashboard layout"></div>
+  <div id="empty" class="empty" hidden>
+    <p><b>This dashboard is empty.</b></p>
+    <button class="btn primary" id="btnAdd2">＋ Add chart</button>
+  </div>
+</main>
+
+
+<dialog id="dlgAdd" class="dlg wide">
+  <div class="tabs" role="tablist">
+    <button class="tab" data-tab="templates" role="tab">Templates</button>
+    <button class="tab on" data-tab="charts" role="tab">Charts</button>
+    <button class="tab" data-tab="mine" role="tab">My dashboards</button>
+  </div>
+  <input id="addSearch" class="search" placeholder="Search templates, charts or dashboards…" aria-label="Search" autocomplete="off">
+  <div id="addList" class="types"></div>
+  <div id="tplList" class="types tpls" hidden></div>
+  <div id="mineList" class="list" hidden></div>
+  <div class="actions"><button class="btn" data-close>Close</button><button class="btn primary" id="btnNew2">＋ New blank dashboard</button></div>
+</dialog>
+
+<dialog id="dlgSave" class="dlg">
+  <h3>Save version</h3>
+  <label class="fld">Change note <span class="req">required</span>
+    <input id="saveNote" maxlength="200" placeholder="e.g. Added inventory by region">
+  </label>
+  <p class="note" id="saveInfo"></p>
+  <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn primary" id="saveOk">Save version</button></div>
+</dialog>
+
+<dialog id="dlgVersions" class="dlg wide">
+  <h3>Version history <span class="note" id="verCode"></span></h3>
+  <p class="note">Draft → <b>Sent to AI</b> (Build with AI, or the "For AI" file) → <b>Built</b> (linked to the resulting report).</p>
+  <div id="verList" class="list"></div>
+  <div class="actions"><button class="btn" data-close>Close</button></div>
+</dialog>
+
+<dialog id="dlgAI" class="dlg wide">
+  <h3>Build <span id="aiLabel"></span> with AI</h3>
+  <p class="note">AI builds the report from this version: SQL queries, spec.json and the page. For charts without a metric, the AI asks for the definition. Nothing is published until an editor clicks Publish.</p>
+  <label class="fld"><b>With your connected AI</b> — paste this prompt (<a href="../#ai-connect" target="_blank" rel="noopener">how to connect</a>):
+    <textarea id="aiPrompt" rows="4" readonly></textarea></label>
+  <div class="actions" style="justify-content:flex-start;margin-top:6px"><button class="btn primary" id="aiCopy">Copy prompt</button></div>
+  <p style="margin:18px 0 0"><b>With any AI chat, free</b> — Dixi writes a brief with this layout and your data columns, and builds the answer into a report.</p>
+  <div class="actions" style="justify-content:flex-start;margin-top:6px"><a class="btn" id="aiAny" href="../#ai" target="_blank" rel="noopener">Write the brief</a><a class="btn" id="aiMd" href="#" title="The layout only, to attach to a chat">Download the layout (.md)</a></div>
+  <div class="actions"><button class="btn" data-close>Close</button></div>
+</dialog>
+
+<dialog id="dlgDraft" class="dlg wide">
+  <h3>Make report draft — <span id="draftLabel"></span></h3>
+  <p class="note">Creates a report from the model-based charts of this version, with one query per model. Viewers can click a chart to filter the others and click ↓ to drill down, without querying the source again. Charts with sample data remain empty in the report.</p>
+  <p class="note">The draft is saved in <b>Reports › Drafts</b> and built with real data. Nothing is published until an editor clicks <b>Publish</b>.</p>
+  <div id="draftOut" class="note"></div>
+  <div class="actions"><button class="btn" data-close>Close</button><button class="btn primary" id="draftOk">Make report draft</button></div>
+</dialog>
+
+<dialog id="dlgBuilt" class="dlg">
+  <h3>Mark <span id="builtLabel"></span> as built</h3>
+  <label class="fld">Code of the report built from this version
+    <input id="builtReport" maxlength="40" placeholder="e.g. A004"></label>
+  <p class="note">The version will link to this report.</p>
+  <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn primary" id="builtOk">Mark built</button></div>
+</dialog>
+
+<dialog id="dlgType" class="dlg wide">
+  <h3>Change chart type</h3>
+  <p class="note">Title and metric notes are retained.</p>
+  <div id="typeList" class="types"></div>
+  <div class="actions"><button class="btn" data-close>Cancel</button></div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="charts.js"></script>
+<!-- Charts added from Explore draw their data (v4, A3): the shared engine, renderer, view and board. -->
+<script src="../_models/engine.js"></script>
+<script src="../_models/viz.js"></script>
+<script src="../_models/view.js"></script>
+<script src="../_models/board.js"></script>
+<script src="layout.js"></script>
+<script src="builder.js"></script>
+</body>
+</html>

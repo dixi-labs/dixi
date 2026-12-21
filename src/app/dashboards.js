@@ -1,0 +1,495 @@
+// dashboards.js — Dashboard Builder on the server: serves the builder page, stores dashboards and their
+// versions, and builds downloads (.json spec, self-contained .html, .csv metric sheet).
+// Design: the Dashboard Builder design notes (phase D1).
+//
+// Storage: <DATA>/dashboards/<id>/index.json + v<N>.json. A version is only created when someone clicks
+// «Save version» with a note — never autosaved. Versions are never rewritten; «Make current» only moves a pointer.
+// Access (D1): the creator (owner), people in `editors`, and admins. Guests have no access at all.
+// D3 turns a dashboard into a report in Reports; sharing to viewers comes with that.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const charts = require('./builder/charts.js');
+const branding = require('./branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
+
+let ctx = null;            // { DATA, ROOT, isAdmin, isGuest, findReport, draftReport }
+const DIR = () => path.join(ctx.DATA, 'dashboards');
+const MAX_BODY = 512 * 1024;
+const MAX_BLOCKS = 80;
+const MAX_PER_OWNER = 200;
+const MAX_VERSIONS = 1000;
+// usedixi.com only: the address of its public template pages («/templates/»), on the same origin. The Builder then loads
+// their script, which adds «Use this template» and «Share as a template». Unset (every customer): nothing is loaded.
+const TEMPLATES_URL = /^\/[a-z0-9/-]+\/$/i.test(String(process.env.DIXI_TEMPLATES_URL || '')) ? process.env.DIXI_TEMPLATES_URL : undefined;
+const STATIC = { 'index.html': 'text/html; charset=utf-8', 'builder.js': 'application/javascript; charset=utf-8',
+  'builder.css': 'text/css; charset=utf-8', 'charts.js': 'application/javascript; charset=utf-8',
+  'layout.js': 'application/javascript; charset=utf-8' };
+
+function init(c) { ctx = c; fs.mkdirSync(DIR(), { recursive: true }); }
+
+const mail = (u) => String((u && u.email) || '').trim().toLowerCase();
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const okId = (id) => /^d[a-f0-9]{8}$/.test(String(id || ''));
+
+function readJson(f, fb) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return fb; } }
+/** Write via a temp file + rename, so a crash mid-write never leaves half a JSON file. */
+function writeJson(f, v) {
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const tmp = `${f}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(v, null, 1), 'utf8');
+  fs.renameSync(tmp, f);
+}
+const idxFile = (id) => path.join(DIR(), id, 'index.json');
+const verFile = (id, n) => path.join(DIR(), id, `v${n}.json`);
+function index(id) { return okId(id) ? readJson(idxFile(id), null) : null; }
+/** Every dashboard on disk, deleted ones included (they keep their folder and code: a delete is reversible). */
+function allIncl() {
+  let ids = [];
+  try { ids = fs.readdirSync(DIR()).filter(okId); } catch { /* none yet */ }
+  return ids.map(index).filter(Boolean);
+}
+/** Dashboards in use. A deleted one (archived) is invisible everywhere — list, open, download, MCP — until restored. */
+function all() { return allIncl().filter((x) => !x.archived); }
+const canSee = (u, d) => !!d && (ctx.isAdmin(u) || d.owner === mail(u) || (d.editors || []).includes(mail(u)));
+const canPin = (u, d) => !!d && (ctx.isAdmin(u) || d.owner === mail(u));
+
+/** Validate and normalise a spec from the browser or an import. Returns { spec } or { error }. */
+function clean(sp) {
+  if (!sp || typeof sp !== 'object' || !Array.isArray(sp.blocks)) return { error: 'Not a dashboard file.' };
+  if (sp.blocks.length > MAX_BLOCKS) return { error: `A dashboard can hold at most ${MAX_BLOCKS} charts.` };
+  const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const blocks = [];
+  for (const b of sp.blocks) {
+    if (!b || !charts.byId[b.chart]) return { error: `Unknown chart type: ${str(b && b.chart, 40)}` };
+    const m = b.meta && typeof b.meta === 'object' ? b.meta : {};
+    blocks.push({
+      id: /^[A-Za-z0-9_-]{1,40}$/.test(String(b.id || '')) ? String(b.id) : 'b' + crypto.randomBytes(4).toString('hex'),
+      chart: b.chart, title: str(b.title, 120),
+      w: Math.max(1, Math.min(12, Math.round(+b.w || 6))),
+      h: Math.max(80, Math.min(920, Math.round((+b.h || 280) / 8) * 8)),
+      meta: { metric: str(m.metric, 500), by: str(m.by, 300), filter: str(m.filter, 500), format: str(m.format, 120), note: str(m.note, 2000) },
+    });
+    // A block added from Explore carries its view (model + shelves + filters): the data it will show once blocks get
+    // data (v4, A3). Kept as given, small, never executed here.
+    if (b.view && typeof b.view === 'object' && !Array.isArray(b.view) && typeof b.view.model === 'string' && JSON.stringify(b.view).length <= 20000) blocks[blocks.length - 1].view = b.view;
+  }
+  return { spec: { format: 'dixi-dashboard', version: 1, name: str(sp.name, 120), blocks } };
+}
+// Template library: one JSON file per template in app/builder/templates/ — adding a template = dropping a
+// file there (the Dashboard Builder design notes §13). Blocks whose chart type is not in the registry are dropped.
+const NHOM_TPL = ['Executive', 'Sales', 'Finance', 'Marketing', 'Operations', 'People'];
+function templates() {
+  const dir = path.join(__dirname, 'builder', 'templates');
+  let fs_ = [];
+  try { fs_ = fs.readdirSync(dir).filter((f) => /^[a-z0-9-]+\.json$/.test(f)); } catch { return []; }
+  const ds = fs_.map((f) => readJson(path.join(dir, f), null)).filter((t) => t && Array.isArray(t.blocks))
+    .map((t) => Object.assign({}, t, { blocks: t.blocks.filter((b) => charts.byId[b.chart]) }));
+  const hang = (g) => { const i = NHOM_TPL.indexOf(g); return i < 0 ? 99 : i; };
+  return ds.sort((a, b) => hang(a.group) - hang(b.group) || String(a.label).localeCompare(String(b.label)));
+}
+const missing = (sp) => sp.blocks.filter((b) => b.chart !== 'note' && !b.meta.metric).length;
+
+/* ── codes, version status, report link (13.12.2026) ───────────────────────
+ * Every dashboard gets a code people can say out loud: DB-0001, DB-0002… (own series, never reused, so it cannot
+ * clash with report codes A001…). A version is DB-0012-v3. Each version carries a status:
+ *   draft  — saved in Dixi, nothing more
+ *   sent   — handed to AI to build (Build with AI, the «For AI» download, or an AI reading it through MCP)
+ *   built  — a report was built from it; `report` holds that report's code, and the version links to it.
+ * Status only moves forward by itself (draft → sent); people may set it back. */
+const STATUS = ['draft', 'sent', 'built'];
+const CODE_RE = /^DB-\d{4,}$/i;
+const codeFile = () => path.join(DIR(), '_codes.json');
+function capMa(d) {
+  if (d.code) return d.code;
+  const so = readJson(codeFile(), { last: 0 });
+  // Older dashboards may already hold codes: never hand out one in use.
+  const max = allIncl().reduce((m, x) => Math.max(m, x.code ? +String(x.code).slice(3) || 0 : 0), so.last || 0);
+  d.code = 'DB-' + String(max + 1).padStart(4, '0');
+  writeJson(codeFile(), { last: max + 1 });
+  return d.code;
+}
+/** Dashboards saved before codes existed get one the first time they are listed, oldest first. */
+function duMa() {
+  const thieu = all().filter((d) => !d.code).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  for (const d of thieu) { capMa(d); writeJson(idxFile(d.id), d); }
+}
+/** Find a dashboard by its id (d1a2b3c4d) or its code (DB-0012). */
+function tim(key) {
+  const k = String(key || '').trim();
+  if (okId(k)) { const d = index(k); return d && !d.archived ? d : null; }
+  if (CODE_RE.test(k)) { duMa(); return all().find((d) => String(d.code).toUpperCase() === k.toUpperCase()) || null; }
+  return null;
+}
+const nhanPB = (d, n) => `${d.code || d.id}-v${n}`;
+function congPB(d, v) {
+  return Object.assign({}, v, { label: nhanPB(d, v.n), status: STATUS.includes(v.status) ? v.status : 'draft' });
+}
+/** Set a version's status. `report` (a report code) is required for «built». Returns an error string or null. */
+function datTrangThai(user, d, n, status, report) {
+  const v = d.versions.find((x) => x.n === n);
+  if (!v) return `No version ${n}.`;
+  if (!STATUS.includes(status)) return 'Status must be draft, sent or built.';
+  if (status === 'built') {
+    const r = ctx.findReport ? ctx.findReport(user, report) : null;
+    if (!r) return report ? `Report "${String(report).slice(0, 40)}" does not exist or you do not have access.` : 'Select the report built from this version.';
+    v.report = r.code; v.reportId = r.id; v.reportTitle = r.title;
+  } else if (status === 'draft') { delete v.report; delete v.reportId; delete v.reportTitle; }
+  v.status = status; v.statusAt = Date.now(); v.statusBy = mail(user);
+  d.updatedAt = Date.now();
+  writeJson(idxFile(d.id), d);
+  return null;
+}
+/** draft → sent, automatically, when a version is handed to AI. Never moves a «built» version back. */
+function daGuiAI(user, d, n) {
+  const v = d.versions.find((x) => x.n === n);
+  if (v && (!v.status || v.status === 'draft')) datTrangThai(user, d, n, 'sent');
+}
+/** Save a new version (UI and MCP). Returns { error } or { d, n }. */
+function luuPB(user, key, spec, note) {
+  note = String(note || '').trim().slice(0, 200);
+  if (!note) return { error: 'Enter a change note.' };
+  const c = clean(spec);
+  if (c.error) return { error: c.error };
+  if (!c.spec.blocks.length) return { error: 'Add at least one chart before saving.' };
+  const who = mail(user), now = Date.now();
+  let d;
+  if (key) {
+    d = tim(key);
+    if (!canSee(user, d)) return { error: 'Dashboard not found, or you cannot edit it.' };
+    if (d.versions.length >= MAX_VERSIONS) return { error: `This dashboard already has ${MAX_VERSIONS} versions.` };
+  } else {
+    if (all().filter((x) => x.owner === who).length >= MAX_PER_OWNER) return { error: `You already own ${MAX_PER_OWNER} dashboards.` };
+    duMa();                   // older dashboards without a code get theirs first, so codes follow creation order
+    let id; do { id = 'd' + crypto.randomBytes(4).toString('hex'); } while (fs.existsSync(path.join(DIR(), id)));
+    d = { id, name: '', owner: who, editors: [], createdAt: now, current: 0, versions: [] };
+    capMa(d);
+  }
+  const n = (d.versions.length ? d.versions[d.versions.length - 1].n : 0) + 1;
+  writeJson(verFile(d.id, n), c.spec);
+  d.name = c.spec.name || d.name || 'Untitled dashboard';
+  d.versions.push({ n, at: now, by: who, note, blocks: c.spec.blocks.length, missing: missing(c.spec), status: 'draft' });
+  d.current = n;            // a new version becomes current; «Make current» can roll back
+  d.updatedAt = now;
+  if (!d.code) { duMa(); capMa(d); }
+  writeJson(idxFile(d.id), d);
+  console.log(`[dash] ${who} saved ${d.code} v${n} (${c.spec.blocks.length} charts)`);
+  return { d, n };
+}
+
+/* ── «For AI» brief: one Markdown file any AI can build the report from ─────────────── */
+function aiMd(d, v, sp) {
+  const cat = charts.catalog();
+  const dung = [...new Set(sp.blocks.map((b) => b.chart))];
+  const thieu = sp.blocks.filter((b) => b.chart !== 'note' && b.chart !== 'header' && b.chart !== 'filter' && !b.meta.metric);
+  const L = [];
+  L.push(`# ${nhanPB(d, v.n)} — ${sp.name || d.name || 'Dashboard'}`, '');
+  L.push(`Dashboard **${d.code}**, version **${v.n}** (saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}: “${v.note}”).`);
+  L.push('Build a Dixi report from this layout: one SQL query per group of metrics, a spec.json, and a builder page that draws these charts.', '');
+  L.push('## Charts', '');
+  sp.blocks.forEach((b, i) => {
+    const t = charts.byId[b.chart];
+    L.push(`${i + 1}. **${b.title || '(no title)'}** — ${t ? t.label : b.chart} (\`${b.chart}\`), width ${b.w}/12, height ${b.h}px`);
+    const m = b.meta || {};
+    if (m.metric) L.push(`   - metric: ${m.metric}`);
+    if (m.by) L.push(`   - broken down by: ${m.by}`);
+    if (m.filter) L.push(`   - filter: ${m.filter}`);
+    if (m.format) L.push(`   - format: ${m.format}`);
+    if (m.note) L.push(`   - note: ${m.note}`);
+  });
+  L.push('');
+  if (thieu.length) {
+    L.push('## Ask the user first', '', 'These charts have no metric yet. Ask which metric each one shows, or whether to keep it without one — do not guess:', '');
+    thieu.forEach((b) => L.push(`- «${b.title || b.chart}» (${charts.byId[b.chart] ? charts.byId[b.chart].label : b.chart})`));
+    L.push('');
+  }
+  L.push('## Chart types used', '');
+  cat.filter((c) => dung.includes(c.id)).forEach((c) => L.push(`- \`${c.id}\` ${c.label}: use when ${c.useWhen}${c.avoidWhen ? ` Alternative: ${c.avoidWhen}` : ''}`));
+  L.push('', '## Dixi report package', '',
+    '- `spec.json`: `{ "title", "queries": [ { "label", "connection", "file": "queries/<label>.sql" } ], "builder": "builder/report.html" }`',
+    '- `queries/*.sql`: one SELECT / WITH statement each. Placeholders: {{run_date}} {{month_start}} {{prev_month_start}} {{year_start}}.',
+    '- `builder/report.html`: a self-contained page; Dixi passes the data to `async function ingestInlineGz(list)`.',
+    '- Through MCP (Dixi connector): `get_authoring_guide` explains the format; a new or changed report is proposed, a person activates it.',
+    '- When the report exists, mark this version as built: `set_dashboard_status` with the report code, or Versions → «Mark built» in the builder.', '');
+  L.push('## Spec (JSON)', '', '```json', JSON.stringify(sp, null, 1), '```', '');
+  return L.join('\n');
+}
+
+/* ── downloads ─────────────────────────────────────────────────────────── */
+function csvOf(sp) {
+  const q = (s) => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
+  const rows = [['#', 'Title', 'Chart type', 'Metric', 'Broken down by', 'Filter', 'Format', 'Note', 'Width (/12)', 'Height (px)']];
+  sp.blocks.forEach((b, i) => rows.push([i + 1, b.title, charts.byId[b.chart].label, b.meta.metric, b.meta.by, b.meta.filter, b.meta.format, b.meta.note, b.w, b.h]));
+  return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
+}
+/** One self-contained HTML file: chart library + spec + a small viewer. Opens offline, mails fine. */
+function htmlOf(sp, foot) {
+  const lib = fs.readFileSync(path.join(__dirname, 'builder', 'charts.js'), 'utf8')
+    + '\n' + fs.readFileSync(path.join(__dirname, 'builder', 'layout.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, 'builder', 'builder.css'), 'utf8');
+  const data = JSON.stringify(sp).replace(/</g, '\\u003c');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(sp.name || 'Dashboard')}</title><style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}${css}
+.hdr{padding:18px 20px 4px}.hdr h1{margin:0;font-size:20px;color:#16123F}.foot{padding:14px 20px 24px;font-size:12px;color:#7a849c}
+.blk .ttl{display:block;padding:3px 6px}.blk .info{cursor:help}</style></head>
+<body class="view"><div class="hdr"><h1>${esc(sp.name || 'Dashboard')}</h1></div><main><div id="grid" class="grid"></div></main>
+<div class="foot">${esc(foot)} · Sample values. Layout and metric notes are real. Made with Dixi.</div>
+<script>${lib}</script><script>
+(function(){var C=window.DixiCharts,S=${data},g=document.getElementById('grid');
+g.innerHTML=S.blocks.map(function(b,i){var d=C.describe(b);return '<section class="blk" style="grid-column:span '+b.w+';height:'+b.h+'px"><div class="hd"><span class="ttl">'+C.esc(b.title||'')+'</span>'+(d?'<span class="info has" title="'+C.esc(d)+'">ⓘ</span>':'')+'</div><div class="bd" data-i="'+i+'"></div></section>';}).join('');
+function paint(){var f=DixiLayout.fit(S.blocks,g.clientWidth);g.style.gridTemplateColumns='repeat('+f.cols+',minmax(0,1fr))';[].forEach.call(g.children,function(el,i){el.style.gridColumn='span '+f.blocks[i].span;el.style.height=f.blocks[i].h+'px';});
+[].forEach.call(document.querySelectorAll('[data-i]'),function(el){el.innerHTML=C.renderBlock(S.blocks[+el.dataset.i],el.clientWidth-20,el.clientHeight-12);});}
+paint();var t;window.addEventListener('resize',function(){clearTimeout(t);t=setTimeout(paint,120);});})();
+</script></body></html>`;
+}
+
+/* ── HTTP ─────────────────────────────────────────────────────────────── */
+function readBody(req) {
+  return new Promise((resolve) => {
+    const parts = []; let n = 0;
+    req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { req.destroy(); resolve(null); } else parts.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch { resolve(null); } });
+    req.on('error', () => resolve(null));
+  });
+}
+
+/** Returns true when the request was handled. */
+function api(req, res, url, user) {
+  const p = url.pathname;
+  if (!(p === '/builder' || p.startsWith('/builder/') || p.startsWith('/_dash/'))) return false;
+  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  // Live demo: a guest opens the Builder and builds freely — the work stays in their browser (draft in localStorage).
+  // Nothing is stored for them: the list is empty and every other /_dash/ call is refused here, on the server.
+  if (ctx.isGuest && ctx.isGuest(user)) {
+    if (req.method === 'GET' && p === '/_dash/list') return json(200, { dashboards: [], deleted: 0, guest: true, templatesUrl: TEMPLATES_URL }), true;
+    if (p.startsWith('/_dash/')) return json(403, { error: 'Live demo: saving is available in your own installation of Dixi. The draft is stored in this browser.' }), true;
+    if (req.method !== 'GET') { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Read-only demo.'); return true; }
+  }
+
+  // ── the page and its static files ──
+  if (req.method === 'GET' && p === '/builder') { res.writeHead(301, { location: 'builder/' }); res.end(); return true; }
+  if (req.method === 'GET' && p.startsWith('/builder/')) {
+    const f = p.slice('/builder/'.length) || 'index.html';
+    if (f === 'templates.json') return json(200, { templates: templates() }), true;
+    if (!STATIC[f]) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); return true; }
+    res.writeHead(200, { 'content-type': STATIC[f], 'cache-control': 'no-cache' });
+    const tep = fs.readFileSync(path.join(__dirname, 'builder', f), f === 'index.html' ? 'utf8' : undefined);
+    const thay = { LOGO: branding.logoHtml, NAME: branding.name, ICON: branding.faviconTag, BAR: branding.builderCss };
+    res.end(f === 'index.html' ? tep.replace(/<!--(LOGO|NAME|ICON|BAR)-->|\/\*(BAR)\*\//g, (m, a, b) => thay[a || b]()) : tep);
+    return true;
+  }
+
+  // ── read ──
+  if (req.method === 'GET' && p === '/_dash/list') {
+    duMa();
+    const ds = all().filter((d) => canSee(user, d)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    json(200, { dashboards: ds.map((d) => {
+      const v = d.versions.find((x) => x.n === d.current) || {};
+      return { id: d.id, code: d.code, name: d.name, owner: d.owner, current: d.current, versions: d.versions.length, updatedAt: d.updatedAt,
+        status: STATUS.includes(v.status) ? v.status : 'draft', report: v.report || '', canDelete: canPin(user, d) };
+    }), deleted: allIncl().filter((d) => d.archived && canPin(user, d)).length, templatesUrl: TEMPLATES_URL });
+    return true;
+  }
+  // Deleted dashboards this person may restore (owner or admin), newest delete first.
+  if (req.method === 'GET' && p === '/_dash/deleted') {
+    const ds = allIncl().filter((d) => d.archived && canPin(user, d)).sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+    json(200, { dashboards: ds.map((d) => ({ id: d.id, code: d.code, name: d.name, owner: d.owner, versions: d.versions.length,
+      deletedAt: d.deletedAt, deletedBy: d.deletedBy })) });
+    return true;
+  }
+  if (req.method === 'GET' && p === '/_dash/get') {
+    const d = tim(url.searchParams.get('id'));
+    if (!canSee(user, d)) return json(404, { error: 'Dashboard not found, or you do not have access.' }), true;
+    if (!d.code) { capMa(d); writeJson(idxFile(d.id), d); }
+    const n = +url.searchParams.get('n') || d.current;
+    const sp = readJson(verFile(d.id, n), null);
+    if (!sp) return json(404, { error: `This dashboard has no version ${n}.` }), true;
+    json(200, { dashboard: { id: d.id, code: d.code, name: d.name, owner: d.owner, current: d.current }, n, spec: sp,
+      versions: d.versions.map((v) => congPB(d, v)), canEdit: canSee(user, d), canPin: canPin(user, d) });
+    return true;
+  }
+  if (req.method === 'GET' && p === '/_dash/download') {
+    const d = tim(url.searchParams.get('id'));
+    if (!canSee(user, d)) return json(404, { error: 'Dashboard not found, or you do not have access.' }), true;
+    const n = +url.searchParams.get('n') || d.current;
+    const sp = readJson(verFile(d.id, n), null);
+    const v = d.versions.find((x) => x.n === n);
+    if (!sp || !v) return json(404, { error: `This dashboard has no version ${n}.` }), true;
+    if (url.searchParams.get('as') === 'ai') {
+      daGuiAI(user, d, n);
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'content-disposition': `attachment; filename="${nhanPB(d, n)}-${slug(d.name)}-for-ai.md"` });
+      res.end(aiMd(d, v, sp));
+      return true;
+    }
+    sendFile(res, url.searchParams.get('as'), sp, `${d.code || ''} ${d.name || 'Dashboard'} · version ${n} · saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}`.trim(), `${nhanPB(d, n)}-${slug(d.name)}`);
+    return true;
+  }
+
+  // ── write ──
+  if (req.method === 'POST' && p === '/_dash/render') {
+    readBody(req).then((b) => {
+      const c = clean(b && b.spec);
+      if (c.error) return json(400, { error: c.error });
+      sendFile(res, url.searchParams.get('as'), c.spec, `${c.spec.name || 'Dashboard'} · unsaved draft · ${new Date().toISOString().slice(0, 10)}`, `${slug(c.spec.name)}-draft`);
+    });
+    return true;
+  }
+  if (req.method === 'POST' && p === '/_dash/save') {
+    readBody(req).then((b) => {
+      if (!b) return json(400, { error: 'Invalid request (too large or not JSON).' });
+      const r = luuPB(user, b.id, b.spec, b.note);
+      if (r.error) return json(/already/.test(r.error) ? 409 : /not found/.test(r.error) ? 404 : 400, { error: r.error });
+      json(200, { ok: true, id: r.d.id, code: r.d.code, n: r.n, current: r.d.current });
+    });
+    return true;
+  }
+  // Version status: draft / sent (to AI) / built (+ the report built from it).
+  if (req.method === 'POST' && p === '/_dash/status') {
+    readBody(req).then((b) => {
+      const d = tim(b && b.id);
+      if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
+      const loi = datTrangThai(user, d, +b.n, String(b.status || ''), b.report);
+      if (loi) return json(400, { error: loi });
+      json(200, { ok: true, version: congPB(d, d.versions.find((x) => x.n === +b.n)) });
+    });
+    return true;
+  }
+  // Delete = move to Deleted (soft): the folder, versions and code stay, the code is never handed out again, and the
+  // owner or an admin can restore it. Only the owner or an admin may delete; editors may not.
+  if (req.method === 'POST' && (p === '/_dash/delete' || p === '/_dash/restore')) {
+    readBody(req).then((b) => {
+      const k = String((b && b.id) || '');
+      const d = okId(k) ? index(k) : CODE_RE.test(k) ? allIncl().find((x) => String(x.code).toUpperCase() === k.toUpperCase()) : null;
+      const xoa = p === '/_dash/delete';
+      if (!d || (xoa ? d.archived : !d.archived) || !(canSee(user, d) || canPin(user, d))) return json(404, { error: 'Dashboard not found.' });
+      if (!canPin(user, d)) return json(403, { error: xoa ? 'Only the owner or an admin can delete this dashboard.' : 'Only the owner or an admin can restore this dashboard.' });
+      if (xoa) { d.archived = true; d.deletedAt = Date.now(); d.deletedBy = mail(user); }
+      else { delete d.archived; delete d.deletedAt; delete d.deletedBy; d.updatedAt = Date.now(); }
+      writeJson(idxFile(d.id), d);
+      console.log(`[dashboards] ${mail(user)} ${xoa ? 'deleted' : 'restored'} ${d.code || d.id} «${d.name || ''}»`);
+      json(200, { ok: true, id: d.id, code: d.code });
+    });
+    return true;
+  }
+  // «Make report draft» (v4, A3): charts built from models → a report package in Reports › Drafts, no AI needed.
+  // The version remembers the draft; «Mark built» stays for reports made another way.
+  if (req.method === 'POST' && p === '/_dash/draft') {
+    readBody(req).then(async (b) => {
+      const d = tim(b && b.id);
+      if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
+      const n = +b.n || d.current;
+      const sp = readJson(verFile(d.id, n), null), v = d.versions.find((x) => x.n === n);
+      if (!sp || !v) return json(404, { error: `This dashboard has no version ${n}.` });
+      if (!ctx.draftReport) return json(501, { error: 'Report drafts are not available on this server.' });
+      try {
+        const r = await ctx.draftReport(user, d, n, sp);
+        const cur = index(d.id) || d, vv = cur.versions.find((x) => x.n === n);
+        cur.reportId = r.report;
+        if (vv) vv.draft = { report: r.report, preview: r.preview, pkg: r.version, at: Date.now(), by: mail(user) };
+        cur.updatedAt = Date.now();
+        writeJson(idxFile(d.id), cur);
+        console.log(`[dash] ${mail(user)} made a report draft of ${d.code} v${n} → ${r.report} ${r.version}`);
+        json(200, Object.assign({ ok: true }, r));
+      } catch (e) {
+        if (e && e.user) return json(422, { error: e.message });
+        console.log(`[dash] report draft of ${d.code} v${n} failed: ${e && e.stack}`);
+        json(500, { error: String((e && e.message) || e).slice(0, 400) });
+      }
+    });
+    return true;
+  }
+  if (req.method === 'POST' && p === '/_dash/pin') {
+    readBody(req).then((b) => {
+      const d = tim(b && b.id);
+      if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
+      if (!canPin(user, d)) return json(403, { error: 'Only the owner can change the current version.' });
+      const n = +b.n;
+      if (!d.versions.some((v) => v.n === n)) return json(404, { error: `No version ${n}.` });
+      d.current = n; d.updatedAt = Date.now();
+      writeJson(idxFile(d.id), d);
+      json(200, { ok: true, current: n });
+    });
+    return true;
+  }
+  json(404, { error: 'not found' });
+  return true;
+}
+const slug = (s) => (String(s || 'dashboard').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'dashboard').slice(0, 60);
+function sendFile(res, as, sp, foot, base) {
+  if (as === 'html') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-disposition': `attachment; filename="${base}.html"` });
+    return res.end(htmlOf(sp, foot));
+  }
+  if (as === 'csv') {
+    res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${base}-metrics.csv"` });
+    return res.end(csvOf(sp));
+  }
+  res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${base}.json"` });
+  res.end(JSON.stringify(sp, null, 2));
+}
+
+/** Counts for the Tools card: dashboards this person can open and their versions. */
+function stats(u) {
+  if (!ctx || (ctx.isGuest && ctx.isGuest(u))) return { dashboards: 0, versions: 0 };
+  const ds = all().filter((d) => canSee(u, d));
+  return { dashboards: ds.length, versions: ds.reduce((n, d) => n + d.versions.length, 0) };
+}
+
+/* ── for MCP (mcp.js): AI picks templates and charts, reads and saves versions ──────────────
+ * Same permissions as the builder page: a person reaches only dashboards they own or edit (admins: all).
+ * Errors are thrown with .tool = true so mcp.js returns the message to the AI as is. */
+const sai = (m) => { const e = new Error(m); e.tool = true; return e; };
+const tu = (s) => String(s || '').toLowerCase();
+function mcpTemplates(a) {
+  const q = tu(a && a.query), g = tu(a && a.group);
+  return { templates: templates().filter((t) => (!g || tu(t.group) === g)
+    && (!q || [t.id, t.label, t.group, t.description, t.useWhen, (t.keywords || []).join(' '), (t.questions || []).join(' ')].some((x) => tu(x).includes(q))))
+    .map((t) => ({ id: t.id, label: t.label, group: t.group, audience: t.audience, description: t.description, useWhen: t.useWhen,
+      questions: t.questions || [], charts: t.blocks.length })), groups: NHOM_TPL };
+}
+function mcpTemplate(a) {
+  const t = templates().find((x) => x.id === String(a && a.id || ''));
+  if (!t) throw sai(`No template «${String(a && a.id || '').slice(0, 40)}». Call list_templates for the ids.`);
+  return { template: t, howTo: 'Adapt name, titles and metric notes to the user, then save_version without "dashboard" to create a new dashboard from it.' };
+}
+function mcpCharts(a) {
+  const q = tu(a && a.query);
+  const ds = charts.catalog().filter((c) => !q || [c.id, c.label, c.group, c.useWhen, c.avoidWhen].some((x) => tu(x).includes(q)));
+  return { charts: ds, total: charts.catalog().length,
+    rules: 'Pick by the data shape: a trend over 6+ periods → line; more than ~8 categories or long names → bar (horizontal); parts of a whole (2–6) → donut; '
+      + 'actual vs target → combo or actual-vs-target bars; exact lookup values → table. Every chart except header / filter / note needs meta.metric.' };
+}
+function mcpList(user) {
+  duMa();
+  return { dashboards: all().filter((d) => canSee(user, d)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map((d) => ({
+    code: d.code, name: d.name, owner: d.owner, current: d.current, versions: d.versions.length, updatedAt: new Date(d.updatedAt || d.createdAt).toISOString(),
+    latest: d.versions.length ? congPB(d, d.versions[d.versions.length - 1]) : null })) };
+}
+function mcpGet(user, a) {
+  const d = tim(a && a.dashboard);
+  if (!canSee(user, d)) throw sai('Dashboard not found, or this person cannot open it. Use list_dashboards for codes (DB-0001…).');
+  const n = Number(a.version) || d.current;
+  const sp = readJson(verFile(d.id, n), null);
+  const v = d.versions.find((x) => x.n === n);
+  if (!sp || !v) throw sai(`${d.code} has no version ${n}.`);
+  if (a.for_build) daGuiAI(user, d, n);
+  return { dashboard: d.code, name: d.name, version: congPB(d, d.versions.find((x) => x.n === n)), current: d.current,
+    versions: d.versions.map((x) => congPB(d, x)), spec: sp,
+    missingMetric: sp.blocks.filter((b) => !['note', 'header', 'filter'].includes(b.chart) && !b.meta.metric).map((b) => b.title || b.chart) };
+}
+function mcpSave(user, a) {
+  const r = luuPB(user, a && a.dashboard, a && a.spec, a && a.note);
+  if (r.error) throw sai(r.error);
+  return { ok: true, dashboard: r.d.code, version: nhanPB(r.d, r.n), status: 'draft',
+    open: 'builder/?id=' + r.d.id, note: 'Saved as a new version. The person can open it in Tools → Dashboard Builder.' };
+}
+function mcpStatus(user, a) {
+  const d = tim(a && a.dashboard);
+  if (!canSee(user, d)) throw sai('Dashboard not found, or this person cannot open it.');
+  const loi = datTrangThai(user, d, Number(a.version) || d.current, String(a.status || ''), a.report);
+  if (loi) throw sai(loi);
+  return { ok: true, version: congPB(d, d.versions.find((x) => x.n === (Number(a.version) || d.current))) };
+}
+
+module.exports = { init, api, stats, catalog: charts.catalog, templates,
+  mcp: { templates: mcpTemplates, template: mcpTemplate, charts: mcpCharts, list: mcpList, get: mcpGet, save: mcpSave, status: mcpStatus } };

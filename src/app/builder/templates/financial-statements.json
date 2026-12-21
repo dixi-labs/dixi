@@ -1,0 +1,74 @@
+{
+ "id": "financial-statements",
+ "label": "Cash flow and returns",
+ "group": "Finance",
+ "audience": "CFO, investors",
+ "description": "Net income after tax, operating cash flow by month, return on assets and asset turnover against prior years.",
+ "useWhen": "The user asks about cash flow, net income, ROA, asset turnover or financial-statement health.",
+ "keywords": [
+  "cash flow",
+  "net income",
+  "return on assets",
+  "roa",
+  "asset turnover",
+  "financial statements"
+ ],
+ "questions": [
+  "Does cash flow follow net income?",
+  "Are returns on assets improving?",
+  "How does this year compare with prior years?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "Cash flow and returns",
+   "meta": {
+    "note": "Overview · Details"
+   }
+  },
+  {
+   "chart": "kpi",
+   "w": 4,
+   "h": 160,
+   "title": "Net income after tax",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 4,
+   "h": 160,
+   "title": "Operating cash flow",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 4,
+   "h": 160,
+   "title": "Return on assets",
+   "meta": {}
+  },
+  {
+   "chart": "combo",
+   "w": 12,
+   "h": 320,
+   "title": "Operating cash flow vs net income by month",
+   "meta": {}
+  },
+  {
+   "chart": "line",
+   "w": 4,
+   "h": 320,
+   "title": "Asset turnover vs prior year by region",
+   "meta": {}
+  },
+  {
+   "chart": "waterfall",
+   "w": 8,
+   "h": 320,
+   "title": "Cash flow bridge",
+   "meta": {}
+  }
+ ]
+}

@@ -1,0 +1,70 @@
+# Dixi — install and upgrade with ./install.sh (docs/install.md): it loads the images, creates .env with random
+# secrets and the first admin account, then runs «docker compose up -d». Do not start from a bare .env.example.
+#
+# Three services:
+#   app           Dixi. Published on 127.0.0.1:8324 only (this machine), for your own reverse proxy; caddy calls it
+#                 inside Docker.
+#   caddy         Automatic HTTPS (Let's Encrypt) + sign-in. Enabled when COMPOSE_PROFILES contains "caddy".
+#   oauth2-proxy  SSO sign-in (Google, Microsoft Entra ID, Okta… — any OIDC provider).
+#                 Enabled when COMPOSE_PROFILES contains "sso" and DIXI_AUTH=sso.
+# Data (reports, permissions, ledgers) lives in the dixi-data volume — removing the container,
+# upgrading or restarting loses nothing. Backup: this volume's folder is enough.
+
+services:
+  app:
+    build: .
+    image: dixi:${DIXI_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DIXI_USER_HEADER: ${DIXI_USER_HEADER:-x-remote-user}
+    volumes:
+      - ${DIXI_DATA:-dixi-data}:/data
+      # Dixi's sign-in page (app/signin.js) checks on every request that a signed-in name is still in this list,
+      # so deleting a line signs that person out. Read-only; the passwords themselves are checked by caddy.
+      - ./deploy/users.caddy:/etc/dixi/users.caddy:ro
+    # By default only open to this machine (127.0.0.1) — for the client's existing proxy to call when caddy is not used.
+    ports:
+      - "${DIXI_APP_PORT:-127.0.0.1:8324}:8080"
+    mem_limit: ${DIXI_MEM_LIMIT:-1g}
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    depends_on: [app]
+    # Only what the Caddyfiles read — not the whole .env (it holds the encryption key and every connection secret).
+    environment:
+      DIXI_DOMAIN: ${DIXI_DOMAIN}
+      DIXI_PROXY_SECRET: ${DIXI_PROXY_SECRET}
+    ports:
+      - "${DIXI_HTTP_PORT:-80}:80"
+      - "${DIXI_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile.${DIXI_AUTH:-basic}:/etc/caddy/Caddyfile:ro
+      - ./deploy/users.caddy:/etc/caddy/users.caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    profiles: ["sso"]
+    restart: unless-stopped
+    # Only the OAUTH2_PROXY_* lines of .env, copied there by ./install.sh — not the whole .env.
+    env_file: ./deploy/oauth2-proxy.env
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+      OAUTH2_PROXY_UPSTREAMS: static://202
+      OAUTH2_PROXY_REDIRECT_URL: https://${DIXI_DOMAIN}/oauth2/callback
+    # Open for the machine's EXISTING reverse proxy (nginx…) to call /oauth2/auth when caddy is not used.
+    # 127.0.0.1 only — not exposed outside. With caddy this port is unnecessary but harmless.
+    ports:
+      - "${DIXI_SSO_PORT:-127.0.0.1:4180}:4180"
+
+
+volumes:
+  dixi-data:
+  caddy-data:
+  caddy-config:

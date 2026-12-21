@@ -1,0 +1,113 @@
+{
+ "id": "ppc-ads",
+ "label": "PPC ads performance",
+ "group": "Marketing",
+ "audience": "Performance marketers",
+ "description": "Spend, reach and efficiency across ad platforms, daily spend vs clicks, ad frequency and a campaign table.",
+ "useWhen": "The user mentions paid ads, Google Ads, Facebook/Meta Ads, LinkedIn Ads, CTR, CPC or CPM.",
+ "keywords": [
+  "ppc",
+  "paid ads",
+  "google ads",
+  "facebook ads",
+  "meta",
+  "linkedin ads",
+  "ctr",
+  "cpc",
+  "cpm",
+  "impressions"
+ ],
+ "questions": [
+  "Where is ad money going?",
+  "Which platform and campaign is most efficient?",
+  "Are audiences seeing ads too often?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "PPC ads performance",
+   "meta": {
+    "note": "Overview · Details"
+   }
+  },
+  {
+   "chart": "filter",
+   "w": 8,
+   "h": 80,
+   "title": "Platform",
+   "meta": {}
+  },
+  {
+   "chart": "filter",
+   "w": 4,
+   "h": 80,
+   "title": "Date range",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Spend",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Impressions",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Clicks",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "CTR",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "CPC",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "CPM",
+   "meta": {}
+  },
+  {
+   "chart": "combo",
+   "w": 8,
+   "h": 320,
+   "title": "Daily spend vs clicks",
+   "meta": {}
+  },
+  {
+   "chart": "gauge",
+   "w": 4,
+   "h": 320,
+   "title": "Ad frequency",
+   "meta": {}
+  },
+  {
+   "chart": "table",
+   "w": 12,
+   "h": 320,
+   "title": "Campaign comparison",
+   "meta": {}
+  }
+ ]
+}

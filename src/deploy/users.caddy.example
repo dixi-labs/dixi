@@ -1,0 +1,4 @@
+# <username> <bcrypt hash> — one person per line. Create a hash:
+#   docker compose run --rm caddy caddy hash-password --plaintext "<password>"
+# Copy this file to deploy/users.caddy (that file is NOT committed to git).
+# admin $2a$14$...

@@ -1,0 +1,405 @@
+{
+  "template": "deck-44",
+  "file": "deck-template.pptx",
+  "source_deck": "sample-deck.pptx",
+  "slide_count": 44,
+  "slide_w": 12192000,
+  "slide_h": 6858000,
+  "default_frame": {
+    "x": 0,
+    "y": 1176866,
+    "cx": 12192000,
+    "cy": 4820529
+  },
+  "picture_fit": "contain",
+  "picture_align": "top",
+  "min_top": 950000,
+  "drop_empty_slots": true,
+  "manual_slides": [
+    7,
+    8,
+    22,
+    23
+  ],
+  "keep_slides": [
+    1,
+    2,
+    3,
+    24,
+    34
+  ],
+  "cover_slide": 1,
+  "titles": {
+    "1": "Họp định kỳ",
+    "2": "Agenda",
+    "3": "Sales performance",
+    "4": "RSM – Total sales",
+    "5": "RSM – Sales lẻ",
+    "6": "% SLL bao gồm B2B",
+    "7": "Promotion",
+    "8": "Promotion – Top/Flop SKU thay đổi chương trình",
+    "9": "By MCH – Total Sales",
+    "10": "By MCH – Sales lẻ LFL",
+    "11": "By MCH – Sales lẻ LFL - Issue",
+    "12": "By MCH – Sales lẻ LFL",
+    "13": "By MCH – Sales lẻ LFL",
+    "14": "By MCH – Sales lẻ LFL",
+    "15": "By MCH – Sales lẻ LFL",
+    "16": "By MCH – Sales lẻ LFL",
+    "17": "By MCH – Sales lẻ LFL",
+    "18": "By MCH – Sales lẻ LFL",
+    "19": "By MCH – Sales lẻ LFL",
+    "20": "By MCH – Sales lẻ LFL",
+    "21": "By MCH – Sales lẻ LFL",
+    "22": "Landing T8",
+    "23": "Landing T8",
+    "24": "Shrinkage MTD 7.26",
+    "25": "Shrinkage – Monthly trend",
+    "26": "Shrinkage – RSM",
+    "27": "",
+    "28": "Shrinkage – RSM issue",
+    "29": "Shrinkage – RSM",
+    "30": "Shrinkage – RSM",
+    "31": "Shrinkage – RSM",
+    "32": "Shrinkage – RSM",
+    "33": "Shrinkage – RSM",
+    "34": "Sales by stores",
+    "35": "Sales lẻ by store",
+    "36": "Sales lẻ by store",
+    "37": "Sales lẻ by store",
+    "38": "Sales lẻ by store",
+    "39": "Sales lẻ by store",
+    "40": "Sales lẻ by store",
+    "41": "Sales lẻ by store",
+    "42": "Sales lẻ by store",
+    "43": "Sales lẻ by store",
+    "44": "Sales lẻ by store"
+  },
+  "tags": {
+    "rsm-total": {
+      "label": "RSM – Total sales",
+      "slides": [
+        4
+      ],
+      "slides_label": "4",
+      "required": true,
+      "clone_from": 4,
+      "frames": {
+        "4": {
+          "x": 476980,
+          "y": 1101295,
+          "cx": 11238040,
+          "cy": 5528105
+        }
+      }
+    },
+    "rsm-retail": {
+      "label": "RSM – Sales lẻ",
+      "slides": [
+        5
+      ],
+      "slides_label": "5",
+      "required": true,
+      "clone_from": 5,
+      "frames": {
+        "5": {
+          "x": 414337,
+          "y": 1090899,
+          "cx": 11497825,
+          "cy": 5538501
+        }
+      }
+    },
+    "sll-b2b": {
+      "label": "% SLL bao gồm B2B",
+      "slides": [
+        6
+      ],
+      "slides_label": "6",
+      "required": true,
+      "clone_from": 6,
+      "frames": {
+        "6": {
+          "x": 0,
+          "y": 1130852,
+          "cx": 12192000,
+          "cy": 5498548
+        }
+      }
+    },
+    "mch-total": {
+      "label": "By MCH – Total Sales",
+      "slides": [
+        9
+      ],
+      "slides_label": "9",
+      "required": true,
+      "clone_from": 9,
+      "frames": {
+        "9": {
+          "x": 261878,
+          "y": 1074638,
+          "cx": 9806047,
+          "cy": 5520161
+        }
+      }
+    },
+    "mch-retail": {
+      "label": "By MCH – Sales lẻ LFL",
+      "slides": [
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21
+      ],
+      "slides_label": "10–21",
+      "required": true,
+      "clone_from": 21,
+      "frames": {
+        "10": {
+          "x": 190500,
+          "y": 1123949,
+          "cx": 10028241,
+          "cy": 5566099
+        },
+        "11": {
+          "x": 1411493,
+          "y": 809626,
+          "cx": 6106034,
+          "cy": 5880424
+        },
+        "12": {
+          "x": 0,
+          "y": 1074285,
+          "cx": 12192000,
+          "cy": 5555115
+        },
+        "13": {
+          "x": 0,
+          "y": 1663269,
+          "cx": 12192000,
+          "cy": 4966131
+        },
+        "14": {
+          "x": -10350,
+          "y": 1780002,
+          "cx": 12202350,
+          "cy": 4849398
+        },
+        "15": {
+          "x": 0,
+          "y": 3429000,
+          "cx": 11039475,
+          "cy": 3350203
+        },
+        "16": {
+          "x": 0,
+          "y": 1571661,
+          "cx": 12192000,
+          "cy": 5057739
+        },
+        "17": {
+          "x": 0,
+          "y": 1162899,
+          "cx": 12192000,
+          "cy": 5466501
+        },
+        "18": {
+          "x": 0,
+          "y": 1154154,
+          "cx": 12192000,
+          "cy": 5475246
+        },
+        "19": {
+          "x": 0,
+          "y": 1235381,
+          "cx": 12192000,
+          "cy": 5394019
+        },
+        "20": {
+          "x": 0,
+          "y": 1216969,
+          "cx": 12192000,
+          "cy": 5412431
+        },
+        "21": {
+          "x": 0,
+          "y": 1714646,
+          "cx": 12192000,
+          "cy": 4914754
+        }
+      }
+    },
+    "shrink-trend": {
+      "label": "Shrinkage – Monthly trend",
+      "slides": [
+        25
+      ],
+      "slides_label": "25",
+      "required": false,
+      "clone_from": 25,
+      "frames": {
+        "25": {
+          "x": 0,
+          "y": 1034268,
+          "cx": 12192000,
+          "cy": 5595132
+        }
+      }
+    },
+    "shrink-rsm": {
+      "label": "Shrinkage – RSM",
+      "slides": [
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33
+      ],
+      "slides_label": "26–33",
+      "required": true,
+      "clone_from": 33,
+      "frames": {
+        "26": {
+          "x": 0,
+          "y": 1207376,
+          "cx": 12192000,
+          "cy": 5422024
+        },
+        "27": {
+          "x": 1519326,
+          "y": 888676,
+          "cx": 8039742,
+          "cy": 5667768
+        },
+        "28": {
+          "x": 1411225,
+          "y": 955999,
+          "cx": 6018202,
+          "cy": 5734050
+        },
+        "29": {
+          "x": 209550,
+          "y": 1143369,
+          "cx": 11239500,
+          "cy": 5486031
+        },
+        "30": {
+          "x": 0,
+          "y": 1331002,
+          "cx": 12192000,
+          "cy": 5298398
+        },
+        "31": {
+          "x": 0,
+          "y": 1380005,
+          "cx": 12192000,
+          "cy": 5249395
+        },
+        "32": {
+          "x": 0,
+          "y": 1317813,
+          "cx": 12192000,
+          "cy": 5311587
+        },
+        "33": {
+          "x": 0,
+          "y": 1119204,
+          "cx": 12192000,
+          "cy": 5570845
+        }
+      }
+    },
+    "store-retail": {
+      "label": "Sales lẻ by store",
+      "slides": [
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44
+      ],
+      "slides_label": "35–44",
+      "required": true,
+      "clone_from": 44,
+      "frames": {
+        "35": {
+          "x": 0,
+          "y": 1609298,
+          "cx": 12192000,
+          "cy": 5020102
+        },
+        "36": {
+          "x": 0,
+          "y": 1164482,
+          "cx": 12192000,
+          "cy": 5464918
+        },
+        "37": {
+          "x": 0,
+          "y": 1224728,
+          "cx": 12192000,
+          "cy": 5404672
+        },
+        "38": {
+          "x": 0,
+          "y": 1048974,
+          "cx": 12192000,
+          "cy": 5641075
+        },
+        "39": {
+          "x": 0,
+          "y": 1288307,
+          "cx": 12192000,
+          "cy": 5341093
+        },
+        "40": {
+          "x": 0,
+          "y": 1177103,
+          "cx": 12192000,
+          "cy": 5452297
+        },
+        "41": {
+          "x": 0,
+          "y": 1151624,
+          "cx": 12192000,
+          "cy": 5477776
+        },
+        "42": {
+          "x": 0,
+          "y": 1243778,
+          "cx": 12192000,
+          "cy": 5385622
+        },
+        "43": {
+          "x": 0,
+          "y": 1186628,
+          "cx": 12192000,
+          "cy": 5442772
+        },
+        "44": {
+          "x": 0,
+          "y": 1176866,
+          "cx": 12192000,
+          "cy": 5418667
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,96 @@
+{
+ "id": "call-center",
+ "label": "Call center performance",
+ "group": "Operations",
+ "audience": "Support managers",
+ "description": "Total calls, speed of answer, abandon rate and satisfaction, by department and by agent for the selected week.",
+ "useWhen": "The user asks about customer support, a call center, agents, answer speed, abandon rate or CSAT.",
+ "keywords": [
+  "call center",
+  "customer support",
+  "agents",
+  "abandon rate",
+  "answer speed",
+  "csat",
+  "satisfaction"
+ ],
+ "questions": [
+  "How quickly do we answer?",
+  "How many callers give up?",
+  "Which agents and departments need help?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "Call center performance",
+   "meta": {
+    "note": "Today · Agents · Trends"
+   }
+  },
+  {
+   "chart": "filter",
+   "w": 3,
+   "h": 80,
+   "title": "Week",
+   "meta": {}
+  },
+  {
+   "chart": "filter",
+   "w": 9,
+   "h": 80,
+   "title": "Department",
+   "meta": {}
+  },
+  {
+   "chart": "gauge",
+   "w": 3,
+   "h": 200,
+   "title": "Service level",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 200,
+   "title": "Total calls",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 200,
+   "title": "Average speed of answer",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 200,
+   "title": "Abandon rate",
+   "meta": {}
+  },
+  {
+   "chart": "heatmap",
+   "w": 7,
+   "h": 360,
+   "title": "Calls by hour and weekday",
+   "meta": {}
+  },
+  {
+   "chart": "bullet",
+   "w": 5,
+   "h": 360,
+   "title": "Answer speed vs target by department",
+   "meta": {}
+  },
+  {
+   "chart": "table",
+   "w": 12,
+   "h": 320,
+   "title": "Agent scorecard",
+   "meta": {}
+  }
+ ]
+}
