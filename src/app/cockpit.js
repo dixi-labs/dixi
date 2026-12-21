@@ -28,6 +28,7 @@ const sachTen = (s) => String(s || '').replace(/[<>&"'`]/g, '').trim();
 // App name, subtitle, organization, logo, favicon, colours: branding.js (Settings → Branding over APP_TITLE,
 // APP_SUB, DIXI_ORG_NAME and the build's brand kit). Read per page, so a change shows on the next load.
 const branding = require('./branding.js');
+const extensions = require('./extensions.js');   // optional extension modules (DIXI_EXTENSIONS): limits, Settings cards, About card — docs/extensions.md
 const { fitCss, TIP_JS } = require('./dixi-ui.js');   // compact tables, the same rules as the framed pages
 const runtimes = require('./runtimes.js');   // how long refreshes take
 const TZ = require('./tz.js');               // the installation's clock
@@ -1634,6 +1635,7 @@ function snapshot(user) {
       tools: ctx.tools ? ctx.tools(user) : {},  // Data entry menu item (datasets.js), builder, catalog
       healthN: admin && ctx.healthCount ? ctx.healthCount() : 0,   // menu badge on System → Health
       ver: phienBan(),
+      ext: admin ? { cards: extensions.settingsCards(), info: extensions.info() } : undefined,   // installed extensions: Settings cards, About card, banner
       update: admin ? banCapNhat() : null,                           // a newer Dixi version is published (admins only)
       dataDir: admin ? DATA : undefined,
       vaiTen: TEN_VAI,
@@ -1793,6 +1795,30 @@ function readBody(req, limit) {
 
 /** Returns true if the request has been handled. */
 function phienBan() { return require('./version.js').version(); }
+// ── Extension hooks (extensions.js, docs/extensions.md) ────────────────────────────────────────────────────
+// Open default = no restriction: with no extension loaded `tuChoi` always answers '' and nothing here changes behaviour.
+/** People who may change reports: admins + every person with edit / owner rights on at least one report. */
+function nguoiSua() {
+  const ai = new Set();
+  (ctx.ADMINS || []).forEach((e) => ai.add(mail(e)));
+  adminThem.forEach((e) => ai.add(mail(e)));
+  const bc = ctx.REPORTS.filter((r) => !r.preview);
+  const ung = new Set(Object.keys(daVao));
+  Object.keys(quyens).forEach((id) => (quyens[id] || []).forEach((g) => { if (g.kieu === 'nguoi' && g.id) ung.add(mail(g.id)); }));
+  ung.forEach((e) => {
+    if (!e || ai.has(e) || !e.includes('@')) return;
+    if (bc.some((r) => { const v = gomQuyen(e, r.id).vai; return v === 'sua' || v === 'chu'; })) ai.add(e);
+  });
+  return [...ai].filter((e) => e && e.includes('@'));
+}
+const laBaoCaoMau = (id) => /^sample-/.test(String(id || ''));
+/** The refusal message of an extension hook (beforeCreateReport / beforeGrantEdit), or '' when it is allowed. The context
+ *  carries what a limit needs: published reports (not previews or samples) and the people who can edit today. */
+function tuChoi(hook, extra) {
+  if (!extensions.has(hook)) return '';
+  const reports = ctx.REPORTS.filter((r) => !r.preview && !laBaoCaoMau(r.id)).map((r) => r.id);
+  return extensions.refusal(hook, Object.assign({ reports, editors: nguoiSua() }, extra));
+}
 // ── «A new version is available» (15.12.2026) ─────────────────────────────────────────────────────────────
 // Self-hosted installs stay on the version they installed, keeping any hole a later version fixed. Once a day the server
 // reads a small public file (DIXI_UPDATE_URL, default https://usedixi.com/version.json: { version, released, notes, url })
@@ -1863,6 +1889,7 @@ function api(req, res, url, user) {
         const id = 'sample-' + String(m.id).replace(/[^a-z0-9-]/g, '');
         const tep = path.join(goc, 'static', `${m.id}.html`);
         if (ctx.state[id] || trongRac(id) || !fs.existsSync(tep)) continue;
+        if (tuChoi('beforeCreateReport', { id, title: String(m.title || id), user: user.email, source: 'sample' })) { bo.push(id); continue; }
         setExternal(external.filter((e) => e.id !== id).concat([{ id, title: String(m.title || id), note: 'Sample report with fictional data. It can be deleted at any time.' }]));
         if (ctx.addExternal) ctx.addExternal(id, String(m.title || id));
         datChuNeuTrong(id, user.email);
@@ -1873,7 +1900,8 @@ function api(req, res, url, user) {
         them.push(id);
       }
       const pk = path.join(goc, 'sales-package'), idp = 'sample-sales';
-      if (fs.existsSync(path.join(pk, 'spec.json')) && !ctx.state[idp] && !trongRac(idp)) {
+      if (fs.existsSync(path.join(pk, 'spec.json')) && !ctx.state[idp] && !trongRac(idp) && tuChoi('beforeCreateReport', { id: idp, title: 'Sample sales', user: user.email, source: 'sample' })) bo.push(idp);
+      else if (fs.existsSync(path.join(pk, 'spec.json')) && !ctx.state[idp] && !trongRac(idp)) {
         {
           const spec = JSON.parse(fs.readFileSync(path.join(pk, 'spec.json'), 'utf8'));
           delete spec.rls;
@@ -1900,7 +1928,7 @@ function api(req, res, url, user) {
       }
       console.log(`[samples] ${user.email} loaded: ${them.join(', ') || 'nothing new'}${bang ? ' + sample_sales table' : ''}`);
       json(200, { ok: true, added: them, table: bang, skipped: bo,
-        message: them.length || bang ? `Added ${them.length} sample report${them.length === 1 ? '' : 's'}${bang ? ' and a sample table for Explore' : ''}.` + (bo.length ? ` ${bo.length} skipped: the license limit on reports is reached.` : '')
+        message: them.length || bang ? `Added ${them.length} sample report${them.length === 1 ? '' : 's'}${bang ? ' and a sample table for Explore' : ''}.` + (bo.length ? ` ${bo.length} skipped: the limit on reports is reached.` : '')
           : 'The sample reports are already loaded.' });
     })().catch((e) => json(500, { error: String((e && e.message) || e) }));
     return true;
@@ -2035,6 +2063,8 @@ function api(req, res, url, user) {
       if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return; }
       if (!canOwn(user, id)) { json(403, { error: 'Only the report owner or an admin can set the owner.' }); return; }
       if (!EMAIL_RE.test(em) || !DUOI_OK.test(em)) { json(422, { error: `A valid email at ${DOMAIN_TEN} is required.` }); return; }
+      const noChu = tuChoi('beforeGrantEdit', { reportId: id, user: user.email, emails: [em], domainRule: false });
+      if (noChu) { json(402, { error: noChu }); return; }
       // If this person already has another role (view/edit), PROMOTE them to owner rather than adding a second row.
       const ds = quyenCua(id).map((g) => Object.assign({}, g))
         .filter((g) => !(g.kieu === 'nguoi' && g.id === em));
@@ -2289,6 +2319,8 @@ function api(req, res, url, user) {
         await datVaoSoBaoCao(muc);
         await goKhoiSoNgoai(id);
       } else if (cho.moi && !ctx.state[id]) {
+        const noGoi = tuChoi('beforeCreateReport', { id, title: cho.title, user: user.email, source: 'package' });
+        if (noGoi) return json(402, { error: noGoi });
         if (!ctx.addAppReport(id, cho.title, dir, cho.heapMb)) return json(500, { error: 'Could not add the report.' });
         await datVaoSoBaoCao(muc);
         datChuNeuTrong(id, user.email);          // new report born from a code package: the activator becomes owner
@@ -2671,6 +2703,8 @@ function api(req, res, url, user) {
       }
       if (!/^[a-z0-9][a-z0-9-]{0,38}$/.test(id)) return json(422, { error: 'Report code: lowercase letters, digits and hyphens only.' });
       if (ctx.state[id]) return json(409, { error: `Code ${id} already exists.` });
+      const noBc = tuChoi('beforeCreateReport', { id, title: String(b.title || id), user: user.email, source: 'external' });
+      if (noBc) return json(402, { error: noBc });
       const dungMa = maDangDung(id);
       if (dungMa) return json(409, { error: `Code ${String(id).toUpperCase()} is already used by report ${dungMa}.` });
       setExternal(external.concat([{ id, title: String(b.title || id), note: String(b.note || '') }]));
@@ -2922,6 +2956,20 @@ function api(req, res, url, user) {
       // Do not let anyone cut off their own way to edit access. Admins can always get in.
       if (!admin && !conChuKhong(ds)) {
         return json(422, { error: 'At least one report owner is required.' });
+      }
+      // Extensions (beforeGrantEdit): the people — and whether an email-domain rule — this save would give edit rights.
+      if (extensions.has('beforeGrantEdit')) {
+        const moiSua = []; let quyTac = false;
+        for (const g of ds) {
+          if (!g || !['sua', 'chu'].includes(g.vai) || (g.den && String(g.den) < ctx.vnDate())) continue;
+          if (g.kieu === 'nguoi') moiSua.push(mail(g.id));
+          else if (g.kieu === 'nhom' && nhoms[g.id]) {
+            if (nhoms[g.id].loai === 'quyTac') quyTac = true;
+            else (nhoms[g.id].emails || []).forEach((e) => moiSua.push(mail(e)));
+          } else if (g.kieu === 'all') quyTac = true;
+        }
+        const noSua = tuChoi('beforeGrantEdit', { reportId: id, user: user.email, emails: [...new Set(moiSua)], domainRule: quyTac });
+        if (noSua) return json(402, { error: noSua });
       }
       const ra = setQuyen(id, ds, user.email);
       const congKhai = ra.some((g) => g.kieu === 'all');
@@ -5396,13 +5444,29 @@ function clientMain() {
     var v = S.data.env.ver || {};
     return '<div class="card"><h3>About</h3>'
       + '<p style="margin-top:0">Dixi ' + esc(v.version || '') + (v.commit ? ' (' + esc(v.commit) + ')' : '') + ' · open source under the GNU AGPL-3.0</p>'
+      + extAbout()
       + '<p class="note" style="margin-bottom:0">"Powered by Dixi" is shown on report pages and in emails. To hide it, set DIXI_POWERED_BY=off in .env.</p></div>';
+  }
+  // Installed extensions (extensions.js): the edition and lines they add to About, and their own Settings cards. Empty when none is installed.
+  function extInfo() { return (S.data.env.ext && S.data.env.ext.info) || []; }
+  function extAbout() {
+    return extInfo().map(function (i) {
+      return (i.edition ? '<p style="margin-bottom:0"><b>' + esc(i.edition) + '</b></p>' : '')
+        + (i.lines || []).map(function (l) { return '<p class="note" style="margin-bottom:0">' + esc(l) + '</p>'; }).join('');
+    }).join('');
+  }
+  function extCards() {
+    return ((S.data.env.ext && S.data.env.ext.cards) || []).map(function (c) {
+      return '<div class="card"' + (c.id ? ' id="ext-' + esc(c.id) + '"' : '') + '>' + (c.title ? '<h3>' + esc(c.title) + '</h3>' : '') + c.html + '</div>';
+    }).join('');
   }
   function fmtNgay(s) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(s || ''); }
   function canhBaoGiayPhep() {
     var box = $('#licNote');
     if (!box) return;
     var msg = '';
+    // An installed extension may show a notice here (info().notice), for example a license about to end.
+    extInfo().forEach(function (i) { if (!msg && i.notice) msg = i.notice; });
     var up = S.data && S.data.env.update;
     // A newer version: one line for admins, with what changed and how to upgrade (docs/customer/install.md → Upgrade).
     if (!msg && up && localStorage.getItem('dixi-update-seen') !== up.version) {
@@ -5413,7 +5477,7 @@ function clientMain() {
       return;
     }
     box.hidden = !msg;
-    box.innerHTML = '';
+    box.innerHTML = msg ? esc(msg) : '';
   }
   function veBackup() {
     fetch('_backup/list').then(function (r) { return r.json(); }).then(function (d) {
@@ -5502,7 +5566,7 @@ function clientMain() {
   }
   function renderSettings() {
     if (!$('#setWrap') || !S.data) return;
-    $('#setWrap').innerHTML = theGiayPhep() + '<div class="card" id="bkCard">' + (S.bkHtml || '<h3>Backups</h3><p class="note">Loading…</p>') + '</div>'
+    $('#setWrap').innerHTML = theGiayPhep() + extCards() + '<div class="card" id="bkCard">' + (S.bkHtml || '<h3>Backups</h3><p class="note">Loading…</p>') + '</div>'
       // ── Report kinds: adding a kind is everyday work, not worth a code change and a new deploy.
       + '<div class="card"><h3>Report kinds</h3>'
       + '<p class="note" style="margin-top:0">To set the kind of a report, click ✎ next to its name in Manage.</p>'
