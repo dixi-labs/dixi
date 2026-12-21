@@ -11,7 +11,7 @@ Thanks for helping! This guide gets you from clone to pull request.
 ## Run Dixi locally
 
 ```bash
-git clone https://github.com/jawatakama96/dixi.git
+git clone https://github.com/dixi-labs/dixi.git
 cd dixi
 cp .env.example .env
 docker compose up        # or: npm install && npm run dev
@@ -56,4 +56,4 @@ Use short, imperative messages: `Add Snowflake connector`, `Fix RLS preview row 
 
 ## Questions
 
-Ask in [Discussions](https://github.com/jawatakama96/dixi/discussions).
+Ask in [Discussions](https://github.com/dixi-labs/dixi/discussions).
