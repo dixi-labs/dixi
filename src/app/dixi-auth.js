@@ -61,6 +61,8 @@ function biMatKhop(v) {
   return b.length === BI_MAT.length && crypto.timingSafeEqual(b, BI_MAT);
 }
 
+const ext = require('./extensions.js');
+ext.load();                                                   // DIXI_EXTENSIONS: optional modules (docs/extensions.md); never fatal
 const signin = require('./signin.js');
 signin.init(BI_MAT);
 const human = require('./human.js');
@@ -104,6 +106,10 @@ http.createServer = function (...args) {
     const xuLy = args[i];
     args[i] = function (req, res) {
       const che = cheDo(req);
+      if (che === 'sso' && req.url !== '/healthz') {
+        const no = ext.ssoRefusal(req);                      // an extension may withhold single sign-on; open default: allowed
+        if (no) { res.writeHead(402, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end(no); return undefined; }
+      }
       if (che) {
         if (signin.handle(req, res, che)) return undefined;
         if (che === 'form') {

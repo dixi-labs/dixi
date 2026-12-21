@@ -151,7 +151,7 @@ version exists; it sends nothing about your installation. Turn it off with `DIXI
 
 ## Documentation
 
-- [Install](docs/install.md) · [Connect your AI (MCP)](docs/mcp.md) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md)
+- [Install](docs/install.md) · [Connect your AI (MCP)](docs/mcp.md) · [Architecture](docs/architecture.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md)
 
 ## Community & contributing
 
