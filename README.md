@@ -30,10 +30,39 @@
 
 ---
 
-## What Dixi is
+## Why Dixi exists
 
-AI can build a polished HTML report in minutes. **Sharing it is where things break**: the file goes to everyone,
-every reader sees every row, numbers differ from one file to the next, and next week you do it all again.
+Dixi started as an internal tool. Our managers had begun asking AI to build their reports as HTML — and the reports were good.
+
+**Why HTML?** Because it can be anything: a dashboard, a one-page brief, a mobile scorecard, a custom chart no BI tool ships.
+Design stops being the bottleneck — you describe what you need, and AI does the building and the polishing.
+
+**Why not just use an enterprise BI platform** such as Power BI / Microsoft Fabric? We did. Costs grew with every
+reader (per-user licences on top of paid capacity), heavy reports were slow to load or stalled at peak hours,
+and every new layout had to fit inside what the tool's visuals allow. A static HTML report served from your own
+server loads instantly, costs nothing per extra reader, and can look exactly the way the business needs.
+
+Then the same questions came back, every week:
+
+- **How do we share it without exposing raw data?** An HTML file carries its whole dataset; anyone can open the source.
+- **How does it stay up to date?** A file is a snapshot. Next week someone rebuilds it by hand.
+- **How do we stop depending on a chat session?** A report that exists only because someone prompted an AI on Monday is not a process. It has to run every day, on its own.
+- **Where are the metrics and decisions written down?** Which revenue definition, which filters, which targets — in a versioned spec, not in someone's head.
+- **Where do all these reports live?** Not scattered across chat threads, inboxes and download folders.
+- **How does each reader see only their own numbers?** A store manager sees their store; a regional lead sees their region.
+
+Dixi is our answer: **let AI do what it does best — design the report — and give everything after that a proper home.**
+
+| The question                       | What Dixi does                                                                 |
+|------------------------------------|--------------------------------------------------------------------------------|
+| Share without exposing raw data    | Reports are served behind sign-in; each reader receives only the data they may see |
+| Keep it up to date                 | Read-only connectors and a scheduler refresh the data; every refresh is a new data period |
+| Don't depend on a chat session     | AI builds the report once; after that it runs as a daily workflow, no AI needed |
+| Write down metrics and decisions   | A `spec.json` per report and a shared semantic layer, reviewed before publishing |
+| One place for every report         | Workspaces, one permanent link per report, version history                     |
+| Right people, right numbers        | Row-level security per person or group, with a “view as” preview               |
+
+## What Dixi is
 
 Dixi is the **last mile** between your AI and your readers. It is not another BI tool and not another text-to-SQL engine —
 it is the place where an AI-built report gets a permanent link, a trusted metric layer, per-reader access and a refresh schedule.
