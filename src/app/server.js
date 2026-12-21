@@ -32,6 +32,7 @@ const models = require('./models.js');
 const dashReport = require('./dash-report.js');   // dashboard → report package (Make report draft)
 const exportx = require('./exportx.js');
 const branding = require('./branding.js');    // Settings → Branding: app name, organization, colour, logo, favicon
+const extensions = require('./extensions.js'); // optional extension modules (DIXI_EXTENSIONS, docs/extensions.md)
 const brandmark = require('./brandmark.js');  // «Powered by Dixi» on report pages and e-mails (DIXI_POWERED_BY=off turns it off)
 const email = require('./email.js');          // e-mail a report on a schedule or after each refresh (customer's own SMTP)      // «Download data (Excel)»: the datasets embedded in the file the person may open       // Explore data: browse a connection's tables, filter / group / count yourself (15.12.2026)
 const mcp = require('./mcp.js');               // MCP server for Claude, personal tokens (the MCP design notes, P1)
@@ -1275,6 +1276,8 @@ http.createServer((req, res) => {
   if (oauth.handlePublic(req, res, url)) return;
   const user = verifyUser(req);
   if (!user) { res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Not signed in. Open Dixi through its sign-in page.'); }
+  // Installed extensions get the request first, for signed-in people only (docs/extensions.md → onRequest). No extension: no-op.
+  if (extensions.handleRequest(req, res, { url, user })) return;
   const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '')) return send(200, 'text/html; charset=utf-8', cockpit.page(user));
   if (req.method === 'POST') {

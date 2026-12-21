@@ -1,7 +1,7 @@
 'use strict';
 // «Powered by Dixi» (decided 15.12.2026, widened 16.12.2026): a small badge on EVERY report page Dixi serves —
 // /r/<id> inside the app and opened directly, share links /s/…, the report file attached to an e-mail — plus a line in
-// report e-mails. Turn it off with DIXI_POWERED_BY=off.
+// report e-mails. Turn it off with DIXI_POWERED_BY=off (an installed extension may veto that: extensions.js, allowHidePoweredBy).
 //
 // The badge is appended AFTER the report file's bytes (the browser puts it into <body>), so the 17–42 MB file is never
 // rewritten. A precompressed .gz must hold file + badge in one gzip member: browsers stop after the first member, so
@@ -9,6 +9,7 @@
 // mod 2^32) says which variant a .gz holds, so a .gz made before the switch changed is never served.
 const fs = require('fs');
 const zlib = require('zlib');
+const ext = require('./extensions.js');
 
 const SITE = 'https://usedixi.com';
 const TAIL = Buffer.from('\n<style>#__dixi_pb{position:fixed;right:10px;bottom:10px;z-index:2147483000;display:inline-flex;align-items:center;gap:5px;'
@@ -21,9 +22,13 @@ const TAIL = Buffer.from('\n<style>#__dixi_pb{position:fixed;right:10px;bottom:1
   + '<i aria-hidden="true"></i>Powered by <b>Dixi</b></a>\n');
 const EMPTY = Buffer.alloc(0);
 
-// On unless DIXI_POWERED_BY is off / 0 / false / no.
+// On unless DIXI_POWERED_BY is off / 0 / false / no. With no extension loaded nothing can veto the switch.
+let canhBao = false;
 function on() {
-  return !/^(off|0|false|no)$/i.test(String(process.env.DIXI_POWERED_BY || '').trim());
+  if (!/^(off|0|false|no)$/i.test(String(process.env.DIXI_POWERED_BY || '').trim())) return true;
+  if (ext.hidePoweredByAllowed()) return false;
+  if (!canhBao) { canhBao = true; console.log('[dixi] DIXI_POWERED_BY=off is not allowed by an installed extension — «Powered by Dixi» stays on'); }
+  return true;
 }
 const tail = () => (on() ? TAIL : EMPTY);
 
