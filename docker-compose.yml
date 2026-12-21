@@ -1,0 +1,22 @@
+# Placeholder – replace image/build with the real Dixi service before publishing.
+services:
+  dixi:
+    build: .
+    env_file: .env
+    ports:
+      - "${DIXI_PORT:-8080}:8080"
+    depends_on:
+      - db
+    volumes:
+      - dixi-data:/data
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dixi
+      POSTGRES_PASSWORD: dixi
+      POSTGRES_DB: dixi
+    volumes:
+      - db-data:/var/lib/postgresql/data
+volumes:
+  dixi-data:
+  db-data:
