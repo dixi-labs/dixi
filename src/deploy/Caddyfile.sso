@@ -1,0 +1,57 @@
+# SSO sign-in via oauth2-proxy (OIDC). Set in .env: DIXI_AUTH=sso, COMPOSE_PROFILES=caddy,sso,
+# DIXI_USER_HEADER=x-auth-request-email and the OAUTH2_PROXY_* variables (see .env.example).
+{$DIXI_DOMAIN} {
+	encode gzip
+	handle /oauth2/* {
+		reverse_proxy oauth2-proxy:4180
+	}
+	# ── Public paths: NO sign-in. Each one carries its own permission, and the proxy secret is NOT sent,
+	# so the app never trusts an identity header here (same rules as the reference nginx config).
+	#   /s/*   share links — the token is the view permission (app/sharelinks.js)
+	#   /f/*   public form links — the token is the permission to add a row (app/datasets.js)
+	#   /mcp, /oauth/token|register|revoke, /.well-known/…  Claude / ChatGPT connector (MCP + OAuth 2.1):
+	#          a bearer token or the OAuth protocol itself is the authentication (app/mcp.js, app/oauth.js)
+	@public path /s/* /f/* /mcp /oauth/token /oauth/register /oauth/revoke /.well-known/oauth-* /.well-known/openid-configuration
+	handle @public {
+		request_header -X-Dixi-Signin
+		request_header -X-Remote-User
+		request_header -X-Auth-Request-Email
+		request_header -X-Dixi-User
+		request_header -X-Dixi-Sig
+		request_header -X-Dixi-Proxy-Secret
+		request_body {
+			max_size 8MB
+		}
+		reverse_proxy app:8080
+	}
+	# Dixi's sign-in page in your branding (app/signin.js): its button starts oauth2-proxy. Also /_signout → oauth2-proxy's.
+	@signin path /_signin /_signout /_i18n.js
+	handle @signin {
+		request_header -X-Auth-Request-Email
+		request_header -X-Remote-User
+		request_header -X-Dixi-User
+		request_header -X-Dixi-Sig
+		request_header X-Dixi-Signin sso
+		reverse_proxy app:8080 {
+			header_up X-Dixi-Proxy-Secret {env.DIXI_PROXY_SECRET}
+		}
+	}
+	handle {
+		# Identity headers may ONLY come from oauth2-proxy — strip any the user sends.
+		request_header -X-Auth-Request-Email
+		request_header -X-Dixi-User
+		request_header -X-Dixi-Sig
+		forward_auth oauth2-proxy:4180 {
+			uri /oauth2/auth
+			copy_headers X-Auth-Request-Email
+			@chua_dang_nhap status 401
+			handle_response @chua_dang_nhap {
+				redir * /_signin?rd={uri}
+			}
+		}
+		request_header X-Dixi-Signin sso
+		reverse_proxy app:8080 {
+			header_up X-Dixi-Proxy-Secret {env.DIXI_PROXY_SECRET}
+		}
+	}
+}

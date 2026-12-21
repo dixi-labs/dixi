@@ -1,0 +1,267 @@
+// query/sql.js — the SQL target of Dixi's query compiler: one place that knows every dialect.
+//
+// Explore's table browser (explore.js) and Models (models.js) both build their SQL here, so the same question gives
+// the same SQL wherever it is asked. Nothing a person types reaches the SQL as text: names come from a checked
+// catalogue or a model definition and are quoted per engine; values are escaped literals; formulas are parsed by
+// query/engine.js and re-written from their syntax tree. Every query has a LIMIT.
+'use strict';
+const engine = require('./engine.js');
+
+// ── quoting ─────────────────────────────────────────────────────────────────────────────────────────
+// Getting it wrong is either a syntax error or an injection, so it lives in ONE table.
+const BACKSLASH = new Set(['mysql', 'databricks', 'bigquery']);   // string literals use backslash escapes
+function qId(t, n) {
+  const s = String(n);
+  if (t === 'sqlserver') return '[' + s.replace(/]/g, ']]') + ']';
+  if (t === 'mysql' || t === 'databricks') return '`' + s.replace(/`/g, '``') + '`';
+  if (t === 'bigquery') { if (/[`\\]/.test(s)) throw new Error('Unsupported name.'); return '`' + s + '`'; }
+  return '"' + s.replace(/"/g, '""') + '"';                       // postgres, snowflake, dixi (sqlite)
+}
+function qStr(t, v) {
+  let s = String(v);
+  if (BACKSLASH.has(t)) s = s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  else s = s.replace(/'/g, "''");
+  return (t === 'sqlserver' ? "N'" : "'") + s + "'";
+}
+const laSo = (v) => typeof v === 'number' ? Number.isFinite(v) : /^-?\d+(\.\d+)?$/.test(String(v).trim());
+function qVal(t, v, kieu) { return kieu === 'number' && laSo(v) ? String(Number(v)) : qStr(t, v); }
+/** Date truncated to a level; the result is the first day of the period (a date, or «YYYY-MM-DD» text in SQLite). */
+function bucket(t, col, b) {
+  // SQLite (Data entry tables, report data) keeps dates as text, sometimes as «2026-07» without a day: complete it.
+  const c = t === 'dixi' ? `(CASE WHEN length(${col}) = 7 THEN ${col} || '-01' ELSE ${col} END)` : col;
+  const D = {
+    day: { postgres: `CAST(${c} AS date)`, mysql: `DATE(${c})`, sqlserver: `CAST(${c} AS date)`, snowflake: `CAST(${c} AS date)`, databricks: `to_date(${c})`, bigquery: `DATE(${c})`, dixi: `date(${c})` },
+    month: { postgres: `CAST(date_trunc('month', ${c}) AS date)`, mysql: `DATE_FORMAT(${c}, '%Y-%m-01')`, sqlserver: `DATEFROMPARTS(YEAR(${c}), MONTH(${c}), 1)`,
+      snowflake: `CAST(DATE_TRUNC('MONTH', ${c}) AS date)`, databricks: `to_date(date_trunc('MONTH', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), MONTH)`, dixi: `strftime('%Y-%m-01', ${c})` },
+    quarter: { postgres: `CAST(date_trunc('quarter', ${c}) AS date)`, mysql: `DATE_FORMAT(MAKEDATE(YEAR(${c}), 1) + INTERVAL QUARTER(${c}) - 1 QUARTER, '%Y-%m-01')`,
+      sqlserver: `DATEFROMPARTS(YEAR(${c}), (DATEPART(quarter, ${c}) - 1) * 3 + 1, 1)`, snowflake: `CAST(DATE_TRUNC('QUARTER', ${c}) AS date)`,
+      databricks: `to_date(date_trunc('QUARTER', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), QUARTER)`,
+      dixi: `(strftime('%Y-', ${c}) || printf('%02d', ((CAST(strftime('%m', ${c}) AS INTEGER) - 1) / 3) * 3 + 1) || '-01')` },
+    year: { postgres: `CAST(date_trunc('year', ${c}) AS date)`, mysql: `DATE_FORMAT(${c}, '%Y-01-01')`, sqlserver: `DATEFROMPARTS(YEAR(${c}), 1, 1)`,
+      snowflake: `CAST(DATE_TRUNC('YEAR', ${c}) AS date)`, databricks: `to_date(date_trunc('YEAR', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), YEAR)`, dixi: `strftime('%Y-01-01', ${c})` },
+  };
+  return D[b] && D[b][t] ? D[b][t] : c;
+}
+function limit(t, sql, n) { return t === 'sqlserver' ? sql.replace(/^SELECT /, `SELECT TOP ${n} `) : `${sql} LIMIT ${n}`; }
+function tach(sch) { const i = String(sch).indexOf('.'); return i < 0 ? ['', sch] : [sch.slice(0, i), sch.slice(i + 1)]; }
+/** Fully qualified table name. Databricks: «catalog.schema»; BigQuery: dataset in the connection's project; Data entry: the table. */
+function bangDu(t, k, sch, tbl) {
+  if (t === 'dixi') return qId(t, tbl);
+  if (t === 'databricks') { const [cat, s] = tach(sch); return `${qId(t, cat)}.${qId(t, s)}.${qId(t, tbl)}`; }
+  if (t === 'bigquery') return `${qId(t, k.projectId)}.${qId(t, sch)}.${qId(t, tbl)}`;
+  return `${qId(t, sch)}.${qId(t, tbl)}`;
+}
+/** Source data type → number / date / boolean / string. */
+function kieuCot(dt) {
+  const s = String(dt || '').toLowerCase();
+  if (/int|num|dec|float|double|real|money|bigint|smallint|tinyint/.test(s)) return 'number';
+  if (/date|time/.test(s)) return 'date';
+  if (/bool|bit/.test(s)) return 'boolean';
+  return 'string';
+}
+
+// ── filters ─────────────────────────────────────────────────────────────────────────────────────────
+/** One WHERE condition. f: { op, values?, value? }; expr = the (already quoted / bucketed) column expression. */
+function dieuKienExpr(t, f, expr, kieu) {
+  const vals = (Array.isArray(f.values) ? f.values : []).slice(0, 500);
+  switch (f.op) {
+    case 'in': if (!vals.length) return '1 = 0'; return `${expr} IN (${vals.map((v) => qVal(t, v, kieu)).join(', ')})`;
+    case 'notin': if (!vals.length) return ''; return `(${expr} NOT IN (${vals.map((v) => qVal(t, v, kieu)).join(', ')}) OR ${expr} IS NULL)`;
+    case 'gte': return f.value === '' || f.value == null ? '' : `${expr} >= ${qVal(t, f.value, kieu)}`;
+    case 'lte': return f.value === '' || f.value == null ? '' : `${expr} <= ${qVal(t, f.value, kieu)}`;
+    case 'contains': {
+      if (!f.value) return '';
+      const s = String(f.value).replace(/[%_\\]/g, (x) => '\\' + x);
+      const lower = t === 'dixi' ? `LOWER(${expr})` : t === 'sqlserver' ? `LOWER(CAST(${expr} AS NVARCHAR(4000)))` : t === 'bigquery' ? `LOWER(CAST(${expr} AS STRING))`
+        : t === 'mysql' ? `LOWER(CAST(${expr} AS CHAR))` : `LOWER(CAST(${expr} AS VARCHAR(4000)))`;
+      return `${lower} LIKE ${qStr(t, '%' + s.toLowerCase() + '%')}${BACKSLASH.has(t) ? '' : " ESCAPE '\\'"}`;
+    }
+    case 'isnull': return `${expr} IS NULL`;
+    case 'notnull': return `${expr} IS NOT NULL`;
+    default: throw new Error(`Unknown filter "${String(f.op).slice(0, 20)}".`);
+  }
+}
+/** Explore's table browser: a filter on a plain column. */
+function dieuKien(t, f, cot) { return f.op === 'in' && !(Array.isArray(f.values) && f.values.length) ? '' : dieuKienExpr(t, f, qId(t, f.col), cot.type); }
+
+// ── models ──────────────────────────────────────────────────────────────────────────────────────────
+const MAX_GROUPS = 5000, MAX_ROWS = 1000;
+const FN = ['sum', 'avg', 'min', 'max', 'count', 'countd'];
+/** Aggregate of one column in a dialect. col '' + count = number of rows. */
+function aggSql(t, fn, colExpr) {
+  if (fn === 'count' && !colExpr) return 'COUNT(*)';
+  if (fn === 'countd') return `COUNT(DISTINCT ${colExpr})`;
+  if (fn === 'avg' && (t === 'sqlserver')) return `AVG(CAST(${colExpr} AS FLOAT))`;
+  if (fn === 'avg' && t === 'dixi') return `AVG(${colExpr} * 1.0)`;
+  return `${fn.toUpperCase()}(${colExpr})`;
+}
+/** Visible columns of a model by name AND by label (case-insensitive), for names in requests and formulas. */
+function cotModel(model) {
+  const by = new Map();
+  for (const c of model.columns || []) {
+    if (c.hidden) continue;
+    by.set(String(c.name).toLowerCase(), c);
+    if (c.label) by.set(String(c.label).toLowerCase(), c);
+  }
+  return by;
+}
+/** Resolver for formulas: visible columns + the model's approved calculated fields (+ extra local ones). */
+function resolver(model, local) {
+  const cols = cotModel(model), calcs = new Map(), dang = new Set();
+  const all = (model.calcs || []).filter((c) => c.status === 'approved').concat(local || []);
+  const res = (name) => {
+    const k = String(name).toLowerCase();
+    const c = cols.get(k);
+    if (c) return { kind: 'col', name: c.name, label: c.label || c.name, type: c.type };
+    const f = all.find((x) => String(x.name).toLowerCase() === k);
+    if (!f) return null;
+    if (!calcs.has(k)) {
+      if (dang.has(k)) throw new Error(`[${f.name}] refers to itself.`);
+      dang.add(k);
+      try { calcs.set(k, engine.parse(f.expr, res)); } finally { dang.delete(k); }
+    }
+    return { kind: 'calc', name: f.name, ast: calcs.get(k) };
+  };
+  return res;
+}
+// ── several tables: one fact table + dimension tables (the Explore design notes §12) ───────────────
+// model.joins = [{ alias, label, schema, table, on: [{ fact, dim }] }]: each dimension table is joined MANY-TO-ONE from the
+// fact table (LEFT JOIN, so no fact row is lost; the key is checked unique when the model is saved, so no row is counted
+// twice). A dimension column in model.columns carries t (the join's alias) and src (its name in that table); its field
+// name is «alias__src». A query joins only the dimension tables it uses. Without joins the SQL is exactly as before.
+const FACT = 'f';
+const coJoin = (model) => Array.isArray(model.joins) && model.joins.length > 0;
+/** The SQL expression of a model column (fact or dimension table). */
+function colExpr(t, model, c) {
+  if (c.t) return `${qId(t, c.t)}.${qId(t, c.src || c.name)}`;
+  return coJoin(model) ? `${FACT}.${qId(t, c.name)}` : qId(t, c.name);
+}
+/** The FROM of a model: its table, or its SQL as a sub-query; plus the dimension tables in «used» (a Set of aliases). */
+function tuModel(t, k, model, used) {
+  const s = model.source || {};
+  if (!coJoin(model)) {
+    if (s.kind === 'sql') return `(${String(s.sql).trim().replace(/;\s*$/, '')}) dixi_m`;
+    return bangDu(t, k, s.schema, s.table);
+  }
+  let from = s.kind === 'sql' ? `(${String(s.sql).trim().replace(/;\s*$/, '')}) ${FACT}` : `${bangDu(t, k, s.schema, s.table)} ${FACT}`;
+  for (const j of model.joins) {
+    if (used && !used.has(j.alias)) continue;
+    const on = (j.on || []).map((p) => `${FACT}.${qId(t, p.fact)} = ${qId(t, j.alias)}.${qId(t, p.dim)}`);
+    if (!on.length) throw new Error(`The table "${j.label || j.alias}" has no join key. Contact the model owner.`);
+    from += ` LEFT JOIN ${bangDu(t, k, j.schema, j.table)} ${qId(t, j.alias)} ON ${on.join(' AND ')}`;
+  }
+  return from;
+}
+
+/**
+ * Compile a view spec on a model to SQL.
+ *   spec = { dims: [{ col, level? }], measures: [{ col, fn } | { calc } | { name, expr }],
+ *            filters: [{ col, level?, op, values?, value?, rel? }], having: [{ m, min?, max? }],
+ *            order?: { m, dir }, limit? }
+ *   opts = { scope: null | [values] (row-level security of the asker), today?: Date }
+ * → { sql, dims: [{ col, level, type }], measures: [{ label }], max }
+ */
+function prep(t, k, model, spec, opts) {
+  opts = opts || {};
+  const cols = cotModel(model), res = resolver(model, (Array.isArray(spec.calcs) ? spec.calcs : []).slice(0, 20));
+  const cot = (n) => { const c = cols.get(String(n || '').toLowerCase()); if (!c) throw new Error(`No field "${String(n).slice(0, 60)}" in this model.`); return c; };
+  // Every column expression goes through ex(): it notes the dimension tables the query needs.
+  const used = new Set(), ex = (c) => { if (c.t) used.add(c.t); return colExpr(t, model, c); };
+  const exName = (n) => ex(cot(n));
+  const dimExpr = (d) => {
+    const c = cot(d.col);
+    if (d.level) {
+      if (!engine.LEVELS.includes(d.level)) throw new Error(`Unknown date level "${String(d.level).slice(0, 12)}".`);
+      if (c.type !== 'date') throw new Error(`"${c.label || c.name}" is not a date.`);
+      return { c, expr: bucket(t, ex(c), d.level) };
+    }
+    return { c, expr: ex(c) };
+  };
+  // WHERE: the asker's row-level security first, then the filters.
+  const where = [];
+  if (opts.scope !== null && opts.scope !== undefined) {
+    const rc = (model.columns || []).find((c) => c.name === (model.rls || {}).column);
+    if (!rc) throw new Error('The row-level security column of this model is missing. Contact the model owner.');
+    where.push(opts.scope.length ? `${ex(rc)} IN (${opts.scope.map((v) => qVal(t, v, rc.type)).join(', ')})` : '1 = 0');
+  }
+  const filters = Array.isArray(spec.filters) ? spec.filters.slice(0, 40) : [];
+  for (const f of filters) {
+    if (f.op === 'rel') {
+      const c = cot(f.col);
+      if (c.type !== 'date') throw new Error(`"${c.label || c.name}" is not a date.`);
+      if (!engine.RELATIVE[f.rel]) throw new Error(`Unknown relative date "${String(f.rel).slice(0, 12)}".`);
+      // A report's SQL keeps the window as placeholders, filled with the dates of the period being built.
+      const [from, to] = opts.relPh ? [`{{rel_${f.rel}_from}}`, `{{rel_${f.rel}_to}}`] : engine.relRange(f.rel, opts.today);
+      where.push(`${ex(c)} >= ${qStr(t, from)} AND ${ex(c)} < ${qStr(t, to)}`);
+      continue;
+    }
+    const d = dimExpr(f);
+    const w = dieuKienExpr(t, f, d.expr, f.level ? 'date' : d.c.type);
+    if (w) where.push(w);
+  }
+  const df = model.dateFilter && (model.columns || []).find((c) => c.name === model.dateFilter);
+  if (df && !filters.some((f) => { const c = cols.get(String(f.col || '').toLowerCase()); return c && c.name === df.name && ['rel', 'gte', 'lte', 'in'].includes(f.op); }))
+    throw new Error(`This model needs a filter on "${df.label || df.name}" because the table is large. Add one, e.g. Last 12 months.`);
+  // from() is read last, once every expression of the query has been built.
+  return { cot, dimExpr, res, ex, exName, W: where.length ? ` WHERE ${where.join(' AND ')}` : '', from: () => tuModel(t, k, model, used) };
+}
+/**
+ * Compile a view spec on a model to SQL.
+ *   spec = { dims: [{ col, level? }], measures: [{ col, fn } | { calc } | { expr }], calcs?: [{ name, expr }] (local),
+ *            filters: [{ col, level?, op, values?, value?, rel? }], having: [{ m, min?, max? }], order?: { m, dir }, limit? }
+ *   opts = { scope: null | [values] (row-level security of the asker), today?: Date,
+ *            grain?, names?: { dims: [..], measures: [..] }, relPh? (relative dates as {{rel_*}} placeholders) }
+ * → { sql, dims, measures, max }
+ */
+function compileView(t, k, model, spec, opts) {
+  const P = prep(t, k, model, spec, opts);
+  const dims = (Array.isArray(spec.dims) ? spec.dims : []).slice(0, 8).map((d) => Object.assign(P.dimExpr(d), { level: d.level || '' }));
+  const measures = (Array.isArray(spec.measures) ? spec.measures : []).slice(0, 12).map((m) => {
+    if (m.expr !== undefined || m.calc !== undefined) {
+      let ast;
+      if (m.calc !== undefined) { const r = P.res(m.calc); if (!r || r.kind !== 'calc') throw new Error(`No calculated field "${String(m.calc).slice(0, 60)}".`); ast = r.ast; }
+      else ast = engine.parse(m.expr, P.res);
+      return { expr: engine.toSql(ast, (fn, col) => aggSql(t, fn, P.exName(col))) };
+    }
+    const fn = FN.includes(m.fn) ? m.fn : 'sum';
+    if (fn === 'count' && !m.col) return { expr: 'COUNT(*)' };
+    const c = P.cot(m.col);
+    if ((fn === 'sum' || fn === 'avg') && c.type !== 'number') throw new Error(`"${c.label || c.name}" is not a number field. Use Count or Count distinct.`);
+    return { expr: aggSql(t, fn, P.ex(c)) };
+  });
+  if (!measures.length && !dims.length) throw new Error('Add at least one field.');
+  // opts.names: column names of the answer (a report's data file) instead of d0… / m0….
+  const nm = opts && opts.names, as = (kind, i) => (nm && nm[kind] && nm[kind][i] ? qId(t, nm[kind][i]) : (kind === 'dims' ? 'd' : 'm') + i);
+  const sel = dims.map((d, i) => `${d.expr} AS ${as('dims', i)}`).concat(measures.map((m, i) => `${m.expr} AS ${as('measures', i)}`)).join(', ');
+  const having = (Array.isArray(spec.having) ? spec.having : []).slice(0, 10).map((h) => {
+    const m = measures[Number(h.m)]; if (!m) return '';
+    const p = [];
+    if (h.min !== null && h.min !== undefined && h.min !== '' && laSo(h.min)) p.push(`${m.expr} >= ${Number(h.min)}`);
+    if (h.max !== null && h.max !== undefined && h.max !== '' && laSo(h.max)) p.push(`${m.expr} <= ${Number(h.max)}`);
+    return p.join(' AND ');
+  }).filter(Boolean);
+  const H = having.length ? ' HAVING ' + having.join(' AND ') : '';
+  const max = Math.min(MAX_GROUPS, Math.max(1, Number(spec.limit) || MAX_GROUPS));
+  if (!dims.length) return { sql: `SELECT ${sel} FROM ${P.from()}${P.W}${H}`, dims, measures, max: 1 };
+  const gb = ` GROUP BY ${dims.map((d) => d.expr).join(', ')}`;
+  // opts.grain: the whole answer at the dashboard's common level of detail (a report's data) — no order, no row cap here;
+  // the size is checked before the report is drafted.
+  if (opts && opts.grain) return { sql: `SELECT ${sel} FROM ${P.from()}${P.W}${gb}${H}`, dims, measures, max: Infinity };
+  const om = spec.order && measures[Number(spec.order.m)];
+  const o = om ? `${om.expr} ${spec.order.dir === 'asc' ? 'ASC' : 'DESC'}` : dims.map((d) => d.expr).join(', ');
+  return { sql: limit(t, `SELECT ${sel} FROM ${P.from()}${P.W}${gb}${H} ORDER BY ${o}`, max < MAX_GROUPS ? max : MAX_GROUPS + 1), dims, measures, max };
+}
+/** Rows behind a view («View data»): visible columns only, the same WHERE, at most 1,000 rows. */
+function compileRows(t, k, model, spec, opts) {
+  const P = prep(t, k, model, spec, opts);
+  const vis = (model.columns || []).filter((c) => !c.hidden).slice(0, 80);
+  const sel = vis.map((c) => (c.t || coJoin(model) ? `${P.ex(c)} AS ${qId(t, c.name)}` : qId(t, c.name))).join(', ');
+  return { sql: limit(t, `SELECT ${sel} FROM ${P.from()}${P.W}`, MAX_ROWS + 1), cols: vis, max: MAX_ROWS };
+}
+/** Values of one field for a filter list, with row counts (the asker's row-level security + the given filters). */
+function compileValues(t, k, model, col, level, opts) {
+  return compileView(t, k, model, { dims: [{ col, level }], measures: [{ fn: 'count' }], filters: (opts && opts.filters) || [], limit: 1000 }, opts);
+}
+
+module.exports = { BACKSLASH, qId, qStr, qVal, laSo, bucket, limit, tach, bangDu, kieuCot, dieuKien, dieuKienExpr,
+  aggSql, cotModel, resolver, tuModel, colExpr, compileView, compileRows, compileValues, MAX_GROUPS, MAX_ROWS, FN };

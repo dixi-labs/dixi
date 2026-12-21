@@ -156,6 +156,10 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md) and issues labelled
 [`good first issue`](https://github.com/dixi-labs/dixi/labels/good%20first%20issue).
 If Dixi is useful to you, a ⭐ helps others find it.
 
+## About
+
+Dixi is built and maintained by **Khoa Nguyen** (Master of Data Science), a product and data analyst at a corporate group. It started as an internal answer to a simple problem: leaders already had HTML reports built by AI, but no safe way to share them, keep the numbers fresh, or make sure each person saw only their own rows.
+
 ## Security
 
 Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md).

@@ -1,0 +1,72 @@
+'use strict';
+// «Powered by Dixi» (decided 15.12.2026, widened 16.12.2026): a small badge on EVERY report page Dixi serves —
+// /r/<id> inside the app and opened directly, share links /s/…, the report file attached to an e-mail — plus a line in
+// report e-mails. Turn it off with DIXI_POWERED_BY=off.
+//
+// The badge is appended AFTER the report file's bytes (the browser puts it into <body>), so the 17–42 MB file is never
+// rewritten. A precompressed .gz must hold file + badge in one gzip member: browsers stop after the first member, so
+// a second member appended at serve time would be silently dropped. The gzip trailer's ISIZE (uncompressed size
+// mod 2^32) says which variant a .gz holds, so a .gz made before the switch changed is never served.
+const fs = require('fs');
+const zlib = require('zlib');
+
+const SITE = 'https://usedixi.com';
+const TAIL = Buffer.from('\n<style>#__dixi_pb{position:fixed;right:10px;bottom:10px;z-index:2147483000;display:inline-flex;align-items:center;gap:5px;'
+  + 'font:500 11px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;color:#475467;background:rgba(255,255,255,.92);border:1px solid rgba(16,24,40,.10);'
+  + 'border-radius:999px;padding:4px 10px 4px 7px;box-shadow:0 1px 3px rgba(16,24,40,.10);text-decoration:none;opacity:.85;transition:opacity .15s}'
+  + '#__dixi_pb:hover{opacity:1;color:#1d2939}#__dixi_pb b{font-weight:700;color:#344fa2}'
+  + '#__dixi_pb i{display:inline-block;width:9px;height:9px;border-radius:3px;background:#344fa2}'
+  + '@media print{#__dixi_pb{position:fixed;opacity:1;box-shadow:none}}</style>'
+  + `<a id="__dixi_pb" href="${SITE}" target="_blank" rel="noopener" title="Made with Dixi — reports and dashboards">`
+  + '<i aria-hidden="true"></i>Powered by <b>Dixi</b></a>\n');
+const EMPTY = Buffer.alloc(0);
+
+// On unless DIXI_POWERED_BY is off / 0 / false / no.
+function on() {
+  return !/^(off|0|false|no)$/i.test(String(process.env.DIXI_POWERED_BY || '').trim());
+}
+const tail = () => (on() ? TAIL : EMPTY);
+
+// Does this .gz hold exactly <file> + the current tail, and is it newer than the file?
+function gzOk(gz, st) {
+  let fd = null;
+  try {
+    const g = fs.statSync(gz);
+    if (g.mtimeMs < st.mtimeMs || g.size < 18) return false;
+    fd = fs.openSync(gz, 'r');
+    const b = Buffer.alloc(4);
+    fs.readSync(fd, b, 0, 4, g.size - 4);
+    return b.readUInt32LE(0) === ((st.size + tail().length) % 0x100000000);
+  } catch (e) { return false; }
+  finally { if (fd !== null) try { fs.closeSync(fd); } catch (e) { /* ignore */ } }
+}
+// Compress <src> + tail into <out> (a write stream). Returns the gzip stream (for 'error').
+function gzipTo(src, out) {
+  const z = zlib.createGzip({ level: 6 });
+  const t = tail();
+  const r = fs.createReadStream(src);
+  r.on('error', (e) => z.destroy(e));
+  r.on('end', () => z.end(t));
+  r.pipe(z, { end: false });
+  z.pipe(out);
+  return z;
+}
+// Send the file uncompressed with the tail after it (and `extra`, a note for this one answer). content-length = size + tail + extra.
+function pipeTo(f, res, extra) {
+  const t = extra ? Buffer.concat([tail(), extra]) : tail();
+  const r = fs.createReadStream(f);
+  r.on('error', () => res.destroy());
+  r.on('end', () => res.end(t));
+  r.pipe(res, { end: false });
+}
+// Whole file in memory (print view, e-mail attachment).
+const withTail = (buf) => (on() ? Buffer.concat([buf, TAIL]) : buf);
+
+// E-mail: the closing line, html and text.
+function emailHtml() {
+  return '<p style="color:#98a2b3;font-size:12px;margin-top:20px">Sent automatically by a report schedule. You receive this email because you have view access to the report.'
+    + (on() ? `<br>Powered by <a href="${SITE}" style="color:#344fa2;text-decoration:none;font-weight:600">Dixi</a>` : '') + '</p>';
+}
+const emailText = () => (on() ? `Powered by Dixi — ${SITE}` : 'Sent automatically.');
+
+module.exports = { on, tail, gzOk, gzipTo, pipeTo, withTail, emailHtml, emailText, SITE, TAIL };

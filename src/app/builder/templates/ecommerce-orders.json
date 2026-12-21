@@ -1,0 +1,125 @@
+{
+ "id": "ecommerce-orders",
+ "label": "E-commerce orders",
+ "group": "Sales",
+ "audience": "E-commerce manager",
+ "description": "Revenue and orders, sales by location, new vs returning customers, top products and payment status.",
+ "useWhen": "The user runs an online store (Shopify or similar) and asks about orders, AOV, repeat customers or product sales.",
+ "keywords": [
+  "ecommerce",
+  "online store",
+  "shopify",
+  "orders",
+  "aov",
+  "returning customers",
+  "products",
+  "payment status"
+ ],
+ "questions": [
+  "How many orders and what order value?",
+  "Are customers coming back?",
+  "Which products sell by revenue and by units?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "E-commerce orders",
+   "meta": {
+    "note": "Overview · Details"
+   }
+  },
+  {
+   "chart": "filter",
+   "w": 8,
+   "h": 80,
+   "title": "Product category",
+   "meta": {}
+  },
+  {
+   "chart": "filter",
+   "w": 4,
+   "h": 80,
+   "title": "Date range",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Revenue",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Orders",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Average order value",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Returning customers",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Items sold",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Refund rate",
+   "meta": {}
+  },
+  {
+   "chart": "hbar",
+   "w": 7,
+   "h": 360,
+   "title": "Sales by country (top 5)",
+   "meta": {}
+  },
+  {
+   "chart": "funnel",
+   "w": 5,
+   "h": 360,
+   "title": "Checkout funnel",
+   "meta": {}
+  },
+  {
+   "chart": "stacked",
+   "w": 6,
+   "h": 320,
+   "title": "New vs returning customers by month",
+   "meta": {}
+  },
+  {
+   "chart": "hbar",
+   "w": 3,
+   "h": 320,
+   "title": "Top products by revenue",
+   "meta": {}
+  },
+  {
+   "chart": "donut",
+   "w": 3,
+   "h": 320,
+   "title": "Orders by payment status",
+   "meta": {}
+  }
+ ]
+}

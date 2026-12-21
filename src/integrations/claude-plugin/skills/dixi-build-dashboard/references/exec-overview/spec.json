@@ -1,0 +1,34 @@
+{
+ "title": "Executive overview",
+ "period": { "window": "month", "until": "now", "history": true, "compare": "previous_year" },
+ "queries": [
+  { "label": "trend", "connection": "dixi", "file": "queries/trend.sql", "window": "12_months", "time": "month" },
+  { "label": "mix", "connection": "dixi", "file": "queries/mix.sql" },
+  { "label": "stores", "connection": "dixi", "file": "queries/stores.sql" }
+ ],
+ "builder": "builder/report.html",
+ "model": {
+  "scope": ["Sales of all stores of the region chosen"],
+  "columns": {
+   "region":    { "label": "Region", "desc": "Sales region of the store", "use": "filter" },
+   "month":     { "label": "Month", "desc": "Calendar month of the sale", "use": "breakdown" },
+   "category":  { "label": "Category", "desc": "Product category", "use": "breakdown" },
+   "store":     { "label": "Store", "use": "breakdown" },
+   "revenue":   { "label": "Revenue" },
+   "orders":    { "label": "Orders" },
+   "shrinkage": { "label": "Shrinkage", "desc": "Goods lost or written off" }
+  },
+  "metrics": [
+   { "id": "revenue", "name": "Revenue", "formula": "SUM([revenue])", "format": "money", "good": "up", "compare": "the same month last year", "desc": "Sales of the report month" },
+   { "id": "orders", "name": "Orders", "formula": "SUM([orders])", "good": "up", "compare": "the same month last year", "desc": "Orders of the report month" },
+   { "id": "basket", "name": "Average basket", "formula": "SUM([revenue]) / SUM([orders])", "format": "money", "good": "up", "compare": "the same month last year", "desc": "Revenue per order" },
+   { "id": "shrinkage_rate", "name": "Shrinkage rate", "formula": "SUM([shrinkage]) / SUM([revenue])", "format": "pct", "good": "down", "compare": "the same month last year", "desc": "Goods lost or written off, as a share of revenue" }
+  ],
+  "visuals": {
+   "k-rev": { "query": "trend", "metrics": ["revenue"] }, "k-ord": { "query": "trend", "metrics": ["orders"] }, "k-bsk": { "query": "trend", "metrics": ["basket"] }, "k-shr": { "query": "trend", "metrics": ["shrinkage_rate"] },
+   "trend": { "query": "trend", "metrics": ["revenue"] }, "cat": { "query": "mix", "metrics": ["revenue"] }, "reg": { "query": "mix", "metrics": ["revenue"] },
+   "top": { "query": "stores", "metrics": ["revenue"] }, "vs": { "query": "mix", "metrics": ["revenue"] }, "tbl": { "query": "stores", "metrics": ["revenue", "orders", "basket", "shrinkage_rate"] }
+  },
+  "reconcile": [ { "metric": "revenue", "datasets": ["trend", "mix", "stores"], "where": { "month": "@latest" } } ]
+ }
+}

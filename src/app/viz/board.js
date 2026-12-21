@@ -1,0 +1,154 @@
+/* viz/board.js — a dashboard that draws its data: every block built from a model view (Explore → «Add to dashboard»)
+ * is drawn with DixiViz, and the blocks talk to each other — click a bar, a cell or a slice and the other blocks on the
+ * same model filter to it (cross-filter, chips on top, click again or ✕ to undo); ↓ drills a block one level down its
+ * drill path (Region → Store). Docs: the Explore design notes «v4» §3, step A3.
+ *
+ * One runtime, two data sources:
+ *   • the Dashboard Builder asks the source live (POST _models/query, the asker's own Build + row-level security);
+ *   • a published report recomputes from the data embedded in it (query/grain.js) — no server, the viewer's rows only.
+ *
+ *   var b = DixiBoard.create({ models: { id: modelPublic }, run: function (modelId, spec) → Promise<rows>,
+ *                              canDrill?: function (modelId, col) → bool, interactive?: bool, onChange?: fn,
+ *                              kpiGrow?: bool (a block of big numbers grows to fit them) });
+ *   b.draw(el, block)      el = the block body; block = { id, title, view: { model, state } }
+ *   b.chips(el)            the cross-filter chips
+ * Browser only: needs window.DixiQuery, DixiViz, DixiView. */
+(function () {
+  'use strict';
+  var Q = window.DixiQuery, V = window.DixiViz, W = window.DixiView;
+  function esc(s) { return V.esc(s); }
+
+  function create(o) {
+    var B = { models: o.models || {}, xf: [], drill: {}, res: {}, els: {}, blocks: {}, seq: {}, interactive: o.interactive !== false };
+    var tip = null;
+
+    function stateOf(block) {
+      var S = W.norm(JSON.parse(JSON.stringify((block.view && block.view.state) || {})));
+      var dr = B.drill[block.id];
+      if (dr) W.SHELVES.forEach(function (s) { S.sh[s].forEach(function (p) { if (dr[p.id]) { p.f = dr[p.id].to; } }); });
+      return S;
+    }
+    function extraFor(block) {
+      var m = block.view.model;
+      return B.xf.filter(function (x) { return x.model === m && x.from !== block.id; }).map(function (x) { return x.level ? { col: x.col, level: x.level, op: 'in', values: x.values } : { col: x.col, op: 'in', values: x.values }; });
+    }
+    /** Pills that can go one level down (or back up) their drill path. */
+    function drillButtons(block, F, S) {
+      var out = [], dr = B.drill[block.id] || {};
+      W.DRAW.forEach(function (s) {
+        S.sh[s].forEach(function (p) {
+          var f = F[p.f]; if (!f || f.role !== 'd') return;
+          if (dr[p.id]) out.push('<button class="dxb-dr" data-up="' + esc(block.id) + '|' + esc(p.id) + '" title="Drill up">↑ ' + esc((F[dr[p.id].from] || {}).label || 'Up') + '</button>');
+          else if (f.drill && F[f.drill] && (!o.canDrill || o.canDrill(block.view.model, F[f.drill].col))) out.push('<button class="dxb-dr" data-down="' + esc(block.id) + '|' + esc(p.id) + '|' + esc(f.drill) + '" title="Drill down">↓ ' + esc(F[f.drill].label) + '</button>');
+        });
+      });
+      return out.join('');
+    }
+
+    function draw(el, block) {
+      B.els[block.id] = el; B.blocks[block.id] = block;
+      el.setAttribute('data-dxb', block.id);
+      var model = B.models[block.view && block.view.model];
+      if (!model) { el.innerHTML = '<div class="dxb-msg">' + esc(o.noModel || 'The model of this chart is not available to you.') + '</div>'; return; }
+      var S = stateOf(block), F = W.fields(model, S), P;
+      try { P = W.plans(F, S, extraFor(block)); } catch (e) { el.innerHTML = '<div class="dxb-msg err">' + esc(e.message) + '</div>'; return; }
+      if (!P) { el.innerHTML = '<div class="dxb-msg">This view is empty.</div>'; return; }
+      var my = B.seq[block.id] = (B.seq[block.id] || 0) + 1;
+      if (!el.innerHTML) el.innerHTML = '<div class="dxb-msg">Loading…</div>';
+      Promise.all([o.run(block.view.model, P.plan.spec), P.plan2 ? o.run(block.view.model, P.plan2.spec) : null]).then(function (r) {
+        if (B.seq[block.id] !== my) return;
+        var a = W.answer(F, S, P, r[0] || [], r[1]);
+        B.res[block.id] = { F: F, S: S, a: a };
+        paint(block.id);
+      }).catch(function (e) {
+        if (B.seq[block.id] !== my) return;
+        el.innerHTML = '<div class="dxb-msg err">' + esc((e && e.message) || e) + '</div>';
+      });
+    }
+    function paint(id) {
+      var el = B.els[id], R = B.res[id], block = B.blocks[id];
+      if (!el || !R) return;
+      var top = drillButtons(block, R.F, R.S);
+      var probe = V.render(Object.assign(W.vm(R.F, R.S, R.a.groups, 600, 300), { grand: R.a.grand }));
+      var hasTop = !!(top || probe.legend);
+      var cs = getComputedStyle(el), px = function (k) { return parseFloat(cs[k]) || 0; };
+      var w = Math.max(160, el.clientWidth - px('paddingLeft') - px('paddingRight') - 6), h = Math.max(90, el.clientHeight - px('paddingTop') - px('paddingBottom') - (hasTop ? 32 : 4));
+      var v = W.vm(R.F, R.S, R.a.groups, w, h); v.grand = R.a.grand;
+      var out = V.render(v);
+      R.vm = v; R.marks = out.marks;
+      el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + '<div class="dxb-c">' + out.html + '</div>';
+      // Big numbers wrap onto more lines on a narrow screen: let their block grow instead of cutting cards off.
+      if (o.kpiGrow && out.type === 'kpi') { var sec = el.closest('section'); if (sec) { sec.style.minHeight = sec.style.height; sec.style.height = 'auto'; } }
+      var on = B.xf.filter(function (x) { return x.from === id; });
+      if (on.length) el.classList.add('dxb-src'); else el.classList.remove('dxb-src');
+    }
+    function redrawAll(model) { Object.keys(B.blocks).forEach(function (id) { var b = B.blocks[id]; if (!model || (b.view && b.view.model === model)) draw(B.els[id], b); }); if (o.onChange) o.onChange(); }
+
+    /** Click on a mark → cross-filter the other blocks of the same model on the mark's dimension values. */
+    function clickMark(id, k) {
+      var R = B.res[id], block = B.blocks[id]; if (!R || !B.interactive) return;
+      var g = R.marks && R.marks[k]; if (!g) return;
+      var ps = W.pills(R.S).filter(function (p) { return !W.isM(R.F, p) && (p.id in g.v); }), seen = {};
+      var add = [];
+      ps.forEach(function (p) {
+        var f = R.F[p.f]; if (!f || !f.col) return;
+        var key = f.col + '|' + (p.level || ''); if (seen[key]) return; seen[key] = 1;
+        add.push({ model: block.view.model, from: id, col: f.col, level: f.type === 'date' ? p.level : undefined, values: [g.v[p.id]], text: f.label + ': ' + V.dimLabel(W.vizPill(R.F, p), g.v[p.id]) });
+      });
+      if (!add.length) return;
+      var same = add.every(function (a) { return B.xf.some(function (x) { return x.from === id && x.col === a.col && JSON.stringify(x.values) === JSON.stringify(a.values); }); })
+        && B.xf.filter(function (x) { return x.from === id; }).length === add.length;
+      B.xf = B.xf.filter(function (x) { return x.from !== id; });
+      if (!same) B.xf = B.xf.concat(add);
+      redrawAll(block.view.model);
+    }
+    function chips(el) {
+      if (!el) return;
+      el.innerHTML = B.xf.length ? '<span class="dxb-chl">Filtered by</span>' + B.xf.map(function (x, i) { return '<span class="dxb-chip">' + esc(x.text) + '<b data-xfrm="' + i + '" title="Remove">✕</b></span>'; }).join('') + '<button class="dxb-clear" data-xfclear="1">Clear</button>' : '';
+      el.hidden = !B.xf.length;
+    }
+
+    function onClick(e) {
+      var t = e.target;
+      var rm = t.closest && t.closest('[data-xfrm]');
+      if (rm) { var x = B.xf[+rm.getAttribute('data-xfrm')]; B.xf.splice(+rm.getAttribute('data-xfrm'), 1); redrawAll(x && x.model); return; }
+      if (t.closest && t.closest('[data-xfclear]')) { B.xf = []; redrawAll(); return; }
+      var dn = t.closest && t.closest('[data-down]');
+      if (dn) { var a = dn.getAttribute('data-down').split('|'), R = B.res[a[0]]; B.drill[a[0]] = B.drill[a[0]] || {}; B.drill[a[0]][a[1]] = { from: R ? (W.pills(R.S).concat(R.S.sh.filters).filter(function (p) { return p.id === a[1]; })[0] || {}).f : '', to: a[2] }; B.xf = B.xf.filter(function (x) { return x.from !== a[0]; }); redrawAll(B.blocks[a[0]].view.model); return; }
+      var up = t.closest && t.closest('[data-up]');
+      if (up) { var u = up.getAttribute('data-up').split('|'); if (B.drill[u[0]]) delete B.drill[u[0]][u[1]]; B.xf = B.xf.filter(function (x) { return x.from !== u[0]; }); redrawAll(B.blocks[u[0]].view.model); return; }
+      var mk = t.closest && t.closest('[data-k]');
+      if (mk) { var host = mk.closest('[data-dxb]'); if (host) clickMark(host.getAttribute('data-dxb'), +mk.getAttribute('data-k')); }
+    }
+    function onMove(e) {
+      var mk = e.target.closest && e.target.closest('[data-k]'), host = mk && mk.closest('[data-dxb]');
+      if (!tip) { tip = document.createElement('div'); tip.className = 'dxb-tip'; document.body.appendChild(tip); }
+      if (!host) { tip.style.display = 'none'; return; }
+      var R = B.res[host.getAttribute('data-dxb')], g = R && R.marks && R.marks[+mk.getAttribute('data-k')];
+      if (!g) { tip.style.display = 'none'; return; }
+      tip.innerHTML = V.tooltip(R.vm, g) + (B.interactive ? '<span class="dxb-tiph">Click to filter the other charts</span>' : '');
+      tip.style.display = 'block';
+      var x = e.clientX + 14, y = e.clientY + 14, r = tip.getBoundingClientRect();
+      if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 10;
+      if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 10;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    }
+    document.addEventListener('click', onClick);
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('scroll', function () { if (tip) tip.style.display = 'none'; }, true);
+
+    return { draw: draw, repaint: paint, chips: chips, state: B, setInteractive: function (v) { B.interactive = !!v; if (!v && B.xf.length) { B.xf = []; redrawAll(); } } };
+  }
+
+  var CSS = '.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}'
+    + '.dxb-dr{font:inherit;font-size:11.5px;border:1px solid var(--line,#e3e6ef);background:var(--surface,#fff);color:var(--text,#16123F);border-radius:999px;padding:1px 9px;cursor:pointer}.dxb-dr:hover{border-color:var(--brand,#4C3FE0)}'
+    + '.dxb-msg{color:var(--muted,#7a849c);font-size:12.5px;padding:10px 4px}.dxb-msg.err{color:var(--err,#c0392b)}'
+    + '.dxb-src{box-shadow:inset 0 0 0 2px var(--brand-soft,#e4e1fc);border-radius:6px}'
+    + '.dxb-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px}.dxb-chl{font-size:12px;color:var(--muted,#7a849c)}'
+    + '.dxb-chip{display:inline-flex;gap:6px;align-items:center;font-size:12px;background:var(--brand-soft,#e4e1fc);color:var(--brand-ink,#2a1f9e);border-radius:999px;padding:2px 10px}.dxb-chip b{cursor:pointer;font-weight:600}'
+    + '.dxb-clear{font:inherit;font-size:12px;background:none;border:0;color:var(--brand,#4C3FE0);cursor:pointer;text-decoration:underline}'
+    + '.dxb-tip{position:fixed;z-index:3000;pointer-events:none;background:var(--surface,#fff);color:var(--text,#16123F);border:1px solid var(--line,#e3e6ef);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.14);padding:8px 10px;font-size:12px;display:none;min-width:180px}'
+    + '.dxb-tip div{display:flex;justify-content:space-between;gap:16px}.dxb-tip span{color:var(--muted,#7a849c)}.dxb-tiph{display:block;margin-top:4px;font-size:11px}';
+
+  window.DixiBoard = { create: create, CSS: CSS };
+})();

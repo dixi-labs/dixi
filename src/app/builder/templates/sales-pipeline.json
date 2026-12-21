@@ -1,0 +1,100 @@
+{
+ "id": "sales-pipeline",
+ "label": "Sales pipeline (CRM)",
+ "group": "Sales",
+ "audience": "Sales director, sales reps",
+ "description": "Deal stages, win rate, quota by rep, pipeline forecast, lead sources and stalled deals.",
+ "useWhen": "The user mentions CRM, pipeline, deals, win rate, quota, sales reps or forecasting from open deals.",
+ "keywords": [
+  "crm",
+  "pipeline",
+  "deals",
+  "win rate",
+  "quota",
+  "sales reps",
+  "forecast",
+  "lead source",
+  "hubspot",
+  "salesforce",
+  "pipedrive"
+ ],
+ "questions": [
+  "How much is in the pipeline and how much will close?",
+  "Which reps are on track for quota?",
+  "Where do deals get stuck?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "Sales pipeline (CRM)",
+   "meta": {
+    "note": "Pipeline · Reps · Forecast"
+   }
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Pipeline value",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Win rate",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Average deal size",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 3,
+   "h": 160,
+   "title": "Sales cycle (days)",
+   "meta": {}
+  },
+  {
+   "chart": "funnel",
+   "w": 5,
+   "h": 400,
+   "title": "Deals by stage",
+   "meta": {}
+  },
+  {
+   "chart": "bullet",
+   "w": 7,
+   "h": 400,
+   "title": "Quota attainment by rep",
+   "meta": {}
+  },
+  {
+   "chart": "line",
+   "w": 8,
+   "h": 320,
+   "title": "Revenue forecast from pipeline",
+   "meta": {}
+  },
+  {
+   "chart": "donut",
+   "w": 4,
+   "h": 320,
+   "title": "Leads by source",
+   "meta": {}
+  },
+  {
+   "chart": "table",
+   "w": 12,
+   "h": 320,
+   "title": "Stalled deals",
+   "meta": {}
+  }
+ ]
+}

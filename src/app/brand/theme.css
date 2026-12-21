@@ -1,0 +1,7 @@
+/* Dixi — brand layer on top of the cockpit's base CSS. Loaded when APP_BRAND_DIR is set.
+   Brand colours: Ink #16123F · Indigo #4C3FE0 · Indigo light #7B70FF · Ember #FF6A3D · Mist #EEEDFD · Paper #F7F7FB */
+:root{--brand:#4C3FE0;--brand-ink:#fff;--brand-soft:#EEEDFD;--bg:#F7F7FB}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--brand:#A49CFF;--brand-ink:#16123F;--brand-soft:#2A2552}}
+header{background:#16123F}
+.logo{display:flex;align-items:center;line-height:0}
+.logo svg{height:28px;width:auto;display:block}

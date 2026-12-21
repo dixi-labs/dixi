@@ -1,0 +1,14 @@
+{
+ "name": "dixi",
+ "version": "1.1.0",
+ "private": true,
+ "scripts": {
+  "start": "node server.js",
+  "test": "node --test test/*.test.js"
+ },
+ "dependencies": {
+  "mssql": "12.8.4",
+  "mysql2": "3.26.6",
+  "pg": "8.23.1"
+ }
+}

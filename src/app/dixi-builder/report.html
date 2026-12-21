@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Report</title>
+<script src="_i18n.js"></script>
+<!--
+  dixi-builder/report.html — DEFAULT builder for no-code refreshing reports (12.12.2026).
+  A package with only spec.json + .sql files / Google Sheets ranges and no "builder" → the engine uses this file.
+  inject-lean.mjs embeds each <label>.json (shaped { meta, columns, rows }, written by dixi-query.mjs) as
+  one gzip+base64 element, then calls ingestInlineGz(array). The page draws one table per query: filter,
+  sort, totals of numeric columns, CSV download. For a custom report layout the package brings its own builder/*.html.
+-->
+<style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+:root{--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--bg:#f8fafc;--acc:#2563eb}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{padding:16px 24px;background:#fff;border-bottom:1px solid var(--line)}h1{margin:0;font-size:20px}
+.sub{color:var(--mut);font-size:12px}main{padding:16px 24px;max-width:1400px;margin:0 auto}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}nav button{font:inherit;padding:6px 12px;border:1px solid var(--line);background:#fff;border-radius:99px;cursor:pointer}
+nav button[aria-current=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bar input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;min-width:240px}
+.bar button{font:inherit;padding:6px 12px;border:1px solid var(--line);background:#fff;border-radius:6px;cursor:pointer}
+.wrap{overflow:auto;max-height:calc(100vh - 230px)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{position:sticky;top:0;background:#f1f5f9;text-align:left;cursor:pointer;user-select:none;font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}tfoot td{font-weight:700;background:#f8fafc;position:sticky;bottom:0}
+.empty{padding:40px;text-align:center;color:var(--mut)}
+/* Inside Dixi's live frame (live.js): the frame's header already shows the title and the data time — show them once. */
+.dixi-framed header{display:none}.dixi-framed .wrap{max-height:calc(100vh - 130px)}
+</style>
+</head>
+<body>
+<header><h1 id="ttl">Report</h1><div class="sub" id="meta"></div></header>
+<main><nav id="tabs"></nav><div class="card" id="card"><div class="empty">No data.</div></div></main>
+<script>
+var DS = [], CUR = 0, Q = '', SORT = { k: null, d: 1 }, LIMIT = 2000;
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+var NF = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+// Numeric columns that are really labels (year, month, code…): no thousands separators, no totals — «Total of years» is meaningless.
+var NHAN = /(^|[_\s])(year|yr|nam|năm|month|thang|tháng|week|tuan|tuần|quarter|quy|quý|id|code|ma|mã)($|[_\s])/i;
+function laSo(c){ return c.type === 'number' && !NHAN.test(c.name); }
+async function bung(b64){
+  var bin = Uint8Array.from(atob(b64), function(c){ return c.charCodeAt(0); });
+  var ab = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return JSON.parse(new TextDecoder().decode(ab));
+}
+async function ingestInlineGz(arr){
+  for (var i = 0; i < arr.length; i++) {
+    var f = await bung(arr[i]), d = f.data || {};
+    var rows = Array.isArray(d) ? d : (d.rows || []);
+    var cols = (d.columns && d.columns.length) ? d.columns
+      : Object.keys(rows[0] || {}).map(function(k){ return { name: k, type: rows.every(function(r){ return r[k] == null || typeof r[k] === 'number'; }) ? 'number' : 'string' }; });
+    DS.push({ label: (d.meta && d.meta.label) || String(f.name).replace(/\.json$/, ''), meta: d.meta || {}, cols: cols, rows: rows });
+  }
+  var m = (DS[0] && DS[0].meta) || {};
+  if (m.reportTitle) { document.title = m.reportTitle; document.getElementById('ttl').textContent = m.reportTitle; }
+  // The first part is Dixi's own line (period.js): which dates the data covers and when it was read.
+  document.getElementById('meta').innerHTML = '<span data-dixi="period">' + esc(window.DIXI_PERIOD ? window.DIXI_PERIOD.text : 'Period ' + (m.runDate || '')) + '</span><span id="src"></span>';
+  document.getElementById('src').textContent = ' · ' + DS.map(function(x){ return x.label + ' (' + (x.meta.type || '') + ', ' + NF.format(x.rows.length) + ' rows)'; }).join(' · ');
+  ve();
+}
+function ve(){
+  document.getElementById('tabs').innerHTML = DS.length > 1 ? DS.map(function(x, i){
+    return '<button data-i="' + i + '" aria-current="' + (i === CUR) + '">' + esc(x.label) + '</button>'; }).join('') : '';
+  var x = DS[CUR]; if (!x) return;
+  var q = Q.toLowerCase();
+  var r = q ? x.rows.filter(function(o){ return x.cols.some(function(c){ return String(o[c.name] == null ? '' : o[c.name]).toLowerCase().indexOf(q) >= 0; }); }) : x.rows.slice();
+  if (SORT.k) r.sort(function(a, b){ var u = a[SORT.k], v = b[SORT.k]; return (u == null) - (v == null) || (u < v ? -1 : u > v ? 1 : 0) * SORT.d; });
+  var tong = x.cols.map(function(c){ return laSo(c) ? r.reduce(function(s, o){ return s + (Number(o[c.name]) || 0); }, 0) : null; });
+  var o = function(c, v){ return laSo(c) && v != null ? NF.format(v) : esc(typeof v === 'object' && v ? JSON.stringify(v) : v); };
+  document.getElementById('card').innerHTML = '<div class="bar"><input id="q" placeholder="Filter…" value="' + esc(Q) + '"><span class="sub">'
+    + NF.format(r.length) + ' / ' + NF.format(x.rows.length) + ' rows' + (r.length > LIMIT ? ' · showing first ' + NF.format(LIMIT) + ' rows' : '')
+    + '</span><span style="flex:1"></span><button id="csv">⬇ CSV</button></div><div class="wrap"><table><thead><tr>'
+    + x.cols.map(function(c){ return '<th class="' + (c.type === 'number' ? 'n' : '') + '" data-k="' + esc(c.name) + '">' + esc(c.name) + (SORT.k === c.name ? (SORT.d > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('')
+    + '</tr></thead><tbody>' + r.slice(0, LIMIT).map(function(row){ return '<tr>' + x.cols.map(function(c){ return '<td class="' + (c.type === 'number' ? 'n' : '') + '">' + o(c, row[c.name]) + '</td>'; }).join('') + '</tr>'; }).join('')
+    + '</tbody>' + (tong.some(function(t){ return t != null; }) ? '<tfoot><tr>' + tong.map(function(t, i){ return '<td class="n">' + (t == null ? (i ? '' : 'Total') : NF.format(t)) + '</td>'; }).join('') + '</tr></tfoot>' : '')
+    + '</table></div>';
+  var inp = document.getElementById('q'); inp.oninput = function(){ Q = inp.value; ve(); var n = document.getElementById('q'); n.focus(); n.setSelectionRange(Q.length, Q.length); };
+  document.getElementById('csv').onclick = function(){
+    var cs = function(v){ v = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var txt = '﻿' + [x.cols.map(function(c){ return cs(c.name); }).join(',')].concat(r.map(function(row){ return x.cols.map(function(c){ return cs(row[c.name]); }).join(','); })).join('\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv' })); a.download = x.label + '.csv'; a.click();
+  };
+}
+// Live frame (live.js): the agent saves this state before a data reload and gives it back afterwards, so the viewer
+// keeps their tab, filter and sort.
+window.DIXI_STATE = {
+  get: function(){ return { cur: CUR, q: Q, sort: { k: SORT.k, d: SORT.d } }; },
+  set: function(s){ if (!s) return; CUR = Math.min(Number(s.cur) || 0, Math.max(DS.length - 1, 0)); Q = String(s.q || ''); SORT = s.sort && s.sort.k ? { k: s.sort.k, d: s.sort.d < 0 ? -1 : 1 } : { k: null, d: 1 }; ve(); }
+};
+document.addEventListener('click', function(e){
+  var t = e.target;
+  if (t.dataset && t.dataset.i) { CUR = Number(t.dataset.i); Q = ''; SORT = { k: null, d: 1 }; ve(); }
+  if (t.dataset && t.dataset.k) { SORT = SORT.k === t.dataset.k ? { k: t.dataset.k, d: -SORT.d } : { k: t.dataset.k, d: 1 }; ve(); }
+});
+</script>
+</body>
+</html>

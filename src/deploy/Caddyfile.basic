@@ -1,0 +1,49 @@
+# Sign-in with name + password. The user list is in deploy/users.caddy, one per line
+#   <name> <bcrypt hash>
+# Create a hash:  docker compose run --rm --no-deps caddy caddy hash-password --plaintext '<password>'
+#
+# Since 16.12.2026 the sign-in is Dixi's own page (/_signin, in the branding set under Settings → Branding) instead of
+# the browser's password box: Caddy marks every request «X-Dixi-Signin: form», the app keeps a signed session cookie,
+# and checks each password against users.caddy through the internal site at the end of this file (port 8091, not
+# published). Dixi never stores a password.
+{$DIXI_DOMAIN} {
+	encode gzip
+	# ── Public paths: NO sign-in. Each one carries its own permission, and the proxy secret is NOT sent,
+	# so the app never trusts an identity header here (same rules as the reference nginx config).
+	#   /s/*   share links — the token is the view permission
+	#   /f/*   public form links — the token is the permission to add a row
+	#   /mcp, /oauth/token|register|revoke, /.well-known/…  Claude / ChatGPT connector (MCP + OAuth 2.1):
+	#          a bearer token or the OAuth protocol itself is the authentication
+	@public path /s/* /f/* /mcp /oauth/token /oauth/register /oauth/revoke /.well-known/oauth-* /.well-known/openid-configuration
+	handle @public {
+		request_header -X-Dixi-Signin
+		request_header -X-Remote-User
+		request_header -X-Auth-Request-Email
+		request_header -X-Dixi-User
+		request_header -X-Dixi-Sig
+		request_header -X-Dixi-Proxy-Secret
+		request_body {
+			max_size 8MB
+		}
+		reverse_proxy app:8080
+	}
+	handle {
+		# Who this is comes ONLY from Dixi's session cookie (app/signin.js) — strip any identity header the user sends.
+		request_header -X-Remote-User
+		request_header -X-Dixi-User
+		request_header -X-Dixi-Sig
+		request_header X-Dixi-Signin form
+		reverse_proxy app:8080 {
+			header_up X-Dixi-Proxy-Secret {env.DIXI_PROXY_SECRET}
+		}
+	}
+}
+
+# Password check for Dixi's sign-in page: 204 for a name + password listed in users.caddy, 401 otherwise.
+# Reachable only inside the Docker network (8091 is not in docker-compose «ports»).
+http://:8091 {
+	basic_auth {
+		import /etc/caddy/users.caddy
+	}
+	respond 204
+}

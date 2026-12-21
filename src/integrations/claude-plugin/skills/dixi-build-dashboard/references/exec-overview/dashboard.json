@@ -1,0 +1,145 @@
+{
+ "format": "dixi-dashboard",
+ "version": 1,
+ "name": "Executive overview",
+ "blocks": [
+  {
+   "id": "b0",
+   "chart": "header",
+   "title": "Executive overview",
+   "w": 12,
+   "h": 120,
+   "meta": {
+    "note": "Harbor Lane Market · one page for leadership, refreshed monthly"
+   }
+  },
+  {
+   "id": "b1",
+   "chart": "kpi",
+   "title": "Revenue",
+   "w": 3,
+   "h": 160,
+   "meta": {
+    "metric": "Revenue = SUM(revenue)",
+    "filter": "Report month",
+    "format": "$ compact",
+    "note": "vs the same month last year; sparkline = last 12 months"
+   }
+  },
+  {
+   "id": "b2",
+   "chart": "kpi",
+   "title": "Orders",
+   "w": 3,
+   "h": 160,
+   "meta": {
+    "metric": "Orders = SUM(orders)",
+    "filter": "Report month",
+    "format": "integer, compact",
+    "note": "vs the same month last year"
+   }
+  },
+  {
+   "id": "b3",
+   "chart": "kpi",
+   "title": "Average basket",
+   "w": 3,
+   "h": 160,
+   "meta": {
+    "metric": "Average basket = SUM(revenue) / SUM(orders)",
+    "filter": "Report month",
+    "format": "$ 2 decimals",
+    "note": "vs the same month last year"
+   }
+  },
+  {
+   "id": "b4",
+   "chart": "kpi",
+   "title": "Shrinkage rate",
+   "w": 3,
+   "h": 160,
+   "meta": {
+    "metric": "Shrinkage rate = SUM(shrinkage) / SUM(revenue)",
+    "filter": "Report month",
+    "format": "% 2 decimals",
+    "note": "Lower is better: a fall shows in green"
+   }
+  },
+  {
+   "id": "b5",
+   "chart": "line",
+   "title": "Revenue vs last year",
+   "w": 8,
+   "h": 400,
+   "meta": {
+    "metric": "Revenue = SUM(revenue)",
+    "by": "Month (last 12) · this year vs last year",
+    "format": "$ compact"
+   }
+  },
+  {
+   "id": "b6",
+   "chart": "donut",
+   "title": "Revenue by category",
+   "w": 4,
+   "h": 400,
+   "meta": {
+    "metric": "Revenue = SUM(revenue)",
+    "by": "Category",
+    "filter": "Report month",
+    "format": "% of total"
+   }
+  },
+  {
+   "id": "b7",
+   "chart": "hbar",
+   "title": "Revenue by region",
+   "w": 6,
+   "h": 360,
+   "meta": {
+    "metric": "Revenue = SUM(revenue)",
+    "by": "Region",
+    "filter": "Report month",
+    "format": "$ compact + % vs last year"
+   }
+  },
+  {
+   "id": "b8",
+   "chart": "rank",
+   "title": "Top stores",
+   "w": 3,
+   "h": 360,
+   "meta": {
+    "metric": "Revenue = SUM(revenue)",
+    "by": "Store (top 5)",
+    "filter": "Report month",
+    "format": "$ compact"
+   }
+  },
+  {
+   "id": "b9",
+   "chart": "bullet",
+   "title": "Region vs last year",
+   "w": 3,
+   "h": 360,
+   "meta": {
+    "metric": "Revenue this month / revenue in the same month last year",
+    "by": "Region",
+    "format": "% (100% = last year)"
+   }
+  },
+  {
+   "id": "b10",
+   "chart": "table",
+   "title": "Stores",
+   "w": 12,
+   "h": 400,
+   "meta": {
+    "metric": "Revenue, vs last year, orders, average basket, shrinkage rate",
+    "by": "Store",
+    "filter": "Report month",
+    "format": "sortable; phone shows Store, Revenue, vs LY"
+   }
+  }
+ ]
+}

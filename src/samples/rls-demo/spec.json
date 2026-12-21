@@ -1,0 +1,12 @@
+{
+  "title": "Harbor Lane — Sales by region (RLS demo)",
+  "queries": [
+    { "label": "data", "file": "queries/data.mjs" }
+  ],
+  "rls": {
+    "dimension": "region",
+    "datasets": { "sales": "region", "stores": "region" },
+    "public": ["targets"]
+  },
+  "version": "rls-demo-1"
+}

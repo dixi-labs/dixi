@@ -1,0 +1,116 @@
+{
+ "id": "marketplace",
+ "label": "Marketplace performance",
+ "group": "Sales",
+ "audience": "Marketplace operations",
+ "description": "Orders, average price, products sold, sellers and review score, top cities and categories, delivery times.",
+ "useWhen": "The user runs a multi-seller marketplace and asks about sellers, reviews, delivery times or top cities.",
+ "keywords": [
+  "marketplace",
+  "sellers",
+  "review score",
+  "delivery time",
+  "cities",
+  "categories"
+ ],
+ "questions": [
+  "Which cities and categories sell most?",
+  "How fast do we deliver?",
+  "How satisfied are buyers?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "Marketplace performance",
+   "meta": {
+    "note": "Overview · Details"
+   }
+  },
+  {
+   "chart": "filter",
+   "w": 4,
+   "h": 80,
+   "title": "Fiscal period",
+   "meta": {}
+  },
+  {
+   "chart": "filter",
+   "w": 8,
+   "h": 80,
+   "title": "Category",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Orders",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Average price",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Products sold",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Sales",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Sellers",
+   "meta": {}
+  },
+  {
+   "chart": "kpi",
+   "w": 2,
+   "h": 160,
+   "title": "Review score",
+   "meta": {}
+  },
+  {
+   "chart": "hbar",
+   "w": 4,
+   "h": 400,
+   "title": "Top 10 cities",
+   "meta": {}
+  },
+  {
+   "chart": "hbar",
+   "w": 4,
+   "h": 400,
+   "title": "Top 10 categories",
+   "meta": {}
+  },
+  {
+   "chart": "bar",
+   "w": 4,
+   "h": 400,
+   "title": "Delivery time (days) by region",
+   "meta": {}
+  },
+  {
+   "chart": "heatmap",
+   "w": 12,
+   "h": 240,
+   "title": "Orders per day",
+   "meta": {}
+  }
+ ]
+}

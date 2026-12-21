@@ -1,0 +1,89 @@
+{
+ "id": "budget-actual",
+ "label": "Budget vs actual",
+ "group": "Finance",
+ "audience": "Finance, department heads",
+ "description": "Actual spend against budget and forecast by month and department, cumulative burn and variance by category.",
+ "useWhen": "The user asks for budget tracking, spend vs plan, variance analysis or forecast vs actual.",
+ "keywords": [
+  "budget",
+  "actual",
+  "variance",
+  "forecast",
+  "spend",
+  "cost center",
+  "department"
+ ],
+ "questions": [
+  "Are we over or under budget?",
+  "Which departments overspend?",
+  "Where will we land for the year?"
+ ],
+ "blocks": [
+  {
+   "chart": "header",
+   "w": 12,
+   "h": 120,
+   "title": "Budget vs actual",
+   "meta": {
+    "note": "Overview · Details"
+   }
+  },
+  {
+   "chart": "filter",
+   "w": 3,
+   "h": 80,
+   "title": "Period",
+   "meta": {}
+  },
+  {
+   "chart": "filter",
+   "w": 3,
+   "h": 80,
+   "title": "Department",
+   "meta": {}
+  },
+  {
+   "chart": "filter",
+   "w": 3,
+   "h": 80,
+   "title": "Cost center",
+   "meta": {}
+  },
+  {
+   "chart": "filter",
+   "w": 3,
+   "h": 80,
+   "title": "Show forecast",
+   "meta": {}
+  },
+  {
+   "chart": "combo",
+   "w": 12,
+   "h": 320,
+   "title": "Actual vs budget by month",
+   "meta": {}
+  },
+  {
+   "chart": "bullet",
+   "w": 4,
+   "h": 320,
+   "title": "Spend vs budget by department",
+   "meta": {}
+  },
+  {
+   "chart": "area",
+   "w": 4,
+   "h": 320,
+   "title": "Cumulative budget burn",
+   "meta": {}
+  },
+  {
+   "chart": "hbar",
+   "w": 4,
+   "h": 320,
+   "title": "Variance by category",
+   "meta": {}
+  }
+ ]
+}
