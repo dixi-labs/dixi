@@ -1,0 +1,157 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Store Scorecard — Harbor Lane Market</title><style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.viz-root{color-scheme:light;--bg:#F7F7FB;--surface-1:#ffffff;--surface-2:#f2f2f7;--line:#e6e6ee;
+--text-primary:#191919;--text-secondary:#666666;--brand:#4C3FE0;--ink:#16123F;
+--series-1:#257de0;--series-2:#f47230;--series-3:#00b894;--good:#0aac23;--warning:#fbb315;--critical:#dc3c3d;
+--good-text:#006c10;--warn-text:#8a5a00;--crit-text:#b3261e;--gray-mid:#efefef;
+--seq-1:#cce3fd;--seq-2:#9dc8f7;--seq-3:#6aabf1;--seq-4:#338ced;--seq-5:#2370cd;--seq-6:#1757ac;--seq-7:#0e3d7e}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;
+--bg:#111018;--surface-1:#191919;--surface-2:#222228;--line:#33333b;--text-primary:#efefef;--text-secondary:#9c9c9c;
+--series-1:#338ced;--series-2:#e76624;--series-3:#00a888;--good-text:#4fd06a;--warn-text:#fbb315;--crit-text:#ff8a80;--gray-mid:#383838;
+--seq-1:#0f3a70;--seq-2:#1757ac;--seq-3:#2370cd;--seq-4:#338ced;--seq-5:#6aabf1;--seq-6:#9dc8f7;--seq-7:#cce3fd}}
+/* Dark: sequential scale reversed — close to the background = less, brighter = more; the lightest step of the ordinal scale stays ≥ step 600. */
+*{box-sizing:border-box}html,body{margin:0}
+body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.viz-root{background:var(--bg);color:var(--text-primary);min-height:100vh;padding:0 0 40px}
+.top{background:var(--ink);color:#fff;padding:18px 28px}
+.top h1{margin:0;font-size:20px;font-weight:650;letter-spacing:-.01em}
+.top .sub{opacity:.75;font-size:13px;margin-top:2px}
+.demo{display:inline-block;margin-left:10px;background:#FF6A3D;color:#16123F;font-size:11px;font-weight:700;
+padding:2px 8px;border-radius:99px;vertical-align:middle;letter-spacing:.02em}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 24px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:16px}
+.tile{background:var(--surface-1);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.tile .k{color:var(--text-secondary);font-size:12.5px}
+.tile .v{font-size:26px;font-weight:650;margin-top:2px;font-variant-numeric:tabular-nums}
+.tile .d{font-size:12.5px;margin-top:2px;color:var(--text-secondary)}
+.up{color:var(--good-text)}.down{color:var(--crit-text)}
+.grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}
+@media (max-width:860px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--surface-1);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px;min-width:0}
+.card h2{font-size:15px;margin:0;font-weight:650}
+.card .cap{color:var(--text-secondary);font-size:12.5px;margin:2px 0 10px}
+.card .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.btn{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--surface-2);color:var(--text-primary);
+border-radius:8px;padding:4px 10px;cursor:pointer}
+.btn:hover{border-color:var(--text-secondary)}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--text-secondary);margin:0 0 6px}
+.legend i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.legend i.sq{height:10px;width:10px;border-radius:2px}
+svg text{fill:var(--text-secondary);font-size:11.5px;font-variant-numeric:tabular-nums}
+svg text.lbl{fill:var(--text-primary);font-weight:600}
+.gridl{stroke:var(--line);stroke-width:1}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:12px;color:var(--text-secondary);font-weight:600;position:sticky;top:0;background:var(--surface-1)}
+th:first-child,td:first-child,th.l,td.l{text-align:left}
+th.sort{cursor:pointer}th.sort:hover{color:var(--text-primary)}
+.tbl{max-height:none;overflow:auto}
+/* Phones: a 5–10 column table scrolls sideways inside its card instead of widening the page (it pushed the
+   page to ~440px on a 375px phone and the browser zoomed everything out). */
+@media (max-width:640px){table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}
+.hidden{display:none}
+.tip{position:fixed;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--line);
+box-shadow:0 6px 24px rgba(0,0,0,.14);border-radius:8px;padding:8px 10px;font-size:12.5px;z-index:9;display:none;min-width:140px}
+.tip b{display:block;margin-bottom:2px}
+.tip .row{display:flex;justify-content:space-between;gap:14px}
+.tip .sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.status{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px}
+.status .dot{width:9px;height:9px;border-radius:50%}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 14px}
+.filters select,.filters input{font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);
+background:var(--surface-1);color:var(--text-primary)}
+.foot{color:var(--text-secondary);font-size:12px;margin-top:6px}
+</style></head>
+<body><div class="viz-root">
+<div class="top"><h1>Store Scorecard<span class="demo">DEMO · FICTIONAL DATA</span></h1><div class="sub">Harbor Lane Market · Month to date · Dec 1–11, 2026</div></div>
+<div class="wrap">
+<div class="tiles" id="tiles"></div>
+<div class="filters"><label>Region <select id="fReg"><option value="">All regions</option></select></label>
+<input id="fQ" type="search" placeholder="Search store…"><span class="foot" id="fN"></span></div>
+<div class="card"><h2>Stores — month to date</h2><div class="cap">Dec 1–11, 2026 · status from sales vs target: On track ≥ 100%, Watch 95–100%, Behind &lt; 95% · click a column to sort</div>
+<div class="tbl"><table id="t"><thead><tr><th class="sort l">Store</th><th class="sort l">Region</th><th class="sort">Sales MTD</th><th class="sort">Target MTD</th><th class="sort">vs target</th><th class="sort l">Status</th><th class="sort">Gross margin</th><th class="sort">Shrink</th><th class="sort">NPS</th><th class="l">Weekly sales, 8 wks</th></tr></thead><tbody></tbody></table></div></div>
+
+<div class="foot">All figures are generated sample data for a fictional retailer, for demonstration only. Built with Dixi.</div>
+</div></div>
+<script>
+const $=s=>document.querySelector(s);
+const NS='http://www.w3.org/2000/svg';
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;};
+const css=v=>getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(v).trim();
+const fmt=(n,d=0)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const money=n=>Math.abs(n)>=1e6?'$'+fmt(n/1e6,2)+'M':Math.abs(n)>=1e3?'$'+fmt(n/1e3,1)+'K':'$'+fmt(n);
+const pct=(n,d=1)=>(n>0?'+':'')+fmt(n*100,d)+'%';
+const tip=document.createElement('div');tip.className='tip';document.querySelector('.viz-root').appendChild(tip);
+function showTip(html,ev){tip.innerHTML=html;tip.style.display='block';
+  const w=tip.offsetWidth,h=tip.offsetHeight;let x=ev.clientX+14,y=ev.clientY+14;
+  if(x+w>innerWidth-8)x=ev.clientX-w-14;if(y+h>innerHeight-8)y=ev.clientY-h-14;tip.style.left=x+'px';tip.style.top=y+'px';}
+function hideTip(){tip.style.display='none';}
+function niceMax(v){const p=Math.pow(10,Math.floor(Math.log10(v)));const m=v/p;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*p;}
+function tableToggle(btn,chart,table){btn.addEventListener('click',()=>{const t=table.classList.toggle('hidden');
+  chart.classList.toggle('hidden',!t);btn.textContent=t?'Table':'Chart';});}
+/* Lines: several series, one axis, crosshair + tooltip, end-of-line labels. */
+function lineChart(host,o){
+  const W=host.clientWidth||700,H=o.h||260,m={l:52,r:78,t:12,b:28};
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',height:H,role:'img','aria-label':o.label},host);
+  const n=o.x.length,iw=W-m.l-m.r,ih=H-m.t-m.b;
+  const st=niceMax(Math.max(...o.series.flatMap(s=>s.v))/4),mx=st*Math.ceil(Math.max(...o.series.flatMap(s=>s.v))/st);
+  const X=i=>m.l+iw*i/(n-1),Y=v=>m.t+ih*(1-v/mx);
+  for(let v=0;v<=mx+1e-9;v+=st){const y=Y(v);el('line',{x1:m.l,x2:W-m.r,y1:y,y2:y,class:'gridl'},svg);
+    el('text',{x:m.l-8,y:y+4,'text-anchor':'end'},svg).textContent=o.fy(v);}
+  o.x.forEach((t,i)=>{if(i%o.every===0||i===n-1)el('text',{x:X(i),y:H-8,'text-anchor':'middle'},svg).textContent=t;});
+  o.series.forEach(s=>{const d=s.v.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(' ');
+    if(s.area)el('path',{d:d+` L${X(n-1)} ${Y(0)} L${X(0)} ${Y(0)} Z`,fill:css(s.color),opacity:.1},svg);
+    el('path',{d,fill:'none',stroke:css(s.color),'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'},svg);
+    const lv=s.v[n-1];el('circle',{cx:X(n-1),cy:Y(lv),r:4.5,fill:css(s.color),stroke:css('--surface-1'),'stroke-width':2},svg);
+    const t=el('text',{x:X(n-1)+9,y:Y(lv)+(s.dy||0)+4,class:'lbl'},svg);t.textContent=s.name+' '+o.fy(lv);});
+  const cross=el('line',{y1:m.t,y2:H-m.b,stroke:css('--text-secondary'),'stroke-width':1,opacity:0},svg);
+  const dots=o.series.map(s=>el('circle',{r:4.5,fill:css(s.color),stroke:css('--surface-1'),'stroke-width':2,opacity:0},svg));
+  const hit=el('rect',{x:m.l,y:m.t,width:iw,height:ih,fill:'transparent'},svg);
+  hit.addEventListener('mousemove',ev=>{const r=svg.getBoundingClientRect(),sx=(ev.clientX-r.left)*W/r.width;
+    const i=Math.max(0,Math.min(n-1,Math.round((sx-m.l)/iw*(n-1))));cross.setAttribute('x1',X(i));cross.setAttribute('x2',X(i));cross.setAttribute('opacity',.5);
+    dots.forEach((d,k)=>{d.setAttribute('cx',X(i));d.setAttribute('cy',Y(o.series[k].v[i]));d.setAttribute('opacity',1);});
+    showTip('<b>'+o.xFull[i]+'</b>'+o.series.map(s=>`<div class="row"><span><span class="sw" style="background:${css(s.color)}"></span>${s.name}</span><span>${o.fy(s.v[i])}</span></div>`).join('')+(o.extra?o.extra(i):''),ev);});
+  hit.addEventListener('mouseleave',()=>{cross.setAttribute('opacity',0);dots.forEach(d=>d.setAttribute('opacity',0));hideTip();});
+}
+/* Horizontal bars, one series, sorted descending, value at the end of each bar. */
+function barH(host,o){
+  const W=host.clientWidth||420,row=34,m={l:o.ml||108,r:64,t:4,b:6},H=m.t+m.b+row*o.items.length;
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,width:'100%',height:H,role:'img','aria-label':o.label},host);
+  const mx=Math.max(...o.items.map(d=>d.v)),iw=W-m.l-m.r;
+  o.items.forEach((d,i)=>{const y=m.t+i*row,bh=Math.min(20,row-10),w=Math.max(2,iw*d.v/mx),yy=y+(row-bh)/2;
+    el('text',{x:m.l-10,y:y+row/2+4,'text-anchor':'end'},svg).textContent=d.k;
+    const r=4,x0=m.l,p=`M${x0} ${yy} H${x0+w-r} Q${x0+w} ${yy} ${x0+w} ${yy+r} V${yy+bh-r} Q${x0+w} ${yy+bh} ${x0+w-r} ${yy+bh} H${x0} Z`;
+    const b=el('path',{d:p,fill:css(d.color||o.color)},svg);
+    el('text',{x:x0+w+8,y:y+row/2+4,class:'lbl'},svg).textContent=o.fv(d.v);
+    const hit=el('rect',{x:0,y,width:W,height:row,fill:'transparent'},svg);
+    hit.addEventListener('mousemove',ev=>{b.setAttribute('opacity',.85);showTip('<b>'+d.k+'</b>'+o.tip(d),ev);});
+    hit.addEventListener('mouseleave',()=>{b.setAttribute('opacity',1);hideTip();});});
+}
+/* Sparklines in the table. */
+function spark(v,color){const W=96,H=24,mn=Math.min(...v),mx=Math.max(...v),X=i=>2+(W-4)*i/(v.length-1),Y=x=>H-3-(H-6)*(x-mn)/((mx-mn)||1);
+  const d=v.map((x,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(x).toFixed(1)).join(' ');
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(v.length-1)}" cy="${Y(v[v.length-1])}" r="2.6" fill="${color}"/></svg>`;}
+function sortable(tbl){tbl.querySelectorAll('th.sort').forEach((th,ci)=>{th.addEventListener('click',()=>{
+  const idx=[...th.parentNode.children].indexOf(th),tb=tbl.tBodies[0],rows=[...tb.rows],dir=th.dataset.dir==='a'?'d':'a';th.dataset.dir=dir;
+  rows.sort((a,b)=>{const x=a.cells[idx].dataset.v??a.cells[idx].textContent,y=b.cells[idx].dataset.v??b.cells[idx].textContent;
+    const nx=parseFloat(x),ny=parseFloat(y);const c=isNaN(nx)||isNaN(ny)?String(x).localeCompare(String(y)):nx-ny;return dir==='a'?c:-c;});
+  rows.forEach(r=>tb.appendChild(r));});});}
+
+const D={"stores": [{"id": "S101", "name": "Harbor Point", "region": "North", "sales": 151203, "target": 134839, "att": 1.1214, "gm": 0.2804, "shrink": 0.0094, "nps": 60, "weeks": [88386, 92627, 96983, 103353, 100188, 107196, 103239, 98790]}, {"id": "S102", "name": "Riverside", "region": "Coast", "sales": 178654, "target": 198710, "att": 0.8991, "gm": 0.3077, "shrink": 0.0129, "nps": 43, "weeks": [136819, 132325, 132743, 130499, 129204, 125529, 118773, 116460]}, {"id": "S103", "name": "Old Town", "region": "Central", "sales": 220521, "target": 220000, "att": 1.0024, "gm": 0.3198, "shrink": 0.0176, "nps": 62, "weeks": [138387, 134448, 131681, 139669, 131811, 136381, 134538, 137960]}, {"id": "S104", "name": "Maple Square", "region": "Highlands", "sales": 227345, "target": 220000, "att": 1.0334, "gm": 0.2843, "shrink": 0.0118, "nps": 61, "weeks": [153556, 149288, 145065, 154252, 163766, 169044, 163002, 166050]}, {"id": "S105", "name": "Bayview", "region": "South", "sales": 198433, "target": 198710, "att": 0.9986, "gm": 0.3101, "shrink": 0.0159, "nps": 53, "weeks": [113271, 115367, 114252, 120880, 116943, 113767, 114942, 111179]}, {"id": "S106", "name": "Summit", "region": "North", "sales": 200579, "target": 198710, "att": 1.0094, "gm": 0.2919, "shrink": 0.0173, "nps": 67, "weeks": [139143, 141707, 148577, 149764, 148133, 140022, 139435, 143172]}, {"id": "S107", "name": "Greenway", "region": "Coast", "sales": 136875, "target": 149032, "att": 0.9184, "gm": 0.2684, "shrink": 0.0066, "nps": 69, "weeks": [104720, 111551, 108206, 102877, 102434, 97659, 96497, 102068]}, {"id": "S108", "name": "Lakeside", "region": "Central", "sales": 176821, "target": 198710, "att": 0.8898, "gm": 0.2828, "shrink": 0.0138, "nps": 29, "weeks": [122363, 119912, 128000, 121295, 123348, 126736, 124036, 128316]}, {"id": "S109", "name": "Market Street", "region": "Highlands", "sales": 196185, "target": 198710, "att": 0.9873, "gm": 0.3345, "shrink": 0.016, "nps": 63, "weeks": [120727, 125019, 121191, 123156, 119795, 114996, 118209, 111595]}, {"id": "S110", "name": "Pine Hill", "region": "South", "sales": 218931, "target": 220000, "att": 0.9951, "gm": 0.2555, "shrink": 0.0117, "nps": 36, "weeks": [136671, 141358, 147682, 144193, 145487, 147205, 142904, 139512]}, {"id": "S111", "name": "Westgate", "region": "North", "sales": 183546, "target": 180968, "att": 1.0142, "gm": 0.2633, "shrink": 0.0146, "nps": 29, "weeks": [110722, 109854, 113373, 107389, 105499, 110324, 109458, 111998]}, {"id": "S112", "name": "Eastfield", "region": "Coast", "sales": 188726, "target": 198710, "att": 0.9498, "gm": 0.2909, "shrink": 0.0149, "nps": 33, "weeks": [121164, 121193, 119244, 124563, 129423, 129633, 135476, 143513]}, {"id": "S113", "name": "Sunset Blvd", "region": "Central", "sales": 191522, "target": 220000, "att": 0.8706, "gm": 0.2569, "shrink": 0.0139, "nps": 44, "weeks": [145500, 142937, 148308, 154466, 157072, 157581, 166822, 159435]}, {"id": "S114", "name": "Cedar Park", "region": "Highlands", "sales": 156766, "target": 163226, "att": 0.9604, "gm": 0.2999, "shrink": 0.0076, "nps": 48, "weeks": [103946, 104968, 108294, 109702, 111271, 114157, 107369, 102351]}, {"id": "S115", "name": "Northbridge", "region": "South", "sales": 120223, "target": 134839, "att": 0.8916, "gm": 0.2849, "shrink": 0.0075, "nps": 60, "weeks": [79921, 84483, 88124, 85380, 80535, 79697, 79622, 82610]}, {"id": "S116", "name": "Seaside", "region": "North", "sales": 260265, "target": 220000, "att": 1.183, "gm": 0.2854, "shrink": 0.0119, "nps": 54, "weeks": [141959, 138752, 131538, 130190, 123679, 125739, 119215, 121866]}, {"id": "S117", "name": "Hillcrest", "region": "Coast", "sales": 166292, "target": 163226, "att": 1.0188, "gm": 0.2688, "shrink": 0.0092, "nps": 65, "weeks": [94741, 92574, 88676, 91167, 95400, 93818, 88961, 94051]}, {"id": "S118", "name": "Willow Creek", "region": "Central", "sales": 145773, "target": 149032, "att": 0.9781, "gm": 0.2976, "shrink": 0.0172, "nps": 45, "weeks": [94681, 91864, 93535, 96963, 97625, 100855, 104179, 98125]}, {"id": "S119", "name": "Stonebridge", "region": "Highlands", "sales": 217027, "target": 198710, "att": 1.0922, "gm": 0.2736, "shrink": 0.0176, "nps": 69, "weeks": [120275, 122905, 128781, 128521, 130906, 136610, 142961, 145690]}, {"id": "S120", "name": "Airport Plaza", "region": "South", "sales": 145334, "target": 149032, "att": 0.9752, "gm": 0.3153, "shrink": 0.0131, "nps": 65, "weeks": [100263, 101382, 99201, 93480, 92844, 96269, 91007, 88548]}, {"id": "S121", "name": "University", "region": "North", "sales": 157029, "target": 163226, "att": 0.962, "gm": 0.3058, "shrink": 0.0178, "nps": 31, "weeks": [99439, 96391, 92952, 90721, 90842, 93547, 98851, 100867]}, {"id": "S122", "name": "Canal Walk", "region": "Coast", "sales": 203123, "target": 220000, "att": 0.9233, "gm": 0.3283, "shrink": 0.0068, "nps": 37, "weeks": [139080, 135325, 129066, 136964, 143844, 136092, 133413, 130108]}, {"id": "S123", "name": "Orchard", "region": "Central", "sales": 142279, "target": 134839, "att": 1.0552, "gm": 0.296, "shrink": 0.0175, "nps": 50, "weeks": [85376, 84653, 83809, 80254, 81692, 83152, 82351, 83027]}, {"id": "S124", "name": "Valley Mall", "region": "Highlands", "sales": 141828, "target": 134839, "att": 1.0518, "gm": 0.3202, "shrink": 0.0142, "nps": 39, "weeks": [84849, 88552, 91394, 87269, 86050, 84583, 88669, 89518]}], "regions": ["North", "Coast", "Central", "Highlands", "South"]};
+const st=a=>a>=1?['On track','--good','good']:a>=.95?['Watch','--warning','warn']:['Behind','--critical','crit'];
+D.regions.forEach(r=>{const o=document.createElement('option');o.value=r;o.textContent=r;$('#fReg').appendChild(o);});
+function draw(){const rg=$('#fReg').value,q=$('#fQ').value.trim().toLowerCase();
+ const ds=D.stores.filter(s=>(!rg||s.region===rg)&&(!q||s.name.toLowerCase().includes(q)||s.id.toLowerCase().includes(q)));
+ const n=k=>ds.filter(s=>st(s.att)[0]===k).length,sum=ds.reduce((a,s)=>a+s.sales,0),tg=ds.reduce((a,s)=>a+s.target,0);
+ $('#tiles').innerHTML=[['Sales MTD',money(sum),`${pct(sum/tg-1)} vs target`],['On track',n('On track'),'stores at or above target'],
+  ['Watch',n('Watch'),'stores within 5% of target'],['Behind',n('Behind'),'stores more than 5% below target']]
+  .map((t,i)=>`<div class="tile"><div class="k">${i?`<span class="status"><span class="dot" style="background:var(${['','--good','--warning','--critical'][i]})"></span>${t[0]}</span>`:t[0]}</div><div class="v">${t[1]}</div><div class="d">${t[2]}</div></div>`).join('');
+ $('#fN').textContent=ds.length+' of '+D.stores.length+' stores';
+ const c=css('--series-1');
+ $('#t tbody').innerHTML=ds.map(s=>{const x=st(s.att);return `<tr><td><b>${s.name}</b> <span class="foot">${s.id}</span></td><td>${s.region}</td>
+ <td data-v="${s.sales}">${money(s.sales)}</td><td data-v="${s.target}">${money(s.target)}</td><td data-v="${s.att}">${fmt(s.att*100,1)}%</td>
+ <td data-v="${s.att}"><span class="status"><span class="dot" style="background:var(${x[1]})"></span><span class="${x[2]==='good'?'up':x[2]==='crit'?'down':''}">${x[0]}</span></span></td>
+ <td data-v="${s.gm}">${fmt(s.gm*100,1)}%</td><td data-v="${s.shrink}">${fmt(s.shrink*100,2)}%</td><td data-v="${s.nps}">${s.nps}</td>
+ <td class="l" title="${s.weeks.map(money).join(' → ')}">${spark(s.weeks,c)}</td></tr>`;}).join('');}
+$('#fReg').addEventListener('change',draw);$('#fQ').addEventListener('input',draw);draw();sortable($('#t'));
+</script></body></html>

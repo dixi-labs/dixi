@@ -1,6 +1,6 @@
 # Trying Dixi on a laptop or a test server
 
-Use this guide to evaluate Dixi before a production installation. It runs the same package as production, on your
+Use this guide to evaluate Dixi before a production installation. It runs the same code as production, on your
 own computer, with the address `https://localhost`. For a production installation, follow `install.md`.
 
 | Where | What you need | Time |
@@ -28,20 +28,11 @@ Check in a terminal (macOS: *Terminal*; Windows: *Ubuntu*; Linux: any terminal):
 docker compose version
 ```
 
-## 2. Unpack the package
-
-Copy `dixi-<version>.tar.gz` and `dixi-<version>.tar.gz.sha256` to your computer, then in the terminal:
+## 2. Get the code
 
 ```bash
-# macOS
-cd ~/Downloads && shasum -a 256 -c dixi-<version>.tar.gz.sha256
-# Windows (Ubuntu terminal) — your Windows Downloads folder is under /mnt/c/Users/<you>/Downloads
-mkdir -p ~/dixi && cp /mnt/c/Users/<you>/Downloads/dixi-<version>.tar.gz* ~/dixi/ && cd ~/dixi && sha256sum -c dixi-<version>.tar.gz.sha256
-# Linux
-sha256sum -c dixi-<version>.tar.gz.sha256
-
-tar xzf dixi-<version>.tar.gz
-cd dixi-<version>
+git clone https://github.com/dixi-labs/dixi.git
+cd dixi/src
 ```
 
 On Windows, keep the folder **inside Ubuntu** (`~/dixi`), not under `/mnt/c/…`, for much better performance.
@@ -49,33 +40,12 @@ On Windows, keep the folder **inside Ubuntu** (`~/dixi`), not under `/mnt/c/…`
 ## 3. Install for local use
 
 ```bash
-./install.sh
+./install.sh --local
 ```
 
-The first run loads the images and creates `.env`. Open it (`nano .env`, or any editor), change these three
-lines:
-
-```ini
-DIXI_DOMAIN=localhost
-ADMIN_EMAILS=admin@example.com
-DIXI_BASIC_DOMAIN=example.com
-```
-
-and **add** these two (they are not in `.env` yet):
-
-```ini
-DIXI_HTTP_PORT=8080
-DIXI_HTTPS_PORT=8443
-```
-
-The two ports avoid conflicts with anything already using 80/443 on your computer. The installer also mentions
-`DIXI_ORG_NAME` and `DIXI_EMAIL_DOMAINS`: for a test, the default values are sufficient. Then run again:
-
-```bash
-./install.sh
-```
-
-The installer prints the address and the **admin password**. Save the password.
+This creates `.env` with random secrets and local settings (`DIXI_DOMAIN=localhost`, ports `8080`/`8443` so nothing
+using 80/443 on your computer is disturbed), builds the image (a few minutes the first time), creates the account
+`admin` and prints its **password**. Save the password: it is not shown again.
 
 ## 4. Open Dixi
 
@@ -101,8 +71,8 @@ To remove everything, also delete the images and the folder (it holds `.env` wit
 list and any backup you downloaded into it):
 
 ```bash
-docker image rm dixi:<version> caddy:2.11.9-alpine quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
-cd .. && rm -rf dixi-<version>
+docker image rm dixi:latest caddy:2.11.9-alpine quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+cd ../.. && rm -rf dixi
 ```
 
 Docker Desktop must be running for Dixi to run. Closing the laptop lid pauses it; scheduled refreshes
@@ -112,8 +82,8 @@ run when the computer resumes.
 
 On a server, do **not** use the ports of section 3 unchanged: `8080`/`8443` would expose Dixi to the whole
 network with a self-signed certificate. Bind all ports to `127.0.0.1` and connect through an SSH tunnel.
-This also leaves any website already on the server (nginx on 80/443) unaffected. Follow sections 1–3, but in
-`.env` set:
+This also leaves any website already on the server (nginx on 80/443) unaffected. Follow sections 1–2, run
+`./install.sh` once (it creates `.env` and stops), then in `.env` set:
 
 ```ini
 # in .env
@@ -126,7 +96,7 @@ COMPOSE_PROJECT_NAME=dixitest
 ```
 
 ```bash
-./install.sh                                   # on the server
+./install.sh                                   # on the server, a second time
 ssh -N -L 9643:127.0.0.1:9643 user@server      # on your computer, then open https://localhost:9643
 ```
 
