@@ -14,14 +14,14 @@
   <a href="#quick-start"><b>Get started in 4 commands ↓</b></a> &nbsp;·&nbsp;
   <a href="https://usedixi.com"><b>Live demo →</b></a> &nbsp;·&nbsp;
   <a href="docs/mcp.md"><b>Connect your AI →</b></a> &nbsp;·&nbsp;
-  <a href="https://github.com/jawatakama96/dixi/discussions"><b>Discussions →</b></a>
+  <a href="https://github.com/dixi-labs/dixi/discussions"><b>Discussions →</b></a>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-4B3FDD"></a>
   <a href="docs/mcp.md"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-FF6B3D"></a>
   <a href="docs/install.md"><img alt="Self-hosted with Docker" src="https://img.shields.io/badge/self--hosted-docker%20compose-2496ED"></a>
-  <a href="https://github.com/jawatakama96/dixi/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/jawatakama96/dixi?style=flat&color=4B3FDD"></a>
+  <a href="https://github.com/dixi-labs/dixi/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/dixi-labs/dixi?style=flat&color=4B3FDD"></a>
 </p>
 
 <p align="center">
@@ -49,7 +49,7 @@ Your data ──read-only──► Semantic layer ──► AI drafts the report
 ## Quick start
 
 ```bash
-git clone https://github.com/jawatakama96/dixi.git
+git clone https://github.com/dixi-labs/dixi.git
 cd dixi
 cp .env.example .env
 docker compose up
@@ -107,11 +107,11 @@ Everything you need to run Dixi for your own team is in this repository.
 
 ## Community & contributing
 
-Questions and ideas: [GitHub Discussions](https://github.com/jawatakama96/dixi/discussions).
+Questions and ideas: [GitHub Discussions](https://github.com/dixi-labs/dixi/discussions).
 
 Contributions are welcome — connectors, delivery channels, report templates, translations, docs.
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) and issues labelled
-[`good first issue`](https://github.com/jawatakama96/dixi/labels/good%20first%20issue).
+[`good first issue`](https://github.com/dixi-labs/dixi/labels/good%20first%20issue).
 If Dixi is useful to you, a ⭐ helps others find it.
 
 ## Security
