@@ -32,17 +32,17 @@
 
 ## Why Dixi exists
 
-Dixi started as an internal tool. Our managers had begun asking AI to build their reports as HTML — and the reports were good.
+More and more people ask AI to build their reports as HTML — and the reports are good.
 
 **Why HTML?** Because it can be anything: a dashboard, a one-page brief, a mobile scorecard, a custom chart no BI tool ships.
 Design stops being the bottleneck — you describe what you need, and AI does the building and the polishing.
 
-**Why not just use an enterprise BI platform** such as Power BI / Microsoft Fabric? We did. Costs grew with every
-reader (per-user licences on top of paid capacity), heavy reports were slow to load or stalled at peak hours,
-and every new layout had to fit inside what the tool's visuals allow. A static HTML report served from your own
+**Why not just use an enterprise BI platform?** It works, but the cost often grows with every reader (per-user
+licences, or a large capacity before readers are free), heavy reports can be slow at peak hours, and every new layout
+has to fit inside the visuals the tool ships. A static HTML report served from your own
 server loads instantly, costs nothing per extra reader, and can look exactly the way the business needs.
 
-Then the same questions came back, every week:
+But a report in a chat window is not yet a report a team can rely on. The same questions come back every week:
 
 - **How do we share it without exposing raw data?** An HTML file carries its whole dataset; anyone can open the source.
 - **How does it stay up to date?** A file is a snapshot. Next week someone rebuilds it by hand.
@@ -164,7 +164,7 @@ If Dixi is useful to you, a ⭐ helps others find it.
 
 ## About
 
-Dixi is built and maintained by **Khoa Nguyen** (Master of Data Science), a product and data analyst at a corporate group. It started as an internal answer to a simple problem: leaders already had HTML reports built by AI, but no safe way to share them, keep the numbers fresh, or make sure each person saw only their own rows.
+Dixi is built and maintained by **Khoa Nguyen** (Master of Data Science) as an independent project. It started from a simple problem: AI could already build good HTML reports, but there was no safe way to share them, keep the numbers fresh, or make sure each person saw only their own rows.
 
 ## Security
 
