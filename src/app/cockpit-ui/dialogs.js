@@ -12,6 +12,13 @@
     window.DIXI_AI.open($('#aiHop'), { reports: S.data.reports || [], isAdmin: !!S.data.me.isAdmin, layout: typeof layout === 'string' ? layout : '',
       account: openConnections });
   }
+  /** «Move from another tool» (compare.client.js): the old report's numbers next to the new ones. No id = choose or start one. */
+  function openMove(id) {
+    var baseId = String(id || '').replace(/-preview$/, ''), r = rep(baseId) || rep(baseId + '-preview') || {};
+    confirmBox('<div id="mvHop"></div>', null, '', 'Close', load);
+    $('#mBox').className = 'box move'; $('#mBox').setAttribute('aria-label', 'Compare with the old report');
+    window.DIXI_MOVE.open($('#mvHop'), { id: baseId, title: r.title || '', preview: !!rep(baseId + '-preview'), publish: openPublish });
+  }
   /** Connecting an AI is done once, so it lives in Account → AI access, not in the dialog people open for every report. */
   function openConnections() {
     $('#modal').classList.remove('on'); S.mcpSetup = S.mcpCuon = true; go('account');
@@ -173,6 +180,7 @@
         if (j.isNew && t.suggest && t.suggest.times) h += '<label class="check"><input type="checkbox" id="pbLich" checked> <span>' + (t.suggest.on === 'monthly' ? 'Refresh on the 1st of every month at' : 'Refresh every day at') + '</span> ' + esc(t.suggest.times.join(', '))
           + (t.suggest.times.length > 1 ? ' <span class="note">' + (t.suggest.keep === 'day' ? '(the last run replaces earlier runs)' : '(every run is retained)') + '</span>' : '') + '</label>';
       }
+      if (j.compare) h += '<div class="callout ' + (!j.compare.ok ? 'loi' : j.compare.none || !j.compare.compared ? '' : 'info') + '"><b>Compared with the old report</b><p style="margin:6px 0 0">' + esc(j.compare.line) + '</p>' + (j.compare.text ? '<p style="margin:6px 0 0">' + esc(j.compare.text) + '</p>' : '') + '<p style="margin:6px 0 0"><button class="lnk" type="button" id="pbSo">Open the comparison</button></p></div>';
       (j.warnings || []).forEach(function (w) { h += '<div class="callout">' + esc(w) + '</div>'; });
       var K = both[1], mismatches = (K.metrics || []).filter(function (x) { return x.block; }), notices = (K.metrics || []).filter(function (x) { return !x.block && x.state !== 'variant'; });
       if ((K.changes || []).length) h += '<details class="callout"><summary><b>' + (K.changes.length === 1 ? '1 change' : K.changes.length + ' changes') + '</b></summary>' + changesList(K.changes) + '</details>';
@@ -200,8 +208,9 @@
       if ($('#pbLich')) { b.useSuggested = true; $('#pbLich').onchange = function () { b.useSuggested = this.checked; }; }
       var reasonIn = $('#pbLyDo'); if (reasonIn) reasonIn.oninput = function () { b.metricsReason = reasonIn.value; checkReady(); };
       var recheck = ['#pbRls', '#pbOk', '#pbLap', '#pbCaNhan'].map(function (k) { return $(k); }).filter(Boolean);       // every tick is needed
-      var checkReady = function () { $('#mYes').disabled = (!!j.rls && !j.mayOpen) || (mismatches.length > 0 && !(reasonIn && reasonIn.value.trim().length >= 5)) || recheck.some(function (o) { return !o.checked; }); };
-      if (recheck.length || j.rls || mismatches.length) { checkReady(); recheck.forEach(function (o) { o.onchange = checkReady; }); }
+      var checkReady = function () { $('#mYes').disabled = (!!j.compare && !j.compare.ok) || (!!j.rls && !j.mayOpen) || (mismatches.length > 0 && !(reasonIn && reasonIn.value.trim().length >= 5)) || recheck.some(function (o) { return !o.checked; }); };
+      if ($('#pbSo')) $('#pbSo').onclick = function () { openMove(id); };
+      if (recheck.length || j.rls || mismatches.length || j.compare) { checkReady(); recheck.forEach(function (o) { o.onchange = checkReady; }); }
     });
   }
 

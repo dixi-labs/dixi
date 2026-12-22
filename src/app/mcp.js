@@ -640,6 +640,17 @@ function checkMetrics(call, a) {
   return Object.assign({ ok: true }, diffWith(files));
 }
 
+/** «Move from another tool»: the numbers of the old report and what still differs. The code may belong to a report not built yet. */
+function compareNumbers(call, a) {
+  canScope(call, 'edit');                                   // the old numbers are for people who build the report, not for readers
+  const id = String(a.report || '').toLowerCase().trim();
+  if (call.token.reports.length && !call.token.reports.includes(id)) throw new ToolError(`This token is limited to: ${call.token.reports.join(', ')}.`);
+  const no = ctx.compare.refuse(call.user, id); if (no) throw new ToolError(no[0]);
+  const x = ctx.compare.forAi(id);
+  if (!x) throw new ToolError(`Report "${id}" is not being moved from another tool. A person starts that in Dixi: Reports → Add report → Move from another tool.`);
+  return x;
+}
+
 // ── plan_refresh: agree on the dates BEFORE a report is written (19.12.2026) ────
 // The person knows what the numbers should cover; the AI guesses. This tool measures the source, answers what it can, and
 // returns the questions left for the person, each with choices — plus real dates as examples, because «refreshing 18/12
@@ -921,6 +932,8 @@ sees which values) are set in Dixi — by the report Owner, or once for every re
    NEW report (admins): list_connections → describe_connection (schemas → tables → columns + sample rows; use its
    sql_name in FROM) → query_connection to learn the grain and totals → plan_refresh, ask the person, confirm the dates → write the whole package to the report standard → create_report with a
    code, title and note → steps 4–5 the same. It waits under Reports → Drafts until a person activates it.
+   MOVING a report from another tool: compare_numbers first (the old numbers, chart by chart), build so that each of them can be
+   compared, then compare_numbers on the preview until only differences remain that you can explain. A person accepts those.
 6. rebuild re-runs the ACTIVE (already approved) package for one period; overwriting an existing period is owner only.
    For a past date call it with preview_only: true first and read the dates back to the person. Many past dates: backfill,
    also with preview_only: true first. A locked period is final: say who locked it, do not look for a way around.
@@ -1057,6 +1070,9 @@ const TOOLS = [
   { name: 'check_metrics', scope: 'read', fn: checkMetrics, title: 'Check numbers against the catalog',
     description: 'Compare the numbers of a package (files, before you send it) or of a report with their SQL and with the catalog. Returns what differs and the choices to put to the person.',
     inputSchema: S({ report: { type: 'string' }, files: { type: 'array', items: { type: 'object' } } }), annotations: { readOnlyHint: true, openWorldHint: false } },
+  { name: 'compare_numbers', scope: 'edit', fn: compareNumbers, title: 'Compare with the old report',
+    description: 'For a report being moved from another tool (Power BI, Tableau, Excel…): the charts and numbers of the old report, and which numbers of the preview still differ, with likely causes. Call it before writing the package, and again after every preview. Differences are corrected in the SQL, or accepted by the report owner in Dixi: never hard-code a number to make it agree. The old number can be the wrong one: say so.',
+    inputSchema: S({ report: REPORT }, ['report']), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'propose_metric', scope: 'edit', fn: proposeMetric, title: 'Propose a metric',
     description: 'Write a DRAFT: a new metric, or a new version of one ("metric"). Ask the person first what it means, who owns it and whether it is for the whole company or one department. You cannot certify. A department cannot define a company metric again under another name: use the company metric, build on it ("kind": "derived", "[net_revenue] / [marketing.campaigns]"), or name the difference (differs_from + how_it_differs).',
     inputSchema: S({ metric: { type: 'string', description: 'Existing metric to change. Omit for a new one.' }, department: { type: 'string', description: 'Department id; omit for a company metric.' }, short_name: { type: 'string', description: 'e.g. net_revenue' }, name: { type: 'string' }, meaning: { type: 'string' },

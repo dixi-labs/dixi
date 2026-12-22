@@ -120,7 +120,7 @@ module.exports = (cockpit) => {
         const isOwner = (entry.chu || []).map(mail).includes(mail(user.email));
         if (b.action === 'purge') {
           if (!ctx.isAdmin(user)) return json(403, { error: 'Only admins can delete items permanently.' });
-          try { fs.rmSync(trashDir(id), { recursive: true, force: true }); } catch (e) { /* ignore */ }
+          try { fs.rmSync(trashDir(id), { recursive: true, force: true }); if (ctx.compare) ctx.compare.forget(id); } catch (e) { /* ignore */ }
           setTrash(books.trash.filter((x) => x.id !== id));
           console.log(`[cockpit] ${user.email} erased ${id} from Trash for good`);
           return json(200, { ok: true, message: `${entry.title} was permanently deleted.` });

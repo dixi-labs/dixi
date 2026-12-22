@@ -204,7 +204,7 @@ function emptyTrash() {
   const cutoff = Date.now() - TRASH_DAYS * 86400000;
   const expired = trash.filter((x) => x.at < cutoff);
   if (!expired.length) return;
-  for (const x of expired) { try { fs.rmSync(trashDir(x.id), { recursive: true, force: true }); } catch (e) { /* ignore */ } }
+  for (const x of expired) { try { fs.rmSync(trashDir(x.id), { recursive: true, force: true }); if (ctx.compare) ctx.compare.forget(x.id); } catch (e) { /* ignore */ } }
   setTrash(trash.filter((x) => x.at >= cutoff));
   console.log(`[cockpit] trash: erased ${expired.length} item(s) older than ${TRASH_DAYS} days`);
 }
@@ -1882,6 +1882,11 @@ function page(user) {
             <span><b>Refresh from a data source</b><span class="d">Upload a report package (spec.json + SQL). The app queries your data sources and refreshes on a schedule.</span><span class="tag">Refreshes automatically</span></span>
             <svg class="ar-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
           </button>
+          <button class="ar-opt" type="button" data-ar="move">
+            <span class="ar-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg></span>
+            <span><b>Move from another tool</b><span class="d">Rebuild a report from Power BI, Tableau, Looker or Excel with AI, and compare every number with the old one.</span><span class="tag">Published only when the numbers are accounted for</span></span>
+            <svg class="ar-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
         </div>
       </div>
       <div class="ar-pane" data-p="form">
@@ -1944,6 +1949,7 @@ function page(user) {
 <script src="_models/manage.js"></script>
 <script src="_models/canvas.js"></script>
 <script src="_email.client.js"></script>
+<script src="_compare.client.js"></script>
 <script src="_sources.client.js"></script>
 <script src="_catalog.client.js"></script>
 <script src="_ai.client.js"></script>

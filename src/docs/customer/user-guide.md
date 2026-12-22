@@ -120,6 +120,9 @@ sharing settings. After 30 days it is permanently deleted.
 **Verify numbers.** **Explore** (left menu) lets editors filter, group and total a table, or the data inside
 a report, without writing SQL, and **Compare** a figure with its source table, group by group.
 
+**Move a report from another tool.** **Add report → Move from another tool** compares the numbers of the old report with the new one
+before it is published. For a report that is already in Dixi: **Overview → Compare with the old report**. See `move-a-report.md`.
+
 **Recommended practices**
 
 - Set the correct period when you upload: readers select periods by date.
