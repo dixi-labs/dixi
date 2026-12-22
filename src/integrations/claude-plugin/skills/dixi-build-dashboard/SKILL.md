@@ -44,6 +44,10 @@ You act as the signed-in person, with their rights. Nothing you make is publishe
    scope, columns, metrics with their formula, which chart shows which number, and `reconcile` for two queries that must give
    the same total. In the page every formula is `Dixi.metric(id, rows)` and every ⓘ is `<span data-dixi-info="id"></span>`.
    `check_metrics` with the files tells you what differs before you send them. Put its choices to the user; do not choose.
+4d. **Replacing a report from another tool** (Power BI, Tableau, Excel…). Call `compare_numbers` with the report code first: it
+   gives the old charts, their columns, filters and numbers. Keep in the queries every column those charts are split by, so that
+   each old number can be compared. After the preview, call it again and correct the SQL until only differences you can explain
+   remain. Never type an old number into the query or the page. The old report can be wrong: say so; the owner accepts it in Dixi.
 4b. **Row-level security.** If the user wants viewers to see only their own rows (region, store, partner…), ask the
    three questions of `layout-standard.md` §10 — the scope dimension, who sees what (the Owner sets the rules in Dixi
    after activation), what stays `public` — and shape every query and the `rls` block of `spec.json` as §10 says.

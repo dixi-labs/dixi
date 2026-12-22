@@ -24,7 +24,7 @@
 - **Publishing** – versioned report packages (HTML + data + spec), permanent links, data periods.
 - **Access** – users, groups, workspaces, row-level rules applied before data reaches the browser.
 - **MCP server** – tools for agents to read models and create drafts; never publishes on its own.
-- **Channels** – email, Telegram; more via plugins.
+- **Channels** – email, Telegram, Slack, Microsoft Teams; alerts when a number crosses a limit.
 
 ## Where it lives (`src/app/`)
 | Component | Main files |
@@ -37,7 +37,7 @@
 | Row-level security | `rls.js`, `scopes.js`, `scope-levels.js` |
 | MCP server | `mcp.js`, `oauth.js` |
 | Share links | `sharelinks.js` |
-| Channels | `email.js`, `telegram.js` |
+| Channels, alerts | `email.js`, `telegram.js` (also the Channels page), `webhooks.js` (Slack, Teams), `alerts.js` |
 | Builder | `builder/`, `dashboards.js`, `dash-report.js` |
 | Sign-in layer | `dixi-auth.js`, `signin.js` (the proxy in front proves who the person is) |
 
@@ -56,6 +56,7 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | Side panel, *Data* tab | `cockpit-ui/data-tab.js`, `sources.client.js` | `sources.js`, `reportmodel.js`, `datamodel.js` |
 | Side panel, *Activity* tab | `cockpit-ui/activity.js` | `runtimes.js`, `runlog.js` |
 | Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.js`, `ai.client.js` | `cockpit-api/periods.js`, `packages.js`, `period.js`, `ai-chat.js`, `claude-kit.js` |
+| *Move from another tool* (old numbers against new ones) | `compare.client.js` | `compare.js` (storage, rights, holding Publish), `query/reconcile.js` (matching and judging) |
 | *Add report*, uploads | `cockpit-ui/upload.js` | `cockpit-api/periods.js` (a finished file), `packages.js` (a package) |
 | Workspaces | `cockpit-ui/workspaces.js` | `cockpit-api/workspaces.js`, the `/a/…` page in `server-routes/workspace.js` |
 | Schedules | `cockpit-ui/schedules.js` | `cockpit-core/schedule.js`, `period.js` |

@@ -153,7 +153,7 @@ function board() {
   const tg = (ctx.telegram && ctx.telegram.status) ? ctx.telegram.status() : { bots: [], jobs: [] };
   const jobs = tg.jobs.map((j) => {
     const st = !j.enabled ? 'off' : !j.last ? 'pending' : j.last.ok ? 'ok' : 'error';
-    if (st === 'error') issues.push({ key: `tg:${j.id}:error`, sev: 'warn', kind: 'telegram', id: j.id, title: `Telegram delivery "${j.id}" failed`, detail: j.last.error, at: j.last.at, action: 'telegram' });
+    if (st === 'error') issues.push({ key: `tg:${j.id}:error`, sev: 'warn', kind: 'telegram', id: j.id, title: `Delivery "${j.id}" failed`, detail: j.last.error, at: j.last.at, action: 'telegram' });
     return { id: j.id, report: j.report, code: ctx.cockpit.codeOf ? ctx.cockpit.codeOf(j.report) : j.report, status: st, last: j.last };
   });
 
@@ -177,6 +177,7 @@ function board() {
   issues.push(...monitorIssues(monitor, Date.now()));
 
   if (ctx.scopes) issues.push(...ctx.scopes.issues());          // the sync of «Data scopes»
+  if (ctx.alerts) issues.push(...ctx.alerts.issues());          // alerts that cannot be calculated or sent
 
   issues.sort((a, b) => (a.sev === b.sev ? (b.at || 0) - (a.at || 0) : a.sev === 'error' ? -1 : 1));
   // Run history (moved here from Usage): the latest 40 runs of every report, newest first.

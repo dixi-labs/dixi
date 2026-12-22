@@ -4,6 +4,7 @@
 //
 // Two ledgers in one file `<DATA>/telegram.json` (mode 600):
 //   bots   Telegram bots: name + token (encrypted with AES-256-GCM using DIXI_SECRET_KEY, like connectors.js)
+//   hooks  Slack and Microsoft Teams webhooks (webhooks.js): name + address, encrypted the same way
 //   jobs   schedules: which report · which bot · chat id · topic (message_thread_id) · time · which days
 //
 // What is sent: the HTML FILE of the period being served (the same file viewers open in the app —
@@ -20,16 +21,18 @@
 'use strict';
 const fs = require('fs');
 const brandmark = require('./brandmark.js');
+const webhooks = require('./webhooks.js');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { readBody, jsonTo } = require('./http-util.js');
 
 let ctx = null;          // { DATA, isAdmin, reports(), filePath(id), periodOf(id), codeOf(id), titleOf(id) }
-let book = { bots: [], jobs: [], log: [] };
+let book = { bots: [], hooks: [], jobs: [], log: [] };
 const sending = new Set();
 
-const API = 'https://api.telegram.org';
+// Another address: a Bot API server of your own (github.com/tdlib/telegram-bot-api), or a stand-in in the tests.
+const API = String(process.env.DIXI_TELEGRAM_API || 'https://api.telegram.org').trim().replace(/\/+$/, '');
 const TG_MAX = 50 * 1024 * 1024 - 64 * 1024;          // Bot API 50 MB cap, minus room for multipart
 const TOKEN_RE = /^\d{5,}:[A-Za-z0-9_-]{30,}$/;
 const CHAT_RE = /^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
@@ -66,8 +69,8 @@ const bookFile = () => path.join(ctx.DATA, 'telegram.json');
 function loadBook() {
   try {
     const d = JSON.parse(fs.readFileSync(bookFile(), 'utf8'));
-    book = { bots: Array.isArray(d.bots) ? d.bots : [], jobs: Array.isArray(d.jobs) ? d.jobs : [], log: Array.isArray(d.log) ? d.log : [] };
-  } catch (e) { book = { bots: [], jobs: [], log: [] }; }
+    book = { bots: Array.isArray(d.bots) ? d.bots : [], hooks: Array.isArray(d.hooks) ? d.hooks : [], jobs: Array.isArray(d.jobs) ? d.jobs : [], log: Array.isArray(d.log) ? d.log : [] };
+  } catch (e) { book = { bots: [], hooks: [], jobs: [], log: [] }; }
 }
 function saveBook() {
   fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
@@ -77,6 +80,7 @@ function saveBook() {
 }
 const bot = (id) => book.bots.find((b) => b.id === id);
 const job = (id) => book.jobs.find((j) => j.id === id);
+const hook = (id) => book.hooks.find((h) => h.id === id);
 function appendLog(entry) {
   book.log.unshift(Object.assign({ at: Date.now() }, entry));
   if (book.log.length > 200) book.log.length = 200;
@@ -139,6 +143,8 @@ function reportLink(id) {
   return publicBase ? publicBase.replace(/\/?$/, '/') + 'r/' + encodeURIComponent(id) : '';
 }
 
+const publicUrl = () => reportLink('').replace(/r\/$/, '');
+
 /** Send one schedule right now. Returns { ok, mode, bytes, error }. Never throws. */
 async function send(j, reason) {
   if (sending.has(j.id)) return { ok: false, error: 'A send is already in progress.' };
@@ -151,6 +157,13 @@ async function send(j, reason) {
     return result;
   };
   try {
+    if (j.hook) {                                              // Slack / Teams: text and a link; opening it signs the person in
+      const url = reportLink(j.report), period = ctx.periodOf(j.report);
+      if (!url) return logResult({ ok: false, error: 'Slack and Teams receive a link, and no public URL is set (DIXI_PUBLIC_URL).' });
+      await sendTo({ kind: 'webhook', hook: j.hook }, { title: `${ctx.codeOf(j.report)} · ${ctx.titleOf(j.report) || j.report}`, link: { url, text: 'Open the report' },
+        lines: [period ? [[`Period: ${period.replace(/T(\d{2})(\d{2})$/, ' $1:$2')}`]] : null, j.note ? [[j.note]] : null] });
+      return logResult({ ok: true, mode: 'link' });
+    }
     const b = bot(j.bot);
     if (!b) return logResult({ ok: false, error: `Bot "${j.bot}" no longer exists.` });
     let token;
@@ -227,6 +240,24 @@ function publicBot(b) {
 function publicJob(j) {
   return Object.assign({}, j, { reportCode: ctx.codeOf(j.report), reportTitle: ctx.titleOf(j.report), next: j.enabled ? nextTime(j) : 0, sending: sending.has(j.id) });
 }
+const publicHook = (h) => ({ id: h.id, name: h.name, kind: h.kind, usedBy: book.jobs.filter((j) => j.hook === h.id).length + (ctx.alertsOfHook ? ctx.alertsOfHook(h.id).length : 0) });
+/** Form → { moi, cu, url } or an error text. An empty address keeps the saved one. */
+function prepareHook(b) {
+  const existing = b.id ? hook(String(b.id)) : null, name = String(b.name || '').trim().slice(0, 80), url = String(b.url || '').trim();
+  if (b.id && !existing) return 'Not found.';
+  const kind = existing ? existing.kind : String(b.kind || '');
+  if (!webhooks.KINDS[kind]) return 'Select Slack or Microsoft Teams.';
+  if (!name) return 'Enter a name, for example the channel.';
+  if (!existing || url) { const problem = webhooks.checkUrl(kind, url); if (problem) return problem; }
+  return { cu: existing, url: url || decrypt(existing.url), moi: { id: existing ? existing.id : 'wh-' + crypto.randomBytes(4).toString('hex'), name, kind, url: url ? encrypt(url) : existing.url } };
+}
+/** A message to a destination of alerts and schedules. Throws on failure. */
+async function sendTo(to, m) {
+  if (to.kind === 'telegram') return sendText(to.bot, to.chatId, to.topicId, webhooks.forTelegram(m));
+  const h = to.kind === 'webhook' && hook(to.hook);
+  if (!h) throw new Error('The channel no longer exists.');
+  return webhooks.post(h.kind, decrypt(h.url), m);
+}
 async function saveBot(b) {
   const id = String(b.id || '').trim().toLowerCase();
   const name = String(b.name || '').trim().slice(0, 80);
@@ -254,10 +285,11 @@ function prepareJob(b) {
   if (!existing && !ID_RE.test(id)) return 'ID: 2–40 characters, a–z, 0–9 and "-".';
   const report = String(b.report || '');
   if (!ctx.reports().some((r) => r.id === report)) return 'Select a report.';
-  if (!bot(String(b.bot || ''))) return 'Select a bot.';
-  const chatId = String(b.chatId || '').trim();
-  if (!CHAT_RE.test(chatId)) return 'Chat ID must be a number such as -1001234567890, or @channelname.';
-  const topicId = String(b.topicId || '').trim();
+  const viaHook = b.hook ? String(b.hook) : '';
+  if (viaHook ? !hook(viaHook) : !bot(String(b.bot || ''))) return 'Select where to send.';
+  const chatId = viaHook ? '' : String(b.chatId || '').trim();
+  if (!viaHook && !CHAT_RE.test(chatId)) return 'Chat ID must be a number such as -1001234567890, or @channelname.';
+  const topicId = viaHook ? '' : String(b.topicId || '').trim();
   if (topicId && !/^\d{1,12}$/.test(topicId)) return 'Topic ID must be a number (leave empty for the main chat).';
   const time = String(b.time || '').trim();
   if (!TIME_RE.test(time)) return 'Time must be HH:MM (24h).';
@@ -266,8 +298,8 @@ function prepareJob(b) {
   if (repeat === 'weekly' && !weekdays.length) return 'Select at least one weekday.';
   const monthDay = Math.min(31, Math.max(1, Number(b.monthDay) || 1));
   const item = {
-    id, report, bot: String(b.bot), chatId, topicId, time, repeat, weekdays, monthDay,
-    format: b.format === 'link' ? 'link' : 'file',
+    id, report, bot: viaHook ? '' : String(b.bot), hook: viaHook, chatId, topicId, time, repeat, weekdays, monthDay,
+    format: viaHook || b.format === 'link' ? 'link' : 'file',
     note: String(b.note || '').trim().slice(0, 300),
     enabled: b.enabled !== false,
     armedAt: Date.now(),               // scheduled times before this mark are not caught up
@@ -301,7 +333,7 @@ function api(req, res, url, user) {
   }
   if (req.method === 'GET' && p === '/_telegram') {
     json(200, {
-      bots: book.bots.map(publicBot), jobs: book.jobs.map(publicJob), log: book.log.slice(0, 50),
+      bots: book.bots.map(publicBot), hooks: book.hooks.map(publicHook), jobs: book.jobs.map(publicJob), log: book.log.slice(0, 50),
       reports: ctx.reports().map((r) => ({ id: r.id, code: ctx.codeOf(r.id), title: ctx.titleOf(r.id) || r.title || r.id, period: ctx.periodOf(r.id) })),
       encrypted: !!secretKey(), tz: tz(), now: Date.now(), publicUrl: reportLink('x') ? reportLink('').replace(/r\/$/, '') : '',
     });
@@ -316,9 +348,26 @@ function api(req, res, url, user) {
       const it = bot(String(b.id || ''));
       if (!it) return json(404, { error: 'Not found.' });
       const usedBy = book.jobs.filter((j) => j.bot === it.id).map((j) => j.id);
+      const warning = ctx.alertsOf ? ctx.alertsOf(it.id) : [];
+      if (warning.length) return json(409, { error: `Used by alerts: ${warning.slice(0, 5).join(', ')}. Delete or reassign these alerts first.` });
       if (usedBy.length) return json(409, { error: `Used by schedules: ${usedBy.join(', ')}. Delete or reassign these schedules first.` });
       book.bots = book.bots.filter((x) => x !== it); saveBook();
       return json(200, { ok: true });
+    }
+    if (p === '/_telegram/hook' || p === '/_telegram/hook/test') {
+      const r = prepareHook(b); if (typeof r === 'string') return json(400, { error: r });
+      if (p.endsWith('/test')) {
+        try { await webhooks.post(r.moi.kind, r.url, { icon: '🔔', title: 'Test message from Dixi', lines: [[['Reports and alerts sent to '], [r.moi.name, true], [' arrive here.']]], link: publicUrl() ? { url: publicUrl(), text: 'Open Dixi' } : null }); return json(200, { ok: true }); }
+        catch (e) { return json(200, { ok: false, error: e.message }); }
+      }
+      if (r.cu) Object.assign(r.cu, r.moi); else book.hooks.push(r.moi);
+      saveBook(); return json(200, { ok: true, id: r.moi.id });
+    }
+    if (p === '/_telegram/hook/delete') {
+      const it = hook(String(b.id || '')); if (!it) return json(404, { error: 'Not found.' });
+      const n = publicHook(it).usedBy;
+      if (n) return json(409, { error: `${n} ${n === 1 ? 'schedule or alert uses' : 'schedules or alerts use'} "${it.name}". Delete or change ${n === 1 ? 'it' : 'them'} first.` });
+      book.hooks = book.hooks.filter((x) => x !== it); saveBook(); return json(200, { ok: true });
     }
     // Find chat ID: read recent messages the bot received (add the bot to the group, then post a message in the topic).
     if (p === '/_telegram/bot/chats') {
@@ -381,24 +430,30 @@ function page() {
 <script>if (window.top === window) location.replace('./#telegram');</script>
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}${FRAME_CSS()}</style></head><body>
 <div id="flash" role="status" aria-live="polite"></div>
-<div class="toolbar"><h1>Channels</h1><span class="sub">Report delivery · Telegram</span></div>
+<div class="toolbar"><h1>Channels</h1><span class="sub">Report delivery · Telegram, Slack, Microsoft Teams</span></div>
 <div id="warn"></div>
 
 <section>
-  <div class="sec-h"><h2><span class="step">1</span>Bots</h2><span class="spacer"></span><button class="pri" id="addBot">+ Add bot</button></div>
+  <div class="sec-h"><h2><span class="step">1</span>Telegram bots</h2><span class="spacer"></span><button class="pri" id="addBot">+ Add bot</button></div>
   <p class="note">Create a bot with <b>@BotFather</b>, enter its token here and add the bot to the group or channel.</p>
   <table class="fit"><thead><tr><th>Bot</th><th class="c2" style="width:24%">Username</th><th class="c3" style="width:120px">Token</th><th style="width:120px">Used by</th><th style="width:160px"></th></tr></thead><tbody id="bots"><tr><td colspan="5" class="note">Loading…</td></tr></tbody></table>
 </section>
 
 <section>
-  <div class="sec-h"><h2><span class="step">2</span>Schedules</h2>
-    <span class="tip" tabindex="0" title="">ⓘ<span class="tip-b">Sends the HTML file of the current period at the scheduled time (<span id="tz"></span>). Recipients open it without signing in.</span></span>
+  <div class="sec-h"><h2><span class="step">2</span>Slack and Teams</h2><span class="spacer"></span><button class="pri" id="addHook">+ Add channel</button></div>
+  <p class="note">One webhook per channel. Slack and Teams receive the message and a link; the link asks people to sign in. <a href="help/slack-teams" target="_blank" rel="noopener">How to create a webhook</a></p>
+  <table class="fit"><thead><tr><th>Channel</th><th style="width:30%">Service</th><th style="width:120px">Used by</th><th style="width:160px"></th></tr></thead><tbody id="hooks"></tbody></table>
+</section>
+
+<section>
+  <div class="sec-h"><h2><span class="step">3</span>Schedules</h2>
+    <span class="tip" tabindex="0" title="">ⓘ<span class="tip-b">Sends the report at the scheduled time (<span id="tz"></span>): to Telegram as an HTML file, which opens without signing in, or as a link; to Slack and Teams as a link.</span></span>
     <span class="spacer"></span><button class="pri" id="addJob">+ Add schedule</button></div>
   <table class="fit"><thead><tr><th style="width:40px"></th><th>Report</th><th class="c3" style="width:19%">To</th><th style="width:15%">Schedule</th><th class="c3" style="width:100px">Next</th><th class="c2" style="width:13%">Last</th><th style="width:152px"></th></tr></thead><tbody id="jobs"><tr><td colspan="7" class="note">Loading…</td></tr></tbody></table>
 </section>
 
 <section>
-  <div class="sec-h"><h2><span class="step">3</span>Recent deliveries</h2></div>
+  <div class="sec-h"><h2><span class="step">4</span>Recent deliveries</h2></div>
   <table class="fit"><thead><tr><th style="width:110px">Time</th><th class="c2" style="width:27%">Schedule</th><th style="width:24%">Report</th><th>Result</th><th style="width:100px"></th></tr></thead><tbody id="log"></tbody></table>
 </section>
 
@@ -412,12 +467,22 @@ function page() {
   <div class="dlg-f"><span id="bMsg" class="msg"></span><span class="spacer"></span><button id="bCancel">Cancel</button><button class="pri" id="bSave">Save &amp; check</button></div>
 </dialog>
 
+<dialog id="hForm">
+  <div class="dlg-h" id="hTitle">Add channel</div>
+  <div class="dlg-b"><div class="grid">
+    <label for="hKind">Service</label><select id="hKind"><option value="slack">Slack</option><option value="teams">Microsoft Teams</option></select>
+    <label for="hName">Name <span class="req">*</span></label><div><input id="hName" maxlength="80" placeholder="e.g. #sales-daily"><div class="err" data-for="hName"></div></div>
+    <label for="hUrl">Webhook URL <span class="req">*</span></label><div><input id="hUrl" type="password" autocomplete="new-password"><div class="hint">Encrypted and not displayed again. Anyone who has it can post in the channel.</div><div class="hint" id="hHow"></div><div class="err" data-for="hUrl"></div></div>
+  </div></div>
+  <div class="dlg-f"><span id="hMsg" class="msg"></span><span class="spacer"></span><button id="hTest">Send test</button><button id="hCancel">Cancel</button><button class="pri" id="hSave">Save</button></div>
+</dialog>
+
 <dialog id="jForm">
   <div class="dlg-h" id="jTitle">Add schedule</div>
   <div class="dlg-b"><div class="grid">
     <label for="jReport">Report <span class="req">*</span></label><div><select id="jReport"></select><div class="err" data-for="jReport"></div></div>
-    <label for="jBot">Bot <span class="req">*</span></label><select id="jBot"></select>
-    <label for="jChat">Chat ID <span class="req">*</span></label><div>
+    <label for="jBot">Send to <span class="req">*</span></label><select id="jBot"></select>
+    <label for="jChat" class="tgo">Chat ID <span class="req">*</span></label><div class="tgo">
       <div class="row0"><input id="jChat" placeholder="-1001234567890 or @channelname" style="flex:1"><button id="jFind" type="button">Find chat ID</button></div>
       <div class="err" data-for="jChat"></div>
       <details class="how"><summary>Finding the chat ID</summary>
@@ -425,12 +490,12 @@ function page() {
         <code>/start@bot_name</code> in the group or topic. 3. Click <b>Find chat ID</b> and select a chat.</p></details>
       <div id="chats"></div>
     </div>
-    <label for="jTopic">Topic ID</label><div><input id="jTopic" placeholder="Leave empty for the main chat"><div class="err" data-for="jTopic"></div></div>
+    <label for="jTopic" class="tgo">Topic ID</label><div class="tgo"><input id="jTopic" placeholder="Leave empty for the main chat"><div class="err" data-for="jTopic"></div></div>
     <label for="jTime">Time <span class="req">*</span></label><input id="jTime" type="time" value="08:00" style="width:140px">
     <label for="jRepeat">Repeat</label><select id="jRepeat"><option value="daily">Every day</option><option value="weekdays">Weekdays (Mon–Fri)</option><option value="weekly">Weekly on…</option><option value="monthly">Monthly on day…</option></select>
     <label id="jDaysL">Weekdays</label><div><div class="days" id="jDays"></div><div class="err" data-for="jDays"></div></div>
     <label id="jMdL" for="jMd">Day of month</label><input id="jMd" type="number" min="1" max="31" value="1" style="width:100px">
-    <label for="jFormat">Send</label><select id="jFormat"><option value="file">Report file (HTML) + link</option><option value="link">Link only</option></select>
+    <label for="jFormat" class="tgo">Send</label><select id="jFormat" class="tgo"><option value="file">Report file (HTML) + link</option><option value="link">Link only</option></select>
     <label for="jNote">Note</label><input id="jNote" maxlength="300" placeholder="Additional line in the message (optional)">
     <label for="jOn">Enabled</label><div><input id="jOn" type="checkbox" checked></div>
   </div></div>
@@ -463,9 +528,13 @@ function render(){
   $('#tz').textContent = 'time zone ' + S.tz;
   $('#warn').innerHTML = (S.encrypted ? '' : '<div class="warn">DIXI_SECRET_KEY is not set. Bot tokens are stored unencrypted.</div>')
     + (S.publicUrl ? '' : '<div class="warn amber">DIXI_PUBLIC_URL or DIXI_DOMAIN is not set. Messages do not include a report link.</div>');
-  var hasBot = S.bots.length > 0;
-  $('#addJob').disabled = !hasBot;
-  $('#addJob').title = hasBot ? '' : 'Add a bot first';
+  var hasBot = S.bots.length > 0, hasChannel = hasBot || S.hooks.length > 0;
+  $('#addJob').disabled = !hasChannel;
+  $('#addJob').title = hasChannel ? '' : 'Add a bot or a channel first';
+  $('#hooks').innerHTML = S.hooks.length ? S.hooks.map(function(h){
+    return '<tr><td class="nm"><b>'+esc(h.name)+'</b></td><td>'+esc(DV[h.kind])+'</td><td>'+(h.usedBy || '<span class="note">—</span>')+'</td>'
+      +'<td class="act"><button data-eh="'+esc(h.id)+'">Edit</button> <button class="del" data-dh="'+esc(h.id)+'">Delete</button></td></tr>';
+  }).join('') : '<tr><td colspan="4" class="note">No Slack or Teams channels.</td></tr>';
   $('#bots').innerHTML = hasBot ? S.bots.map(function(b){
     return '<tr><td class="nm"><b>'+esc(b.name)+'</b><div class="note"><code>'+esc(b.id)+'</code></div></td><td class="c2">'+(b.username?'@'+esc(b.username):'')+'</td><td class="'+(b.tokenError?'':'c3')+'">'+(b.tokenError?'<span class="bad">'+esc(b.tokenError)+'</span>':esc(b.tokenTail))+'</td>'
       +'<td>'+(b.usedBy.length?b.usedBy.length+' schedule'+(b.usedBy.length>1?'s':''):'<span class="note">—</span>')+'</td>'
@@ -475,16 +544,16 @@ function render(){
     var l = j.last;
     return '<tr class="'+(j.enabled?'':'off')+'"><td class="ck"><input type="checkbox" data-on="'+esc(j.id)+'"'+(j.enabled?' checked':'')+' title="Enabled" aria-label="Enabled"></td>'
       +'<td class="nm"><b>'+esc(j.reportCode)+'</b> '+esc(j.reportTitle)+(j.note?'<div class="note">'+esc(j.note)+'</div>':'')+'</td>'
-      +'<td class="c3"><code>'+esc(j.chatId)+'</code>'+(j.topicId?' · topic <code>'+esc(j.topicId)+'</code>':'')+'<div class="note">via '+esc(j.bot)+' · '+(j.format==='link'?'link':'file')+'</div></td>'
+      +'<td class="c3">'+(j.hook ? esc(channelName(j)) : '<code>'+esc(j.chatId)+'</code>'+(j.topicId?' · topic <code>'+esc(j.topicId)+'</code>':''))+'<div class="note">'+(j.hook ? 'link' : 'via '+esc(j.bot)+' · '+(j.format==='link'?'link':'file'))+'</div></td>'
       +'<td>'+esc(whenText(j))+'</td><td class="c3">'+(j.sending?'<span class="pill">sending…</span>':esc(timeText(j.next)))+'</td>'
       +'<td class="'+(l&&!l.ok?'':'c2')+'">'+(l?(l.ok?'<span class="ok">✓</span> ':'<span class="bad">✗</span> ')+esc(timeText(l.at))+(l.error?'<div class="bad note">'+esc(l.error)+'</div>':''):'<span class="note">—</span>')+'</td>'
       +'<td class="act"><button data-send="'+esc(j.id)+'">Send now</button> <details class="more"><summary aria-label="More actions" title="More">⋯</summary><div class="menu"><button data-ej="'+esc(j.id)+'">Edit</button><button class="del" data-dj="'+esc(j.id)+'">Delete</button></div></details></td></tr>';
-  }).join('') : '<tr><td colspan="7"><div class="empty">'+(hasBot ? 'No schedules. <button class="pri" data-addjob="1">+ Add schedule</button>' : 'Add a bot first.')+'</div></td></tr>';
+  }).join('') : '<tr><td colspan="7"><div class="empty">'+(hasChannel ? 'No schedules. <button class="pri" data-addjob="1">+ Add schedule</button>' : 'Add a bot or a channel first.')+'</div></td></tr>';
   var jobById = {}; S.jobs.forEach(function(j){ jobById[j.id] = j; });
   var reportNames = {}; S.reports.forEach(function(r){ reportNames[r.id] = r.title || r.id; });
   $('#log').innerHTML = S.log.length ? S.log.map(function(x){
     var j = jobById[x.job], isTest = /-test$/.test(String(x.job));
-    var schedText = isTest ? 'Test send' : j ? 'To <code>'+esc(j.chatId)+'</code> · '+esc(whenText(j)) : '<span class="note">(deleted schedule)</span>';
+    var schedText = isTest ? 'Test send' : j ? 'To '+(j.hook ? esc(channelName(j)) : '<code>'+esc(j.chatId)+'</code>')+' · '+esc(whenText(j)) : '<span class="note">(deleted schedule)</span>';
     return '<tr><td>'+esc(timeText(x.at))+'</td><td class="c2">'+schedText+' <span class="note">· '+esc(x.why)+'</span></td>'
       +'<td>'+(reportNames[x.report] ? esc(reportNames[x.report]) : esc(x.report)+' <span class="note">(deleted report)</span>')+'</td><td>'
       +(x.ok?'<span class="ok">✓ '+esc(MODE[x.mode] || x.mode)+(x.bytes?' · '+sizeText(x.bytes):'')+'</span>':'<span class="bad">✗ Failed</span><div class="note bad">'+esc(x.error)+'</div>')+'</td>'
@@ -518,35 +587,55 @@ function saveBot(){
     .catch(function(e){ $('#bMsg').innerHTML = '<span class="bad">'+esc(e.message)+'</span>'; })
     .then(function(){ $('#bSave').disabled = false; });
 }
+// ── Slack / Teams ──
+var DV = { slack: 'Slack', teams: 'Microsoft Teams' };
+var HOW_TO = { slack: 'Slack app → Incoming Webhooks → Add New Webhook. It starts with https://hooks.slack.com/.', teams: 'In the channel: ⋯ → Workflows → "Send webhook alerts to a channel" → copy the URL.' };
+function channelName(j){ var h = S.hooks.filter(function(x){ return x.id === j.hook; })[0]; return h ? h.name + ' (' + DV[h.kind] + ')' : 'deleted channel'; }
+function drawHowTo(){ $('#hHow').textContent = HOW_TO[$('#hKind').value]; }
+function openHook(h){
+  S.eh = h || null; clearErrors($('#hForm')); $('#hTitle').textContent = h ? 'Edit channel' : 'Add channel';
+  $('#hKind').value = h ? h.kind : 'slack'; $('#hKind').disabled = !!h; $('#hName').value = h ? h.name : ''; $('#hUrl').value = '';
+  $('#hUrl').placeholder = h ? 'Leave empty to keep the saved URL.' : 'https://…'; drawHowTo(); $('#hMsg').textContent = ''; $('#hForm').showModal(); $('#hName').focus();
+}
+function sendHook(url, busyText, onDone){
+  showError('hName', ''); showError('hUrl', '');
+  $('#hMsg').textContent = busyText; $('#hTest').disabled = $('#hSave').disabled = true;
+  post(url, { id: S.eh ? S.eh.id : '', kind: $('#hKind').value, name: $('#hName').value.trim(), url: $('#hUrl').value.trim() }).then(onDone)
+    .catch(function(e){ $('#hMsg').textContent = ''; showError(/name/.test(e.message) && !$('#hName').value.trim() ? 'hName' : 'hUrl', e.message); })
+    .then(function(){ $('#hTest').disabled = $('#hSave').disabled = false; });
+}
 // ── schedule ──
+function drawChannel(){ var h = $('#jBot').value.indexOf('hook:') === 0; Array.prototype.forEach.call(document.querySelectorAll('#jForm .tgo'), function(x){ x.hidden = h; }); }
 function drawDays(){
   var r = $('#jRepeat').value;
   $('#jDaysL').hidden = $('#jDays').parentNode.hidden = r !== 'weekly';
   $('#jMdL').hidden = $('#jMd').hidden = r !== 'monthly';
 }
 function openJob(j){
-  if (!S.bots.length) { flash('Add a bot first.', true); return; }
+  if (!S.bots.length && !S.hooks.length) { flash('Add a bot or a channel first.', true); return; }
   S.ej = j || null; clearErrors($('#jForm')); $('#jTitle').textContent = j ? 'Edit schedule' : 'Add schedule'; $('#chats').innerHTML = '';
   $('#jReport').innerHTML = S.reports.length ? S.reports.map(function(r){ return '<option value="'+esc(r.id)+'">'+esc(r.code)+' · '+esc(r.title)+(r.period?' ('+esc(r.period)+')':' (no file)')+'</option>'; }).join('')
     : '<option value="">No reports</option>';
-  $('#jBot').innerHTML = S.bots.map(function(b){ return '<option value="'+esc(b.id)+'">'+esc(b.name)+(b.username?' (@'+esc(b.username)+')':'')+'</option>'; }).join('');
+  $('#jBot').innerHTML = S.bots.map(function(b){ return '<option value="'+esc(b.id)+'">Telegram · '+esc(b.name)+(b.username?' (@'+esc(b.username)+')':'')+'</option>'; }).join('')
+    + S.hooks.map(function(h){ return '<option value="hook:'+esc(h.id)+'">'+esc(DV[h.kind])+' · '+esc(h.name)+'</option>'; }).join('');
   $('#jDays').innerHTML = [1,2,3,4,5,6,0].map(function(n){ return '<label><input type="checkbox" value="'+n+'"'+(j && (j.weekdays||[]).indexOf(n)>=0?' checked':'')+'> '+DAYS[n]+'</label>'; }).join('');
-  if (j) { $('#jReport').value = j.report; $('#jBot').value = j.bot; }
+  if (j) { $('#jReport').value = j.report; $('#jBot').value = j.hook ? 'hook:' + j.hook : j.bot; }
   $('#jChat').value = j ? j.chatId : ''; $('#jTopic').value = j ? j.topicId : ''; $('#jTime').value = j ? j.time : '08:00';
   $('#jRepeat').value = j ? j.repeat : 'daily'; $('#jMd').value = j ? j.monthDay : 1; $('#jFormat').value = j ? j.format : 'file';
   $('#jNote').value = j ? (j.note || '') : ''; $('#jOn').checked = j ? j.enabled : true;
-  drawDays(); $('#jMsg').textContent = ''; $('#jForm').showModal();
+  drawDays(); drawChannel(); $('#jMsg').textContent = ''; $('#jForm').showModal();
 }
 function formJob(){
-  return { id: S.ej ? S.ej.id : '', report: $('#jReport').value, bot: $('#jBot').value, chatId: $('#jChat').value.trim(), topicId: $('#jTopic').value.trim(),
+  var channel = $('#jBot').value, h = channel.indexOf('hook:') === 0 ? channel.slice(5) : '';
+  return { id: S.ej ? S.ej.id : '', report: $('#jReport').value, bot: h ? '' : channel, hook: h, chatId: $('#jChat').value.trim(), topicId: $('#jTopic').value.trim(),
     time: $('#jTime').value, repeat: $('#jRepeat').value, monthDay: Number($('#jMd').value), format: $('#jFormat').value, note: $('#jNote').value, enabled: $('#jOn').checked,
     weekdays: Array.prototype.map.call(document.querySelectorAll('#jDays input:checked'), function(x){ return Number(x.value); }) };
 }
 function checkJob(b){
   var ok = true;
   ok = showError('jReport', b.report ? '' : 'Select a report.') && ok;
-  ok = showError('jChat', !b.chatId ? 'Required. Use Find chat ID.' : /^(-?\\d{1,20}|@[A-Za-z0-9_]{5,32})$/.test(b.chatId) ? '' : 'Must be a number such as -1001234567890, or @channelname.') && ok;
-  ok = showError('jTopic', !b.topicId || /^\\d{1,12}$/.test(b.topicId) ? '' : 'Must be a number. Leave empty for the main chat.') && ok;
+  ok = showError('jChat', b.hook ? '' : !b.chatId ? 'Required. Use Find chat ID.' : /^(-?\\d{1,20}|@[A-Za-z0-9_]{5,32})$/.test(b.chatId) ? '' : 'Must be a number such as -1001234567890, or @channelname.') && ok;
+  ok = showError('jTopic', b.hook || !b.topicId || /^\\d{1,12}$/.test(b.topicId) ? '' : 'Must be a number. Leave empty for the main chat.') && ok;
   ok = showError('jDays', b.repeat !== 'weekly' || b.weekdays.length ? '' : 'Select at least one day.') && ok;
   return ok;
 }
@@ -589,6 +678,12 @@ document.addEventListener('click', function(e){
   if (t.id === 'addBot' || t.hasAttribute('data-addbot')) openBot(null);
   if (t.id === 'bCancel') $('#bForm').close();
   if (t.id === 'bSave') saveBot();
+  if (t.id === 'addHook') openHook(null);
+  if (t.id === 'hCancel') $('#hForm').close();
+  if (t.id === 'hSave') sendHook('_telegram/hook', 'Saving…', function(){ $('#hForm').close(); flash('Channel saved.'); return load(); });
+  if (t.id === 'hTest') sendHook('_telegram/hook/test', 'Sending a test…', function(r){ $('#hMsg').innerHTML = r.ok ? '<span class="ok">✓ Sent. Check the channel.</span>' : '<span class="bad">✗ '+esc(r.error)+'</span>'; });
+  if (t.dataset.eh) openHook(S.hooks.filter(function(x){ return x.id === t.dataset.eh; })[0]);
+  if (t.dataset.dh && confirm('Delete this channel?')) post('_telegram/hook/delete', { id: t.dataset.dh }).then(function(){ flash('Channel deleted.'); }).catch(function(err){ flash(err.message, true); }).then(load);
   if (t.id === 'addJob' || t.hasAttribute('data-addjob')) openJob(null);
   if (t.id === 'jCancel') $('#jForm').close();
   if (t.id === 'jSave') saveJob();
@@ -608,7 +703,7 @@ document.addEventListener('click', function(e){
 });
 $('#bName').addEventListener('input', function(){ if (!S.eb && !$('#bId').dataset.tay) { $('#bId').value = slug(this.value); showError('bId', ''); } showError('bName', ''); });
 $('#bId').addEventListener('input', function(){ this.dataset.tay = '1'; });
-$('#jRepeat').addEventListener('change', drawDays);
+$('#jRepeat').addEventListener('change', drawDays); $('#jBot').addEventListener('change', drawChannel); $('#hKind').addEventListener('change', drawHowTo);
 load(); setInterval(function(){ if (!document.querySelector('dialog[open]')) load(); }, 30000);
 })();
 </script></body></html>`;
@@ -616,7 +711,7 @@ load(); setInterval(function(){ if (!document.querySelector('dialog[open]')) loa
 
 /** For the Health page (health.js): bots and the last result of every schedule — no tokens. */
 function status() {
-  return { bots: book.bots.map((b) => ({ id: b.id, name: b.name })),
+  return { bots: book.bots.map((b) => ({ id: b.id, name: b.name })), hooks: book.hooks.map((h) => ({ id: h.id, name: h.name, kind: h.kind })),
     jobs: book.jobs.map((j) => ({ id: j.id, report: j.report, enabled: !!j.enabled, last: j.last || null })) };
 }
 /** Send a plain HTML text message with one of the saved bots (Health alerts). Throws on failure. */
@@ -629,4 +724,4 @@ async function sendText(botId, chatId, topicId, html) {
   if (topicId) o.message_thread_id = Number(topicId);
   await callApi(token, 'sendMessage', o);
 }
-module.exports = { init, api, status, sendText };
+module.exports = { init, api, status, sendText, sendTo, link: reportLink };

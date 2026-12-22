@@ -4,20 +4,22 @@ Priorities change with feedback – comment in Discussions.
 
 ## Now
 - One-command install with demo data (`docker compose up`)
-- Connectors: BigQuery, PostgreSQL, MySQL, SQL Server, Google Sheets, CSV/Excel
+- Connectors: BigQuery, Databricks, Snowflake, PostgreSQL, MySQL, SQL Server, Google Sheets, Excel 365, CSV/JSON from a URL, uploaded files
 - Semantic layer: metrics, dimensions, relationships
 - Row-level security per person and group, preview “view as”
 - MCP server for Claude, ChatGPT and other agents
+- Move a report from another tool: old numbers compared with the new ones before Publish
+- Alerts on a number, and delivery through Telegram, Slack, Microsoft Teams and email
+- Dataset preview (first rows, row counts) in the report Data tab
+- Refresh-time statistics (median, slowest) per report
 
 ## Next
-- Dataset preview (first rows, row counts) in the report Data tab
 - Warning when a table is not covered by row-level security
-- Delivery channels: Slack, Microsoft Teams, Zalo
-- Refresh-time statistics (median, slowest) per report
+- Delivery channel: Zalo
 - More report templates (retail, education, HR, finance)
 
 ## Later
-- Snowflake, Databricks, ClickHouse connectors
+- ClickHouse connector
 - Plugin API for connectors and channels
 - Public template gallery with community submissions
 
