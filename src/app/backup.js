@@ -26,6 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const { jsonTo } = require('./http-util.js');
 
 const ctx = /** @type {any} */ ({ WORK: '', isAdmin: () => false });
 const TEN = /^dixi-data-\d{4}-\d{2}-\d{2}-\d{4}\.tar\.gz$/;
@@ -230,7 +231,7 @@ function init(o) {
 function api(req, res, url, user) {
   const p = url.pathname;
   if (!p.startsWith('/_backup/')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can manage backups.' }); return true; }
   if (req.method === 'GET' && p === '/_backup/list') { json(200, Object.assign(status(), { backups: listBackups() })); return true; }
   if (req.method === 'POST' && p === '/_backup/run') {

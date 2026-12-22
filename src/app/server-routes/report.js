@@ -1,0 +1,208 @@
+'use strict';
+// server-routes/report.js — the report itself: /r/<id>, its live status and the Excel download.
+const fs = require('fs');
+const path = require('path');
+const cockpit = require('../cockpit.js');
+const exportx = require('../exportx.js');
+const brandmark = require('../brandmark.js');
+const rls = require('../rls.js');
+const live = require('../live.js');
+
+module.exports = (server) => {
+  const {
+    SANDBOX_CSP, canSandbox, REPORTS, esc, vnStamp, state, note, fileForUser, PHASE, page,
+  } = server;
+
+  const logServe = (o) => cockpit.logOpen(o);
+
+  // Pre-compress a .gz copy of the report, in the BACKGROUND after the first open: the first viewer does not
+  // wait for compression, later viewers download a lighter copy (~25–30 % for the builder's base64 payload).
+  // The app has only 1 CPU, so only one file is compressed at a time.
+  const gzipping = new Set();
+  function ensureGz(src, dst) {
+    if (gzipping.size || gzipping.has(dst)) return;
+    // A .gz OLDER than the report is useless: the serving branch compares mtime, and when it is stale skips it and serves the
+    // raw file. This used to only ask "does the file exist", so after the FIRST rebuild the old
+    // .gz stayed there and the report was never recompressed — compression died silently, with no warning.
+    // Fresh also means it holds the current «Powered by Dixi» tail (brandmark.gzOk reads the gzip trailer's size).
+    try {
+      if (brandmark.gzOk(dst, fs.statSync(src))) return;   // still fresh
+      fs.rmSync(dst, { force: true });
+    } catch (e) { /* no .gz yet, compress now */ }
+    gzipping.add(dst);
+    const tmp = `${dst}.part`;
+    const t0 = Date.now();
+    const out = fs.createWriteStream(tmp);
+    brandmark.gzipTo(src, out).on('error', (e) => out.destroy(e));
+    out.on('finish', () => {
+      try {
+        fs.renameSync(tmp, dst);
+        console.log(`[gz] ${path.basename(dst)}: ${Math.round(fs.statSync(dst).size / 1048576)} MB in ${Math.round((Date.now() - t0) / 1000)} seconds`);
+      } catch (e) { console.log(`[gz] error: ${e.message}`); }
+      gzipping.delete(dst);
+    });
+    out.on('error', (e) => { console.log(`[gz] error: ${e.message}`); fs.rmSync(tmp, { force: true }); gzipping.delete(dst); });
+  }
+
+
+  // Live frame status (live.js): fetches today's numbers again when the copy is older than the ttl (force = the frame's
+  // Refresh button), then says when it last checked and when the data last changed. Same view rule as /r/<id>.
+  function liveStatus({ url, user, send }, mLive) {
+    if (!cockpit.canView(user, mLive[1].replace(/-preview$/, ''))) return send(403, 'application/json', JSON.stringify({ error: 'No access to this report.' }));
+    return live.ensureFresh(mLive[1], { force: url.searchParams.has('force') })
+      .then(() => send(200, 'application/json', JSON.stringify(live.status(mLive[1]))))
+      .catch((e) => send(500, 'application/json', JSON.stringify({ error: String(e.message || e).slice(0, 200) })));
+  }
+
+
+  // «Download data (Excel)»: the datasets of the file this person may open (row-level security: their own rows only).
+  function exportXlsx({ res, url, user, send }) {
+    const id = String(url.searchParams.get('id') || '');
+    const period = String(url.searchParams.get('period') || '');
+    if (!state[id] || id.endsWith('-preview')) return send(404, 'application/json', JSON.stringify({ error: 'No such report.' }));
+    if (!cockpit.canView(user, id)) return send(403, 'application/json', JSON.stringify({ error: 'No access to this report.' }));
+    return fileForUser(user, id, period).then((f) => {
+      if (!f) return send(404, 'application/json', JSON.stringify({ error: 'No file is available to you for this period.' }));
+      const wb = exportx.workbookFor(f);
+      if (!wb) return send(422, 'application/json', JSON.stringify({ error: 'This report was uploaded as a file and has no data to export.' }));
+      const title = `${cockpit.codeOf(id) || id} ${(REPORTS.find((r) => r.id === id) || {}).title || ''} ${period || cockpit.activePeriod(id) || ''}`.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
+      res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-length': wb.buf.length,
+        'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="report.xlsx"; filename*=UTF-8''${encodeURIComponent(title + '.xlsx')}` });
+      res.end(wb.buf);
+    }).catch((e) => send(422, 'application/json', JSON.stringify({ error: String(e.message || e).slice(0, 300) })));
+  }
+
+  // /r/<id>: who may open it, which file they get (all rows, or only theirs) and how it travels (304, gzip).
+  function openReport({ req, res, url, user, send }, m) {
+    // View permission: a preview uses the original report's permissions.
+    if (!cockpit.canView(user, m[1].replace(/-preview$/, ''))) return send(403, 'text/html; charset=utf-8', page('No access', '<h1>You do not have access to this report</h1><p class="sub">Ask the report owner for access.</p><a class="btn" href="../" target="_top">Back to the list</a>', 0));
+    // A live report (today's numbers) opens in the live frame: Dixi's own page with the status bar, the report in an
+    // iframe below (?frame=1 = the iframe's own request, served as usual below). Must come BEFORE the sandbox header.
+    if (!url.searchParams.has('frame') && live.wants(m[1], String(url.searchParams.get('period') || ''))) {
+      return send(200, 'text/html; charset=utf-8', live.framePage(m[1], { search: url.search, edit: cockpit.canEdit(user, m[1].replace(/-preview$/, '')) }));
+    }
+    if (canSandbox(m[1])) res.setHeader('content-security-policy', `${res.getHeader('content-security-policy')}; ${SANDBOX_CSP}`);
+    // Direct queries (live.js): fetch today's numbers again when the copy is older than the ttl, then serve as usual.
+    // ?refresh=1 skips the ttl (not more than once per 10 s); the live frame uses /_live/<id>?force=1 for its button.
+    const serve = () => {
+      const wantedPeriod = cockpit.resolveKey(m[1], String(url.searchParams.get('period') || '')) || String(url.searchParams.get('period') || '');
+      const f = cockpit.resolvePath(m[1], wantedPeriod);
+      if (!f) {
+        // Two completely different situations that used to share ONE page: (a) the report is being built
+        // — wait and it will come; (b) the link points to a period the app does not have — no amount of waiting helps.
+        // The old page said «building · Ready» for both: self-contradictory, and it made people sit
+        // waiting for something that would never come.
+        const periodList = ((cockpit.listPeriods && cockpit.listPeriods(m[1])) || []).map((x) => x.date);
+        if (wantedPeriod && periodList.length && periodList.indexOf(wantedPeriod) < 0) {
+          return send(404, 'text/html; charset=utf-8', page('Period not found',
+            `<h1>This period is not available</h1>`
+            + `<p class="sub">The link points to period ${esc(wantedPeriod)}. The latest period is ${esc(periodList[0])}.</p>`
+            + `<a class="btn" href="?period=${encodeURIComponent(periodList[0])}">Open period ${esc(periodList[0])}</a> `
+            + `<a class="btn" href="../" target="_top">Back to the list</a>`, 0));
+        }
+        // Empty `step`: do not print a middle dot in the sentence: «Ready · .» looks like an error.
+        const step = String(state[m[1]].step || '');
+        return send(200, 'text/html; charset=utf-8', page('Refreshing',
+          `<h1>The report is refreshing</h1>`
+          + `<p class="sub">${esc(PHASE[state[m[1]].phase])}${step ? ' · ' + esc(step) : ''}. This page reloads automatically.</p>`
+          + `<a class="btn" href="../" target="_top">Back to the list</a>`, 15));
+      }
+      // Row-level security (rls.js, the row-level security design notes): a scoped viewer gets a file holding ONLY their rows,
+      // built from the period's kept data. Never fall back to the full file: no kept data = refuse.
+      // ?as=<email> (report owner / admin only) shows exactly the file that person would receive.
+      const baseId = m[1].replace(/-preview$/, '');
+      const asEmail = String(url.searchParams.get('as') || '').trim().toLowerCase();
+      let scope = null;
+      if (rls.isOn(m[1])) {
+        if (asEmail) {
+          if (!cockpit.canOwn(user, baseId)) return send(403, 'text/html; charset=utf-8', page('No access', '<h1>Only the report owner can view the report as another user</h1><a class="btn" href="../" target="_top">Back to the list</a>', 0));
+          if (!cockpit.canView({ email: asEmail }, baseId)) return send(403, 'text/html; charset=utf-8', page('No access', `<h1>${esc(asEmail)} cannot open this report</h1><p class="sub">This user does not have view access.</p><a class="btn" href="../" target="_top">Back to the list</a>`, 0));
+          scope = rls.scopeFor({ email: asEmail }, baseId);
+        } else scope = rls.scopeFor(user, baseId);
+      }
+      const sendFile = (f) => {
+        // «Print / Save as PDF»: the same file plus a tiny script that opens the browser's print dialog once the report
+        // has finished loading its data (the builder's loading overlay is gone). Never cached, never compressed.
+        if (url.searchParams.get('print') === '1') {
+          const js = '<script>(function(){var n=0,t=setInterval(function(){n++;if(!document.getElementById("__pack_loading__")||n>60){clearInterval(t);setTimeout(function(){window.print()},700)}},250)})()</script>';
+          const buf = Buffer.concat([brandmark.withTail(fs.readFileSync(f)), Buffer.from(js)]);
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': buf.length, 'cache-control': 'no-store' });
+          return res.end(buf);
+        }
+        const st = fs.statSync(f);
+        // Reports are 17–42 MB. They used to be served raw + no-store: every reopen downloaded
+        // all those bytes again. Now: ETag by (size, modification time) so the next time returns 304, and use the
+        // precompressed copy if there is one (compressed in the background after the first open, see ensureGz — never blocks someone waiting).
+        const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${brandmark.on() ? '-b' : ''}"`;   // -b: holds the badge
+        const cacheHdr = 'private, max-age=0, must-revalidate';
+        const t0 = Date.now();
+        const period = wantedPeriod;
+        const gz = `${f}.gz`;
+        const gzReady = fs.existsSync(gz);
+        const wantGz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+        // Every serve writes one line (a ring buffer in RAM). This is the only place that can answer
+        // "is opening a big report slow because it is not compressed or because of CPU" — the build log does not touch this.
+        // A live page that loads itself again because its numbers changed (live.js, &v=) is not somebody opening the report.
+        const wantsFrame = url.searchParams.has('frame') && url.searchParams.has('v');
+        const recordServe = (status, encoding, bytes, gzStarted) => {
+          if (wantsFrame) return;
+          const msHeader = Date.now() - t0;
+          let recorded = false;
+          const done = () => { if (recorded) return; recorded = true; logServe({
+            luc: new Date().toISOString(), lucVN: vnStamp(Date.now()),
+            id: m[1], ky: period, ai: String(user.email || ''), status, encoding, bytes,
+            msHeader, msXong: Date.now() - t0, gzCoSan: gzReady, gzBatDau: !!gzStarted,
+          }); };
+          if (status === 304) return done();
+          res.on('finish', done);        // 'finish' = the last byte has been pushed, network time included
+          res.on('close', done);
+      };
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { etag, 'cache-control': cacheHdr });
+        recordServe(304, wantGz ? 'gzip' : 'plain', 0, false);
+        return res.end();
+      }
+      if (wantGz && gzReady) {
+        const gst = fs.statSync(gz);
+        if (brandmark.gzOk(gz, st)) {
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip', 'content-length': gst.size, etag, 'cache-control': cacheHdr, vary: 'accept-encoding' });
+          recordServe(200, 'gzip', gst.size, false);
+          return fs.createReadStream(gz).pipe(res);
+        }
+      }
+      const startedGzip = wantGz && !gzReady;
+      if (wantGz) ensureGz(f, gz);
+      const size = st.size + brandmark.tail().length;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': size, etag, 'cache-control': cacheHdr, vary: 'accept-encoding' });
+      recordServe(200, 'plain', size, startedGzip);
+      return brandmark.pipeTo(f, res);
+      };
+      if (!scope) return sendFile(f);
+      const periodKey = wantedPeriod || cockpit.activePeriod(m[1]) || '';
+      return rls.view(m[1], periodKey, scope).then((fv) => {
+        if (!fv) {
+          return send(403, 'text/html; charset=utf-8', page('Not available for your data scope',
+            '<h1>This period is not available for your data scope</h1>'
+            + '<p class="sub">The period was created without row-level security or uploaded as a file. Ask the report owner to review the Sharing tab of this report.</p>'
+            + '<a class="btn" href="../" target="_top">Back to the list</a>', 0));
+        }
+        return sendFile(fv);
+      }).catch((e) => {
+        console.log(`[rls] ${m[1]} ${periodKey}: could not build the filtered view: ${e.message}`);
+        note(m[1], `row-level security: could not build a filtered view: ${String(e.message).slice(0, 300)}`);
+        send(500, 'text/html; charset=utf-8', page('Could not prepare the report',
+          '<h1>Could not prepare the report for your data scope</h1><p class="sub">The reason is recorded in the report log, available to the report owner.</p>', 0));
+      });
+    };
+    if (live.wants(m[1], String(url.searchParams.get('period') || ''))) {
+      // serve runs inside a promise now: an exception there must not become an unhandled rejection (it ends the process).
+      return live.ensureFresh(m[1], { force: url.searchParams.has('refresh') }).then(serve).catch((e) => {
+        console.log(`[live] ${m[1]}: serving failed after refresh: ${e.message}`);
+        if (!res.headersSent) send(500, 'text/html; charset=utf-8', page('Could not open the report', '<h1>Could not open the report</h1><p class="sub">Try again in a few minutes.</p>', 0));
+      });
+    }
+    return serve();
+  }
+
+  return { liveStatus, exportXlsx, openReport };
+};

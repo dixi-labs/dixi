@@ -11,6 +11,7 @@
 'use strict';
 
 const RT = require('./runtimes.js');
+const { jsonTo } = require('./http-util.js');
 let ctx = null;   // { cockpit, isAdmin, reports(), shareNames() }
 const DAY_MS = 86400000;
 const SLOW_MS = 3000;          // an open slower than this is «slow»
@@ -131,7 +132,7 @@ function activity(id) {
 function api(req, res, url, user) {
   const p = url.pathname;
   if (p !== '/_usage' && p !== '/_activity') return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (req.method !== 'GET') return json(405, { error: 'Method not allowed.' }), true;
   if (p === '/_usage') {
     if (!ctx.isAdmin(user)) return json(403, { error: 'Only admins can open Usage.' }), true;

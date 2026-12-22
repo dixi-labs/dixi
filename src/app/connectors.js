@@ -19,6 +19,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const oauth = require('./connect-oauth.js');   // «Sign in with Microsoft / Google / Databricks» (13.12.2026)
+const { readBody, jsonTo, mail } = require('./http-util.js');
 
 let ctx = null;          // { DATA, ROOT, childEnv, isAdmin, usedBy }
 let book = { items: [] };
@@ -87,7 +88,6 @@ const find = (id) => book.items.find((x) => x.id === id);
 // account's own grants in Databricks, BigQuery, Postgres…) — Dixi only decides WHO may query through it.
 //   DIXI_CONNECTIONS_BY = admins | editors (default: people who can edit at least one report) | everyone (signed in)
 // A connection added by someone who is not an admin may not reach private / loopback addresses (DIXI_BLOCK_PRIVATE).
-const mail = (x) => String(x || '').trim().toLowerCase();
 const managedMode = () => String(process.env.DIXI_CONNECTIONS_BY || 'editors').trim().toLowerCase();
 const isGuest = (u) => !u || !u.email || !!(ctx.isGuest && ctx.isGuest(u));
 /** May this person add connections? */
@@ -148,14 +148,6 @@ function init(c) {
   setInterval(tick, 12 * 3600_000).unref();
 }
 
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const chunks = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 
 /** Full connection (decrypted) — ONLY for passing into a child process. */
 function getFull(id) {
@@ -491,7 +483,7 @@ function testConnection(conn, req, blockPrivate) {
 function api(req, res, url, user) {
   const p = url.pathname;
   if (p !== '/connections' && !p.startsWith('/_connections')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   const adm = ctx.isAdmin(user);
   // The page is for admins and for people allowed to add connections (they see and manage their own).
   if (!adm && !canCreate(user)) {

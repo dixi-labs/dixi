@@ -248,8 +248,8 @@ fs.writeFileSync(process.argv[2], JSON.stringify({ own: r(${JSON.stringify(path.
   const p = spawnSync(process.execPath, flags.concat([path.join(pkg, 'q.mjs'), out]), { encoding: 'utf8' });
   assert.equal(p.status, 0, p.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(out, 'utf8')), { own: 'READ', data: 'ERR_ACCESS_DENIED', environ: 'ERR_ACCESS_DENIED', spawn: 'ERR_ACCESS_DENIED' });
-  // The same flags the build uses (server.js mergeCatalog) — keep the two in step.
-  const src = fs.readFileSync(path.join(APP, 'server.js'), 'utf8');
+  // The same flags the build uses (builds.js mergeCatalog) — keep the two in step.
+  const src = fs.readFileSync(path.join(APP, 'builds.js'), 'utf8');
   assert.match(src, /'--permission', `--allow-fs-read=\$\{ROOT\}`, `--allow-fs-read=\$\{pkg\}`, `--allow-fs-read=\$\{dir\}`/);
   fs.rmSync(t, { recursive: true, force: true });
 });

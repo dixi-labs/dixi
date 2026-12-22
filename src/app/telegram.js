@@ -23,6 +23,7 @@ const brandmark = require('./brandmark.js');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const { readBody, jsonTo } = require('./http-util.js');
 
 let ctx = null;          // { DATA, isAdmin, reports(), filePath(id), periodOf(id), codeOf(id), titleOf(id) }
 let book = { bots: [], jobs: [], log: [] };
@@ -282,20 +283,12 @@ function saveJob(b) {
   return null;
 }
 
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const chunks = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 
 // ── API ───────────────────────────────────────────────────────────────────────
 function api(req, res, url, user) {
   const p = url.pathname;
   if (p !== '/telegram' && !p.startsWith('/_telegram')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!ctx.isAdmin(user)) {
     if (p === '/telegram') { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Admins only.'); }
     else json(403, { error: 'Admins only.' });

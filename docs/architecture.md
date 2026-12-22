@@ -30,9 +30,10 @@
 | Component | Main files |
 |---|---|
 | Connectors | `connectors.js`, `connect-oauth.js`, `sources.js`, `dixi-connect.mjs`, `dixi-query.mjs` |
-| Scheduler and data periods | `server.js`, `period.js`, `backfill.js` |
+| Refresh, queue and schedule, data periods | `builds.js` (one refresh), `build-queue.js` (which starts when), `period.js`, `backfill.js` |
 | Semantic layer | `models.js`, `metrics.js`, `query/` |
-| Publishing, access, workspaces | `server.js`, `cockpit.js` (server side), `cockpit-ui/` (browser side) |
+| Publishing, access, workspaces | `cockpit.js` (the books and the access rules), `cockpit-api/` (the addresses the admin app calls), `cockpit-ui/` (browser side) |
+| Web server | `server.js` (settings, list of addresses), `server-routes/` (report page, workspace page, previews), `startup.js` |
 | Row-level security | `rls.js`, `scopes.js`, `scope-levels.js` |
 | MCP server | `mcp.js`, `oauth.js` |
 | Share links | `sharelinks.js` |
@@ -51,18 +52,18 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 |---|---|---|
 | Menu, top bar, locked pages of the public demo | `cockpit-ui/shell.js` | `page()` in `cockpit.js` |
 | Reports list, Getting started | `cockpit-ui/reports.js` | `snapshot()` in `cockpit.js` |
-| Side panel of a report (Overview, Sharing, Schedule, History) | `cockpit-ui/report-drawer.js`, `access-save.js` | `cockpit.js` |
+| Side panel of a report (Overview, Sharing, Schedule, History) | `cockpit-ui/report-drawer.js`, `access-save.js` | `cockpit-api/periods.js`, `access.js` |
 | Side panel, *Data* tab | `cockpit-ui/data-tab.js`, `sources.client.js` | `sources.js`, `reportmodel.js`, `datamodel.js` |
 | Side panel, *Activity* tab | `cockpit-ui/activity.js` | `runtimes.js`, `runlog.js` |
-| Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.js`, `ai.client.js` | `cockpit.js`, `period.js`, `ai-chat.js`, `claude-kit.js` |
-| *Add report*, uploads | `cockpit-ui/upload.js` | `/_upload_…` in `cockpit.js` |
-| Workspaces | `cockpit-ui/workspaces.js` | `/_sets` in `cockpit.js`, the `/a/…` page in `server.js` |
+| Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.js`, `ai.client.js` | `cockpit-api/periods.js`, `packages.js`, `period.js`, `ai-chat.js`, `claude-kit.js` |
+| *Add report*, uploads | `cockpit-ui/upload.js` | `cockpit-api/periods.js` (a finished file), `packages.js` (a package) |
+| Workspaces | `cockpit-ui/workspaces.js` | `cockpit-api/workspaces.js`, the `/a/…` page in `server-routes/workspace.js` |
 | Schedules | `cockpit-ui/schedules.js` | `scheduleOf()` in `cockpit.js`, `period.js` |
-| People, Groups, access overview | `cockpit-ui/people.js`, `groups.js`, `access.js` | `/_people`, `/_groups`, `/_grants` in `cockpit.js` |
+| People, Groups, access overview | `cockpit-ui/people.js`, `groups.js`, `access.js` | `cockpit-api/people.js`, `access.js` |
 | Data scopes, row-level security | `scopes.client.js`, `rls.client.js` | `scopes.js`, `scope-levels.js`, `rls.js` |
 | Usage | `cockpit-ui/usage.js` | `usage.js` |
-| Settings, Trash, branding, backup | `cockpit-ui/settings.js` | `cockpit.js`, `branding.js`, `backup.js` |
-| Account settings, personal AI tokens | `cockpit-ui/account.js` | `/_profile` in `cockpit.js`, `mcp.js` |
+| Settings, Trash, branding, backup | `cockpit-ui/settings.js` | `cockpit-api/reports.js`, `people.js`, `branding.js`, `backup.js` |
+| Account settings, personal AI tokens | `cockpit-ui/account.js` | `cockpit-api/people.js`, `mcp.js` |
 | What happens on a click | `cockpit-ui/events.js` | – |
 | Colours, spacing, layout | `cockpit-ui/cockpit.css` | – |
 | Connections, Channels, Share links, Health | – (each is its own page) | `connectors.js`, `telegram.js`, `sharelinks.js`, `health.js` |
@@ -81,9 +82,23 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | Add a dashboard template | `builder/templates/*.json` |
 | Fix or add a translation | `i18n/<language>.json`; the key is the English text on screen |
 
+### How far it goes
+Dixi is **one process on one server**, with its state in memory and in files. That keeps an install to one container and no
+database, and it sets the limits:
+
+- Two copies of Dixi on the same data folder are not supported: each would overwrite the books of the other.
+- More people need a faster CPU rather than more servers. Finished reports are files, so opening one is cheap; the reports list of
+  the admin app is the heaviest page, because it looks at every report the person can open.
+- Refreshes run in child processes under a memory budget (`BUILD_BUDGET_MB`, `BUILD_MAX`), so a heavy one waits instead of taking
+  the server down.
+
 ### Reading the code
 - Plain JavaScript on Node.js 22: no framework, no TypeScript, no build step. JSDoc types, file by file, are welcome.
-- State is kept in JSON files in the data folder; `atomic.js` writes them safely.
+- State is kept in JSON files in the data folder; `atomic.js` writes them safely, `filecache.js` reads the small ones again only
+  when they changed.
+- A module with its own addresses reads the request and answers with `http-util.js`.
+- `test/architecture.test.js` keeps the shape: no dependency cycles, nothing requires `server.js`, no copied helpers, no file past
+  1,500 lines (`cockpit.js` is older than the rule and may only shrink).
 - Some names are short Vietnamese words: `quyen` access, `nhom` group, `bo` workspace, `ky` data period, `goi` package, `lich` schedule,
   `nguoi` person, `ve` draw, `ghi` write, `doc` read, `xoa` delete, `loi` error. New code uses English names.
 - Tests are in `test/` and start a real Dixi on an empty folder: `npm ci`, then `npm test` in `src/app/`.

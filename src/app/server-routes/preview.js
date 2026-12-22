@@ -1,0 +1,69 @@
+'use strict';
+// server-routes/preview.js — previews: upload a package through the API, discard a preview.
+const fs = require('fs');
+const path = require('path');
+const cockpit = require('../cockpit.js');
+
+module.exports = (server) => {
+  const {
+    WORK, REPORTS, RENAMES, previewId, state, findReport, userIsAdmin,
+  } = server;
+
+  // /_preview: a package sent to the API, tried out before anybody publishes it.
+  function uploadPreview({ req, url, user, send }) {
+    const isAdmin = userIsAdmin(user);
+    if (!isAdmin) return send(403, 'application/json', JSON.stringify({ error: 'You do not have permission to upload a preview.' }));
+    // Existing id → a new package for that report. Unknown id → the package of a NEW report, test-built
+    // first and only made official when Activate is pressed (same as the browser path).
+    const rawId = String(url.searchParams.get('id') || '').toLowerCase();
+    const base = findReport(rawId);
+    if (base && base.preview) return send(404, 'application/json', JSON.stringify({ error: 'Cannot build a preview of a preview.' }));
+    if (!base && !/^[a-z0-9][a-z0-9-]{0,38}$/.test(rawId)) {
+      return send(422, 'application/json', JSON.stringify({ error: 'Report code: lowercase letters, digits and hyphens only.' }));
+    }
+    const chunks = []; let n = 0; let tooBig = false;
+    req.on('data', (c) => { n += c.length; if (n > 40 * 1024 * 1024) { tooBig = true; req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      if (tooBig) return;
+      let body;
+      try {
+        let buf = Buffer.concat(chunks);
+        // The sender may gzip a large body (the gateway to the pod limits it to 1 MB); a 40 MB decompression cap guards against zip bombs.
+        if (String(req.headers['content-encoding'] || '').toLowerCase() === 'gzip') buf = require('zlib').gunzipSync(buf, { maxOutputLength: 40 * 1024 * 1024 });
+        body = JSON.parse(buf.toString('utf8'));
+      } catch { return send(400, 'application/json', JSON.stringify({ error: 'Body is not JSON (or decompression failed / over 40 MB).' })); }
+      const pid = previewId(rawId);
+      if (state[pid] && ['dang-dung', 'cho-dung'].includes(state[pid].phase)) return send(409, 'application/json', JSON.stringify({ error: 'The preview is still running. Upload again when it finishes.' }));
+      // Same fence, same bookkeeping as the browser path.
+      const result = cockpit.receivePackage(rawId, body.files, {
+        by: user.email, title: base ? base.title : '', note: String(body.note || 'uploaded via API'),
+      });
+      if (result.error) return send(422, 'application/json', JSON.stringify({ error: result.error }));
+      return send(200, 'application/json', JSON.stringify({
+        ok: true, id: rawId, report: result.preview, preview: result.preview, version: result.version,
+        files: result.files, moi: !base, renamed: Object.keys(RENAMES), path: `r/${result.preview}`,
+        message: `Received ${result.files} files for ${rawId.toUpperCase()}`
+          + `${base ? '' : ' (new report)'}. The preview is running at r/${result.preview}.`
+          + ' Review it, then publish it in Dixi.',
+      }));
+    });
+    return;
+  }
+
+  // /_preview_discard: drop a preview that nobody will publish.
+  function discardPreview({ url, user, send }) {
+    const isAdmin = userIsAdmin(user);
+    if (!isAdmin) return send(403, 'application/json', JSON.stringify({ error: 'No access.' }));
+    const pid = previewId(url.searchParams.get('id') || '');
+    const i = REPORTS.findIndex(r => r.id === pid && r.preview);
+    if (i < 0) return send(404, 'application/json', JSON.stringify({ error: 'This report has no preview.' }));
+    if (['dang-dung', 'cho-dung'].includes(state[pid].phase)) return send(409, 'application/json', JSON.stringify({ error: 'The preview is still running. Discard it when it finishes.' }));
+    REPORTS.splice(i, 1); delete state[pid];
+    cockpit.dropPending(url.searchParams.get('id') || '');
+    fs.rmSync(path.join(WORK, pid), { recursive: true, force: true });
+    console.log(`[${pid}] ${user.email} discarded the preview`);
+    return send(200, 'application/json', JSON.stringify({ ok: true, discarded: pid }));
+  }
+
+  return { uploadPreview, discardPreview };
+};

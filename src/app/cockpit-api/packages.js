@@ -1,0 +1,356 @@
+'use strict';
+// cockpit-api/packages.js — the code of a report: upload a package, preview, publish, versions.
+// /_publish_plan · /_upload_pkg · /_pkg_activate · /_pkg_files · /_version_plan · /_version_note · /_version_delete · /_version_activate
+const fs = require('fs');
+const path = require('path');
+const PERIOD = require('../period.js');
+
+module.exports = (cockpit) => {
+  const {
+    books, ctx, CHUNK_MAX, UPLOAD_MAX_RAW, uploadsDir, EDITOR_PKG, readJson, dropFromExternalBook, addToReportsBook, saveModel, modelOf, codeInUse,
+    setPending, pkgDirFor, restorePkg, periodPath, periodMeta, listPeriods, activePeriod, savePeriod, periodInfo, lockOf, specOf, hasPeriod,
+    receivePackage, setNote, versionList, pkgDirWith, activateVersion, deleteVersion, setSchedule, canEdit, canOwn, setOwnerIfNone, readBody, refusal,
+  } = cockpit;
+
+  /** Read a whole package folder into [{path, content}] — relative paths, / separators as in a zip. */
+  function readTree(root) {
+    const out = [];
+    const walk = (folder, prefix) => {
+      for (const name of fs.readdirSync(folder)) {
+        const day = path.join(folder, name);
+        const st = fs.statSync(day);
+        if (st.isDirectory()) walk(day, `${prefix}${name}/`);
+        else if (st.size <= 8 * 1024 * 1024) out.push({ path: `${prefix}${name}`, content: fs.readFileSync(day, 'utf8') });
+      }
+    };
+    walk(root, '');
+    return out;
+  }
+
+  /** What the person who publishes has to agree with: the rule in words, with today's dates as the example. */
+  function publishPlan(id) {
+    const pending = books.pendingPkg[id], pid = `${id}-preview`, spec = pending && (specOf(pid) || null);
+    if (!pending || !PERIOD.applies(spec)) return { applies: false };
+    const current = ctx.state[id] ? specOf(id) : null, i = periodInfo(pid, activePeriod(pid));
+    const declaredNow = PERIOD.declared(spec), changed = declaredNow && JSON.stringify([spec.period, spec.queries.map((q) => [q.label, q.window])])
+      !== JSON.stringify([current && current.period, ((current && current.queries) || []).map((q) => [q.label, q.window])]);
+    let html = '';
+    try { html = spec.builder ? fs.readFileSync(path.join(pkgDirFor(id, pending.v), spec.builder), 'utf8') : ''; } catch { /* the default page */ }
+    const w = PERIOD.warnings(spec, html), m = i && i.main;
+    if (m && i.dataUntil && m.to && i.dataUntil.slice(0, 10) > m.to.slice(0, 10)) w.push(`The preview contains dates after the expected range (up to ${i.dataUntil}).`);
+    // Dates found before the range (or the stretch it is compared with) mean the SQL does not read what the package says.
+    if (i && declaredNow) spec.queries.forEach((q) => {
+      const x = (i.queries || {})[q.label], k = x && x.dataFrom && PERIOD.range(spec, q, i.key, Date.parse(i.readAt)), freq = k && (k.prevFrom === null ? k.from : Math.min(k.prevFrom, k.from));
+      const t = freq && PERIOD.parse(x.dataFrom);
+      if (t && t.t < freq) w.push(`Query "${q.label}" returned dates from ${x.dataFrom}, earlier than its declared range.`);
+    });
+    if (i && PERIOD.behind(i) > 2) w.push(`The latest date in the source is ${i.dataUntil}.`);
+    return { applies: true, declared: declaredNow, isNew: !ctx.state[id], needConfirm: !!changed, summary: PERIOD.summary(spec, 0, i), preview: i ? i.text : '', warnings: w };
+  }
+
+  /** Version `v` of a report compared with row-level security as it works today → { text, off, … } when it opens rows, else null. */
+  async function opensData(id, v) {
+    if (!ctx.rls || !v) return null;
+    let dir = '';
+    if (v === 'src') { const r = ctx.findReport(id); dir = r && r.dir ? (path.isAbsolute(r.dir) ? r.dir : path.join(ctx.ROOT, r.dir)) : ''; }
+    else {
+      const it = ((books.versions[id] || {}).items || []).find((x) => x.v === v);
+      dir = pkgDirWith(id, v, it) || ((await restorePkg(id, v)) ? pkgDirFor(id, v) : '');
+    }
+    if (!dir) return null;                             // nothing to publish from: the caller refuses it by itself
+    const w = ctx.rls.weakens(id, dir);
+    return w && Object.assign(w, { text: ctx.rls.weakensText(w) });
+  }
+
+  /** An answer already sent (true) unless an owner has said yes to opening the rows. */
+  function refuseOpenData(w, b, user, id, json) {
+    if (!w) return false;
+    if (!canOwn(user, id)) { json(403, { error: `${w.text} Only the report owner can allow this.`, rls: w }); return true; }
+    if (b.rlsOk !== true) { json(409, { error: `${w.text} Confirm to continue.`, rls: w }); return true; }
+    return false;
+  }
+
+  return ({ req, url, user, admin, json, p }) => {
+    if (req.method === 'GET' && p === '/_publish_plan') {
+      const id = String(url.searchParams.get('id') || '').toLowerCase();
+      if (!admin && !(EDITOR_PKG && canEdit(user, id))) { json(403, { error: 'Only admins can publish report packages.' }); return true; }
+      opensData(id, (books.pendingPkg[id] || {}).v).then((w) => json(200, Object.assign(publishPlan(id), w ? { rls: w, mayOpen: canOwn(user, id) } : {})))
+        .catch((e) => json(500, { error: e.message }));
+      return true;
+    }
+
+    // Upload a CODE PACKAGE so the app builds the report itself.
+    // Previously, adding a report the app builds itself meant pushing the package via the API. Now you pick
+    // the package FOLDER straight in the browser. The package goes through the same fence as /_preview
+    // (checkPackage) and always builds a PREVIEW first — an unknown package never runs straight
+    // into the version everyone is viewing.
+    if (req.method === 'POST' && p === '/_upload_pkg') {
+      // A package = CODE that runs on the server (.mjs, builder), so by default only admins upload it. To let
+      // people with edit access upload packages set DIXI_EDITOR_PACKAGES=1 — editors then equal admins.
+      if (!admin && !(EDITOR_PKG && canEdit(user, String(url.searchParams.get('id') || '')))) { json(403, { error: 'Only admins can upload report packages.' }); return true; }
+      const id = String(url.searchParams.get('id') || '').toLowerCase();
+      const seq = Number(url.searchParams.get('seq'));
+      const total = Number(url.searchParams.get('total'));
+      const sha = String(url.searchParams.get('sha256') || '').toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{0,38}$/.test(id)) { json(422, { error: 'Report code: lowercase letters, digits and hyphens only.' }); return true; }
+      const codeOwner = codeInUse(id);
+      if (codeOwner && !ctx.state[id]) { json(409, { error: `Code ${id.toUpperCase()} is already used by report ${codeOwner}.` }); return true; }
+      if (!(seq >= 1) || !(total >= 1) || seq > total || total > 400) { json(422, { error: 'Invalid seq/total.' }); return true; }
+
+      const partFile = path.join(uploadsDir(), `pkg__${id}.part`);
+      fs.mkdirSync(uploadsDir(), { recursive: true });
+      if (seq === 1) fs.rmSync(partFile, { force: true });
+      else if (!fs.existsSync(partFile)) { json(409, { error: 'Upload incomplete. Start again.' }); return true; }
+
+      const chunks = []; let n = 0; let tooBig = false;
+      req.on('data', (c) => { n += c.length; if (n > CHUNK_MAX) { tooBig = true; req.destroy(); } else chunks.push(c); });
+      req.on('end', async () => {
+        if (tooBig) return json(413, { error: `Upload chunk exceeds ${Math.round(CHUNK_MAX / 1024)} KB.` });
+        try { fs.appendFileSync(partFile, Buffer.concat(chunks)); }
+        catch (e) { return json(500, { error: `Write failed: ${e.message}` }); }
+        if (seq < total) return json(200, { ok: true, seq, total });
+
+        let pkg;
+        try {
+          const raw = require('zlib').gunzipSync(fs.readFileSync(partFile), { maxOutputLength: UPLOAD_MAX_RAW });
+          const digest = require('crypto').createHash('sha256').update(raw).digest('hex');
+          if (sha && digest !== sha) { fs.rmSync(partFile, { force: true }); return json(422, { error: 'The package was corrupted during upload. Upload it again.' }); }
+          pkg = JSON.parse(raw.toString('utf8'));
+        } catch (e) {
+          fs.rmSync(partFile, { force: true });
+          return json(422, { error: `Could not read package: ${e.message}` });
+        }
+        fs.rmSync(partFile, { force: true });
+
+        const files = Array.isArray(pkg.files) ? pkg.files : null;
+        if (!files) return json(422, { error: 'Package has no file list.' });
+        // Blocked on the SERVER, not just on the button: a greyed-out button only stops regular users, while
+        // this route can be called directly. Without a description the package is not recorded and nothing is built.
+        const noteText = String(pkg.note || '').trim();
+        if (noteText.length < 5) return json(422, { error: 'Describe what changed (at least 5 characters).' });
+        const result = receivePackage(id, files, { by: user.email, title: pkg.title, note: noteText, heapMb: pkg.heapMb });
+        if (result.error) return json(422, { error: result.error });
+        json(200, Object.assign({ ok: true }, result, {
+          message: `Package received (${result.files} files). Review the preview when it is complete, then click Publish.`,
+        }));
+      });
+      return true;
+    }
+
+    // Activate the package just previewed as the LIVE report.
+    if (req.method === 'POST' && p === '/_pkg_activate') {
+      readBody(req).then(async (b) => {
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const id = String(b.id || '').toLowerCase();
+        if (!admin && !(EDITOR_PKG && canEdit(user, id))) return json(403, { error: 'Only admins can publish report packages.' });
+        const opensMore = books.pendingPkg[id] ? await opensData(id, books.pendingPkg[id].v) : null;
+        if (refuseOpenData(opensMore, b, user, id, json)) return;
+        // A join whose key repeats on both sides counts rows more than once (sources.js): someone has to say it is intended.
+        if (books.pendingPkg[id] && ctx.sources) {
+          const colsB = await ctx.sources.preparePublish(id), joins = b.joinsOk === true ? [] : colsB.joins;
+          // New columns that look like personal data: everybody who opens the report can read them, also in a downloaded file.
+          if (colsB.personal.length && b.personalOk !== true) return json(409, { error: `${colsB.personal.join(', ')} may contain personal data. Confirm that everyone who opens this report may see it.`, personal: colsB.personal });
+          // A number that carries a certified name but is calculated another way (metrics.js).
+          const mismatches = colsB.metrics.filter((x) => x.block), reason = String(b.metricsReason || '').trim();
+          if (mismatches.length && !(admin && reason.length >= 5)) return json(409, { error: `${mismatches[0].text} ${mismatches[0].why.join(' ')}`.trim(), metrics: mismatches });
+          if (mismatches.length) { ctx.metrics.logDecision(id, user, reason, mismatches); ctx.note(id, `${user.email} published although ${mismatches.map((x) => x.name).join(', ')} differ from the catalog — ${reason.slice(0, 200)}`); }
+          if (joins.length) return json(409, { error: `${joins[0].key} has duplicate values in ${joins[0].one}, so rows of ${joins[0].many} may be counted more than once. Confirm to publish.`, joins: joins });
+        }
+        const pending = books.pendingPkg[id];
+        if (!pending) return json(404, { error: 'No package is pending publication.' });
+        const pid = `${id}-preview`;
+        if (ctx.state[pid] && ctx.state[pid].phase === 'dang-dung') {
+          return json(409, { error: 'The preview is still running. Publish it when the run is complete.' });
+        }
+        const dir = pkgDirFor(id, pending.v);
+        if (!fs.existsSync(path.join(dir, 'spec.json'))) return json(422, { error: 'Package not found. Upload it again.' });
+        // First time, and whenever the rule changes: a person has to say «yes, these are the dates it should cover». An AI may
+        // have written the package and Dixi cannot know whether it asked.
+        const plan = publishPlan(id);
+        if (plan.needConfirm && !b.periodOk) return json(409, { error: 'Review the dates this report covers, then confirm.', needPeriod: true, plan: plan });
+        const suggested = b.useSuggested && plan.summary && plan.summary.suggest;
+
+        // This code is currently a Manual report → promote it in place to an app-built report.
+        // Skip this step and enqueue() ignores it (there is a line blocking external reports) and
+        // the report stands still forever — a silent failure; it still opens with figures so nobody notices.
+        const isExternalNow = books.external.some((e) => e.id === id);
+        const entry = { id, title: pending.title, version: pending.v, heapMb: pending.heapMb || 0 };
+        if (isExternalNow) {
+          if (!ctx.upgradeExternal(id, pending.title, dir, pending.heapMb)) return json(500, { error: 'Could not upgrade this report.' });
+          // ADD first, REMOVE after. Failing halfway leaves the report in one of the two books,
+          // rather than vanishing from both as on 18.11.2026.
+          await addToReportsBook(entry);
+          await dropFromExternalBook(id);
+        } else if (pending.moi && !ctx.state[id]) {
+          const packageRefusal = refusal('beforeCreateReport', { id, title: pending.title, user: user.email, source: 'package' });
+          if (packageRefusal) return json(402, { error: packageRefusal });
+          if (!ctx.addAppReport(id, pending.title, dir, pending.heapMb)) return json(500, { error: 'Could not add the report.' });
+          await addToReportsBook(entry);
+          setOwnerIfNone(id, user.email);          // new report born from a code package: the activator becomes owner
+        } else {
+          await addToReportsBook(entry);
+          // Existing report: the book records the new heapMb, but the report running in memory keeps the old level until
+          // the next restart — assign it now (e.g. a report moved to a package declaring 2200 MB).
+          // If the package declares no heapMb, KEEP the current level (a large report may take 3072 from reports.json) — clearing it drops to 800 MB.
+          if (ctx.setPackageHeap && pending.heapMb) ctx.setPackageHeap(id, pending.heapMb);
+        }
+        // A returned string means activation FAILED. This value used to be thrown away, so the package
+        // stayed at 'src' while still reporting success — a textbook silent failure.
+        const activateError = await activateVersion(id, pending.v);
+        if (activateError) {
+          ctx.note(id, `activating package ${pending.v} FAILED: ${activateError}`);
+          return json(422, { error: `Could not activate package ${pending.v}: ${activateError}` });
+        }
+        if (opensMore && opensMore.off) ctx.rls.turnOff(id, user.email);
+
+        // The preview was built with THIS very package, through the same buildOne with the same query set —
+        // the file it produced is identical to what the live build would produce. Rebuilding would just rerun
+        // 15–20 minutes of queries to get what already sits on disk, so carry it straight over.
+        const stP = ctx.state[pid] || {};
+        let added = 0, firstPeriod = '';
+        for (const p of listPeriods(pid)) {                 // newest first: the first period becomes the active version
+          const file = periodPath(pid, p.date);
+          if (!fs.existsSync(file)) continue;
+          if (lockOf(id, p.date)) { ctx.note(id, `period ${p.date} is locked: the preview's version was not carried over`); continue; }
+          const points = (readJson(periodMeta(pid, p.date), null) || {}).so;
+          if (points) ctx.runlog.append(id, points);
+          savePeriod(id, p.date, file, 'carried from preview', p.at, periodInfo(pid, p.date));
+          if (ctx.rls) ctx.rls.carry(pid, id, p.date);     // row-level security data travels with its period
+          // The data model travels with its period: without this the Data model tab (and MCP get_data_model)
+          // showed nothing for every period carried over at Activate (found 12.12.2026).
+          const model = modelOf(pid, p.date);
+          if (model) saveModel(id, p.date, model);
+          if (!added) firstPeriod = p.date;
+          added++;
+          if (ctx.store && ctx.store.putPeriod) ctx.store.putPeriod(id, p.date, periodPath(id, p.date));
+        }
+        // Direct queries (live.js): the import data kept by the preview build travels too (or is cleared).
+        if (ctx.checks) { try { ctx.checks.carry(pid, id); } catch (e) { ctx.note(id, `could not carry the checks of the preview: ${e.message}`); } }
+        if (ctx.live) { try { ctx.live.carry(pid, id); } catch (e) { ctx.note(id, `live refresh: could not carry the kept data: ${e.message}`); } }
+        if (added) {
+          Object.assign(ctx.state[id], {
+            phase: 'san-sang', error: '', step: '',
+            builtAt: stP.builtAt || Date.now(), builtFor: stP.builtFor || firstPeriod, bytes: stP.bytes || 0,
+            buildSec: stP.buildSec || 0, dataMb: stP.dataMb || 0, builtPeakMb: stP.builtPeakMb || 0,
+          });
+        }
+        // The new package may label its periods by the last day of data (yesterday, last month): older than a period the old
+        // package left behind, so «newest wins» would keep serving the old page.
+        if (added && ctx.state[id] && hasPeriod(id, firstPeriod) && PERIOD.untilOf(specOf(id)) !== 'now') ctx.state[id].activePeriod = firstPeriod;
+        if (suggested && suggested.times) {
+          const rule = { enabled: true, times: suggested.times }, off = { enabled: false };
+          setSchedule(id, Object.assign(suggested.keep ? { keep: suggested.keep } : {}, suggested.on === 'monthly' ? { daily: off, weekly: off, monthly: Object.assign({ doms: [1] }, rule) } : { daily: rule, weekly: off, monthly: off }));
+          ctx.note(id, `${user.email} accepted the suggested schedule (${suggested.on || 'daily'} ${suggested.times.join(', ')})`);
+        }
+        ctx.dropPreview(id);
+        setPending(id, null);
+        if (!added) ctx.enqueue(id, { by: user.email });
+        if (isExternalNow) ctx.note(id, `${user.email} switched ${id.toUpperCase()} from a manually uploaded report to an app-built report`);
+        ctx.note(id, added
+          ? `${user.email} activated package ${pending.v} — carried ${added} period(s) over from the preview, no queries rerun`
+          : `${user.email} activated package ${pending.v} — the preview has no build yet, must rebuild`);
+        json(200, {
+          ok: true, id, mang: added,
+          message: added
+            ? `Published ${id.toUpperCase()} with the preview data (period ${firstPeriod}).`
+            : `Published ${id.toUpperCase()}. The first refresh is running.`,
+        });
+      }).catch((e) => {
+        // Without this branch an error midway = nobody answers, the request hangs,
+        // while the books are already half-written. At the very least, say so.
+        console.log(`[cockpit] package activation FAILED: ${(e && e.stack) || e}`);
+        json(500, { error: `Publishing failed: ${(e && e.message) || e}` });
+      });
+      return true;
+    }
+
+    // Download a code package: returns the file list, the browser zips it itself.
+    if (req.method === 'GET' && p === '/_pkg_files') {
+      if (!canEdit(user, String(url.searchParams.get('id') || ''))) { json(403, { error: 'You need edit access on this report.' }); return true; }
+      const id = String(url.searchParams.get('id') || '').toLowerCase();
+      const v = String(url.searchParams.get('v') || '');
+      const r = ctx.REPORTS.filter((x) => x.id === id)[0];
+      if (!r) { json(404, { error: 'No report with that code.' }); return true; }
+      const it = versionList(r).items.filter((x) => x.v === v)[0];
+      if (!it) { json(404, { error: `This report has no package ${v}.` }); return true; }
+      // A package missing from DISK does not mean it is lost: `receivePackage` puts it in the store right at upload
+      // time; only the boot-time restore loop pulls back just the ACTIVE version. This used to
+      // return 410 «only in the book» — wrong, and it made users think old versions were gone for good.
+      (async () => {
+        let dir = it.dir;
+        if (it.missing) {
+          if (!(await restorePkg(id, v))) {
+            json(410, { error: `Package ${v} is missing and cannot be restored.` });
+            return;
+          }
+          dir = pkgDirFor(id, v);
+        }
+        try {
+          const files = readTree(dir);
+          if (!files.length) { json(404, { error: 'Package folder is empty.' }); return; }
+          json(200, { ok: true, id, v, files, title: r.title });
+        } catch (e) {
+          json(500, { error: `Could not read package: ${e.message}` });
+        }
+      })();
+      return true;
+    }
+
+    // The same question before going back to another version of the code.
+    if (req.method === 'GET' && p === '/_version_plan') {
+      const id = String(url.searchParams.get('id') || '');
+      if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return true; }
+      if (!canEdit(user, id)) { json(403, { error: 'You need edit access on this report.' }); return true; }
+      opensData(id, String(url.searchParams.get('v') || '')).then((w) => json(200, { rls: w, mayOpen: canOwn(user, id) })).catch((e) => json(500, { error: e.message }));
+      return true;
+    }
+
+    if (req.method === 'POST' && p === '/_version_note') {
+      readBody(req).then((b) => {
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const id = String(b.id || ''); const v = String(b.v || '');
+        if (!ctx.state[id]) return json(404, { error: 'No such report.' });
+        if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
+        const mt = String(b.note || '').trim();
+        if (mt.length < 5) return json(422, { error: 'Description must be at least 5 characters.' });
+        const err = setNote(id, v, mt);
+        if (err) return json(422, { error: err });
+        ctx.note(id, `edited description of code version ${v}`);
+        json(200, { ok: true, message: 'Description saved.' });
+      });
+      return true;
+    }
+
+    if (req.method === 'POST' && p === '/_version_delete') {
+      readBody(req).then(async (b) => {
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const id = String(b.id || ''); const v = String(b.v || '');
+        if (!ctx.state[id]) return json(404, { error: 'No such report.' });
+        if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
+        const err = await deleteVersion(id, v);
+        if (err) return json(422, { error: err });
+        json(200, { ok: true, message: `Version ${v} deleted.` });
+      });
+      return true;
+    }
+
+    if (req.method === 'POST' && p === '/_version_activate') {
+      // async: activateVersion may now have to wait to fetch the package from the store (a few hundred ms).
+      readBody(req).then(async (b) => {
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const id = String(b.id || ''); const v = String(b.v || '');
+        if (!ctx.state[id]) return json(404, { error: 'No such report.' });
+        if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
+        const opensMore = await opensData(id, v);
+        if (refuseOpenData(opensMore, b, user, id, json)) return;
+        const err = await activateVersion(id, v);
+        if (err) return json(422, { error: err });
+        if (opensMore && opensMore.off) ctx.rls.turnOff(id, user.email);
+        json(200, { ok: true, active: v, hint: 'Refresh the report to apply it.' });
+      });
+      return true;
+    }
+
+    return false;
+  };
+};

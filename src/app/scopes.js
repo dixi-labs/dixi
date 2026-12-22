@@ -25,6 +25,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const TZ = require('./tz.js');
+const { readBody, jsonTo, mail } = require('./http-util.js');
 
 let DatabaseSync = null;
 try { ({ DatabaseSync } = require('node:sqlite')); } catch (e) { /* Node without sqlite: no rows, so nobody gains access */ }
@@ -36,7 +37,6 @@ const st = {};    // prepared statements, by name
 const MAX_VALUE = 200, MAX_NOTE = 200, MAX_FILE_ROWS = 20000, MAX_SYNC_ROWS = 200000, OUTSIDER_DAYS = 365, PAGE = 100;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DIM = /^[A-Za-z0-9_][A-Za-z0-9_ -]{0,39}$/;
-const mail = (x) => String(x == null ? '' : x).trim().toLowerCase();
 const key = (d) => String(d == null ? '' : d).trim().toLowerCase();
 const today = () => TZ.day(Date.now());
 const bad = (m, code) => Object.assign(new Error(m), { user: true, code: code || 422 });
@@ -179,6 +179,8 @@ function own(report, dims) {
   return [...m.values()].map((g) => { if (many) for (const k of Object.keys(g.scope)) g.scope[k] = star(g.scope[k]); else g.values = star(g.values); return g; });
 }
 const ownCount = (report) => (DatabaseSync ? q('ownN', `SELECT COUNT(*) AS n FROM scope WHERE report = ? AND ${LIVE}`).get(report, today()).n : 0);
+/** The same number for every report that has any, in one question: report → n. */
+const ownCounts = () => new Map(DatabaseSync ? q('ownNs', `SELECT report, COUNT(*) AS n FROM scope WHERE ${LIVE} GROUP BY report`).all(today()).map((r) => [r.report, r.n]) : []);
 /** Rows of one report that its Sharing tab does not show: on a dimension above, or one the report no longer uses. */
 function beyond(report, dims) {
   if (!DatabaseSync) return [];
@@ -577,14 +579,6 @@ function issues() {
 }
 
 // ── HTTP (admins) ─────────────────────────────────────────────────────────────
-function body(req, limit) {
-  return new Promise((ok) => {
-    const parts = []; let n = 0;
-    req.on('data', (d) => { n += d.length; if (n > limit) { req.destroy(); ok(null); } else parts.push(d); });
-    req.on('end', () => { try { ok(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch { ok(null); } });
-    req.on('error', () => ok(null));
-  });
-}
 /** The levels of a dimension changed: people who were limited through the old upper dimension now have no row in this one. They must
  *  not become «not limited»: the choice goes back to «sees no data» until an admin makes it again. */
 function closeFree(keys, by) {
@@ -623,7 +617,7 @@ function api(req, res, url, user) {
     return true;
   }
   if (p !== '/_scopes' && !p.startsWith('/_scopes/')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   const fail = (e) => { if (!e.user) console.log(`[scopes] ${p}: ${e.stack || e}`); json(e.user ? e.code : 500, { error: e.user ? e.message : 'An unexpected error occurred. See the server log for details.' }); };
   if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can open Data scopes.' }); return true; }
   const part = p.slice('/_scopes'.length), email = mail(user.email);
@@ -667,7 +661,7 @@ function api(req, res, url, user) {
   }
   if (req.method !== 'POST') { json(405, { error: 'Method not allowed.' }); return true; }
   if (!/^application\/json/i.test(req.headers['content-type'] || '')) { json(415, { error: 'JSON only.' }); return true; }
-  body(req, part === '/file/check' || part === '/level/check' ? 12e6 : 300000).then(async (b) => {
+  readBody(req, part === '/file/check' || part === '/level/check' ? 12e6 : 300000).then(async (b) => {
     if (!b) throw bad('The request is too large or not valid.', 413);
     if (part === '/add') return json(200, add(b, email));
     if (part === '/remove') return json(200, remove(b.ids, email));
@@ -714,4 +708,4 @@ function api(req, res, url, user) {
   return true;
 }
 
-module.exports = { init, api, own, ownCount, beyond, setOwn, clearOwn, grants, valuesOf, shared, missing, hadRow, dimNames, issues, tick, sync, up: (d) => LV.up(d), _suspicious: suspicious };
+module.exports = { init, api, own, ownCount, ownCounts, beyond, setOwn, clearOwn, grants, valuesOf, shared, missing, hadRow, dimNames, issues, tick, sync, up: (d) => LV.up(d), _suspicious: suspicious };

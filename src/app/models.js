@@ -15,11 +15,11 @@ const path = require('path');
 const crypto = require('crypto');
 const Q = require('./query/sql.js');
 const E = require('./query/engine.js');
+const { jsonTo, mail } = require('./http-util.js');
 
 let ctx = null;            // { DATA, isAdmin, isGuest, connectors, explore (runtime), groups, inGroup }
 let book = { items: [] };
 const bookFile = () => path.join(ctx.DATA, 'semantic-models.json');
-const mail = (x) => String(x || '').trim().toLowerCase();
 const MAX_MODELS = 300, MAX_COLS = 300, MAX_CALCS = 200, TRASH_DAYS = 30;
 const PII = /(phone|mobile|email|e_mail|address|salary|wage|passport|id_card|idcard|national_id|cccd|cmnd|ssn|tax_?code|birth|dob|bank|account_no|iban|password|secret|token)/i;
 
@@ -321,7 +321,7 @@ const STATIC_FILES = { 'engine.js': ['query', 'engine.js'], 'ask.js': ['query', 
 function api(req, res, url, user) {
   const p = url.pathname;
   if (!p.startsWith('/_models/')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   const taken = p.slice(9);
   if (req.method === 'GET' && STATIC_FILES[taken]) {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' });

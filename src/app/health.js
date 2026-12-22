@@ -14,6 +14,7 @@ const path = require('path');
 const TZ = require('./tz.js');
 const RT = require('./runtimes.js');
 const { CSS: FRAME_CSS, TIP_JS } = require('./dixi-ui.js');
+const { readBody, jsonTo } = require('./http-util.js');
 
 let ctx = null;   // { DATA, isAdmin, cockpit, reports(), state, telegram, connectors, publicUrl }
 let book = { alert: { enabled: false, bot: '', chatId: '', topicId: '' }, sent: {} };
@@ -104,7 +105,7 @@ function board() {
     const age = real ? real.behind : ageInDays(period, today), maxAge = maxAgeOf(sch);
     const code = c.codeOf ? c.codeOf(r.id) : r.id.toUpperCase();
     const title = (c.titleOf && c.titleOf(r.id)) || r.title || r.id;
-    // Today's scheduled runs (server.js slotsToday). A run that failed and will be tried again by itself is shown, not reported:
+    // Today's scheduled runs (build-queue.js slotsToday). A run that failed and will be tried again by itself is shown, not reported:
     // an alert five minutes before it heals teaches people to ignore alerts.
     const slots = isBuilt && ctx.slots ? ctx.slots(r.id) : [], retry = slots.find((x) => x.st === 'retry');
     const timesOf = (st) => slots.filter((x) => x.st === st).map((x) => x.time).join(', ');
@@ -238,18 +239,10 @@ function init(c) {
 }
 
 /* ── HTTP ──────────────────────────────────────────────────────────────── */
-function readBody(req) {
-  return new Promise((ok) => {
-    const parts = []; let n = 0;
-    req.on('data', (d) => { n += d.length; if (n > 8192) { req.destroy(); ok(null); } else parts.push(d); });
-    req.on('end', () => { try { ok(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch { ok(null); } });
-    req.on('error', () => ok(null));
-  });
-}
 function api(req, res, url, user) {
   const p = url.pathname;
   if (p !== '/health' && !p.startsWith('/_health/')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!ctx.isAdmin(user)) {
     if (p === '/health') { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Only admins can open Health.'); }
     else json(403, { error: 'Only admins can open Health.' });
@@ -262,7 +255,7 @@ function api(req, res, url, user) {
   }
   if (req.method === 'GET' && p === '/_health/board') { json(200, board()); return true; }
   if (req.method === 'POST' && (p === '/_health/alert' || p === '/_health/alert/test')) {
-    readBody(req).then(async (b) => {
+    readBody(req, 8192).then(async (b) => {
       if (!b) return json(400, { error: 'Invalid request.' });
       if (p === '/_health/alert') {
         const bot = String(b.bot || ''), chatId = String(b.chatId || '').trim(), topicId = String(b.topicId || '').trim();

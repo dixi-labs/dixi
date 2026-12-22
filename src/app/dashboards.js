@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const charts = require('./builder/charts.js');
 const branding = require('./branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
+const { readBody, jsonTo } = require('./http-util.js');
 
 let ctx = null;            // { DATA, ROOT, isAdmin, isGuest, findReport, draftReport }
 const DIR = () => path.join(ctx.DATA, 'dashboards');
@@ -244,20 +245,12 @@ paint();var t;window.addEventListener('resize',function(){clearTimeout(t);t=setT
 }
 
 /* ── HTTP ─────────────────────────────────────────────────────────────── */
-function readBody(req) {
-  return new Promise((resolve) => {
-    const parts = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { req.destroy(); resolve(null); } else parts.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 
 /** Returns true when the request was handled. */
 function api(req, res, url, user) {
   const p = url.pathname;
   if (!(p === '/builder' || p.startsWith('/builder/') || p.startsWith('/_dash/'))) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   // Live demo: a guest opens the Builder and builds freely — the work stays in their browser (draft in localStorage).
   // Nothing is stored for them: the list is empty and every other /_dash/ call is refused here, on the server.
   if (ctx.isGuest && ctx.isGuest(user)) {
@@ -327,7 +320,7 @@ function api(req, res, url, user) {
 
   // ── write ──
   if (req.method === 'POST' && p === '/_dash/render') {
-    readBody(req).then((b) => {
+    readBody(req, MAX_BODY).then((b) => {
       const c = clean(b && b.spec);
       if (c.error) return json(400, { error: c.error });
       sendFile(res, url.searchParams.get('as'), c.spec, `${c.spec.name || 'Dashboard'} · unsaved draft · ${new Date().toISOString().slice(0, 10)}`, `${slug(c.spec.name)}-draft`);
@@ -335,7 +328,7 @@ function api(req, res, url, user) {
     return true;
   }
   if (req.method === 'POST' && p === '/_dash/save') {
-    readBody(req).then((b) => {
+    readBody(req, MAX_BODY).then((b) => {
       if (!b) return json(400, { error: 'Invalid request (too large or not JSON).' });
       const r = saveVersion(user, b.id, b.spec, b.note);
       if (r.error) return json(/already/.test(r.error) ? 409 : /not found/.test(r.error) ? 404 : 400, { error: r.error });
@@ -345,7 +338,7 @@ function api(req, res, url, user) {
   }
   // Version status: draft / sent (to AI) / built (+ the report built from it).
   if (req.method === 'POST' && p === '/_dash/status') {
-    readBody(req).then((b) => {
+    readBody(req, MAX_BODY).then((b) => {
       const d = findDashboard(b && b.id);
       if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
       const problem = setStatus(user, d, +b.n, String(b.status || ''), b.report);
@@ -357,7 +350,7 @@ function api(req, res, url, user) {
   // Delete = move to Deleted (soft): the folder, versions and code stay, the code is never handed out again, and the
   // owner or an admin can restore it. Only the owner or an admin may delete; editors may not.
   if (req.method === 'POST' && (p === '/_dash/delete' || p === '/_dash/restore')) {
-    readBody(req).then((b) => {
+    readBody(req, MAX_BODY).then((b) => {
       const k = String((b && b.id) || '');
       const d = okId(k) ? index(k) : CODE_RE.test(k) ? allIncl().find((x) => String(x.code).toUpperCase() === k.toUpperCase()) : null;
       const isDelete = p === '/_dash/delete';
@@ -374,7 +367,7 @@ function api(req, res, url, user) {
   // «Make report draft» (v4, A3): charts built from models → a report package in Reports › Drafts, no AI needed.
   // The version remembers the draft; «Mark built» stays for reports made another way.
   if (req.method === 'POST' && p === '/_dash/draft') {
-    readBody(req).then(async (b) => {
+    readBody(req, MAX_BODY).then(async (b) => {
       const d = findDashboard(b && b.id);
       if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
       const n = +b.n || d.current;
@@ -399,7 +392,7 @@ function api(req, res, url, user) {
     return true;
   }
   if (req.method === 'POST' && p === '/_dash/pin') {
-    readBody(req).then((b) => {
+    readBody(req, MAX_BODY).then((b) => {
       const d = findDashboard(b && b.id);
       if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
       if (!canPin(user, d)) return json(403, { error: 'Only the owner can change the current version.' });

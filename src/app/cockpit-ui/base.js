@@ -110,10 +110,9 @@
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); });
   }
   function load() {
-    return fetch('_cockpit').then(function (r) { return r.json(); }).then(function (d) {
-      var sig = JSON.stringify(d);
-      if (sig === S.sig) return d;          // nothing changed, no redraw — keep whatever is being typed
-      S.sig = sig; S.data = d;
+    return fetch('_cockpit' + (S.sig ? '?have=' + encodeURIComponent(S.sig) : '')).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.same) return S.data;            // nothing changed, no redraw — keep whatever is being typed
+      S.sig = d.tag || ''; S.data = d;
       render();
       // While a file is uploading do NOT redraw the Manage drawer: a redraw loses the progress bar,
       // loses the selected file too, and the user thinks it broke.

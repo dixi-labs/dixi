@@ -26,6 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 const { removeDir } = require('./atomic.js');
+const filecache = require('./filecache.js');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { spawn } = require('child_process');
@@ -33,6 +34,7 @@ const { pathToFileURL } = require('url');
 
 const TZ = require('./tz.js');
 const scopes = require('./scopes.js');   // the table of who sees which rows: rows of one report + rows every report shares
+const { readBody, jsonTo, mail } = require('./http-util.js');
 
 let ctx = null;   // { DATA, ROOT, REPORTS, cockpit, isAdmin, childEnv, heapOf, postProcess }
 
@@ -43,7 +45,6 @@ const RULES_MAX = 300;
 const VALUES_PER_RULE = 200;
 const VIEW_TIMEOUT_MS = 10 * 60000;
 const MCP_MAX_JSON = 200 * 1048576;
-const mail = (x) => String(x || '').trim().toLowerCase();
 const baseIdOf = (id) => String(id || '').replace(/-preview$/, '');
 
 function init(c) { ctx = c; }
@@ -122,7 +123,7 @@ function cfgFromSpec(spec) {
 }
 function cfgFromDir(dir) {
   if (!dir) return null;
-  try { return cfgFromSpec(JSON.parse(fs.readFileSync(path.join(dir, 'spec.json'), 'utf8').replace(/^\uFEFF/, ''))); } catch { return null; }
+  try { return cfgFromSpec(filecache.json(path.join(dir, 'spec.json'))); } catch { return null; }
 }
 /** '' when the report has no package at all — a manually uploaded report has no `dir`. Before 14.12.2026 this
  *  called path.isAbsolute(undefined) for those reports, which threw out of the Share links page and restarted the app. */
@@ -142,10 +143,11 @@ function cfgOf(id) {
 function unreadable(id) {
   const r = ctx.REPORTS.find((x) => x.id === id), dir = r ? pkgDirOf(r) : ''; if (!dir) return false;
   const f = path.join(dir, 'spec.json');
-  try { if (!fs.existsSync(dir)) return true; if (!fs.existsSync(f)) return false; JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); return false; } catch { return true; }
+  try { if (!fs.existsSync(dir)) return true; if (!fs.existsSync(f)) return false; return filecache.json(f) === null; } catch { return true; }
 }
-/** Enforced: the package declares it, or the report has rules, or this is the preview of a report that declares it. */
-const isOn = (id) => !!cfgOf(id) || scopes.ownCount(baseIdOf(id)) > 0 || (id !== baseIdOf(id) && !!cfgOf(baseIdOf(id))) || unreadable(id);
+/** Enforced: the package declares it, or the report has rules, or this is the preview of a report that declares it.
+ *  `counts` = scopes.ownCounts() read a moment ago, for whoever asks about every report at once. */
+const isOn = (id, counts) => !!cfgOf(id) || (counts ? counts.get(baseIdOf(id)) || 0 : scopes.ownCount(baseIdOf(id))) > 0 || (id !== baseIdOf(id) && !!cfgOf(baseIdOf(id))) || unreadable(id);
 /** Which dimensions limit one dataset: { region: '<column>', category: false }, through its «via» dataset if it has one. */
 function limitsOf(c, k) {
   const d = (c.datasets || {})[k], own = isVia(d) ? c.datasets[d.via] : d, names = (c.dimensions || [c.dimension]).filter(Boolean);
@@ -600,14 +602,6 @@ function sharedSummary(ds) {
 }
 
 // ── API (cockpit, signed in) ──────────────────────────────────────────────────
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const chunks = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 function api(req, res, url, user) {
   const p = url.pathname;
   if (req.method === 'GET' && p === '/_rls.client.js') {
@@ -616,7 +610,7 @@ function api(req, res, url, user) {
     return true;
   }
   if (p !== '/_rls' && p !== '/_rls/try') return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (req.method === 'GET') {
     const id = baseIdOf(url.searchParams.get('id'));
     if (!ctx.REPORTS.some((r) => r.id === id)) { json(404, { error: 'No such report.' }); return true; }
@@ -666,5 +660,5 @@ function api(req, res, url, user) {
   return true;
 }
 
-module.exports = { init, checkSpec, cfgFromSpec, cfgOf, isOn, weakens, weakensText, turnOff, dimOf, dimsOf, dims, changed, scopeFor, isEmpty, scopeText, explain, tryAs, tryAll, audit, rulesOf, setRules, scan, keep, view, prewarm, readFiltered,
+module.exports = { init, checkSpec, cfgFromSpec, cfgOf, isOn, counts: () => scopes.ownCounts(), weakens, weakensText, turnOff, dimOf, dimsOf, dims, changed, scopeFor, isEmpty, scopeText, explain, tryAs, tryAll, audit, rulesOf, setRules, scan, keep, view, prewarm, readFiltered,
   hasData, drop, carry, api };
