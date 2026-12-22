@@ -532,9 +532,9 @@
         + '<div class="field"><label>Display code</label><input id="exMa2" value="' + esc(rx.ma || '') + '" placeholder="A001">'
         + '<span class="note">Uppercase letters, digits, hyphens. Leave empty to use the technical key.</span></div></div>'
         // The kind label is NOT a separate field — it is the first letter of the code. Show it right here
-        // so it can be edited, instead of making users guess the rule (Khoa asked 07.12.2026).
+        // so it can be edited, instead of making users guess the rule (07.12.2026).
         + '<div class="field"><label>Kind</label>'
-        // Type a new name or pick an existing one — in ONE box (Khoa 07.12.2026). Uses input+datalist
+        // Type a new name or pick an existing one — in ONE box (07.12.2026). Uses input+datalist
         // rather than select, because a select cannot be typed into, and a separate «create tag» button
         // would make people take two paths for one job.
         + '<input class="btn" style="width:100%" id="exLoai" list="exLoaiDS" maxlength="24" autocomplete="off"'
@@ -547,7 +547,7 @@
           ? '<div class="field"><label>Source note</label><input id="exNote2" value="' + esc(rx.ghiChu || '') + '">'
             + '<span class="note">Shown as ⓘ next to the name.</span></div>'
           : '')
-        // Build memory cap (Khoa 08.12.2026) — admins only; the server sends rx.heap only to them.
+        // Build memory cap (08.12.2026) — admins only; the server sends rx.heap only to them.
         + (rx.heap
           ? '<div class="field"><label>Memory limit (MB)</label>'
             + '<input id="exHeap" type="number" min="256" max="' + (rx.heap.tran || 3072) + '" step="128"'
@@ -685,7 +685,7 @@
       var f = e.target.files && e.target.files[0];
       // KEEP the File object: when the Manage drawer redraws, the file input is empty while the green box
       // still says «selected» — pressing Upload then said «pick a file first», the opposite of what
-      // is on screen (Khoa hit this 05.12.2026). The File object survives redraws.
+      // is on screen (it happened on 05.12.2026). The File object survives redraws.
       S.up = f ? { id: S.cur, phase: 'chon', file: f, fileName: f.name, fileSize: f.size, period: ($('#upPeriod') || {}).value } : null;
       return paintUp();
     }

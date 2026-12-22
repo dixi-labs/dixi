@@ -125,7 +125,7 @@
     }
     // The cache key must carry the STAMP of the current version: uploading a new file keeps the period
     // but changes `builtAt`, so the cache misses and the tab asks again. Without it, anyone who opened the tab
-    // before the table existed kept seeing «none yet» until reloading the page (Khoa 05.12.2026).
+    // before the table existed kept seeing «none yet» until reloading the page (05.12.2026).
     var khoa = r.id + '|' + ky + '|' + (r.builtAt || 0);
     S.model = S.model || {};
     if (S.model[khoa]) { el.innerHTML = modelHtml(S.model[khoa], r, ky); return; }

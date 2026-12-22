@@ -1,4 +1,4 @@
-// telegram.js — SEND REPORTS TO TELEGRAM on a schedule. Added 12.12.2026 (Khoa: «add a feature to send
+// telegram.js — SEND REPORTS TO TELEGRAM on a schedule. Added 12.12.2026 («add a feature to send
 // reports to Telegram, with settings for token, chat id, topic, and automatically export the report file
 // and send it at set times»).
 //

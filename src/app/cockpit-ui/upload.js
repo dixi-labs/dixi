@@ -5,7 +5,7 @@
   //
   // State lives in S.up rather than being written straight into the DOM: the page auto-refreshes every
   // 10 seconds and redraws the Manage drawer, so a message written into the DOM vanishes before the
-  // user's eyes — exactly the bug Khoa hit on 18/11/2026: upload finished but no way to tell if it worked.
+  // user's eyes — exactly the bug of 18/11/2026: upload finished but no way to tell if it worked.
   var mbOf = function (n) { return (Math.round(n / 1048576 * 100) / 100) + ' MB'; };
   function upBoxHtml() {
     var u = S.up;
@@ -36,7 +36,7 @@
   // Read with File.text() — keeps the builder's CRLF as is, no text-mode conversion
   // like the Python approach that once lost 14 thousand bytes.
   var PKG_OK = /^(spec\.json|queries\/[^/]+\.(mjs|md|sql)|builder\/[^/]+\.(mjs|html)|vendor\/[^/]+\.(js|css))$/;
-  // ══ "Add report" dialog — two steps, following the mockup Khoa gave on 18.11.2026 ═══════════
+  // ══ "Add report" dialog — two steps, following the mockup of 18.11.2026 ═══════════
   // Codes are DISPLAYED UPPERCASE for readability but STORED LOWERCASE: store paths are
   // case-sensitive, so saving "PNL" would spawn a second report next to "pnl".
   // ── Download a code package ───────────────────────────────────────────────────

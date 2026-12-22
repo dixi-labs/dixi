@@ -7,7 +7,7 @@
 //   • Permission on EVERY call = the person's CURRENT role on that report (the very canView / canEdit the UI
 //     uses) ∩ the token's scope (read | edit) ∩ the token's report list (empty = all). Revoke access in the UI
 //     and the next call fails; there is no cached permission.
-//   • Hard rules (Khoa, 12.12.2026): changes only ever land as a PREVIEW waiting for a human to press
+//   • Hard rules (12.12.2026): changes only ever land as a PREVIEW waiting for a human to press
 //     Activate; packages sent through MCP may contain only spec.json, queries/*.sql and builder/*.html (no
 //     .mjs = no server-side code); SQL must be SELECT/WITH; no tool touches access, connections, admins,
 //     schedules or deletion.
@@ -438,7 +438,7 @@ function proposeChange(call, a) {
     review_in_ui: `Open Dixi → ${r.title} → the pending version ${kq.version} → check the preview → Publish.` };
 }
 
-// ── New reports (16.12.2026, Khoa: «Create a preview») ─────────────────────────
+// ── New reports (16.12.2026: «Create a preview») ─────────────────────────
 // Claude writes a whole package and Dixi adds it as a NEW report waiting for approval, built as a preview — the same
 // path as Reports → Add report in the UI. Nobody sees it until a person clicks Publish: «MCP never activates» holds.
 // Admins only, exactly like the UI (a package is code that runs on the server). A pending new report can be sent

@@ -252,7 +252,7 @@ function note(id, line) {
 // Report code only receives exactly the Databricks variables; it must NOT see DIXI_IDENTITY_KEY.
 // heapMb: heap cap of the child process — default CHILD_HEAP_MB; heavy reports declare their own `heapMb` in reports.json
 // (must be below the app's RAM cap so V8 stops the child process itself before the whole pod gets killed).
-// ── Query cache for CLOSED PERIODS (enabled 02.12.2026, requested by Khoa) ──────
+// ── Query cache for CLOSED PERIODS (enabled 02.12.2026) ──────
 // `queries/databricks-config.mjs` already has a cache layer SHARED across all run-dates for
 // queries that only touch closed periods (LY, trend M-2…M-13). The app never passed the two variables that enable
 // it, so it had been dormant from 24.09.2026 until now.
@@ -280,7 +280,7 @@ function mocDongBang(runDate) {
   return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
 }
 
-// The REAL heap cap of one build (08.12.2026, Khoa: "let the app set the cap for each report").
+// The REAL heap cap of one build (08.12.2026: "let the app set the cap for each report").
 // Order: the level the admin set in the cockpit for this exact id (heaps.json book) → the level the package declares
 // (spec.heapMb / reports.json / report book) → for a preview, the level set for the original report →
 // CHILD_HEAP_MB. The upper cap is enforced AT INPUT (spec: cockpit.nhanGoi ≤ 2500; cockpit: route /_heap ≤
@@ -476,7 +476,7 @@ function vaReportHtml(file) {
   // in the templates: 0 hits. The template author's own comment admits the slot was left
   // empty: «if html2canvas is vendored into the builder later, it will be used automatically».
   // → the fallback branch runs on EVERY export, SILENTLY. Images come out with off fonts, clipped text in narrow columns
-  // (the copy gets a fixed `width:<w>px`) and less sharp. It was caught only because Khoa LOOKED at
+  // (the copy gets a fixed `width:<w>px`) and less sharp. It was caught only because a person LOOKED at
   // the images, not because the app reported anything — exactly the kind of breakage nobody sees.
   //
   // Injected here rather than fixing the template, for the same reason as the path part above: the predeclared reports
@@ -739,10 +739,10 @@ async function buildOne(r, runDate, job) {
 // even the light builds is wasteful: on a 4 GB host, a ~196 MB report still had to wait for a ~2 GB one.
 // Counting BUILDS is wrong — two light builds together are harmless, two heavy ones kill the pod.
 // So each build reserves its estimated memory, and the total reserved must stay under the cap.
-// 2,200 → 3,200 (Khoa decided 02.12.2026). Why: measurements on 02.12 showed 2,200 was too tight.
+// 2,200 → 3,200 (decided 02.12.2026). Why: measurements on 02.12 showed 2,200 was too tight.
 // Reservation = last real peak × 1.25 → six reports from ~300 to ~2,050 MB.
 // With a 2,200 cap, whenever one of the two largest reports was building only ~150–210 MB were left, and NO
-// other report could squeeze in — exactly what Khoa reported: "3 reports used to run in parallel, now only 1".
+// other report could squeeze in — exactly what was reported: "3 reports used to run in parallel, now only 1".
 // 3,200 lets three typical reports (~3,100 MB together) run at once. Plus the parent process (RSS ~256 MB when idle)
 // that is 3,456 of the pod's 4,096 cap → ~640 MB left.
 // Do NOT raise it further: `daDat()` takes max(reservation, CURRENTLY measured peak) so the budget shrinks itself when a
