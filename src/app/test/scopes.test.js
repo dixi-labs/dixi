@@ -50,7 +50,7 @@ async function report(id, dimension) {
   let ph = ''; for (let i = 0; i < 300 && !['san-sang', 'loi'].includes(ph); i++) { await sleep(120); ph = ((await call('/_status')).json[id + '-preview'] || {}).phase || ''; }
   assert.equal(ph, 'san-sang', logs.slice(-2000));
   await ok(post('/_pkg_activate', { id }));
-  const c = (await call('/_cockpit')).json.reports.find((x) => x.id === id), g = (e, vai) => ({ kieu: 'nguoi', id: e, vai, den: '' });
+  const c = (await call('/_cockpit')).json.reports.find((x) => x.id === id), g = (e, role) => ({ kieu: 'nguoi', id: e, vai: role, den: '' });
   await ok(post('/_grants', { id, ds: c.quyen.concat([g(ANA, 'xem'), g(LEO, 'xem'), g(MIA, 'xem'), g(EDITOR, 'sua')]), v: c.quyenV }));
 }
 async function sees(as, id) {
@@ -204,15 +204,15 @@ test('the daily run: once a day at its time, tried again when the database does 
   const X = require('../scopes.js'); let good = false;
   X.init({ DATA: d, ROOT: APP, isAdmin: () => true, groups: () => [], inGroup: () => false, domainOk: () => true, dims: () => [], dimOf: () => '', changed: () => {}, reportName: (x) => x, reportOf: () => '', lint: () => {},
     childEnv: (e) => Object.assign({ PATH: process.env.PATH, HOME: d }, e), datasets: {}, xlsx: () => Buffer.alloc(0),
-    connectors: { has: () => true, laSql: () => true, loai: () => 'dixi', envFor: async () => ({ DIXI_CONN: JSON.stringify({ id: 'dixi', type: 'dixi', config: { path: good ? src : src + '-missing' }, secret: {} }), DIXI_LIB: path.join(APP, 'dixi-connect.mjs') }) } });
+    connectors: { has: () => true, isSql: () => true, typeOf: () => 'dixi', envFor: async () => ({ DIXI_CONN: JSON.stringify({ id: 'dixi', type: 'dixi', config: { path: good ? src : src + '-missing' }, secret: {} }), DIXI_LIB: path.join(APP, 'dixi-connect.mjs') }) } });
   const m = new DatabaseSync(path.join(d, 'rls.sqlite'));
   m.prepare("INSERT INTO meta (k, v) VALUES ('sync', ?)").run(JSON.stringify({ enabled: true, connection: 'dixi', sql: 'SELECT * FROM hr', time: '06:00' })); m.close();
   const TZ = require('../tz.js'), day = TZ.day(Date.now()), at = (hm) => TZ.toUtc(Date.parse(`${day}T${hm}:00Z`));
   assert.equal(await X.tick(at('05:59')), false);
   assert.equal(await X.tick(at('06:00')), true); assert.equal(X.issues()[0].key, 'scopes:error');
   // the wait is counted from the real clock: shortly after midnight 06:01 is already hours after the failed try
-  const sau = Math.max(Date.now() + 60000, at('06:01'));
-  if (sau - Date.now() < 1800000) assert.equal(await X.tick(sau), false, 'not at once');
+  const after = Math.max(Date.now() + 60000, at('06:01'));
+  if (after - Date.now() < 1800000) assert.equal(await X.tick(after), false, 'not at once');
   good = true;
   if (TZ.day(Date.now() + 1860000) === day && Date.now() + 1860000 > at('06:00')) {      // the half hour is counted on the real clock
     assert.equal(await X.tick(Date.now() + 1860000), true); assert.equal(X.issues().length, 0);

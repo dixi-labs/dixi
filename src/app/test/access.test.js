@@ -158,8 +158,8 @@ test('the Claude plugin carries this installation\'s address', async () => {
   for (let i = 0; i < n; i++) {
     const len = buf.readUInt16LE(p + 28), extra = buf.readUInt16LE(p + 30), cmt = buf.readUInt16LE(p + 32);
     const name = buf.slice(p + 46, p + 46 + len).toString(); const lho = buf.readUInt32LE(p + 42); const csz = buf.readUInt32LE(p + 20);
-    const ln = buf.readUInt16LE(lho + 26), le = buf.readUInt16LE(lho + 28);
-    files[name] = require('node:zlib').inflateRawSync(buf.slice(lho + 30 + ln + le, lho + 30 + ln + le + csz)).toString();
+    const ln = buf.readUInt16LE(lho + 26), extraLen = buf.readUInt16LE(lho + 28);
+    files[name] = require('node:zlib').inflateRawSync(buf.slice(lho + 30 + ln + extraLen, lho + 30 + ln + extraLen + csz)).toString();
     p += 46 + len + extra + cmt;
   }
   assert.equal(JSON.parse(files['.mcp.json']).mcpServers.dixi.url, 'https://dixi.example.com/mcp');

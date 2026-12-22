@@ -25,15 +25,15 @@ const MAX_ROWS = Number(process.env.DIXI_MAX_ROWS || 2_000_000);
 
 // ── utilities ───────────────────────────────────────────────────────────────
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function docJson(res, nguon) {
+async function readJson(res, source) {
   const text = await res.text();
   let j = null;
   try { j = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
   if (!res.ok) {
     const msg = (j && (j.error_description || (j.error && (j.error.message || j.error)) || j.message)) || text.slice(0, 300);
-    throw new Error(`${nguon}: HTTP ${res.status} — ${typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 300)}`);
+    throw new Error(`${source}: HTTP ${res.status} — ${typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 300)}`);
   }
-  if (j === null) throw new Error(`${nguon}: response is not JSON`);
+  if (j === null) throw new Error(`${source}: response is not JSON`);
   return j;
 }
 function parseSaKey(raw) {
@@ -49,8 +49,8 @@ function parseSaKey(raw) {
 const _gTok = new Map();
 async function googleToken(saRaw, scope) {
   const sa = parseSaKey(saRaw);
-  const khoa = `${sa.client_email}|${scope}`;
-  const c = _gTok.get(khoa);
+  const key = `${sa.client_email}|${scope}`;
+  const c = _gTok.get(key);
   if (c && c.het > Date.now() + 60_000) return c.tok;
   const now = Math.floor(Date.now() / 1000);
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -62,8 +62,8 @@ async function googleToken(saRaw, scope) {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` }),
   });
-  const j = await docJson(res, 'Google token');
-  _gTok.set(khoa, { tok: j.access_token, het: Date.now() + (Number(j.expires_in) || 3600) * 1000 });
+  const j = await readJson(res, 'Google token');
+  _gTok.set(key, { tok: j.access_token, het: Date.now() + (Number(j.expires_in) || 3600) * 1000 });
   return j.access_token;
 }
 
@@ -80,7 +80,7 @@ async function dbxToken(c) {
     },
     body: new URLSearchParams({ grant_type: 'client_credentials', scope: 'all-apis' }),
   });
-  return (await docJson(res, 'Databricks OAuth')).access_token;
+  return (await readJson(res, 'Databricks OAuth')).access_token;
 }
 const DBX_TYPE = { INT: 'number', BIGINT: 'number', SMALLINT: 'number', TINYINT: 'number', LONG: 'number', SHORT: 'number', BYTE: 'number',
   DOUBLE: 'number', FLOAT: 'number', DECIMAL: 'number', BOOLEAN: 'boolean' };
@@ -90,23 +90,23 @@ async function queryDatabricks(c, req) {
   if (!host || !c.config.warehouseId) throw new Error('Databricks: host and SQL warehouse ID are required.');
   const tok = await dbxToken({ ...c, config: { ...c.config, host } });
   const H = { authorization: `Bearer ${tok}`, 'content-type': 'application/json' };
-  let st = await docJson(await fetch(`https://${host}/api/2.0/sql/statements`, {
+  let st = await readJson(await fetch(`https://${host}/api/2.0/sql/statements`, {
     method: 'POST', headers: H,
     body: JSON.stringify({ statement: req.sql, warehouse_id: c.config.warehouseId, wait_timeout: '50s',
       on_wait_timeout: 'CONTINUE', disposition: 'EXTERNAL_LINKS', format: 'JSON_ARRAY',
       ...(c.config.catalog ? { catalog: c.config.catalog } : {}), ...(c.config.schema ? { schema: c.config.schema } : {}) }),
   }), 'Databricks');
-  const han = Date.now() + (req.timeoutMs || 60 * 60_000);
+  const deadline = Date.now() + (req.timeoutMs || 60 * 60_000);
   while (['PENDING', 'RUNNING'].includes(st.status && st.status.state)) {
-    if (Date.now() > han) throw new Error('Databricks: statement timed out');
+    if (Date.now() > deadline) throw new Error('Databricks: statement timed out');
     await sleep(3000);
-    st = await docJson(await fetch(`https://${host}/api/2.0/sql/statements/${st.statement_id}`, { headers: H }), 'Databricks');
+    st = await readJson(await fetch(`https://${host}/api/2.0/sql/statements/${st.statement_id}`, { headers: H }), 'Databricks');
   }
   if (st.status.state !== 'SUCCEEDED') throw new Error(`Databricks: ${st.status.state} — ${(st.status.error && st.status.error.message) || ''}`.trim());
   const cols = ((st.manifest && st.manifest.schema && st.manifest.schema.columns) || [])
     .map((x) => ({ name: x.name, type: DBX_TYPE[String(x.type_name).toUpperCase()] || 'string' }));
   const rows = [];
-  const them = (arr) => {
+  const addRows = (arr) => {
     for (const a of arr || []) {
       const o = {};
       cols.forEach((col, i) => { const v = a[i]; o[col.name] = v === null ? null : col.type === 'number' ? Number(v) : col.type === 'boolean' ? v === 'true' : v; });
@@ -120,12 +120,12 @@ async function queryDatabricks(c, req) {
     for (const l of chunk.external_links || []) {
       const r = await fetch(l.external_link);
       if (!r.ok) throw new Error(`Databricks chunk: HTTP ${r.status}`);
-      them(await r.json());
+      addRows(await r.json());
     }
-    if (chunk.data_array) them(chunk.data_array);
+    if (chunk.data_array) addRows(chunk.data_array);
     const next = chunk.next_chunk_internal_link || (chunk.external_links && chunk.external_links.length
       && chunk.external_links[chunk.external_links.length - 1].next_chunk_internal_link);
-    chunk = next ? await docJson(await fetch(`https://${host}${next}`, { headers: H }), 'Databricks') : null;
+    chunk = next ? await readJson(await fetch(`https://${host}${next}`, { headers: H }), 'Databricks') : null;
   }
   return { columns: cols, rows, meta: { statementId: st.statement_id } };
 }
@@ -133,10 +133,10 @@ async function queryDatabricks(c, req) {
 // ── BigQuery: jobs.query + getQueryResults ────────────────────────────────────
 const BQ_TYPE = { INTEGER: 'number', INT64: 'number', FLOAT: 'number', FLOAT64: 'number', NUMERIC: 'number', BIGNUMERIC: 'number',
   BOOLEAN: 'boolean', BOOL: 'boolean' };
-function bqGiaTri(f, v) {
+function bqValue(f, v) {
   if (v === null || v === undefined) return null;
-  if (f.mode === 'REPEATED') return (v || []).map((x) => bqGiaTri({ ...f, mode: 'NULLABLE' }, x.v));
-  if (f.type === 'RECORD' || f.type === 'STRUCT') return Object.fromEntries((f.fields || []).map((g, i) => [g.name, bqGiaTri(g, v.f[i].v)]));
+  if (f.mode === 'REPEATED') return (v || []).map((x) => bqValue({ ...f, mode: 'NULLABLE' }, x.v));
+  if (f.type === 'RECORD' || f.type === 'STRUCT') return Object.fromEntries((f.fields || []).map((g, i) => [g.name, bqValue(g, v.f[i].v)]));
   const t = BQ_TYPE[f.type];
   if (t === 'number') return Number(v);
   if (t === 'boolean') return v === 'true';
@@ -151,43 +151,43 @@ async function queryBigQuery(c, req) {
   const tok = c.secret.accessToken || await googleToken(sa, 'https://www.googleapis.com/auth/bigquery.readonly');
   const H = { authorization: `Bearer ${tok}`, 'content-type': 'application/json' };
   const base = `https://bigquery.googleapis.com/bigquery/v2/projects/${encodeURIComponent(project)}`;
-  let j = await docJson(await fetch(`${base}/queries`, {
+  let j = await readJson(await fetch(`${base}/queries`, {
     method: 'POST', headers: H,
     body: JSON.stringify({ query: req.sql, useLegacySql: false, timeoutMs: 50_000, maxResults: 50_000,
       ...(c.config.location ? { location: c.config.location } : {}) }),
   }), 'BigQuery');
   const job = j.jobReference;
-  const loc = job.location ? `&location=${encodeURIComponent(job.location)}` : '';
-  const han = Date.now() + (req.timeoutMs || 60 * 60_000);
+  const locationArg = job.location ? `&location=${encodeURIComponent(job.location)}` : '';
+  const deadline = Date.now() + (req.timeoutMs || 60 * 60_000);
   while (!j.jobComplete) {
-    if (Date.now() > han) throw new Error('BigQuery: job timed out');
-    j = await docJson(await fetch(`${base}/queries/${job.jobId}?timeoutMs=50000&maxResults=50000${loc}`, { headers: H }), 'BigQuery');
+    if (Date.now() > deadline) throw new Error('BigQuery: job timed out');
+    j = await readJson(await fetch(`${base}/queries/${job.jobId}?timeoutMs=50000&maxResults=50000${locationArg}`, { headers: H }), 'BigQuery');
   }
   const fields = (j.schema && j.schema.fields) || [];
   const cols = fields.map((f) => ({ name: f.name, type: f.mode === 'REPEATED' || f.type === 'RECORD' ? 'object' : (BQ_TYPE[f.type] || 'string') }));
   const rows = [];
   for (;;) {
     for (const r of j.rows || []) {
-      rows.push(Object.fromEntries(fields.map((f, i) => [f.name, bqGiaTri(f, r.f[i].v)])));
+      rows.push(Object.fromEntries(fields.map((f, i) => [f.name, bqValue(f, r.f[i].v)])));
       if (rows.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows. Aggregate in SQL first.`);
     }
     if (!j.pageToken) break;
-    j = await docJson(await fetch(`${base}/queries/${job.jobId}?maxResults=50000&pageToken=${encodeURIComponent(j.pageToken)}${loc}`, { headers: H }), 'BigQuery');
+    j = await readJson(await fetch(`${base}/queries/${job.jobId}?maxResults=50000&pageToken=${encodeURIComponent(j.pageToken)}${locationArg}`, { headers: H }), 'BigQuery');
   }
   return { columns: cols, rows, meta: { jobId: job.jobId, bytesProcessed: Number(j.totalBytesProcessed || 0) || undefined } };
 }
 
 // ── Google Sheets: values.get, the first row holds the column names ───────────
-function bangTuMang(values, coTieuDe) {
-  const hang = values || [];
-  const rong = hang.reduce((n, r) => Math.max(n, r.length), 0);
-  let ten = coTieuDe && hang.length ? hang[0].map((x, i) => String(x ?? '').trim() || `col${i + 1}`) : [];
-  for (let i = ten.length; i < rong; i++) ten.push(`col${i + 1}`);
-  const dem = {};
-  ten = ten.map((t) => (dem[t] = (dem[t] || 0) + 1) > 1 ? `${t}_${dem[t]}` : t);    // duplicate names → _2, _3
-  const data = (coTieuDe ? hang.slice(1) : hang).filter((r) => r.some((x) => x !== '' && x !== null && x !== undefined));
-  const rows = data.map((r) => Object.fromEntries(ten.map((t, i) => [t, r[i] === undefined || r[i] === '' ? null : r[i]])));
-  const columns = ten.map((t) => ({ name: t, type: rows.every((o) => o[t] === null || typeof o[t] === 'number') && rows.some((o) => o[t] !== null) ? 'number' : 'string' }));
+function tableFromArray(values, hasHeader) {
+  const grid = values || [];
+  const width = grid.reduce((n, r) => Math.max(n, r.length), 0);
+  let name = hasHeader && grid.length ? grid[0].map((x, i) => String(x ?? '').trim() || `col${i + 1}`) : [];
+  for (let i = name.length; i < width; i++) name.push(`col${i + 1}`);
+  const seen = {};
+  name = name.map((t) => (seen[t] = (seen[t] || 0) + 1) > 1 ? `${t}_${seen[t]}` : t);    // duplicate names → _2, _3
+  const data = (hasHeader ? grid.slice(1) : grid).filter((r) => r.some((x) => x !== '' && x !== null && x !== undefined));
+  const rows = data.map((r) => Object.fromEntries(name.map((t, i) => [t, r[i] === undefined || r[i] === '' ? null : r[i]])));
+  const columns = name.map((t) => ({ name: t, type: rows.every((o) => o[t] === null || typeof o[t] === 'number') && rows.some((o) => o[t] !== null) ? 'number' : 'string' }));
   return { columns, rows };
 }
 async function queryGSheet(c, req) {
@@ -196,9 +196,9 @@ async function queryGSheet(c, req) {
   if (!id || !range) throw new Error('Google Sheets: spreadsheet ID and range are required (e.g. Sheet1!A:Z).');
   if (c.config.authMode === 'public') return queryGSheetPublic(id, range, req);
   const tok = c.secret.accessToken || await googleToken(c.secret.serviceAccountJson, 'https://www.googleapis.com/auth/spreadsheets.readonly');
-  const j = await docJson(await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}`
+  const j = await readJson(await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}`
     + '?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING', { headers: { authorization: `Bearer ${tok}` } }), 'Google Sheets');
-  const t = bangTuMang(j.values, req.header !== false);
+  const t = tableFromArray(j.values, req.header !== false);
   return { ...t, meta: { spreadsheetId: id, range: j.range } };
 }
 
@@ -207,9 +207,9 @@ async function queryGSheet(c, req) {
 async function queryGSheetPublic(id, range, req) {
   const r = String(range);
   const i = r.lastIndexOf('!');
-  const laO = (s) => /^\$?[A-Z]{1,3}\$?\d*(:\$?[A-Z]{1,3}\$?\d*)?$/i.test(s);
-  const sheet = i >= 0 ? r.slice(0, i).replace(/^'|'$/g, '').replace(/''/g, "'") : (laO(r) ? '' : r);
-  const cells = i >= 0 ? r.slice(i + 1) : (laO(r) ? r : '');
+  const isCellRef = (s) => /^\$?[A-Z]{1,3}\$?\d*(:\$?[A-Z]{1,3}\$?\d*)?$/i.test(s);
+  const sheet = i >= 0 ? r.slice(0, i).replace(/^'|'$/g, '').replace(/''/g, "'") : (isCellRef(r) ? '' : r);
+  const cells = i >= 0 ? r.slice(i + 1) : (isCellRef(r) ? r : '');
   const url = `${process.env.DIXI_GSHEET_PUBLIC_URL || 'https://docs.google.com/spreadsheets/d/'}${encodeURIComponent(id)}/gviz/tq?tqx=out:csv&headers=1`
     + (sheet ? `&sheet=${encodeURIComponent(sheet)}` : '') + (cells ? `&range=${encodeURIComponent(cells)}` : '');
   const res = await fetch(url, { redirect: 'manual' });
@@ -220,12 +220,12 @@ async function queryGSheetPublic(id, range, req) {
   if (res.status === 404) throw new Error('Google Sheets (public link): spreadsheet not found. Check the link.');
   if (!res.ok) throw new Error(`Google Sheets (public link): HTTP ${res.status}${res.status === 400 ? '. Check the sheet name and range.' : ''}`);
   const text = (await res.text()).replace(/^\uFEFF/, '');
-  const mang = tachCsv(text, ',').map((row) => row.map((x) => (x !== '' && /^-?\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x)));
-  return { ...bangTuMang(mang, req.header !== false), meta: { spreadsheetId: id, range: r, mode: 'public' } };
+  const arrays = parseCsv(text, ',').map((row) => row.map((x) => (x !== '' && /^-?\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x)));
+  return { ...tableFromArray(arrays, req.header !== false), meta: { spreadsheetId: id, range: r, mode: 'public' } };
 }
 
 // ── URL CSV / JSON ────────────────────────────────────────────────────────────
-function tachCsv(text, sep) {
+function parseCsv(text, sep) {
   const out = []; let row = []; let cell = ''; let q = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -249,9 +249,9 @@ async function queryHttp(c, req) {
     // A query's "path" may only go DOWN from the connection's URL: an absolute URL or //host would let a package
     // send requests anywhere (other hosts, the internal network) with the connection's auth header.
     const base = new URL(url.endsWith('/') ? url : url + '/');
-    const dich = new URL(req.path, base);
-    if (dich.origin !== base.origin || !dich.pathname.startsWith(base.pathname)) throw new Error('"path" must be within the connection URL.');
-    url = dich.href;
+    const targetUrl = new URL(req.path, base);
+    if (targetUrl.origin !== base.origin || !targetUrl.pathname.startsWith(base.pathname)) throw new Error('"path" must be within the connection URL.');
+    url = targetUrl.href;
   }
   if (req.path && new URL(url).host !== new URL(c.config.url).host) throw new Error('Path must be on the connection host.');
   if (!/^https:\/\//i.test(url)) throw new Error('URL must start with https://');
@@ -262,11 +262,11 @@ async function queryHttp(c, req) {
   catch (e) {
     // «fetch failed» says nothing. Say where the address sends people and what to do instead.
     if (!/redirect/i.test(String(e.cause && e.cause.message || e.message))) throw e;
-    let toi = '';
-    try { const r2 = await fetch(url, { headers, redirect: 'manual' }); toi = r2.headers.get('location') || ''; } catch (x) { /* only for the message */ }
-    let ngan = toi;
-    try { const t = new URL(toi, url); ngan = t.host === new URL(url).host ? t.pathname : t.host + t.pathname; } catch (x) { /* keep as is */ }
-    throw new Error(`URL: the address redirects${ngan ? ' to ' + ngan.slice(0, 120) : ''}. Redirects are not followed, so that the auth header is not sent to another address. `
+    let rangeEnd = '';
+    try { const r2 = await fetch(url, { headers, redirect: 'manual' }); rangeEnd = r2.headers.get('location') || ''; } catch (x) { /* only for the message */ }
+    let blockEnd = rangeEnd;
+    try { const t = new URL(rangeEnd, url); blockEnd = t.host === new URL(url).host ? t.pathname : t.host + t.pathname; } catch (x) { /* keep as is */ }
+    throw new Error(`URL: the address redirects${blockEnd ? ' to ' + blockEnd.slice(0, 120) : ''}. Redirects are not followed, so that the auth header is not sent to another address. `
       + 'Use the final address, or add "path" to the query.'
       + (/docs\.google\.com\/spreadsheets/i.test(url) ? ' For a Google Sheet, use the Google Sheets connection type with "Public link".' : ''));
   }
@@ -276,30 +276,30 @@ async function queryHttp(c, req) {
     let j = await res.json();
     for (const k of String(req.rowsPath || c.config.rowsPath || '').split('.').filter(Boolean)) j = j == null ? j : j[k];
     if (!Array.isArray(j)) throw new Error('JSON: rows are not a list. Set "JSON rows path" (e.g. data.items).');
-    const ten = [...new Set(j.flatMap((o) => (o && typeof o === 'object' ? Object.keys(o) : [])))];
-    return { columns: ten.map((t) => ({ name: t, type: j.every((o) => o[t] == null || typeof o[t] === 'number') ? 'number' : 'string' })), rows: j, meta: { url } };
+    const name = [...new Set(j.flatMap((o) => (o && typeof o === 'object' ? Object.keys(o) : [])))];
+    return { columns: name.map((t) => ({ name: t, type: j.every((o) => o[t] == null || typeof o[t] === 'number') ? 'number' : 'string' })), rows: j, meta: { url } };
   }
   const text = (await res.text()).replace(/^\uFEFF/, '');
   const sep = c.config.delimiter || (text.split('\n')[0].split(';').length > text.split('\n')[0].split(',').length ? ';' : ',');
-  const mang = tachCsv(text, sep).map((r) => r.map((x) => (x !== '' && /^-?\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x)));
-  return { ...bangTuMang(mang, true), meta: { url } };
+  const arrays = parseCsv(text, sep).map((r) => r.map((x) => (x !== '' && /^-?\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x)));
+  return { ...tableFromArray(arrays, true), meta: { url } };
 }
 
 // ── Postgres / MySQL — always inside a READ-ONLY transaction ───────────────────
 // A guard on Dixi's side: an INSERT/UPDATE/DROP accidentally written into a .sql file is rejected by the database
 // server itself. This does NOT replace giving Dixi an account with SELECT-only rights — that still has to be done.
-function tlsTuyChon(mode) {
+function tlsOptions(mode) {
   const m = String(mode || 'require').toLowerCase();
   if (m === 'disable') return false;
   if (m === 'verify-full' || m === 'verify') return { rejectUnauthorized: true };
   return { rejectUnauthorized: false };          // require: encrypted, certificate not verified (internal or self-signed DB)
 }
-function canDb(c, ten, cong) {
+function canDb(c, name, defaultPort) {
   const k = c.config;
-  if (!k.host || !k.database || !k.user) throw new Error(`${ten}: host, database and user are required.`);
-  return { host: k.host, port: Number(k.port) || cong, database: k.database, user: k.user, password: c.secret.password || '' };
+  if (!k.host || !k.database || !k.user) throw new Error(`${name}: host, database and user are required.`);
+  return { host: k.host, port: Number(k.port) || defaultPort, database: k.database, user: k.user, password: c.secret.password || '' };
 }
-function bo1Cau(sql) {
+function stripLastSemicolon(sql) {
   // Drop the trailing ;. Several statements in one file are not accepted — one query yields one table.
   const t = String(sql).trim().replace(/;\s*$/, '');
   if (/;\s*\S/.test(t.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, ''))) throw new Error('Use one SQL statement per query.');
@@ -307,7 +307,7 @@ function bo1Cau(sql) {
 }
 // Integers above 2^53 (bigint ids, transaction codes…) are kept as STRINGS: converting to Number makes JavaScript
 // round silently — 9007199254740993 becomes …992. For large decimals an approximate Number is acceptable.
-function soAnToan(v) {
+function safeNumber(v) {
   const n = Number(v);
   return Number.isInteger(n) && !Number.isSafeInteger(n) && /^-?\d+$/.test(String(v).trim()) ? String(v) : n;
 }
@@ -315,23 +315,23 @@ const PG_SO = new Set([20, 21, 23, 26, 700, 701, 1700]);       // int8 int2 int4
 async function queryPostgres(c, req) {
   if (!req.sql) throw new Error('Postgres: SQL is empty.');
   const { default: pg } = await import('pg');
-  const giu = (v) => v;
+  const same = (v) => v;
   const client = new pg.Client({
-    ...canDb(c, 'Postgres', 5432), ssl: tlsTuyChon(c.config.sslMode), application_name: 'dixi',
+    ...canDb(c, 'Postgres', 5432), ssl: tlsOptions(c.config.sslMode), application_name: 'dixi',
     connectionTimeoutMillis: 20000, statement_timeout: req.timeoutMs || 60 * 60_000,
     // Dates/times keep the server's string: letting pg build a Date shifts the time zone to that of the machine running Dixi.
-    types: { getTypeParser: (oid, fmt) => ([1082, 1083, 1114, 1184, 1266].includes(oid) ? giu : pg.types.getTypeParser(oid, fmt)) },
+    types: { getTypeParser: (oid, fmt) => ([1082, 1083, 1114, 1184, 1266].includes(oid) ? same : pg.types.getTypeParser(oid, fmt)) },
   });
   await client.connect();
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
     // queryMode extended: the server accepts only ONE statement, so «SELECT …; COMMIT; DELETE …» cannot escape the read-only transaction.
-    const r = /** @type {any} */ (await client.query(/** @type {any} */ ({ text: bo1Cau(req.sql), rowMode: 'array', queryMode: 'extended' })));
+    const r = /** @type {any} */ (await client.query(/** @type {any} */ ({ text: stripLastSemicolon(req.sql), rowMode: 'array', queryMode: 'extended' })));
     if (r.rows.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows. Aggregate in SQL first.`);
     const cols = r.fields.map((f) => ({ name: f.name, type: PG_SO.has(f.dataTypeID) ? 'number' : f.dataTypeID === 16 ? 'boolean' : 'string' }));
     const rows = r.rows.map((a) => Object.fromEntries(cols.map((col, i) => {
       const v = a[i];
-      return [col.name, v === null ? null : col.type === 'number' ? soAnToan(v) : v];
+      return [col.name, v === null ? null : col.type === 'number' ? safeNumber(v) : v];
     })));
     return { columns: cols, rows, meta: {} };
   } finally {
@@ -344,20 +344,20 @@ const MY_SO = new Set([0, 1, 2, 3, 4, 5, 8, 9, 13, 246]);
 async function queryMySql(c, req) {
   if (!req.sql) throw new Error('MySQL: SQL is empty.');
   const mysql = (await import('mysql2/promise')).default;
-  const tls = tlsTuyChon(c.config.sslMode);
+  const tls = tlsOptions(c.config.sslMode);
   const conn = await mysql.createConnection({
     ...canDb(c, 'MySQL', 3306), ...(tls ? { ssl: tls } : {}), connectTimeout: 20000,
     dateStrings: true, supportBigNumbers: true, bigNumberStrings: true, rowsAsArray: true, multipleStatements: false,
   });
   try {
     await conn.query('START TRANSACTION READ ONLY');
-    const [rowsRaw, fields] = await conn.query({ sql: bo1Cau(req.sql), timeout: req.timeoutMs || 60 * 60_000 });
+    const [rowsRaw, fields] = await conn.query({ sql: stripLastSemicolon(req.sql), timeout: req.timeoutMs || 60 * 60_000 });
     if (!Array.isArray(rowsRaw) || !fields) throw new Error('MySQL: the statement returned no result set.');
     if (rowsRaw.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows. Aggregate in SQL first.`);
     const cols = fields.map((f) => ({ name: f.name, type: MY_SO.has(f.columnType) ? 'number' : 'string' }));
     const rows = rowsRaw.map((a) => Object.fromEntries(cols.map((col, i) => {
       const v = a[i];
-      return [col.name, v === null ? null : col.type === 'number' ? soAnToan(v) : Buffer.isBuffer(v) ? v.toString('base64') : v];
+      return [col.name, v === null ? null : col.type === 'number' ? safeNumber(v) : Buffer.isBuffer(v) ? v.toString('base64') : v];
     })));
     return { columns: cols, rows, meta: {} };
   } finally {
@@ -371,22 +371,22 @@ async function queryMySql(c, req) {
 // WITHOUT a ; (INSERT … COMMIT is valid), so just wrapping in a transaction and then ROLLBACK is not enough.
 // The guard: strip strings, bracketed names and comments, then accept only statements starting with SELECT/WITH that
 // contain no write keyword. It may wrongly block a rare read statement — accepted; safer than letting one through.
-const TU_GHI = /\b(insert|update|delete|merge|upsert|drop|alter|create|truncate|rename|grant|revoke|deny|exec|execute|call|commit|rollback|begin|use|declare|set|into|put|copy|remove|undrop|backup|restore|kill|shutdown|dbcc|bulk|openrowset|opendatasource|openquery|writetext|updatetext|disable|enable|waitfor|xp_\w+|sp_\w+|system\$\w+)\b/i;
-function chiCauDoc(sql, ten) {
-  const t = bo1Cau(sql);
-  const tron = t.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\[(?:[^\]]|\]\])*\]|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
-  if (!/^\s*(select|with)\b/i.test(tron)) throw new Error(`${ten}: only SELECT / WITH queries are allowed.`);
-  const m = tron.match(TU_GHI);
-  if (m) throw new Error(`${ten}: "${m[1].toUpperCase()}" is not allowed. Only read queries are supported.`);
+const WRITE_WORDS = /\b(insert|update|delete|merge|upsert|drop|alter|create|truncate|rename|grant|revoke|deny|exec|execute|call|commit|rollback|begin|use|declare|set|into|put|copy|remove|undrop|backup|restore|kill|shutdown|dbcc|bulk|openrowset|opendatasource|openquery|writetext|updatetext|disable|enable|waitfor|xp_\w+|sp_\w+|system\$\w+)\b/i;
+function readOnlySql(sql, name) {
+  const t = stripLastSemicolon(sql);
+  const bare = t.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\[(?:[^\]]|\]\])*\]|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
+  if (!/^\s*(select|with)\b/i.test(bare)) throw new Error(`${name}: only SELECT / WITH queries are allowed.`);
+  const m = bare.match(WRITE_WORDS);
+  if (m) throw new Error(`${name}: "${m[1].toUpperCase()}" is not allowed. Only read queries are supported.`);
   return t;
 }
 
 // ── SQL Server (TDS, mssql library) ──────────────────────────────────────────
 const MS_SO = new Set(['Int', 'BigInt', 'SmallInt', 'TinyInt', 'Decimal', 'Numeric', 'Float', 'Real', 'Money', 'SmallMoney']);
-const hai = (n) => String(n).padStart(2, '0');
+const two = (n) => String(n).padStart(2, '0');
 // tedious builds Dates in UTC (useUTC is the default), so reading back with getUTC* gives exactly the stored time.
-const msNgay = (d) => `${d.getUTCFullYear()}-${hai(d.getUTCMonth() + 1)}-${hai(d.getUTCDate())}`;
-const msGio = (d) => `${msNgay(d)} ${hai(d.getUTCHours())}:${hai(d.getUTCMinutes())}:${hai(d.getUTCSeconds())}`;
+const msDate = (d) => `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}`;
+const msDateTime = (d) => `${msDate(d)} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`;
 async function querySqlServer(c, req) {
   if (!req.sql) throw new Error('SQL Server: SQL is empty.');
   const sql = (await import('mssql')).default;
@@ -401,24 +401,24 @@ async function querySqlServer(c, req) {
   await pool.connect();
   const tx = new sql.Transaction(pool);
   try {
-    await tx.begin();                                 // second layer: anything that slips past chiCauDoc gets a ROLLBACK
+    await tx.begin();                                 // second layer: anything that slips past readOnlySql gets a ROLLBACK
     // The Test button only needs a few rows. SQL Server has no LIMIT, and wrapping SELECT TOP around a statement with WITH/ORDER BY
     // is a syntax error — so the limit is set on the connection session instead of rewriting the user's statement.
     if (req.limit) await new sql.Request(tx).batch(`SET ROWCOUNT ${Math.max(1, Math.floor(Number(req.limit)) || 20)}`);
     const rq = new sql.Request(tx);
     rq.arrayRowMode = true;
-    const r = /** @type {any} */ (await rq.query(chiCauDoc(req.sql, 'SQL Server')));
+    const r = /** @type {any} */ (await rq.query(readOnlySql(req.sql, 'SQL Server')));
     const meta = (r.columns && r.columns[0]) || [];
     const rowsRaw = (r.recordsets && r.recordsets[0]) || [];
     if (rowsRaw.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows. Aggregate in SQL first.`);
-    const tenKieu = meta.map((m) => String((m.type && (m.type.name || '')) || ''));
+    const typeNames = meta.map((m) => String((m.type && (m.type.name || '')) || ''));
     const cols = meta.map((m, i) => ({ name: m.name || `col${i + 1}`,
-      type: MS_SO.has(tenKieu[i]) ? 'number' : tenKieu[i] === 'Bit' ? 'boolean' : 'string' }));
+      type: MS_SO.has(typeNames[i]) ? 'number' : typeNames[i] === 'Bit' ? 'boolean' : 'string' }));
     const rows = rowsRaw.map((a) => Object.fromEntries(cols.map((col, i) => {
       const v = a[i];
       if (v === null || v === undefined) return [col.name, null];
-      if (col.type === 'number') return [col.name, soAnToan(v)];
-      if (v instanceof Date) return [col.name, tenKieu[i] === 'Date' ? msNgay(v) : tenKieu[i] === 'DateTimeOffset' ? v.toISOString() : msGio(v)];
+      if (col.type === 'number') return [col.name, safeNumber(v)];
+      if (v instanceof Date) return [col.name, typeNames[i] === 'Date' ? msDate(v) : typeNames[i] === 'DateTimeOffset' ? v.toISOString() : msDateTime(v)];
       if (Buffer.isBuffer(v)) return [col.name, v.toString('base64')];
       return [col.name, v];
     })));
@@ -433,7 +433,7 @@ async function querySqlServer(c, req) {
 // Auth: key pair (JWT RS256 — what Snowflake recommends for service accounts) or a programmatic
 // access token. The SQL API does NOT accept passwords. Results come back in partitions, and every value
 // is a string: DATE = days since 1970, TIMESTAMP_* = "seconds.nanos[ offset-minutes]".
-function sfMay(c) {
+function sfHost(c) {
   if (c.config.host) return String(c.config.host).replace(/^https?:\/\//, '').replace(/\/+$/, '');
   if (!c.config.account) throw new Error('Snowflake: account identifier is required (e.g. myorg-myaccount).');
   return `${String(c.config.account).trim().toLowerCase().replace(/_/g, '-')}.snowflakecomputing.com`;
@@ -450,21 +450,21 @@ function sfJwt(c) {
   const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: `${acct}.${user}.${fp}`, sub: `${acct}.${user}`, iat: now, exp: now + 3540 })}`;
   return `${unsigned}.${crypto.sign('RSA-SHA256', Buffer.from(unsigned), key).toString('base64url')}`;
 }
-function sfGiaTri(t, v) {
+function sfValue(t, v) {
   if (v === null || v === undefined) return null;
   const ty = String(t.type).toLowerCase();
-  if (ty === 'fixed' || ty === 'real') return soAnToan(v);
+  if (ty === 'fixed' || ty === 'real') return safeNumber(v);
   if (ty === 'boolean') return v === 'true' || v === true;
   if (ty === 'date') return new Date(Number(v) * 86400000).toISOString().slice(0, 10);
-  if (ty === 'time') { const g = Math.floor(Number(v)); return `${hai(Math.floor(g / 3600))}:${hai(Math.floor(g / 60) % 60)}:${hai(g % 60)}`; }
+  if (ty === 'time') { const g = Math.floor(Number(v)); return `${two(Math.floor(g / 3600))}:${two(Math.floor(g / 60) % 60)}:${two(g % 60)}`; }
   if (ty.startsWith('timestamp')) {
-    const [giay, lech] = String(v).split(' ');
-    const ms = Math.round(Number(giay) * 1000);
+    const [seconds, offset] = String(v).split(' ');
+    const ms = Math.round(Number(seconds) * 1000);
     if (ty === 'timestamp_ntz') return new Date(ms).toISOString().replace('T', ' ').replace(/\.000Z$|Z$/, '');
-    if (ty === 'timestamp_tz' && lech !== undefined) {
-      const ph = Number(lech) - 1440;                 // the SQL API adds 1440 to the offset (minutes) so it is always positive
+    if (ty === 'timestamp_tz' && offset !== undefined) {
+      const ph = Number(offset) - 1440;                 // the SQL API adds 1440 to the offset (minutes) so it is always positive
       const d = new Date(ms + ph * 60000).toISOString().replace(/\.000Z$|Z$/, '');
-      return `${d}${ph >= 0 ? '+' : '-'}${hai(Math.floor(Math.abs(ph) / 60))}:${hai(Math.abs(ph) % 60)}`;
+      return `${d}${ph >= 0 ? '+' : '-'}${two(Math.floor(Math.abs(ph) / 60))}:${two(Math.abs(ph) % 60)}`;
     }
     return new Date(ms).toISOString();
   }
@@ -473,42 +473,42 @@ function sfGiaTri(t, v) {
 async function querySnowflake(c, req) {
   if (!req.sql) throw new Error('Snowflake: SQL is empty.');
   if (!c.config.user && !c.secret.token) throw new Error('Snowflake: user is required for key-pair auth.');
-  const host = sfMay(c);
+  const host = sfHost(c);
   const tok = c.secret.token ? c.secret.token : (c.secret.privateKey ? sfJwt(c) : null);
   if (!tok) throw new Error('Snowflake: paste a private key (key-pair auth) or a programmatic access token.');
   const H = { authorization: `Bearer ${tok}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'dixi/1.0',
     'x-snowflake-authorization-token-type': c.secret.token ? 'PROGRAMMATIC_ACCESS_TOKEN' : 'KEYPAIR_JWT' };
   const base = `https://${host}/api/v2/statements`;
-  const giay = Math.min(3600, Math.ceil((req.timeoutMs || 60 * 60_000) / 1000));
+  const seconds = Math.min(3600, Math.ceil((req.timeoutMs || 60 * 60_000) / 1000));
   let res = await fetch(base, { method: 'POST', headers: H, body: JSON.stringify({
-    statement: chiCauDoc(req.sql, 'Snowflake'), timeout: giay,
+    statement: readOnlySql(req.sql, 'Snowflake'), timeout: seconds,
     ...(c.config.warehouse ? { warehouse: c.config.warehouse } : {}), ...(c.config.database ? { database: c.config.database } : {}),
     ...(c.config.schema ? { schema: c.config.schema } : {}), ...(c.config.role ? { role: c.config.role } : {}),
     parameters: { MULTI_STATEMENT_COUNT: '1' } }) });
-  const han = Date.now() + giay * 1000 + 60_000;
+  const deadline = Date.now() + seconds * 1000 + 60_000;
   // 202 = statement still running → poll statementStatusUrl until it returns 200 (or an error).
   while (res.status === 202) {
     const j = await res.json();
-    if (Date.now() > han) throw new Error('Snowflake: statement timed out');
+    if (Date.now() > deadline) throw new Error('Snowflake: statement timed out');
     await sleep(2000);
     res = await fetch(`https://${host}${j.statementStatusUrl}`, { headers: H });
   }
-  const j = await docJson(res, 'Snowflake');
+  const j = await readJson(res, 'Snowflake');
   const md = j.resultSetMetaData || {};
   const rowType = md.rowType || [];
   const cols = rowType.map((t) => ({ name: t.name,
     type: ['fixed', 'real'].includes(String(t.type).toLowerCase()) ? 'number' : String(t.type).toLowerCase() === 'boolean' ? 'boolean' : 'string' }));
   const rows = [];
-  const them = (data) => {
+  const addRows = (data) => {
     for (const a of data || []) {
-      rows.push(Object.fromEntries(rowType.map((t, i) => [t.name, sfGiaTri(t, a[i])])));
+      rows.push(Object.fromEntries(rowType.map((t, i) => [t.name, sfValue(t, a[i])])));
       if (rows.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows. Aggregate in SQL first.`);
     }
   };
-  them(j.data);
-  const soPhan = (md.partitionInfo || []).length;
-  for (let p = 1; p < soPhan; p++) {
-    them((await docJson(await fetch(`${base}/${j.statementHandle}?partition=${p}`, { headers: H }), 'Snowflake')).data);
+  addRows(j.data);
+  const partCount = (md.partitionInfo || []).length;
+  for (let p = 1; p < partCount; p++) {
+    addRows((await readJson(await fetch(`${base}/${j.statementHandle}?partition=${p}`, { headers: H }), 'Snowflake')).data);
   }
   return { columns: cols, rows, meta: { statementHandle: j.statementHandle } };
 }
@@ -518,7 +518,7 @@ async function querySnowflake(c, req) {
 // ATTACH (reading another file), PRAGMA and extension loading, so a report can only read these tables.
 async function queryDixi(c, req) {
   const { DatabaseSync } = await import('node:sqlite');
-  const sql = chiCauDoc(req.sql || '', 'Dixi tables');
+  const sql = readOnlySql(req.sql || '', 'Dixi tables');
   if (/\b(attach|detach|pragma|load_extension|vacuum|reindex|analyze)\b/i.test(sql.replace(/'(?:[^']|'')*'/g, ' '))) {
     throw new Error('Dixi tables: only plain SELECT queries are allowed.');
   }
@@ -527,8 +527,8 @@ async function queryDixi(c, req) {
   try {
     const st = db.prepare(sql);
     const rows = st.all();
-    const tenCot = typeof st.columns === 'function' ? st.columns().map((x) => x.name) : Object.keys(rows[0] || {});
-    const columns = tenCot.map((name) => ({ name, type: rows.some((r) => typeof r[name] === 'number') ? 'number' : 'string' }));
+    const columnName = typeof st.columns === 'function' ? st.columns().map((x) => x.name) : Object.keys(rows[0] || {});
+    const columns = columnName.map((name) => ({ name, type: rows.some((r) => typeof r[name] === 'number') ? 'number' : 'string' }));
     return { columns, rows };
   } finally { db.close(); }
 }
@@ -540,24 +540,24 @@ async function queryDixi(c, req) {
 // Excel stores dates as serial numbers (45 000 ≈ 2023): a column whose number format is a date comes back as
 // YYYY-MM-DD so a report does not have to know Excel's epoch.
 async function msAppToken(c) {
-  const au = (c.config._authority || 'https://login.microsoftonline.com').replace(/\/+$/, '');
+  const authority = (c.config._authority || 'https://login.microsoftonline.com').replace(/\/+$/, '');
   if (!c.config.tenantId || !c.config.clientId || !c.secret.clientSecret) throw new Error('Excel 365: sign in with Microsoft, or enter tenant ID, client ID and client secret.');
-  const res = await fetch(`${au}/${encodeURIComponent(c.config.tenantId)}/oauth2/v2.0/token`, {
+  const res = await fetch(`${authority}/${encodeURIComponent(c.config.tenantId)}/oauth2/v2.0/token`, {
     method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'client_credentials', client_id: c.config.clientId, client_secret: c.secret.clientSecret,
       scope: 'https://graph.microsoft.com/.default' }),
   });
-  return (await docJson(res, 'Microsoft sign-in')).access_token;
+  return (await readJson(res, 'Microsoft sign-in')).access_token;
 }
-function tachVung(v) {
+function parseRange(v) {
   const t = String(v || '').trim();
   if (!t) return { sheet: '', address: '' };
   const m = /^(?:'((?:[^']|'')+)'|([^!]+))(?:!(.+))?$/.exec(t);
   if (!m) return { sheet: '', address: t };
   return { sheet: (m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2]).trim(), address: (m[3] || '').trim() };
 }
-const laDinhDangNgay = (f) => typeof f === 'string' && /[dy]/i.test(f.replace(/"[^"]*"|\[[^\]]*\]/g, '')) && !/^(General|@|0[.,]?0*%?)$/i.test(f);
-const ngayTuSerial = (n) => new Date(Date.UTC(1899, 11, 30) + Math.round(n * 86400000)).toISOString().slice(0, 10);
+const isDateFormat = (f) => typeof f === 'string' && /[dy]/i.test(f.replace(/"[^"]*"|\[[^\]]*\]/g, '')) && !/^(General|@|0[.,]?0*%?)$/i.test(f);
+const dateFromSerial = (n) => new Date(Date.UTC(1899, 11, 30) + Math.round(n * 86400000)).toISOString().slice(0, 10);
 async function queryExcel365(c, req) {
   const G = (c.config._graph || 'https://graph.microsoft.com/v1.0').replace(/\/+$/, '');
   const link = String(c.config.fileUrl || '').trim();
@@ -565,23 +565,23 @@ async function queryExcel365(c, req) {
   const tok = c.secret.accessToken || await msAppToken(c);
   const H = { authorization: `Bearer ${tok}` };
   const shareId = 'u!' + Buffer.from(link).toString('base64').replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
-  const item = await docJson(await fetch(`${G}/shares/${shareId}/driveItem?$select=id,name,parentReference,file,size`, { headers: H }), 'Excel 365 (file)');
+  const item = await readJson(await fetch(`${G}/shares/${shareId}/driveItem?$select=id,name,parentReference,file,size`, { headers: H }), 'Excel 365 (file)');
   const driveId = item.parentReference && item.parentReference.driveId;
   if (!driveId) throw new Error('Excel 365: no file found for this link. Check the link and the access of the signed-in account.');
   const base = `${G}/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(item.id)}`;
-  const ten = String(item.name || '');
-  if (/\.(csv|txt)$/i.test(ten)) {                               // a CSV stored in OneDrive / SharePoint
+  const name = String(item.name || '');
+  if (/\.(csv|txt)$/i.test(name)) {                               // a CSV stored in OneDrive / SharePoint
     const res = await fetch(`${base}/content`, { headers: H });
     if (!res.ok) throw new Error(`Excel 365 (download): HTTP ${res.status}`);
     const text = (await res.text()).replace(/^\uFEFF/, '');
     const sep = text.split('\n')[0].split(';').length > text.split('\n')[0].split(',').length ? ';' : ',';
-    const mang = tachCsv(text, sep).map((r) => r.map((x) => (x !== '' && /^-?\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x)));
-    return { ...bangTuMang(mang, req.header !== false), meta: { file: ten } };
+    const arrays = parseCsv(text, sep).map((r) => r.map((x) => (x !== '' && /^-?\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x)));
+    return { ...tableFromArray(arrays, req.header !== false), meta: { file: name } };
   }
-  if (!/\.(xlsx|xlsm|xlsb)$/i.test(ten)) throw new Error(`Excel 365: "${ten}" is not an Excel workbook (.xlsx / .xlsm / .xlsb) or a CSV file.`);
-  let { sheet, address } = tachVung(req.range || c.config.range);
+  if (!/\.(xlsx|xlsm|xlsb)$/i.test(name)) throw new Error(`Excel 365: "${name}" is not an Excel workbook (.xlsx / .xlsm / .xlsb) or a CSV file.`);
+  let { sheet, address } = parseRange(req.range || c.config.range);
   if (!sheet) {
-    const ws = await docJson(await fetch(`${base}/workbook/worksheets?$select=name,position`, { headers: H }), 'Excel 365 (sheets)');
+    const ws = await readJson(await fetch(`${base}/workbook/worksheets?$select=name,position`, { headers: H }), 'Excel 365 (sheets)');
     const ds = (ws.value || []).sort((a, b) => (a.position || 0) - (b.position || 0));
     if (!ds.length) throw new Error('Excel 365: the workbook has no sheets.');
     sheet = ds[0].name;
@@ -589,23 +589,23 @@ async function queryExcel365(c, req) {
   const s = `${base}/workbook/worksheets('${encodeURIComponent(sheet.replace(/'/g, "''"))}')`;
   const url = address ? `${s}/range(address='${encodeURIComponent(address)}')?$select=values,numberFormat,address`
     : `${s}/usedRange(valuesOnly=true)?$select=values,numberFormat,address`;
-  const r = await docJson(await fetch(url, { headers: H }), `Excel 365 (sheet "${sheet}")`);
+  const r = await readJson(await fetch(url, { headers: H }), `Excel 365 (sheet "${sheet}")`);
   const values = r.values || [];
   const fmt = r.numberFormat || [];
   // Date columns: decided from the number format of the data cells (row 2 onward when there is a header).
-  const tu = req.header !== false ? 1 : 0;
-  const rong = values.reduce((n, x) => Math.max(n, x.length), 0);
-  for (let j = 0; j < rong; j++) {
-    const laNgay = fmt.slice(tu).some((row) => laDinhDangNgay(row && row[j]));
-    if (!laNgay) continue;
-    for (let i = tu; i < values.length; i++) {
+  const firstRow = req.header !== false ? 1 : 0;
+  const width = values.reduce((n, x) => Math.max(n, x.length), 0);
+  for (let j = 0; j < width; j++) {
+    const isDate = fmt.slice(firstRow).some((row) => isDateFormat(row && row[j]));
+    if (!isDate) continue;
+    for (let i = firstRow; i < values.length; i++) {
       const v = values[i][j];
-      if (typeof v === 'number' && v > 0 && v < 2958466 && laDinhDangNgay(fmt[i] && fmt[i][j])) values[i][j] = ngayTuSerial(v);
+      if (typeof v === 'number' && v > 0 && v < 2958466 && isDateFormat(fmt[i] && fmt[i][j])) values[i][j] = dateFromSerial(v);
     }
   }
-  const t = bangTuMang(values, req.header !== false);
+  const t = tableFromArray(values, req.header !== false);
   if (t.rows.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows.`);
-  return { ...t, meta: { file: ten, sheet, range: r.address } };
+  return { ...t, meta: { file: name, sheet, range: r.address } };
 }
 
 const DRIVER = { dixi: queryDixi, excel365: queryExcel365, databricks: queryDatabricks, bigquery: queryBigQuery, gsheet: queryGSheet, http: queryHttp,
@@ -615,7 +615,7 @@ const DRIVER = { dixi: queryDixi, excel365: queryExcel365, databricks: queryData
 // A connection added by a team (not an admin) must not reach the Dixi server's own network: localhost services,
 // other containers, the cloud metadata address. The engine sets DIXI_BLOCK_PRIVATE=1 for those connections; every
 // address the host name resolves to is checked before connecting.
-function laDiaChiRieng(ip) {
+function isPrivateAddress(ip) {
   const v = String(ip || '').toLowerCase().replace(/^::ffff:/, '');
   if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(v)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(v)) return true;
@@ -623,32 +623,32 @@ function laDiaChiRieng(ip) {
   if (v === '::1' || v === '::' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)) return true;
   return false;
 }
-function hostCua(c, req) {
+function hostOf(c, req) {
   const k = c.config || {};
   if (c.type === 'http') { try { return new URL(String(k.url || req.url || '')).hostname; } catch { return ''; } }
   if (['postgres', 'mysql', 'sqlserver', 'databricks'].includes(c.type)) return String(k.host || '').replace(/^https?:\/\//, '').split(/[/:]/)[0];
   if (c.type === 'snowflake') return String(k.host || (k.account ? `${k.account}.snowflakecomputing.com` : '')).replace(/^https?:\/\//, '').split(/[/:]/)[0];
   return '';
 }
-async function chanMangRieng(c, req) {
+async function blockPrivate(c, req) {
   if (process.env.DIXI_BLOCK_PRIVATE !== '1') return;
-  const host = hostCua(c, req);
+  const host = hostOf(c, req);
   if (!host) return;
   const { lookup } = await import('node:dns/promises');
   let ds = [];
   try { ds = await lookup(host.replace(/^\[|\]$/g, ''), { all: true }); } catch (e) { throw new Error(`Host "${host}" cannot be resolved.`); }
-  if (ds.some((d) => laDiaChiRieng(d.address))) throw new Error(`Host "${host}" is on a private network. Only an admin can add connections to private addresses.`);
+  if (ds.some((d) => isPrivateAddress(d.address))) throw new Error(`Host "${host}" is on a private network. Only an admin can add connections to private addresses.`);
 }
 
 /** conn = { id, type, config, secret }; req = { sql } | { range } | { path } … */
 export async function runQuery(conn, req) {
   const f = DRIVER[conn && conn.type];
   if (!f) throw new Error(`Unknown connection type: ${conn && conn.type}`);
-  await chanMangRieng({ ...conn, config: conn.config || {} }, req || {});
+  await blockPrivate({ ...conn, config: conn.config || {} }, req || {});
   const t0 = Date.now();
-  const kq = await f({ ...conn, config: conn.config || {}, secret: conn.secret || {} }, req || {});
-  kq.meta = { ...(kq.meta || {}), connection: conn.id, type: conn.type, rows: kq.rows.length, ms: Date.now() - t0, fetchedAt: new Date().toISOString() };
-  return kq;
+  const result = await f({ ...conn, config: conn.config || {}, secret: conn.secret || {} }, req || {});
+  result.meta = { ...(result.meta || {}), connection: conn.id, type: conn.type, rows: result.rows.length, ms: Date.now() - t0, fetchedAt: new Date().toISOString() };
+  return result;
 }
 
 /** Used in a package's .mjs code: the connection is the one the engine assigned to this query (DIXI_CONN). */

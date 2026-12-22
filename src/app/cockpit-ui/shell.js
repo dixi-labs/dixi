@@ -1,7 +1,7 @@
 /* The frame around the screens: menu, running builds, locked pages of the public demo. Part of the cockpit page: see index.js. */
   /** The sign-in address, with «rd=» set to the page the guest is on, so signing in comes back to it (a shared report,
    *  not the catalog). Only when the configured address already carries rd= (oauth2-proxy: /oauth2/start?rd=…). */
-  function linkVao() {
+  function signInLink() {
     var u = String(window.DIXI_CFG.login || '');
     if (!/[?&]rd=/.test(u)) return u;
     var w = window.top === window ? window : window.top;
@@ -12,38 +12,38 @@
   function render() {
     var d = S.data; if (!d) return;
     // Initials come from the display name (Account page) if set: «Minh Tran» → MT; otherwise from the email.
-    var tenHt = d.me.profile && d.me.profile.name;
-    var tat = tenHt
-      ? tenHt.split(' ').filter(Boolean).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase()
+    var shownName = d.me.profile && d.me.profile.name;
+    var initials = shownName
+      ? shownName.split(' ').filter(Boolean).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase()
       : String(d.me.email || '').split('@')[0].replace(/[^a-zA-Z]/g, '').slice(0, 2).toUpperCase();
-    tat = tat || 'U';
-    if ($('#avatar')) $('#avatar').textContent = tat;
+    initials = initials || 'U';
+    if ($('#avatar')) $('#avatar').textContent = initials;
     // Guest + a sign-in address configured → a «Sign in» button instead of the avatar.
-    var vao = d.me.isGuest && window.DIXI_CFG.login;
+    var signInUrl = d.me.isGuest && window.DIXI_CFG.login;
     // style.display, not [hidden]: .btn and .avatar set their own display, which beats the hidden attribute.
-    if ($('#signIn')) { $('#signIn').style.display = vao ? '' : 'none'; if (vao) $('#signIn').href = linkVao(); }
+    if ($('#signIn')) { $('#signIn').style.display = signInUrl ? '' : 'none'; if (signInUrl) $('#signIn').href = signInLink(); }
     // On Dixi's own site a guest keeps the avatar too: its menu holds the links to Pricing, Terms…
     var site = window.DIXI_CFG.site;
-    if ($('#avatar')) $('#avatar').style.display = vao && !site ? 'none' : '';
+    if ($('#avatar')) $('#avatar').style.display = signInUrl && !site ? 'none' : '';
     if ($('#meMenu')) {
       // Avatar menu (17.12.2026): who you are on top, then rows grouped by purpose — you (account, language), help, sign out —
       // one action per row, icon on the left. Sign out is a plain row at the end; Terms / Privacy / Security are small print.
       var cfg = window.DIXI_CFG, guest = !!d.me.isGuest;
-      var vaiTro = guest ? 'Live demo · view only' : d.me.isAdmin ? 'Admin'
+      var roleText = guest ? 'Live demo · view only' : d.me.isAdmin ? 'Admin'
         : (d.reports || []).some(function (r) { return r.canManage; }) ? 'Editor' : 'Viewer';
       var row = function (icon, label, attrs, cls) { return '<a class="mi' + (cls ? ' ' + cls : '') + '" ' + attrs + '>' + ic(icon) + '<span>' + label + '</span></a>'; };
-      var nhom = function (h) { return h ? '<div class="mg">' + h + '</div>' : ''; };
-      $('#meMenu').innerHTML = '<div class="mh"><span class="mav">' + esc(tat) + '</span><div>'
-          + '<b>' + esc(tenHt || (guest ? 'Guest' : String(d.me.email || '').split('@')[0])) + '</b>'
+      var menuGroup = function (h) { return h ? '<div class="mg">' + h + '</div>' : ''; };
+      $('#meMenu').innerHTML = '<div class="mh"><span class="mav">' + esc(initials) + '</span><div>'
+          + '<b>' + esc(shownName || (guest ? 'Guest' : String(d.me.email || '').split('@')[0])) + '</b>'
           + (d.me.email && !guest ? '<div class="note mm-mail" title="' + esc(d.me.email) + '">' + esc(d.me.email) + '</div>' : '')
-          + '<div class="note">' + esc(vaiTro) + (cfg.org ? ' · ' + esc(cfg.org) : '') + '</div></div></div>'
-        + nhom((guest ? '' : row('person', 'Account settings', 'href="#account" data-go="account"'))
+          + '<div class="note">' + esc(roleText) + (cfg.org ? ' · ' + esc(cfg.org) : '') + '</div></div></div>'
+        + menuGroup((guest ? '' : row('person', 'Account settings', 'href="#account" data-go="account"'))
           + '<label class="mi lang-row">' + ic('globe') + '<span>Language</span><span id="langSlot"></span></label>')
-        + nhom(row('help', 'Help & guides', 'href="help/" target="_blank" rel="noopener"')
+        + menuGroup(row('help', 'Help & guides', 'href="help/" target="_blank" rel="noopener"')
           + row('spark', 'Release notes', 'href="help/release-notes" target="_blank" rel="noopener"')
           + '<div class="mk">Shortcuts: <kbd>/</kbd> search · <kbd>Esc</kbd> close</div>')
-        + nhom(guest
-          ? (cfg.login ? row('person', 'Sign in', 'href="' + esc(linkVao()) + '" target="_top"', 'pri') : '')
+        + menuGroup(guest
+          ? (cfg.login ? row('person', 'Sign in', 'href="' + esc(signInLink()) + '" target="_top"', 'pri') : '')
           : cfg.logout ? row('out', 'Sign out', 'href="' + esc(cfg.logout) + '" target="_top"')
           : '<div class="mk">Close the browser to sign out.</div>')
         + (site ? '<div class="mfoot">' + (guest ? [['/price', 'Pricing']] : []).concat([['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/security', 'Security']])
@@ -57,22 +57,22 @@
     renderNav();
     renderCatalog();
     renderMine();
-    if (S.view === 'nhom') renderNhom();
-    if (S.view === 'lich') renderLich();      // schedule status changes every minute, redraw on the same beat
-    renderBo();                       // everyone has the Workspaces page, not only admins
+    if (S.view === 'nhom') renderGroups();
+    if (S.view === 'lich') renderSchedules();      // schedule status changes every minute, redraw on the same beat
+    renderSets();                       // everyone has the Workspaces page, not only admins
     if (d.me.isAdmin) { renderAclPage(); renderAdmins(); renderSettings(); }
     if (S.view === 'trash') renderTrash();
     // First draw: if the address has #connections / #telegram (opening /connections directly also redirects here), go to that page.
     if (!S.hashXong) {
       S.hashXong = true;
       var h = { '#connections': 'conn', '#telegram': 'tele', '#shares': 'shares', '#entry': 'entry', '#portal': 'entry', '#forms': 'entry', '#health': 'health', '#channels': 'tele', '#uploads': 'entry', '#people': 'people', '#access': 'acl', '#scopes': 'scopes', '#usage': 'usage', '#schedules': 'lich', '#explore': 'explore', '#catalog': 'metrics' }[location.hash] || (/^#explore=/.test(location.hash) ? 'explore' : '');
-      var chuBaoCao = (d.reports || []).some(function (r) { return r.canManage; });
+      var ownsReport = (d.reports || []).some(function (r) { return r.canManage; });
       var cc = d.env.tools || {};
       // #form=<code>: a form link for signed-in colleagues — open Data entry straight on that form.
       var mf = /^#form=([a-z0-9_]+)$/.exec(location.hash);
       if (mf && cc.entry) { var fr = document.querySelector('[data-view="entry"] iframe'); if (fr) fr.setAttribute('src', 'entry#fill=' + mf[1]); h = 'entry'; }
       // #explore / #explore=<view>: anyone signed in (the page itself says what they may explore — models shared with them).
-      if (h && (d.me.isAdmin || (h === 'shares' && chuBaoCao) || (h === 'entry' && cc.entry) || (h === 'metrics' && cc.metrics) || h === 'explore')) go(h);
+      if (h && (d.me.isAdmin || (h === 'shares' && ownsReport) || (h === 'entry' && cc.entry) || (h === 'metrics' && cc.metrics) || h === 'explore')) go(h);
       // From the ⓘ of a report: «See where it comes from» → the Data tab, on that number.
       else if (/^#data=/.test(location.hash)) {
         var md = /^#data=([a-z0-9-]+)(?::([a-z0-9_]+))?$/.exec(location.hash);
@@ -81,14 +81,14 @@
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
       }
       else if (/^#activity=/.test(location.hash)) {
-        var ma0 = location.hash.slice(10);
-        if (rep(ma0) && rep(ma0).canManage) openDrawer(ma0, 'act'); else toast('You need edit access on this report.', true);
+        var startCode = location.hash.slice(10);
+        if (rep(startCode) && rep(startCode).canManage) openDrawer(startCode, 'act'); else toast('You need edit access on this report.', true);
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
       }
       else if (location.hash === '#account' && !d.me.isGuest) go('account');
       else if (/^#ai(=DB-\d+-v\d+)?$/.test(location.hash) && !d.me.isGuest) {   // «Build with AI», linked from the builder with the layout to draw
-        moAI(location.hash.slice(4)); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-      } else if (location.hash === '#ai-connect' && !d.me.isGuest) moKetNoi();
+        openAi(location.hash.slice(4)); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      } else if (location.hash === '#ai-connect' && !d.me.isGuest) openConnections();
       else if (!h && d.me.profile && d.me.profile.start && d.me.profile.start !== S.view) go(d.me.profile.start);
     }
   }
@@ -97,18 +97,18 @@
     // The Usage page only draws when opened; the «Builds in flight» table would freeze while the chip strip at
     // the top keeps moving. When a run starts or ends, redraw that page — compare by the list's SIGNATURE,
     // not by the minute, otherwise «Loading…» would flash once every minute.
-    var dauDS = ((S.data.env || {}).dsDung || [])
+    var runList = ((S.data.env || {}).dsDung || [])
       .map(function (x) { return x.id + '|' + x.ky + '|' + x.trangThai; }).sort().join(',');
-    if (S.view === 'usage' && S._dauDS !== undefined && S._dauDS !== dauDS) renderUsage();
-    S._dauDS = dauDS;
+    if (S.view === 'usage' && S._runList !== undefined && S._runList !== runList) renderUsage();
+    S._runList = runList;
     var running = (S.data.reports || []).filter(function (r) { return r.phase === 'dang-dung' || r.phase === 'cho-dung'; });
     var runs = $('#runs');
     runs.className = running.length ? 'on' : '';
     var dd = (S.data.env || {}).dangDung;
     // Show the budget right away: seeing «2/3 · 1.078/2.200 MB» tells you why the third one has to wait.
-    var tom = dd && dd.so ? '<span class="run-chip"><b>' + dd.so + '/' + dd.tranSo + ' running</b> · '
+    var runChip = dd && dd.so ? '<span class="run-chip"><b>' + dd.so + '/' + dd.tranSo + ' running</b> · '
       + dd.mb.toLocaleString('vi-VN') + '/' + dd.tranMb.toLocaleString('vi-VN') + ' MB</span>' : '';
-    runs.innerHTML = tom + running.map(function (r) {
+    runs.innerHTML = runChip + running.map(function (r) {
       // One chip PER PERIOD. Merging two periods into one chip, you cannot tell which period Stop stops, and
       // the running time is wrong too: the two runs started at different times.
       var ds = r.chay || [];
@@ -117,10 +117,10 @@
           + esc(r.phaseText) + (r.step ? ' · ' + esc(r.step.slice(0, 80)) : '') + '</span>';
       }
       return ds.map(function (l) {
-        var phut = l.startedAt ? Math.round((Date.now() - l.startedAt) / 60000) : 0;
+        var minutes = l.startedAt ? Math.round((Date.now() - l.startedAt) / 60000) : 0;
         return '<span class="run-chip"><span class="spin"></span><b>' + esc(r.title) + '</b>'
           + ' <span class="ky">' + esc(fmtDM(l.ky)) + '</span>'
-          + (l.startedAt ? ' · ' + phut + ' min' : '')
+          + (l.startedAt ? ' · ' + minutes + ' min' : '')
           + (l.step ? ' · ' + esc(String(l.step).slice(0, 60)) : '')
           + (r.canManage
             ? '<button class="run-stop" type="button" data-stop="' + esc(r.id) + '"'
@@ -133,7 +133,7 @@
   }
 
   /** Drafts are a tab of Reports, so the «Reports» item stays highlighted on the Drafts tab. */
-  function navDangMo(view) {
+  function navActive(view) {
     return S.view === view || (view === 'catalog' && (S.view === 'preview' || S.view === 'tools'))
       || (view === 'people' && (S.view === 'acl' || S.view === 'admins' || S.view === 'scopes'));
   }
@@ -141,15 +141,15 @@
    *  Only TOOLS go here: a form is data made with the Forms tool, so it is listed inside Forms, not here. */
   function toolSan(d) {
     var t = (d && d.env && d.env.tools) || {}, ds = [];
-    var dem = function (n, mot, nhieu) { return n + ' ' + (n === 1 ? mot : nhieu); };
+    var count = function (n, one, many) { return n + ' ' + (n === 1 ? one : many); };
     // Dashboard Builder (D1, 12.12.2026): a full-page tool, opens in its own tab.
     if (t.builder) {
       var bs = t.builderStats || { dashboards: 0, versions: 0 };
       ds.push({ href: 'builder/', icon: 'chart', ten: 'Dashboard Builder', moTa: 'Design dashboards from chart and layout templates, save versions and build them with AI.',
-        dem: [dem(bs.dashboards, 'dashboard', 'dashboards'), dem(bs.versions, 'version', 'versions')] });
+        dem: [count(bs.dashboards, 'dashboard', 'dashboards'), count(bs.versions, 'version', 'versions')] });
     }
     if (t.entry) ds.push({ view: 'entry', icon: 'form', ten: 'Data entry', moTa: 'Users upload Excel or CSV files, or fill in a form. Every row is checked and available to reports.',
-      dem: [dem(t.entryCount || 0, 'item', 'items')] });
+      dem: [count(t.entryCount || 0, 'item', 'items')] });
     return ds;
   }
   // Frame pages ask the cockpit to open another view, e.g. {dixi:'open', view:'entry', frame:'entry#fill=…'}.
@@ -162,11 +162,11 @@
     if (f && /^[a-z]+#[a-z0-9_=-]*$/.test(String(e.data.frame || ''))) f.setAttribute('src', e.data.frame);
   });
   function navBtn(view, icon, label, n) {
-    return '<button class="nav-i" data-go="' + view + '" aria-current="' + (navDangMo(view) ? 'true' : 'false') + '">'
+    return '<button class="nav-i" data-go="' + view + '" aria-current="' + (navActive(view) ? 'true' : 'false') + '">'
       + '<span>' + ic(icon) + esc(label) + '</span><span class="n">' + (n === '' ? '' : n) + '</span></button>';
   }
   /** One menu group: heading + items. A group with no visible item is not drawn at all. */
-  function navNhom(tieuDe, html) { return html ? '<h4>' + esc(tieuDe) + '</h4><div>' + html + '</div>' : ''; }
+  function navGroup(heading, html) { return html ? '<h4>' + esc(heading) + '</h4><div>' + html + '</div>' : ''; }
   /** Menu (14.12.2026): five groups named by what is inside them - REPORTS, DATA, AUTOMATION, SHARING,
    *  SYSTEM. Design rules, kept for every future item:
    *   1. 2-4 items per group, no group of one; a variant of a page is a TAB of that page, not a new item.
@@ -186,15 +186,15 @@
    *  the rest shows what it does, greyed out, with a lock. The server refuses every write of a guest anyway. */
   function renderNavGuest(d) {
     var all = d.reports || [], t = d.env.tools || {}, L = navLock;
-    var boXem = (d.bos || []).filter(function (b) { return (b.items || []).length; });
-    $('#nav').innerHTML = navNhom('Reports',
-        navBtn('bo', 'folder', 'Workspaces', boXem.length)
+    var viewSets = (d.bos || []).filter(function (b) { return (b.items || []).length; });
+    $('#nav').innerHTML = navGroup('Reports',
+        navBtn('bo', 'folder', 'Workspaces', viewSets.length)
         + navBtn('catalog', 'list', 'Reports', all.length)
         + (t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : ''))
-      + navNhom('Data', L('conn', 'db', 'Connections') + navBtn('explore', 'explore', 'Explore', '') + L('entry', 'form', 'Data entry'))
-      + navNhom('Automation', L('lich', 'cal', 'Schedules') + L('tele', 'send', 'Channels'))
-      + navNhom('Sharing', L('people', 'person', 'People') + L('nhom', 'users', 'Groups') + L('shares', 'link', 'Share links'))
-      + navNhom('System', L('health', 'pulse', 'Health') + L('usage', 'chart', 'Usage') + L('trash', 'trash', 'Trash') + L('settings', 'gear', 'Settings'));
+      + navGroup('Data', L('conn', 'db', 'Connections') + navBtn('explore', 'explore', 'Explore', '') + L('entry', 'form', 'Data entry'))
+      + navGroup('Automation', L('lich', 'cal', 'Schedules') + L('tele', 'send', 'Channels'))
+      + navGroup('Sharing', L('people', 'person', 'People') + L('nhom', 'users', 'Groups') + L('shares', 'link', 'Share links'))
+      + navGroup('System', L('health', 'pulse', 'Health') + L('usage', 'chart', 'Usage') + L('trash', 'trash', 'Trash') + L('settings', 'gear', 'Settings'));
   }
   // What each locked page says, and the sample rows drawn (blurred) behind the card. Sample names only (Harbor Lane).
   // g = the setup guide (help.js, docs/customer) the card links to: how to do this in your own copy.
@@ -224,61 +224,61 @@
   };
   function renderLock() {
     var k = LOCKS[S.lock] ? S.lock : 'conn', L = LOCKS[k], cfg = window.DIXI_CFG || {};
-    var mau = '<table class="lk-t"><thead><tr>' + L.h.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>'
+    var tableHtml = '<table class="lk-t"><thead><tr>' + L.h.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr></thead><tbody>'
       + L.r.map(function (r) { return '<tr>' + r.map(function (x) { return '<td>' + esc(x) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
-    var nut = cfg.tryUrl ? '<a class="btn primary" href="' + esc(cfg.tryUrl) + '">Get a free admin copy</a>'
-      : cfg.login ? '<a class="btn primary" href="' + esc(linkVao()) + '">Sign in</a>' : '';
+    var button = cfg.tryUrl ? '<a class="btn primary" href="' + esc(cfg.tryUrl) + '">Get a free admin copy</a>'
+      : cfg.login ? '<a class="btn primary" href="' + esc(signInLink()) + '">Sign in</a>' : '';
     $('#lockTitle').textContent = L.t;
-    $('#lockWrap').innerHTML = '<div class="lk-box"><div class="lk-bg" aria-hidden="true"><div class="lk-bar"><span></span><span></span><span class="pri"></span></div>' + mau + '</div>'
+    $('#lockWrap').innerHTML = '<div class="lk-box"><div class="lk-bg" aria-hidden="true"><div class="lk-bar"><span></span><span></span><span class="pri"></span></div>' + tableHtml + '</div>'
       + '<div class="lk-card" role="note"><div class="lk-ic">' + ic('lock') + '</div><h3>' + esc(L.t) + ': available in your own copy</h3><p>' + esc(L.d) + '</p>'
       + (L.g ? '<p class="lk-doc"><a href="help/' + esc(L.g) + '" target="_blank" rel="noopener">How to connect your data →</a></p>' : '')
       + '<p class="note">This live demo uses sample data. Reports, dashboards, Explore and the Dashboard Builder are available; settings and saving are locked.</p>'
-      + '<div class="lk-act">' + nut + '<button class="btn" data-go="catalog">Back to reports</button></div></div></div>';
+      + '<div class="lk-act">' + button + '<button class="btn" data-go="catalog">Back to reports</button></div></div></div>';
   }
   function renderNav() {
-    canhBaoGiayPhep();
+    licenseWarning();
     var d = S.data;
     if (d.me.isGuest) return renderNavGuest(d);
     var all = d.reports || [];
     var mine = all.filter(function (r) { return r.canManage; });
     var prev = all.filter(function (r) { return r.isPreview; });
-    var deu = all.length - prev.length;
-    var dsBo = d.bos || [];
-    var boXem = dsBo.filter(function (b) { return (b.items || []).length; });
-    var adm = d.me.isAdmin, sua = adm || mine.length > 0;
+    var list = all.length - prev.length;
+    var sets = d.bos || [];
+    var viewSets = sets.filter(function (b) { return (b.items || []).length; });
+    var adm = d.me.isAdmin, canEdit = adm || mine.length > 0;
     var t = d.env.tools || {};
     var hn = Number(d.env.healthN) || 0;
     // People who edit nothing still get Explore when a team shares a connection with them: ask once.
-    if (S.exploreN === undefined && !sua && !d.me.isGuest) {
+    if (S.exploreN === undefined && !canEdit && !d.me.isGuest) {
       S.exploreN = 0;
       fetch('_explore/sources').then(function (r) { return r.json(); }).then(function (j) { S.exploreN = (j.sources || []).length + (j.models || 0); if (S.exploreN) renderNav(); }).catch(function () {});
     }
-    $('#nav').innerHTML = navNhom('Reports',
-        navBtn('bo', 'folder', 'Workspaces', boXem.length)
-        + navBtn('catalog', 'list', 'Reports', deu)
-        + (sua && t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : ''))
-      + navNhom('Data',
+    $('#nav').innerHTML = navGroup('Reports',
+        navBtn('bo', 'folder', 'Workspaces', viewSets.length)
+        + navBtn('catalog', 'list', 'Reports', list)
+        + (canEdit && t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : ''))
+      + navGroup('Data',
         // Connections: admins, and (DIXI_CONNECTIONS_BY) people who may add their team's connections.
-        ((adm || (d.env.connBy === 'editors' && sua) || (d.env.connBy === 'everyone' && !d.me.isGuest)) ? navBtn('conn', 'db', 'Connections', '') : '')
+        ((adm || (d.env.connBy === 'editors' && canEdit) || (d.env.connBy === 'everyone' && !d.me.isGuest)) ? navBtn('conn', 'db', 'Connections', '') : '')
         // Explore: editors and admins, or anyone a connection is shared with (S.exploreN, fetched once).
-        + ((sua || S.exploreN > 0) && !d.me.isGuest ? navBtn('explore', 'explore', 'Explore', '') : '')
+        + ((canEdit || S.exploreN > 0) && !d.me.isGuest ? navBtn('explore', 'explore', 'Explore', '') : '')
         // Catalog: one definition per number, and which report reads which table (metrics.js).
         + (t.metrics ? navBtn('metrics', 'book', 'Catalog', '') : '')
         // Data entry: data that people send in, by file or by form (Connections = data from systems).
         + (t.entry ? navBtn('entry', 'form', 'Data entry', '') : ''))
-      + navNhom('Automation',
+      + navGroup('Automation',
         navBtn('lich', 'cal', 'Schedules', all.filter(function (r) { return r.sched && r.sched.enabled; }).length)
         // Channels = WHERE reports are sent (Telegram today). WHEN they are sent shows on Schedules too.
         + (adm ? navBtn('tele', 'send', 'Channels', '') : ''))
-      + navNhom('Sharing',
+      + navGroup('Sharing',
         // People has three tabs: People, By report (the old Access page), Admins (granting admin stays apart).
         (adm ? navBtn('people', 'person', 'People', '') + navBtn('nhom', 'users', 'Groups', (d.nhoms || []).length) : '')
         + ((mine.length || adm) && d.env.share !== false ? navBtn('shares', 'link', 'Share links', '') : ''))
-      + navNhom('System',
+      + navGroup('System',
         (adm ? navBtn('health', 'pulse', 'Health', hn ? '<span class="n-bad">' + hn + '</span>' : '')
           + navBtn('usage', 'chart', 'Usage', '') : '')
         // Trash always shows for people who can delete something (14.12.2026), even when empty.
-        + (sua ? navBtn('trash', 'trash', 'Trash', (d.trash || []).length || '') : '')
+        + (canEdit ? navBtn('trash', 'trash', 'Trash', (d.trash || []).length || '') : '')
         + (adm ? navBtn('settings', 'gear', 'Settings', '') : ''));
   }
 

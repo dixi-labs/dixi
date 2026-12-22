@@ -44,7 +44,7 @@ test('the .gz holds file + badge in one member; a .gz of the bare file is refuse
 test('the plain stream sends the file then the badge', async () => {
   const parts = [];
   await new Promise((ok) => {
-    const w = new Writable({ write(c, e, cb) { parts.push(c); cb(); } });
+    const w = new Writable({ write(c, e, colsB) { parts.push(c); colsB(); } });
     w.on('finish', ok);
     bm.pipeTo(f, w);
   });

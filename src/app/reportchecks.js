@@ -38,27 +38,27 @@ function compute(rows, p) {
   const n = rows.length;
   if (n > MAX_ROWS) return { rows: n, big: true };
   const first = rows[0] || {}, name = new Map(Object.keys(first).map((k) => [low(k), k])), real = (c) => name.get(low(c));
-  const ra = { rows: n };
+  const out = { rows: n };
   const g = (p.grain || []).map(real);
   if (n && g.length && g.every(Boolean)) {
     const seen = new Set(), ex = []; let dup = 0;
     for (const r of rows) { const k = JSON.stringify(g.map((c) => r[c])); if (seen.has(k)) { dup++; if (ex.length < 3) { const t = g.map((c) => String(r[c]).slice(0, 40)).join(' · '); if (!ex.includes(t)) ex.push(t); } } else seen.add(k); }
-    ra.dup = dup; if (dup) { ra.dupEx = ex; ra.grain = g; }
+    out.dup = dup; if (dup) { out.dupEx = ex; out.grain = g; }
   }
   const num = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v)), sums = p.sums.map(real).filter(Boolean);
   if (sums.length) {
-    ra.sums = {}; sums.forEach((c) => { let t = 0; for (const r of rows) { const v = num(r[c]); if (Number.isFinite(v)) t += v; } ra.sums[c] = t; });
+    out.sums = {}; sums.forEach((c) => { let t = 0; for (const r of rows) { const v = num(r[c]); if (Number.isFinite(v)) t += v; } out.sums[c] = t; });
     const t = p.time && real(p.time);
     if (t) {
       const ms = {};
       for (const r of rows) { const k = /^\d{4}-\d{2}/.test(String(r[t])) ? String(r[t]).slice(0, 7) : ''; if (!k) continue; const o = ms[k] || (ms[k] = {}); sums.forEach((c) => { const v = num(r[c]); if (Number.isFinite(v)) o[c] = (o[c] || 0) + v; }); }
-      const ks = Object.keys(ms).sort().slice(-36); if (ks.length > 1) ra.months = Object.fromEntries(ks.map((k) => [k, ms[k]]));
+      const ks = Object.keys(ms).sort().slice(-36); if (ks.length > 1) out.months = Object.fromEntries(ks.map((k) => [k, ms[k]]));
     }
   }
   const cats = p.cats.map(real).filter(Boolean);
-  if (cats.length) { ra.empty = {}; cats.forEach((c) => { let k = 0; for (const r of rows) if (r[c] === null || r[c] === undefined || r[c] === '') k++; ra.empty[c] = k; }); }
+  if (cats.length) { out.empty = {}; cats.forEach((c) => { let k = 0; for (const r of rows) if (r[c] === null || r[c] === undefined || r[c] === '') k++; out.empty[c] = k; }); }
   if (p.recon.length) {
-    ra.recon = {};
+    out.recon = {};
     for (const x of p.recon) {
       let rs = rows;
       for (const k of Object.keys(x.where)) {
@@ -67,24 +67,24 @@ function compute(rows, p) {
         if (v === '@latest') v = rs.reduce((a, r) => (r[c] != null && String(r[c]) > a ? String(r[c]) : a), '');
         rs = rs.filter((r) => String(r[c]) === v);
       }
-      ra.recon[x.i] = E.evalAst(x.ast, rs);
+      out.recon[x.i] = E.evalAst(x.ast, rs);
     }
   }
-  return ra;
+  return out;
 }
 
 // ── judging one run ─────────────────────────────────────────────────────────────────────────────
 const fmt = (n) => (Math.abs(n) >= 100 || Number.isInteger(n) ? Math.round(n) : Math.round(n * 100) / 100).toLocaleString('en-US');
 const pct = (a, b) => (b ? Math.round(Math.abs(a - b) / Math.abs(b) * 1000) / 10 : a ? 100 : 0);
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const thang = (k) => `${MON[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
+const monthOf = (k) => `${MON[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
 /** Runs this one may be compared with: the same package, an earlier version, the same time of day, newest first. */
 const before = (runs, cur) => runs.filter((r) => r.pkg === cur.pkg && r.key < cur.key && r.key.slice(10) === cur.key.slice(10)).sort((a, b) => (a.key < b.key ? 1 : -1));
 /** run = { key, pkg, stats: { label: compute() } } → issues [{ code, kind, title, detail, queries, level, build }] */
 function judge(spec, run, runs) {
   const out = [], m = spec.model || {}, cols = m.columns || {}, lab = (c) => (cols[c] && cols[c].label) || c, S = run.stats || {};
   const metrics = new Map((m.metrics || []).map((x) => [x.id, x]));
-  const past = before(runs || [], run), khi = (r) => r.key.slice(0, 10).split('-').reverse().join('/');
+  const past = before(runs || [], run), when = (r) => r.key.slice(0, 10).split('-').reverse().join('/');
   (m.reconcile || []).forEach((r, i) => {
     const vs = r.datasets.map((d) => [d, S[d] && S[d].recon ? S[d].recon[i] : undefined]).filter((x) => typeof x[1] === 'number');
     if (vs.length < 2) return;
@@ -96,8 +96,8 @@ function judge(spec, run, runs) {
     const s = S[l], ps = past.map((r) => Object.assign({ key: r.key }, r.stats[l])).filter((x) => x.rows !== undefined), p1 = ps[0];
     if (s.dup) out.push({ code: `dup:${l}`, kind: 'dup', build: true, level: s.dup, queries: [l], title: `Query "${l}" returns ${fmt(s.dup)} duplicate rows`, detail: `Expected one row per ${s.grain.map(lab).join(', ')}. Duplicates include ${s.dupEx.join('; ')}. Totals count these rows more than once.` });
     if (ps.length >= NEED) {
-      const lo = Math.min(...ps.slice(0, PREV).map((x) => x.rows));
-      if (lo >= 10 && s.rows < lo * DROP) out.push({ code: `rows:${l}`, kind: 'rows', level: pct(s.rows, lo), queries: [l], title: `Query "${l}" returned significantly fewer rows than usual`, detail: `${fmt(s.rows)} rows in this run; at least ${fmt(lo)} in each of the last ${Math.min(PREV, ps.length)} runs. The source may not be fully loaded.` });
+      const min = Math.min(...ps.slice(0, PREV).map((x) => x.rows));
+      if (min >= 10 && s.rows < min * DROP) out.push({ code: `rows:${l}`, kind: 'rows', level: pct(s.rows, min), queries: [l], title: `Query "${l}" returned significantly fewer rows than usual`, detail: `${fmt(s.rows)} rows in this run; at least ${fmt(min)} in each of the last ${Math.min(PREV, ps.length)} runs. The source may not be fully loaded.` });
       else for (const c of Object.keys(s.sums || {})) {
         const vs = ps.slice(0, PREV).map((x) => x.sums && x.sums[c]).filter((v) => typeof v === 'number'), w = vs.length >= NEED ? Math.min(...vs) : 0;
         if (w > 0 && s.sums[c] < w * DROP) out.push({ code: `sum:${l}:${c}`, kind: 'rows', level: pct(s.sums[c], w), queries: [l], title: `${lab(c)} is significantly lower than usual`, detail: `${fmt(s.sums[c])} in query "${l}" in this run; at least ${fmt(w)} in each of the last ${vs.length} runs.` });
@@ -108,47 +108,47 @@ function judge(spec, run, runs) {
     if (s.months && p1.months) {
       const ks = Object.keys(s.months).slice(1).filter((k) => p1.months[k] && k !== Object.keys(p1.months)[0] && k < p1.key.slice(0, 7));
       const ds = ks.flatMap((k) => Object.keys(s.months[k]).filter((c) => typeof p1.months[k][c] === 'number').map((c) => ({ k, c, a: p1.months[k][c], b: s.months[k][c], d: pct(s.months[k][c], p1.months[k][c]) }))).filter((x) => x.d > CLOSED_PCT).sort((x, y) => y.d - x.d);
-      if (ds.length) { const x = ds[0]; out.push({ code: `closed:${l}`, kind: 'closed', level: x.d, queries: [l], title: `Values of a closed month changed: ${thang(x.k)}`, detail: `${lab(x.c)}: ${fmt(x.a)} on ${khi(p1)}, ${fmt(x.b)} in this run (${x.d}%).${ds.length > 1 ? ` Other changed values in past months: ${ds.length - 1}.` : ''} Reports already sent show the previous value.` }); }
+      if (ds.length) { const x = ds[0]; out.push({ code: `closed:${l}`, kind: 'closed', level: x.d, queries: [l], title: `Values of a closed month changed: ${monthOf(x.k)}`, detail: `${lab(x.c)}: ${fmt(x.a)} on ${when(p1)}, ${fmt(x.b)} in this run (${x.d}%).${ds.length > 1 ? ` Other changed values in past months: ${ds.length - 1}.` : ''} Reports already sent show the previous value.` }); }
     }
     for (const c of Object.keys(s.empty || {})) {
       if (!s.empty[c] || !p1.empty || p1.empty[c] === undefined || s.empty[c] <= p1.empty[c] * 1.5 || s.empty[c] - p1.empty[c] < 1) continue;
-      out.push({ code: `empty:${l}:${c}`, kind: 'empty', level: s.empty[c], queries: [l], title: `Rows without ${lab(c)}`, detail: `Query "${l}" returned ${fmt(s.empty[c])} rows without ${lab(c)}, compared with ${fmt(p1.empty[c])} on ${khi(p1)}. A new value may be missing from the lookup table.` });
+      out.push({ code: `empty:${l}:${c}`, kind: 'empty', level: s.empty[c], queries: [l], title: `Rows without ${lab(c)}`, detail: `Query "${l}" returned ${fmt(s.empty[c])} rows without ${lab(c)}, compared with ${fmt(p1.empty[c])} on ${when(p1)}. A new value may be missing from the lookup table.` });
     }
   }
   return out;
 }
 
 // ── the book ────────────────────────────────────────────────────────────────────────────────────
-const tep = (id) => path.join(ctx.WORK, id, 'checks.json');
-function doc(id) { try { const x = JSON.parse(fs.readFileSync(tep(id), 'utf8')); return { runs: x.runs || [], issues: x.issues || [], key: x.key || '', at: x.at || 0, ok: x.ok || {} }; } catch { return { runs: [], issues: [], key: '', at: 0, ok: {} }; } }
-function ghi(id, b) { fs.mkdirSync(path.dirname(tep(id)), { recursive: true }); fs.writeFileSync(tep(id) + '.tmp', JSON.stringify(b)); fs.renameSync(tep(id) + '.tmp', tep(id)); }
+const checksFile = (id) => path.join(ctx.WORK, id, 'checks.json');
+function loadBook(id) { try { const x = JSON.parse(fs.readFileSync(checksFile(id), 'utf8')); return { runs: x.runs || [], issues: x.issues || [], key: x.key || '', at: x.at || 0, ok: x.ok || {} }; } catch { return { runs: [], issues: [], key: '', at: 0, ok: {} }; } }
+function saveBook(id, b) { fs.mkdirSync(path.dirname(checksFile(id)), { recursive: true }); fs.writeFileSync(checksFile(id) + '.tmp', JSON.stringify(b)); fs.renameSync(checksFile(id) + '.tmp', checksFile(id)); }
 /** After a build. Only the version people open decides what is shown; an old date read again joins the history quietly. */
 function after(id, spec, run, current) {
-  const b = doc(id);
+  const b = loadBook(id);
   if (current) { b.issues = judge(spec, run, b.runs); b.key = run.key; b.at = Date.now(); }
   b.runs = b.runs.filter((r) => r.key !== run.key).concat([run]).sort((x, y) => (x.key < y.key ? -1 : 1)).slice(-KEEP);
-  ghi(id, b);
+  saveBook(id, b);
   return current ? b.issues : [];
 }
 const quiet = (b, i) => { const a = b.ok[i.code]; return !!a && i.level <= a.level * 1.5; };
 /** What still needs a look, for the version people open. */
-function open(id) { const b = doc(id); return b.issues.filter((i) => !quiet(b, i)); }
-function state(id) { const b = doc(id); return { key: b.key, issues: b.issues.filter((i) => !quiet(b, i)), accepted: b.issues.filter((i) => quiet(b, i)).map((i) => Object.assign({}, i, b.ok[i.code])) }; }
+function open(id) { const b = loadBook(id); return b.issues.filter((i) => !quiet(b, i)); }
+function state(id) { const b = loadBook(id); return { key: b.key, issues: b.issues.filter((i) => !quiet(b, i)), accepted: b.issues.filter((i) => quiet(b, i)).map((i) => Object.assign({}, i, b.ok[i.code])) }; }
 function accept(id, code, reason, by) {
-  const b = doc(id), i = b.issues.find((x) => x.code === code);
+  const b = loadBook(id), i = b.issues.find((x) => x.code === code);
   if (!i) return 'This issue no longer exists.';
   if (String(reason || '').trim().length < 5) return 'Enter a reason of at least 5 characters.';
   b.ok[code] = { level: i.level, reason: String(reason).trim().slice(0, 300), by, at: Date.now() };
-  ghi(id, b); ctx.note(id, `${by} accepted the issue "${i.title}". Reason: ${b.ok[code].reason}`);
+  saveBook(id, b); ctx.note(id, `${by} accepted the issue "${i.title}". Reason: ${b.ok[code].reason}`);
   return '';
 }
 /** Publish: the preview's version becomes the published one, with what was counted while it was built. */
 function carry(from, to) {
-  const p = doc(from), b = doc(to);
+  const p = loadBook(from), b = loadBook(to);
   if (!p.runs.length) return;
   const r = p.runs.find((x) => x.key === p.key) || p.runs[p.runs.length - 1];
   b.runs = b.runs.filter((x) => x.key !== r.key).concat([r]).sort((x, y) => (x.key < y.key ? -1 : 1)).slice(-KEEP);
-  b.issues = p.issues; b.key = p.key; b.at = p.at; ghi(to, b);
+  b.issues = p.issues; b.key = p.key; b.at = p.at; saveBook(to, b);
 }
 
-module.exports = { init, planFor, compute, judge, after, open, state, accept, carry, doc, MAX_ROWS };
+module.exports = { init, planFor, compute, judge, after, open, state, accept, carry, loadBook, MAX_ROWS };

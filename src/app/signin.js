@@ -20,10 +20,10 @@ const crypto = require('crypto');
 const http = require('http');
 
 const COOKIE = 'dixi_s';
-const NGAN = 12 * 3600 * 1000;           // without «Keep me signed in»: 12 hours, cookie dies with the browser
-const DAI = 30 * 86400 * 1000;           // with it: 30 days
-const THU = 5, KHOA = 15 * 60 * 1000;    // 5 wrong tries → 15 minutes
-const TEN_RE = /^[A-Za-z0-9._%+@-]{1,128}$/;
+const SHORT_STAY = 12 * 3600 * 1000;           // without «Keep me signed in»: 12 hours, cookie dies with the browser
+const LONG_STAY = 30 * 86400 * 1000;           // with it: 30 days
+const MAX_TRIES = 5, LOCK_MS = 15 * 60 * 1000;    // 5 wrong tries → 15 minutes
+const NAME_RE = /^[A-Za-z0-9._%+@-]{1,128}$/;
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let KEY = null;
@@ -34,11 +34,11 @@ function init(secret) {
 
 // ── who may sign in: deploy/users.caddy, re-read when it changes ─────────────────────────────────────────────────
 const USERS = () => process.env.DIXI_USERS_FILE || '/etc/dixi/users.caddy';
-let dsCache = { mtime: -1, names: null }, daBao = false;
-function nguoiCo(ten) {
+let dsCache = { mtime: -1, names: null }, warned = false;
+function userExists(name) {
   let st;
   try { st = fs.statSync(USERS()); } catch (e) {
-    if (!daBao) { daBao = true; console.log(`[signin] ${USERS()} is not readable: removing someone from users.caddy only takes effect when their session ends`); }
+    if (!warned) { warned = true; console.log(`[signin] ${USERS()} is not readable: removing someone from users.caddy only takes effect when their session ends`); }
     return true;
   }
   if (st.mtimeMs !== dsCache.mtime) {
@@ -48,11 +48,11 @@ function nguoiCo(ten) {
     }
     dsCache = { mtime: st.mtimeMs, names };
   }
-  return dsCache.names.has(ten);
+  return dsCache.names.has(name);
 }
 
 // ── session cookie: base64url(JSON {u, exp}) . HMAC ─────────────────────────────────────────────────────────────────
-const ky = (p) => crypto.createHmac('sha256', KEY).update(p).digest('base64url');
+const sign = (p) => crypto.createHmac('sha256', KEY).update(p).digest('base64url');
 function cookieOf(req) {
   const m = new RegExp('(?:^|;\\s*)' + COOKIE + '=([^;]+)').exec(String(req.headers.cookie || ''));
   return m ? m[1] : '';
@@ -62,45 +62,45 @@ function user(req) {
   const v = cookieOf(req); const i = v.lastIndexOf('.');
   if (i < 1 || !KEY) return '';
   const p = v.slice(0, i), s = v.slice(i + 1);
-  const a = Buffer.from(s), b = Buffer.from(ky(p));
+  const a = Buffer.from(s), b = Buffer.from(sign(p));
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return '';
   let o; try { o = JSON.parse(Buffer.from(p, 'base64url').toString()); } catch (e) { return ''; }
-  if (!o || typeof o.u !== 'string' || !TEN_RE.test(o.u) || !(o.exp > Date.now())) return '';
-  return nguoiCo(o.u) ? o.u : '';
+  if (!o || typeof o.u !== 'string' || !NAME_RE.test(o.u) || !(o.exp > Date.now())) return '';
+  return userExists(o.u) ? o.u : '';
 }
 const https = (req) => String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
-function datCookie(req, res, ten, nho) {
+function setCookie(req, res, name, remember) {
   // Removing someone from users.caddy must end their session. If this process cannot read that file, it cannot see the
   // removal, so no 30-day sessions: 12 hours at most.
-  if (nho) { try { fs.accessSync(USERS(), fs.constants.R_OK); } catch (e) { nho = false; } }
-  const exp = Date.now() + (nho ? DAI : NGAN);
-  const p = Buffer.from(JSON.stringify({ u: ten, exp })).toString('base64url');
-  res.setHeader('set-cookie', `${COOKIE}=${p}.${ky(p)}; Path=/; HttpOnly; SameSite=Lax${https(req) ? '; Secure' : ''}${nho ? `; Max-Age=${Math.floor(DAI / 1000)}` : ''}`);
+  if (remember) { try { fs.accessSync(USERS(), fs.constants.R_OK); } catch (e) { remember = false; } }
+  const exp = Date.now() + (remember ? LONG_STAY : SHORT_STAY);
+  const p = Buffer.from(JSON.stringify({ u: name, exp })).toString('base64url');
+  res.setHeader('set-cookie', `${COOKIE}=${p}.${sign(p)}; Path=/; HttpOnly; SameSite=Lax${https(req) ? '; Secure' : ''}${remember ? `; Max-Age=${Math.floor(LONG_STAY / 1000)}` : ''}`);
 }
-const xoaCookie = (req, res) => res.setHeader('set-cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax${https(req) ? '; Secure' : ''}; Max-Age=0`);
+const clearCookie = (req, res) => res.setHeader('set-cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax${https(req) ? '; Secure' : ''}; Max-Age=0`);
 
 /** Where to go back after signing in: a path on this site only (no «//host», no scheme). */
-function veDau(rd) {
+function safeReturn(rd) {
   const s = String(rd || '');
   return /^\/(?![\\/])[^\s]*$/.test(s) && !s.startsWith('/_signin') && !s.startsWith('/_signout') ? s.slice(0, 2000) : '/';
 }
 
 // ── wrong-password brake ─────────────────────────────────────────────────────────────────────────────────────────────
-const sai = new Map();   // key → { n, until }
-function biKhoa(k) { const x = sai.get(k); return x && x.until > Date.now() ? Math.ceil((x.until - Date.now()) / 60000) : 0; }
-function ghiSai(k) {
-  const x = sai.get(k) || { n: 0, until: 0 };
-  x.n += 1; if (x.n >= THU) { x.until = Date.now() + KHOA; x.n = 0; }
-  sai.set(k, x);
-  if (sai.size > 5000) for (const [kk, v] of sai) if (v.until < Date.now()) sai.delete(kk);
+const failures = new Map();   // key → { n, until }
+function lockedFor(k) { const x = failures.get(k); return x && x.until > Date.now() ? Math.ceil((x.until - Date.now()) / 60000) : 0; }
+function addFailure(k) {
+  const x = failures.get(k) || { n: 0, until: 0 };
+  x.n += 1; if (x.n >= MAX_TRIES) { x.until = Date.now() + LOCK_MS; x.n = 0; }
+  failures.set(k, x);
+  if (failures.size > 5000) for (const [key, v] of failures) if (v.until < Date.now()) failures.delete(key);
 }
 
 // ── password check: Caddy's internal address answers 204 for a good name + password, 401 otherwise ────────────────────
-function kiemMatKhau(ten, mk) {
+function checkPassword(name, password) {
   const u = new URL(process.env.DIXI_SIGNIN_CHECK_URL || 'http://caddy:8091/');
   return new Promise((ok) => {
     const r = http.request({ hostname: u.hostname, port: u.port || 80, path: u.pathname, method: 'GET', timeout: 8000,
-      headers: { authorization: 'Basic ' + Buffer.from(`${ten}:${mk}`).toString('base64') } }, (res) => {
+      headers: { authorization: 'Basic ' + Buffer.from(`${name}:${password}`).toString('base64') } }, (res) => {
       res.resume(); ok(res.statusCode >= 200 && res.statusCode < 300 ? 'ok' : (res.statusCode === 401 ? 'sai' : 'loi'));
     });
     r.on('timeout', () => r.destroy(new Error('timeout')));
@@ -110,9 +110,9 @@ function kiemMatKhau(ten, mk) {
 }
 
 // ── the page ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-function nhaCungCap() {
-  const ten = String(process.env.OAUTH2_PROXY_PROVIDER_DISPLAY_NAME || '').replace(/[<>&"'`]/g, '').trim();
-  if (ten) return ten.slice(0, 40);
+function providerOf() {
+  const name = String(process.env.OAUTH2_PROXY_PROVIDER_DISPLAY_NAME || '').replace(/[<>&"'`]/g, '').trim();
+  if (name) return name.slice(0, 40);
   const p = String(process.env.OAUTH2_PROXY_PROVIDER || '').toLowerCase();
   const iss = String(process.env.OAUTH2_PROXY_OIDC_ISSUER_URL || '').toLowerCase();
   if (p === 'google' || /accounts\.google\./.test(iss)) return 'Google';
@@ -123,15 +123,15 @@ function nhaCungCap() {
   if (/keycloak/.test(p)) return 'Keycloak';
   return '';
 }
-function trang(mode, o) {
+function page(mode, o) {
   let br = null, bm = null;
   try { br = require('./branding.js'); } catch (e) { /* page still works, unbranded */ }
   try { bm = require('./brandmark.js'); } catch (e) { /* no badge */ }
-  const ten = br ? br.name() : 'Dixi';
-  const ncc = nhaCungCap();
-  const than = mode === 'sso'
-    ? `<a class="pri" href="/oauth2/start?rd=${encodeURIComponent(o.rd)}">${esc(ncc ? 'Sign in with ' + ncc : 'Sign in')}</a>`
-      + `<p class="note">You will be redirected to ${esc(ncc || 'your organization’s sign-in page')} and returned to Dixi after sign-in.</p>`
+  const name = br ? br.name() : 'Dixi';
+  const provider = providerOf();
+  const body = mode === 'sso'
+    ? `<a class="pri" href="/oauth2/start?rd=${encodeURIComponent(o.rd)}">${esc(provider ? 'Sign in with ' + provider : 'Sign in')}</a>`
+      + `<p class="note">You will be redirected to ${esc(provider || 'your organization’s sign-in page')} and returned to Dixi after sign-in.</p>`
     : `<form method="post" action="/_signin" autocomplete="on">
 <input type="hidden" name="rd" value="${esc(o.rd)}">
 <label for="u">Name</label><input id="u" name="u" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="128" value="${esc(o.u || '')}"${o.u ? '' : ' autofocus'}>
@@ -140,7 +140,7 @@ function trang(mode, o) {
 <button class="pri" type="submit">Sign in</button></form>
 <p class="note">To reset your password, contact your Dixi administrator.</p>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Sign in · ${esc(ten)}</title>${br ? br.faviconTag() : ''}<script src="/_i18n.js"></script>
+<meta name="robots" content="noindex"><title>Sign in · ${esc(name)}</title>${br ? br.faviconTag() : ''}<script src="/_i18n.js"></script>
 <style>
 :root{--bg:#f5f6f9;--surface:#fff;--line:#e2e5ec;--text:#1b2030;--muted:#667085;--brand:#344fa2;--brand-ink:#fff;--err:#c0392b;--err-soft:#fbe9e7}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151d;--surface:#1a1e29;--line:#2d3345;--text:#e6e8ef;--muted:#9aa3b5;--brand:#7d95e6;--brand-ink:#0f1320;--err:#ef6b5c;--err-soft:#3a1d1a}}
@@ -163,17 +163,17 @@ label.nho{display:flex;align-items:center;gap:8px;font-weight:400;font-size:14px
 ${br ? br.appCss() : ''}
 </style></head><body><main class="card">
 <header><div class="logo">${br ? br.logoHtml() : 'Dixi'}</div></header>
-<div class="in"><h1>Sign in</h1><p class="sub">to ${esc(ten)}${br && br.org() && br.org() !== 'your organization' ? ' · <span translate="no">' + esc(br.org()) + '</span>' : ''}</p>
-${o.err ? `<div class="err" role="alert">${esc(o.err)}</div>` : ''}${than}
+<div class="in"><h1>Sign in</h1><p class="sub">to ${esc(name)}${br && br.org() && br.org() !== 'your organization' ? ' · <span translate="no">' + esc(br.org()) + '</span>' : ''}</p>
+${o.err ? `<div class="err" role="alert">${esc(o.err)}</div>` : ''}${body}
 ${bm && bm.on() ? `<div class="pb"><a href="${bm.SITE}" target="_blank" rel="noopener">Powered by <b>Dixi</b></a></div>` : ''}</div></main></body></html>`;
 }
-function guiTrang(res, code, html) {
+function sendPage(res, code, html) {
   res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY',
     'referrer-policy': 'same-origin', 'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" });
   res.end(html);
 }
 
-function docForm(req, max) {
+function readForm(req, max) {
   return new Promise((ok, fail) => {
     let n = 0; const parts = [];
     req.on('data', (c) => { n += c.length; if (n > max) { fail(new Error('too large')); req.destroy(); } else parts.push(c); });
@@ -182,7 +182,7 @@ function docForm(req, max) {
   });
 }
 const ip = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || String(req.socket && req.socket.remoteAddress || '');
-function cungTrang(req) {   // the POST must come from this site's own page
+function samePage(req) {   // the POST must come from this site's own page
   const o = req.headers.origin || req.headers.referer || '';
   if (!o) return true;      // some privacy settings drop both; SameSite + same-host form still applies
   try { return new URL(o).host === String(req.headers['x-forwarded-host'] || req.headers.host || ''); } catch (e) { return false; }
@@ -194,47 +194,47 @@ function handle(req, res, mode) {
   const p = url.pathname;
   if (p === '/_signout') {
     if (mode === 'sso') { res.writeHead(302, { location: '/oauth2/sign_out?rd=%2F', 'cache-control': 'no-store' }); res.end(); return true; }
-    xoaCookie(req, res);
+    clearCookie(req, res);
     res.writeHead(302, { location: '/_signin', 'cache-control': 'no-store' }); res.end();
     return true;
   }
   if (p !== '/_signin') return false;
   if (req.method === 'GET' || req.method === 'HEAD') {
-    if (mode === 'form' && user(req)) { res.writeHead(302, { location: veDau(url.searchParams.get('rd')) }); res.end(); return true; }
-    guiTrang(res, 200, trang(mode, { rd: veDau(url.searchParams.get('rd')) }));
+    if (mode === 'form' && user(req)) { res.writeHead(302, { location: safeReturn(url.searchParams.get('rd')) }); res.end(); return true; }
+    sendPage(res, 200, page(mode, { rd: safeReturn(url.searchParams.get('rd')) }));
     return true;
   }
   if (req.method !== 'POST' || mode !== 'form') { res.writeHead(405); res.end(); return true; }
-  if (!/^application\/x-www-form-urlencoded/i.test(String(req.headers['content-type'] || '')) || !cungTrang(req)) {
+  if (!/^application\/x-www-form-urlencoded/i.test(String(req.headers['content-type'] || '')) || !samePage(req)) {
     res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Use the Dixi sign-in page to sign in.'); return true;
   }
-  docForm(req, 8192).then(async (f) => {
-    const ten = String(f.get('u') || '').trim(), mk = String(f.get('p') || ''), rd = veDau(f.get('rd')), nho = f.get('nho') === '1';
-    const lai = (code, err) => guiTrang(res, code, trang('form', { rd, u: ten, nho, err }));
-    if (!TEN_RE.test(ten) || !mk) return lai(400, 'Enter your name and password.');
-    const kIp = 'ip:' + ip(req), kTen = 'u:' + ten.toLowerCase();
-    const phut = Math.max(biKhoa(kIp), biKhoa(kTen));
-    if (phut) return lai(429, `Too many failed attempts. Try again in ${phut} ${phut === 1 ? 'minute' : 'minutes'}.`);
+  readForm(req, 8192).then(async (f) => {
+    const name = String(f.get('u') || '').trim(), password = String(f.get('p') || ''), rd = safeReturn(f.get('rd')), remember = f.get('nho') === '1';
+    const again = (code, err) => sendPage(res, code, page('form', { rd, u: name, nho: remember, err }));
+    if (!NAME_RE.test(name) || !password) return again(400, 'Enter your name and password.');
+    const ipKey = 'ip:' + ip(req), nameKey = 'u:' + name.toLowerCase();
+    const minutes = Math.max(lockedFor(ipKey), lockedFor(nameKey));
+    if (minutes) return again(429, `Too many failed attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`);
     // Removed from users.caddy but caddy not restarted yet: caddy would still accept the password — this list wins.
-    const kq = nguoiCo(ten) ? await kiemMatKhau(ten, mk) : 'sai';
-    if (kq === 'loi') return lai(503, 'Sign-in is temporarily unavailable. Try again in one minute or contact your Dixi administrator.');
-    if (kq !== 'ok') {
-      ghiSai(kIp); ghiSai(kTen);
-      console.log(`[signin] wrong name or password for «${ten}» from ${ip(req)}`);
-      return lai(401, 'Wrong name or password.');
+    const result = userExists(name) ? await checkPassword(name, password) : 'sai';
+    if (result === 'loi') return again(503, 'Sign-in is temporarily unavailable. Try again in one minute or contact your Dixi administrator.');
+    if (result !== 'ok') {
+      addFailure(ipKey); addFailure(nameKey);
+      console.log(`[signin] wrong name or password for «${name}» from ${ip(req)}`);
+      return again(401, 'Wrong name or password.');
     }
-    sai.delete(kTen);
-    datCookie(req, res, ten, nho);
-    console.log(`[signin] ${ten} signed in from ${ip(req)}${nho ? ' (30 days)' : ''}`);
+    failures.delete(nameKey);
+    setCookie(req, res, name, remember);
+    console.log(`[signin] ${name} signed in from ${ip(req)}${remember ? ' (30 days)' : ''}`);
     res.writeHead(303, { location: rd, 'cache-control': 'no-store' }); res.end();
   }).catch(() => { if (!res.headersSent) { res.writeHead(400); res.end(); } });
   return true;
 }
 
 /** Paths a signed-out person may load in form mode: the page itself and what it needs. */
-const MO = (p) => p === '/_signin' || p === '/_signout' || p === '/_i18n.js' || p.endsWith('/_i18n.js');
+const isOpenPath = (p) => p === '/_signin' || p === '/_signout' || p === '/_i18n.js' || p.endsWith('/_i18n.js');
 /** Not signed in (form mode): pages go to the sign-in page; scripts and API calls get a plain 401. */
-function moiDangNhap(req, res) {
+function askSignIn(req, res) {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'GET' && /text\/html/.test(String(req.headers.accept || ''))) {
     res.writeHead(302, { location: '/_signin?rd=' + encodeURIComponent(url.pathname + url.search), 'cache-control': 'no-store' });
@@ -245,4 +245,4 @@ function moiDangNhap(req, res) {
   res.end();
 }
 
-module.exports = { init, handle, user, MO, moiDangNhap, veDau, nhaCungCap, COOKIE };
+module.exports = { init, handle, user, MO: isOpenPath, askSignIn, safeReturn, providerOf, COOKIE };

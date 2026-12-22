@@ -14,22 +14,22 @@
     }).catch(function (e) { if (S.cur === id) el.innerHTML = '<p class="note">Could not read: ' + esc(e.message) + '</p>'; });
   }
   function activityHtml(d) {
-    var ketQua = function (x) { return x.ok ? '<span class="badge b-ok">Done</span>' : x.result === 'dung' ? '<span class="badge b-mute">Stopped</span>' : '<span class="badge b-err">Error</span>'; };
+    var resultText = function (x) { return x.ok ? '<span class="badge b-ok">Done</span>' : x.result === 'dung' ? '<span class="badge b-mute">Stopped</span>' : '<span class="badge b-err">Error</span>'; };
     return '<div class="card"><h3>Views · last 30 days</h3><p class="note" style="margin-top:0"><b>' + d.opens + '</b> ' + (d.opens === 1 ? 'view' : 'views')
-        + ' · <b>' + d.viewers + '</b> signed-in ' + (d.viewers === 1 ? 'viewer' : 'viewers') + '</p>' + cotNgay(d.daily, 60) + '</div>'
+        + ' · <b>' + d.viewers + '</b> signed-in ' + (d.viewers === 1 ? 'viewer' : 'viewers') + '</p>' + dayBars(d.daily, 60) + '</div>'
       + (d.lastError ? '<div class="card" style="border-color:var(--err)"><h3 style="color:var(--err)">Latest error</h3><p class="note" style="margin-top:0">'
-        + esc(gioNgan(d.lastError.at)) + ' · data period ' + esc(fmtD(d.lastError.period)) + '</p><pre class="code">' + esc(d.lastError.error || 'The run failed.') + '</pre></div>' : '')
+        + esc(shortTime(d.lastError.at)) + ' · data period ' + esc(fmtD(d.lastError.period)) + '</p><pre class="code">' + esc(d.lastError.error || 'The run failed.') + '</pre></div>' : '')
       + runTimes(d.time)
       + '<div class="card"><h3>Recent runs</h3>' + (d.runs.length
         ? '<table class="t"><thead><tr><th>Finished</th><th>Data period</th><th>Duration</th><th>Started by</th><th>Result</th></tr></thead><tbody>'
           + d.runs.map(function (x) {
-            return '<tr><td class="note">' + esc(gioNgan(x.at)) + '</td><td>' + esc(fmtD(x.period)) + '</td><td>' + dixiDur(x.ms) + (x.slow ? ' <span title="' + esc(x.slow) + '" style="color:var(--warn)">⚠</span>' : '') + '</td>'
-              + '<td class="note">' + esc(x.by || '—') + '</td><td>' + ketQua(x) + (x.error ? '<div class="note">' + esc(String(x.error).slice(0, 120)) + '</div>' : '') + '</td></tr>';
+            return '<tr><td class="note">' + esc(shortTime(x.at)) + '</td><td>' + esc(fmtD(x.period)) + '</td><td>' + dixiDur(x.ms) + (x.slow ? ' <span title="' + esc(x.slow) + '" style="color:var(--warn)">⚠</span>' : '') + '</td>'
+              + '<td class="note">' + esc(x.by || '—') + '</td><td>' + resultText(x) + (x.error ? '<div class="note">' + esc(String(x.error).slice(0, 120)) + '</div>' : '') + '</td></tr>';
           }).join('') + '</tbody></table>'
         : '<p class="note">No runs recorded. Manually uploaded reports have no runs.</p>') + '</div>'
       + '<div class="card"><h3>Viewers</h3>' + (d.people.length
         ? '<table class="t"><thead><tr><th>Viewer</th><th>Views</th><th>Last viewed</th></tr></thead><tbody>'
-          + d.people.map(function (p) { return '<tr><td>' + (NHAN_AI[p.kind] || '') + ' ' + esc(p.label) + '</td><td>' + p.opens + '</td><td>' + esc(ngayTruoc(p.last)) + '</td></tr>'; }).join('')
+          + d.people.map(function (p) { return '<tr><td>' + (WHO_LABELS[p.kind] || '') + ' ' + esc(p.label) + '</td><td>' + p.opens + '</td><td>' + esc(dayBefore(p.last)) + '</td></tr>'; }).join('')
           + '</tbody></table>'
         : '<p class="note">No views in the last 30 days.</p>') + '</div>';
   }
@@ -47,13 +47,13 @@
       + t.runs.map(function (x, i) {
         var h = Math.max(Math.round(x.ms / max * H), x.ok ? 2 : 8);
         return '<rect x="' + (i * bw + bw * 0.15).toFixed(1) + '" y="' + (H - h) + '" width="' + (bw * 0.7).toFixed(1) + '" height="' + h + '" fill="var(--' + (x.ok ? (x.slow ? 'warn' : 'ok') : x.stopped ? 'muted' : 'err') + ')"><title>'
-          + esc(gioNgan(x.at) + ' · ' + dixiDur(x.ms) + (x.ok ? (x.slow ? ' · slow' : '') : x.stopped ? ' · stopped' : ' · error')) + '</title></rect>'; }).join('')
+          + esc(shortTime(x.at) + ' · ' + dixiDur(x.ms) + (x.ok ? (x.slow ? ' · slow' : '') : x.stopped ? ' · stopped' : ' · error')) + '</title></rect>'; }).join('')
       + '<line x1="0" x2="' + W + '" y1="' + H + '" y2="' + H + '" stroke="var(--line)"/>'
       + (t.median === null ? '' : '<line x1="0" x2="' + (n * bw).toFixed(1) + '" y1="' + y + '" y2="' + y + '" stroke="var(--muted)" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>')
       + '</svg><p class="note" style="margin-bottom:0"><span>One column per run. Red: error.</span>' + (t.count > 60 ? ' <span>Latest 60 runs.</span>' : '') + '</p></div>';
   }
   /** Epoch ms → «14/12 09:30» (today: just «09:30»), same as the rest of the cockpit. */
-  function gioNgan(ms) {
+  function shortTime(ms) {
     if (!ms) return '—';
     var x = vnISO(ms), d = x.slice(0, 10), t = x.slice(11, 16);
     return d === (S.data.env || {}).today ? t : d.slice(8, 10) + '/' + d.slice(5, 7) + ' ' + t;

@@ -188,8 +188,8 @@ try {
 
   // Which dates this file covers (period.js): data in <script id="dixi-period">, window.DIXI_PERIOD for the page's own code, and
   // the ready-made line in every element marked data-dixi="period" — also one the page draws later.
-  const kyTxt = String(process.env.DIXI_PERIOD || '');
-  const kyTag = kyTxt.startsWith('{') ? '<script type="application/json" id="dixi-period">' + kyTxt.replace(/</g, '\\u003c') + '</script>\n<script>'
+  const periodJson = String(process.env.DIXI_PERIOD || '');
+  const periodTag = periodJson.startsWith('{') ? '<script type="application/json" id="dixi-period">' + periodJson.replace(/</g, '\\u003c') + '</script>\n<script>'
     + "(function(){var p=JSON.parse(document.getElementById('dixi-period').textContent);window.DIXI_PERIOD=p;"
     + "function f(){var a=document.querySelectorAll('[data-dixi=\"period\"]');for(var i=0;i<a.length;i++)if(a[i].textContent!==p.text)a[i].textContent=p.text;}"
     + "new MutationObserver(f).observe(document.documentElement,{childList:true,subtree:true});document.addEventListener('DOMContentLoaded',f);})();"
@@ -202,9 +202,9 @@ try {
   const fd = openSync(outPath, 'w');
   const w = (str) => writeSync(fd, str, null, 'utf8');
   w(tmpl.slice(0, hi));
-  w(kyTag);
+  w(periodTag);
   w('<script>\n' + `/* __INLINE_FILES_GZ__ — embedded by generate-report.mjs (template ${builderVersion}); array: each element is ONE gz+b64 file */\n` + 'var __INLINE_FILES_GZ__ = [');
-  let tong = 0, lonNhat = 0;
+  let total = 0, largest = 0;
   for (let idx = 0; idx < parsed.length; idx++) {
     const f = parsed[idx];
     w((idx ? ',' : '') + '"');                                           // base64 has no characters that need escaping
@@ -238,13 +238,13 @@ try {
     await done;
     if (carry && carry.length) { const s = carry.toString('base64'); b64Len += s.length; w(s); }
     w('"');
-    tong += b64Len; lonNhat = Math.max(lonNhat, b64Len);
+    total += b64Len; largest = Math.max(largest, b64Len);
   }
   // The file name is INSIDE the gzip part, so the page cannot tell which element is which file before expanding.
   // Also emit a parallel array of names so `autoInit` can decide which ones to defer.
   w('];\nvar __INLINE_FILES_TEN__ = ' + JSON.stringify(parsed.map((f) => f.name)) + ';\n</script>\n' + optOverlay + '\n' + tmpl.slice(hi, bi) + optLoadingDiv + '\n' + autoInit + '\n' + tmpl.slice(bi));
   closeSync(fd);
-  log('STEP', `Payload: ${Math.round(tong / 1024)} KB (gz+b64, ${parsed.length} files — largest ${Math.round(lonNhat / 1024)} KB)`);
+  log('STEP', `Payload: ${Math.round(total / 1024)} KB (gz+b64, ${parsed.length} files — largest ${Math.round(largest / 1024)} KB)`);
 } catch (e) {
   log('ERR', `Build error: ${e.message}`); process.exit(3);
 }

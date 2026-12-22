@@ -81,14 +81,14 @@
   }
   /** Spec for a set of pills; di / mi say where each pill's value sits in an answer row. */
   function specFor(F, S, ps, extra) {
-    var dims = [], meas = [], di = {}, mi = {}, k;
+    var dims = [], meas = [], dimIdx = {}, mi = {}, k;
     ps.forEach(function (p) {
       if (isM(F, p)) { k = JSON.stringify(measDef(F, p)); var i = meas.findIndex(function (x) { return JSON.stringify(x) === k; }); if (i < 0) { meas.push(measDef(F, p)); i = meas.length - 1; } mi[p.id] = i; }
-      else { k = JSON.stringify(dimDef(F, p)); var j = dims.findIndex(function (x) { return JSON.stringify(x) === k; }); if (j < 0) { dims.push(dimDef(F, p)); j = dims.length - 1; } di[p.id] = j; }
+      else { k = JSON.stringify(dimDef(F, p)); var j = dims.findIndex(function (x) { return JSON.stringify(x) === k; }); if (j < 0) { dims.push(dimDef(F, p)); j = dims.length - 1; } dimIdx[p.id] = j; }
     });
     var f = filterDefs(F, S);
     var having = f.having.map(function (h) { var k2 = JSON.stringify(h.def), i = meas.findIndex(function (x) { return JSON.stringify(x) === k2; }); if (i < 0) { meas.push(h.def); i = meas.length - 1; } return { m: i, min: h.min, max: h.max }; });
-    return { spec: { dims: dims, measures: meas, filters: f.filters.concat(extra || []), having: having, calcs: S.locals.map(function (c) { return { name: c.name, expr: c.expr }; }) }, di: di, mi: mi };
+    return { spec: { dims: dims, measures: meas, filters: f.filters.concat(extra || []), having: having, calcs: S.locals.map(function (c) { return { name: c.name, expr: c.expr }; }) }, di: dimIdx, mi: mi };
   }
   /** Everything one view asks for: the main question, and the column totals of a table when Totals is on.
    *  extra = filters added from outside the view (a dashboard's cross-filters). */

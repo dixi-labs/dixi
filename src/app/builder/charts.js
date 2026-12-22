@@ -75,9 +75,9 @@
   function kpiSample(title) {
     var t = String(title || 'Net sales'), hsh = 0;
     for (var i = 0; i < t.length; i++) hsh = (hsh * 31 + t.charCodeAt(i)) >>> 0;
-    var r = (hsh % 1000) / 1000, lo = t.toLowerCase();
-    if (/(%|rate|margin|share|score|conversion|attainment|utili[sz]ation|churn|attrition)/.test(lo)) return { v: fmt(0.12 + r * 0.6, 'pct'), d: (r > 0.4 ? '▲ ' : '▼ ') + (0.3 + r * 3).toFixed(1) + ' pt', up: r > 0.4 };
-    if (/(orders|customers|units|items|deals|visits|sessions|employees|headcount|tickets|calls|users|leads|count|#|days)/.test(lo)) return { v: fmt(800 + r * 90000), d: (r > 0.35 ? '▲ ' : '▼ ') + (1 + r * 12).toFixed(1) + '%', up: r > 0.35 };
+    var r = (hsh % 1000) / 1000, titleLow = t.toLowerCase();
+    if (/(%|rate|margin|share|score|conversion|attainment|utili[sz]ation|churn|attrition)/.test(titleLow)) return { v: fmt(0.12 + r * 0.6, 'pct'), d: (r > 0.4 ? '▲ ' : '▼ ') + (0.3 + r * 3).toFixed(1) + ' pt', up: r > 0.4 };
+    if (/(orders|customers|units|items|deals|visits|sessions|employees|headcount|tickets|calls|users|leads|count|#|days)/.test(titleLow)) return { v: fmt(800 + r * 90000), d: (r > 0.35 ? '▲ ' : '▼ ') + (1 + r * 12).toFixed(1) + '%', up: r > 0.35 };
     return { v: fmt(0.2e6 + r * 4.8e6, 'money'), d: (r > 0.3 ? '▲ ' : '▼ ') + (1 + r * 9).toFixed(1) + '%', up: r > 0.3 };
   }
   function kpi(o, block) {
@@ -93,11 +93,11 @@
       + (h > 110 ? '<path d="' + d + '" fill="none" stroke="' + COLORS[0] + '" stroke-width="2"/>' : ''));
   }
   function axesY(w, h, pad, max, kind, min) {
-    var s = '', lo = min || 0;
+    var s = '', low = min || 0;
     for (var i = 0; i <= 4; i++) {
       var y = pad.t + (h - pad.t - pad.b) * (1 - i / 4);
       s += '<line x1="' + pad.l + '" x2="' + (w - pad.r) + '" y1="' + y + '" y2="' + y + '" stroke="' + GRID + '"/>'
-        + text(pad.l - 6, y + 4, fmt(lo + (max - lo) * i / 4, kind), { anchor: 'end', size: 10 });
+        + text(pad.l - 6, y + 4, fmt(low + (max - low) * i / 4, kind), { anchor: 'end', size: 10 });
     }
     return s;
   }
@@ -166,11 +166,11 @@
       s += '<path d="M' + p(a, r) + 'A' + r + ',' + r + ' 0 ' + big + ' 1 ' + p(b, r) + 'L' + p(b, r * 0.6) + 'A' + (r * 0.6) + ',' + (r * 0.6) + ' 0 ' + big + ' 0 ' + p(a, r * 0.6) + 'Z" fill="' + COLORS[i % COLORS.length] + '"/>';
       a = b;
     });
-    var lx = cx + r + 16, ly = Math.max(14, cy - SAMPLE.mix.length * 9);
+    var lx = cx + r + 16, legendY = Math.max(14, cy - SAMPLE.mix.length * 9);
     SAMPLE.mix.forEach(function (m, i) {
       if (lx + 60 > w) return;
-      s += '<rect x="' + lx + '" y="' + (ly + i * 18 - 9) + '" width="10" height="10" rx="2" fill="' + COLORS[i % COLORS.length] + '"/>'
-        + text(lx + 15, ly + i * 18, m[0] + ' · ' + Math.round(m[1] * 100) + '%', { size: 11, fill: INK });
+      s += '<rect x="' + lx + '" y="' + (legendY + i * 18 - 9) + '" width="10" height="10" rx="2" fill="' + COLORS[i % COLORS.length] + '"/>'
+        + text(lx + 15, legendY + i * 18, m[0] + ' · ' + Math.round(m[1] * 100) + '%', { size: 11, fill: INK });
     });
     return svg(w, h, s);
   }
@@ -180,9 +180,9 @@
     // would flatten them into slivers. The axis starts a little below the lowest running value.
     var lows = [], r0 = 0;
     rows.forEach(function (r) { r0 = r[2] === 'total' ? r[1] : r0 + r[1]; lows.push(r0); });
-    var lo = niceMin(Math.min.apply(null, lows) * 0.9), max = niceMax(Math.max.apply(null, lows) * 1.02);
+    var low = niceMin(Math.min.apply(null, lows) * 0.9), max = niceMax(Math.max.apply(null, lows) * 1.02);
     var iw = w - pad.l - pad.r, ih = h - pad.t - pad.b, bw = iw / rows.length;
-    var Y = function (v) { return pad.t + ih * (1 - (Math.max(v, lo) - lo) / (max - lo)); }, s = axesY(w, h, pad, max, 'money', lo), run = 0;
+    var Y = function (v) { return pad.t + ih * (1 - (Math.max(v, low) - low) / (max - low)); }, s = axesY(w, h, pad, max, 'money', low), run = 0;
     rows.forEach(function (r, i) {
       var from, to, c;
       if (r[2] === 'total') { from = 0; to = r[1]; run = r[1]; c = COLORS[0]; }

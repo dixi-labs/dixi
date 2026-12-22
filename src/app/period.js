@@ -82,8 +82,8 @@ function check(spec, sql) {
     if (q.time !== undefined && !(typeof q.time === 'string' && /^[\p{L}_][\p{L}\p{N}_ .-]{0,63}$/u.test(q.time))) return `Query "${q.label}": "time" must be the name of a date column in its result.`;
     if (q.window !== undefined && !Q_WINDOWS.includes(q.window)) return `Query "${q.label}": unknown "window": ${String(q.window).slice(0, 30)}. Use ${Q_WINDOWS.join(', ')}.`;
   }
-  const gioLa = spec.queries.find((q) => q && q.clock !== undefined && !['local', 'utc'].includes(q.clock));
-  if (gioLa) return `Query "${gioLa.label}": "clock" must be "local" or "utc", matching the time zone of its date-time column.`;
+  const otherClock = spec.queries.find((q) => q && q.clock !== undefined && !['local', 'utc'].includes(q.clock));
+  if (otherClock) return `Query "${otherClock.label}": "clock" must be "local" or "utc", matching the time zone of its date-time column.`;
   if (spec.period === undefined) {
     const x = spec.queries.find((q) => q && NEW_VARS.test(read(q)));
     if (x) return `Query "${x.label}" uses {{from}} / {{to}}, but spec.json has no "period" block.`;
@@ -92,8 +92,8 @@ function check(spec, sql) {
   const p = spec.period;
   if (!p || typeof p !== 'object' || Array.isArray(p)) return '"period" must be an object: { "window", "until", "history", "compare" }.';
   if (!applies(spec)) return '"period" is only for reports whose queries read a connection.';
-  const la = Object.keys(p).find((k) => !['window', 'until', 'history', 'compare', 'tz', 'max_lag_minutes'].includes(k));
-  if (la) return `"period" has an unknown field: ${la.slice(0, 30)}.`;
+  const unknownKey = Object.keys(p).find((k) => !['window', 'until', 'history', 'compare', 'tz', 'max_lag_minutes'].includes(k));
+  if (unknownKey) return `"period" has an unknown field: ${unknownKey.slice(0, 30)}.`;
   if (!Q_WINDOWS.includes(p.window) || p.window === 'lookup') return `"period.window" must be one of ${WINDOWS.join(', ')}, state.`;
   if (p.until !== undefined && !UNTILS.includes(p.until)) return `"period.until" must be one of ${UNTILS.join(', ')}.`;
   if (p.history !== undefined && typeof p.history !== 'boolean') return '"period.history" must be true or false.';
@@ -217,29 +217,29 @@ function measure(rows, q, tz) {
   if (!Array.isArray(rows) || !rows.length || !q) return null;
   // Dates kept in a column with a time zone come back as midnight UTC: they are days, not 07:00 here and not the evening before
   // in America.
-  const utc = q.clock === 'utc', NUA = /[T ]00:00(:00(\.0+)?)?\s*(Z|UTC|\+00(:?00)?)?$/;
-  const doc = (v) => (v instanceof Date ? v.toISOString() : String(v == null ? '' : v).trim());
-  const coMui = (s) => utc || /(Z|UTC|\+00(:?00)?)$/.test(s);
-  const vs = q.time ? rows.map((r) => doc(r[q.time])).filter(Boolean) : [];
-  const ngayUtc = vs.length > 0 && vs.every((s) => NUA.test(s) && coMui(s));
-  const doc1 = (v) => (ngayUtc ? parse(doc(v).slice(0, 10)) : parse(v, tz, utc));
-  let lo = null, hi = null, p = 'minute', firsts = true, n = 0; const rank = { month: 0, day: 1, minute: 2 };
+  const utc = q.clock === 'utc', MIDNIGHT = /[T ]00:00(:00(\.0+)?)?\s*(Z|UTC|\+00(:?00)?)?$/;
+  const textOf = (v) => (v instanceof Date ? v.toISOString() : String(v == null ? '' : v).trim());
+  const hasZone = (s) => utc || /(Z|UTC|\+00(:?00)?)$/.test(s);
+  const vs = q.time ? rows.map((r) => textOf(r[q.time])).filter(Boolean) : [];
+  const utcDays = vs.length > 0 && vs.every((s) => MIDNIGHT.test(s) && hasZone(s));
+  const dayOf = (v) => (utcDays ? parse(textOf(v).slice(0, 10)) : parse(v, tz, utc));
+  let min = null, hi = null, p = 'minute', firsts = true, n = 0; const rank = { month: 0, day: 1, minute: 2 };
   if (q.time) for (const r of rows) {
-    const x = doc1(r[q.time]); if (!x) continue;
-    n++; if (lo === null || x.t < lo) lo = x.t; if (hi === null || x.t > hi) hi = x.t;
+    const x = dayOf(r[q.time]); if (!x) continue;
+    n++; if (min === null || x.t < min) min = x.t; if (hi === null || x.t > hi) hi = x.t;
     if (rank[x.p] < rank[p]) p = x.p;
     if (x.p === 'minute' ? x.t % DAY : false) firsts = false;
     if (new Date(x.t).getUTCDate() !== 1) firsts = false;
   }
   // Midnights only = dates stored in a date-time column; the 1st of several months only = rows grouped by month.
-  if (n && p === 'minute' && lo % DAY === 0 && hi % DAY === 0 && rows.every((r) => { const x = doc1(r[q.time]); return !x || x.t % DAY === 0; })) p = 'day';
-  if (n && p !== 'month' && firsts && lo !== hi) p = 'month';
+  if (n && p === 'minute' && min % DAY === 0 && hi % DAY === 0 && rows.every((r) => { const x = dayOf(r[q.time]); return !x || x.t % DAY === 0; })) p = 'day';
+  if (n && p !== 'month' && firsts && min !== hi) p = 'month';
   let u = null;
-  if ('data_until' in rows[0]) for (const r of rows) { const s = doc(r.data_until), x = NUA.test(s) && coMui(s) ? parse(s.slice(0, 10)) : parse(s, tz, utc); if (x && (!u || x.t > u.t)) u = x; }
+  if ('data_until' in rows[0]) for (const r of rows) { const s = textOf(r.data_until), x = MIDNIGHT.test(s) && hasZone(s) ? parse(s.slice(0, 10)) : parse(s, tz, utc); if (x && (!u || x.t > u.t)) u = x; }
   if (u && u.p === 'minute' && u.t % DAY === 0) u.p = 'day';
   if (!n && !u) return null;
   // "time" set to data_until itself (an easy mistake): the earliest LAST day of a group is not where the data starts, so say nothing.
-  return { from: n && q.time !== 'data_until' ? show(lo, p) : '', until: u ? show(u.t, u.p) : show(hi, p), precision: u ? u.p : p };
+  return { from: n && q.time !== 'data_until' ? show(min, p) : '', until: u ? show(u.t, u.p) : show(hi, p), precision: u ? u.p : p };
 }
 
 /** Days between the last day of data and the last day a run made now would cover. 0 = up to date; null = not measured. */
@@ -278,8 +278,8 @@ function payload(spec, ver, readAt, got, asOf) {
     const main = us.filter((k) => { const q = qOf(k); return q && !q.window; });
     // One query may read both stretches (from last year to now) so the page can compare: its own range starts later. Not when
     // everything it found is older than that range (a source that stopped): then the dates found are the truth to show.
-    const tu = (k) => { const g = got[k], r = p.declared ? range(spec, qOf(k), key, cut) : null, x = g.from && parse(g.from), y = parse(g.until); return r && r.from !== null && x && x.t < r.from && y.t >= r.from ? Object.assign({}, g, { from: dayOf(r.from) }) : g; };
-    const ds = (main.length ? main : us).map(tu), endOf = (g) => { const x = parse(g.until); return x.p === 'month' ? at(ymd(x.t)[0], ymd(x.t)[1] + 1, 0) : x.t; };
+    const rangeOf = (k) => { const g = got[k], r = p.declared ? range(spec, qOf(k), key, cut) : null, x = g.from && parse(g.from), y = parse(g.until); return r && r.from !== null && x && x.t < r.from && y.t >= r.from ? Object.assign({}, g, { from: dayOf(r.from) }) : g; };
+    const ds = (main.length ? main : us).map(rangeOf), endOf = (g) => { const x = parse(g.until); return x.p === 'month' ? at(ymd(x.t)[0], ymd(x.t)[1] + 1, 0) : x.t; };
     const last = ds.slice().sort((a, b) => endOf(a) - endOf(b))[0];
     p.dataFrom = ds.map((g) => g.from).filter(Boolean).sort()[0] || ''; p.dataUntil = last.until;
   }
@@ -295,8 +295,8 @@ function payload(spec, ver, readAt, got, asOf) {
     p.queries = {}; us.forEach((k) => { p.queries[k] = { dataFrom: got[k].from, dataUntil: got[k].until }; });
   }
   // Every query that names its dates came back empty (the compared ones aside).
-  const hoi = spec.queries.filter((q) => q.time && !q.compared && got[q.label]);
-  if (!us.length && hoi.length && hoi.every((q) => got[q.label].empty)) { p.empty = true; if (p.declared && spec.period.max_lag_minutes) p.partial = true; }
+  const askable = spec.queries.filter((q) => q.time && !q.compared && got[q.label]);
+  if (!us.length && askable.length && askable.every((q) => got[q.label].empty)) { p.empty = true; if (p.declared && spec.period.max_lag_minutes) p.partial = true; }
   // The run stands for 10:00 but the source had nothing after 08:40: say so, and let the scheduler try again.
   const lag = p.declared && spec.period.max_lag_minutes, u = lag && p.dataUntil && p.main.to && parse(p.dataUntil);
   if (u) {
@@ -310,8 +310,8 @@ function payload(spec, ver, readAt, got, asOf) {
 function line(p) {
   const read = `read ${dmy(p.readAt)}${p.tz ? ` (${T.name(p.tz)})` : ''}`;
   if (p.window === 'state') return `State of the source when ${read}`;
-  const mon = (s) => (s.length === 7 ? `${s.slice(5)}/${s.slice(0, 4)}` : dmy(s));
-  if (p.dataUntil) return `Data ${p.dataFrom ? `${mon(p.dataFrom.slice(0, 10))} → ` : 'up to '}${mon(p.dataUntil)}${p.partial ? ' · partial' : ''}${p.running ? ' · to date' : ''} · ${read}`;
+  const monthText = (s) => (s.length === 7 ? `${s.slice(5)}/${s.slice(0, 4)}` : dmy(s));
+  if (p.dataUntil) return `Data ${p.dataFrom ? `${monthText(p.dataFrom.slice(0, 10))} → ` : 'up to '}${monthText(p.dataUntil)}${p.partial ? ' · partial' : ''}${p.running ? ' · to date' : ''} · ${read}`;
   if (p.empty && (!p.declared || !p.main.to)) return `No data found · ${read}`;
   if (!p.declared) return `Refreshed ${dmy(p.readAt)} · data range not declared`;
   const to = Date.parse(p.main.to.slice(0, 19) + 'Z'), from = p.main.from;
@@ -338,30 +338,30 @@ function summary(spec, now, info) {
 
 /** Advice on a package that is accepted: → [text]. `html` = the builder page, '' when Dixi's own is used. */
 function warnings(spec, html) {
-  const ra = [];
-  if (!applies(spec)) return ra;
-  if (!declared(spec)) ra.push('No reporting period is defined in spec.json ("period"). The report will show "data range not declared".');
-  else if (!spec.queries.some((q) => q.time) && spec.period.window !== 'state') ra.push('No query declares its date column ("time"). The latest date in the data cannot be shown.');
+  const out = [];
+  if (!applies(spec)) return out;
+  if (!declared(spec)) out.push('No reporting period is defined in spec.json ("period"). The report will show "data range not declared".');
+  else if (!spec.queries.some((q) => q.time) && spec.period.window !== 'state') out.push('No query declares its date column ("time"). The latest date in the data cannot be shown.');
   if (html) {
-    if (!/data-dixi=["']?period|DIXI_PERIOD/.test(html)) ra.push('The page does not show its data range. Add <span data-dixi="period"></span> to the header.');
-    if (/new Date\(\s*\)|Date\.now\(\)/.test(html)) ra.push('The page uses today\'s date (new Date()) and will show an incorrect period when opened later. Use dates from the data or window.DIXI_PERIOD.');
+    if (!/data-dixi=["']?period|DIXI_PERIOD/.test(html)) out.push('The page does not show its data range. Add <span data-dixi="period"></span> to the header.');
+    if (/new Date\(\s*\)|Date\.now\(\)/.test(html)) out.push('The page uses today\'s date (new Date()) and will show an incorrect period when opened later. Use dates from the data or window.DIXI_PERIOD.');
   }
-  return ra;
+  return out;
 }
 
 // ── schedule: which runs a day has (cockpit.js scheduleOf → the four rules) ───
 const RULES = ['daily', 'weekly', 'monthly', 'dates'];
 /** Run times of the day `t` (local ms) under schedule `s`, e.g. ['10:00', '15:00']; the same time in two rules runs once. */
 function slots(s, t) {
-  const d = new Date(t), dom = d.getUTCDate(), last = lastDom(d.getUTCFullYear(), d.getUTCMonth()), ra = [];
+  const d = new Date(t), dom = d.getUTCDate(), last = lastDom(d.getUTCFullYear(), d.getUTCMonth()), out = [];
   for (const k of RULES) {
     const l = s && s[k];
     if (!l || !l.enabled) continue;
     // The 31st of a shorter month runs on its last day.
     const on = k === 'daily' || (k === 'weekly' ? l.dows.includes(d.getUTCDay() || 7) : k === 'monthly' ? l.doms.some((n) => Math.min(n, last) === dom) : l.list.includes(dayOf(t)));
-    if (on) ra.push(...(l.times && l.times.length ? l.times : [l.time]));
+    if (on) out.push(...(l.times && l.times.length ? l.times : [l.time]));
   }
-  return [...new Set(ra)].sort();
+  return [...new Set(out)].sort();
 }
 /** What happens to the runs of one day: 'run' = each is kept, 'day' = the last one counts. Several times a day are a log
  *  unless somebody says otherwise. */

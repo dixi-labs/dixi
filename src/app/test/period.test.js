@@ -108,10 +108,10 @@ test('versions: keys, names, run times of a day', () => {
 });
 
 test('payload: a run stands for its time even when it starts late; a source that is not loaded yet is «partial»', () => {
-  const s = spec({ window: 'month', until: 'now', max_lag_minutes: 60 }, { time: 'd' }), ten = vn('2026-12-19 10:00'), late = vn('2026-12-19 10:07');
-  const a = P.payload(s, '2026-12-19T1000', late, { a: { from: '2026-12-01', until: '2026-12-19T09:58', precision: 'minute' } }, ten);
+  const s = spec({ window: 'month', until: 'now', max_lag_minutes: 60 }, { time: 'd' }), at10 = vn('2026-12-19 10:00'), late = vn('2026-12-19 10:07');
+  const a = P.payload(s, '2026-12-19T1000', late, { a: { from: '2026-12-01', until: '2026-12-19T09:58', precision: 'minute' } }, at10);
   assert.equal(a.main.to, '2026-12-19T10:00:00+07:00'); assert.equal(a.readAt.slice(11, 16), '10:07'); assert.equal(a.partial, undefined);
-  const b = P.payload(s, '2026-12-19T1000', late, { a: { from: '2026-12-01', until: '2026-12-19T08:40', precision: 'minute' } }, ten);
+  const b = P.payload(s, '2026-12-19T1000', late, { a: { from: '2026-12-01', until: '2026-12-19T08:40', precision: 'minute' } }, at10);
   assert.equal(b.partial, true); assert.match(b.text, /08:40 · partial · to date · read 19\/12\/2026 10:07$/);
   assert.match(P.check(spec({ window: 'month', max_lag_minutes: 60 }), () => "'{{from}}'"), /needs at least one query with "time"/);
 });
@@ -387,8 +387,8 @@ test('versions: a plain date opens the last run of that day; old days shrink to 
 
 test('runs: a failed run is tried again until it works, under the same time', async () => {
   const ds = { isNew: true, code: 'flaky', name: 'Flaky', mode: 'replace', columns: [{ name: 'day', type: 'DATE' }, { name: 'revenue', type: 'NUMBER' }] };
-  const nap = async () => { assert.equal((await post('/_datasets/save', ds)).status, 200); const c = await post('/_datasets/check', { code: 'flaky', fileName: 'f.csv', b64: Buffer.from(`day,revenue\n${day(1)},5\n`).toString('base64') }); await post('/_datasets/commit', { token: c.json.token }); };
-  await nap();
+  const loadTable = async () => { assert.equal((await post('/_datasets/save', ds)).status, 200); const c = await post('/_datasets/check', { code: 'flaky', fileName: 'f.csv', b64: Buffer.from(`day,revenue\n${day(1)},5\n`).toString('base64') }); await post('/_datasets/commit', { token: c.json.token }); };
+  await loadTable();
   await mk('flaky-rep', { title: 'Flaky', period: { window: '7_days', history: true }, queries: [Q] }, SQL.replace('FROM sales', 'FROM flaky'));
   assert.equal((await post('/_datasets/delete', { code: 'flaky', confirm: 'flaky' })).status, 200);
   const t = nowHm(), key = P.verKey(day(0), t);
@@ -397,7 +397,7 @@ test('runs: a failed run is tried again until it works, under the same time', as
   assert.ok((await rep('flaky-rep')).ready, 'people keep the last good copy');
   const hb = (await call('/_health/board')).json, hr = hb.reports.find((x) => x.id === 'flaky-rep');
   if (hr.status === 'retry') assert.ok(!hb.issues.some((i) => i.id === 'flaky-rep'), 'no alarm while Dixi is still trying by itself');
-  await nap();
+  await loadTable();
   const r = await until('recovered', async () => { const x = await rep('flaky-rep'); return x.periods.some((p) => p.date === key) && x.slots[0].st === 'ok' && x; });
   assert.equal(r.activePeriod, r.periods[0].date);
 });

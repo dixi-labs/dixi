@@ -70,8 +70,8 @@ test('page: one page, also at the two old addresses; guests are refused; its scr
   const js = e.text.slice(e.text.lastIndexOf('<script>') + 8, e.text.lastIndexOf('</script>'));
   assert.doesNotThrow(() => new Function(js));
   // Every element the script looks up by id exists in the page.
-  const thieu = [...new Set([...js.matchAll(/\$\('#([A-Za-z]+)'\)/g)].map((m) => m[1]))].filter((id) => !e.text.includes(`id="${id}"`));
-  assert.deepEqual(thieu, []);
+  const missing = [...new Set([...js.matchAll(/\$\('#([A-Za-z]+)'\)/g)].map((m) => m[1]))].filter((id) => !e.text.includes(`id="${id}"`));
+  assert.deepEqual(missing, []);
   const ck = (await call('/')).text;
   assert.match(ck, /navBtn\('entry', 'form', 'Data entry'/);
   assert.match(ck, /'#portal': 'entry', '#forms': 'entry'/, 'old bookmarks open the new page');
@@ -118,37 +118,37 @@ test('a form added to a table that already has rows keeps its column types and r
   assert.equal(s.status, 200, s.text);
   const c = await post('/_datasets/check', { code: 'targets', fileName: 't.csv', b64: Buffer.from('Store,Target,Rate\nS1,100,0.5\n').toString('base64') });
   assert.equal((await post('/_datasets/commit', { token: c.json.token })).status, 200);
-  const truoc = await item('targets');
+  const beforeSave = await item('targets');
   // What the builder sends: the questions proposed from the columns, unchanged.
-  const f = await post('/_datasets/form/save', { code: 'targets', title: 'Targets', enabled: true, audience: 'all', destination: 'portal', sections: [], questions: truoc.form.questions });
+  const f = await post('/_datasets/form/save', { code: 'targets', title: 'Targets', enabled: true, audience: 'all', destination: 'portal', sections: [], questions: beforeSave.form.questions });
   assert.equal(f.status, 200, f.text);
-  const rut = (t) => t.columns.map((x) => [x.name, x.type, x.min, x.max, x.regex]);
-  assert.deepEqual(rut(await item('targets')), rut(truoc));
+  const slim = (t) => t.columns.map((x) => [x.name, x.type, x.min, x.max, x.regex]);
+  assert.deepEqual(slim(await item('targets')), slim(beforeSave));
   assert.equal((await item('targets')).columns[0].maxLength, 10);
-  const dien = (Store, Target) => post('/_datasets/row', { code: 'targets', values: { Store, Target, Rate: '1.5' } }, FILL);
-  assert.equal((await dien('S2', '120')).json.ok, true);
-  for (const [a, b] of [['X2', '120'], ['S2', '1.5'], ['S2', '2000']]) assert.notEqual((await dien(a, b)).json.ok, true, a + ' ' + b);
+  const fillRow = (Store, Target) => post('/_datasets/row', { code: 'targets', values: { Store, Target, Rate: '1.5' } }, FILL);
+  assert.equal((await fillRow('S2', '120')).json.ok, true);
+  for (const [a, b] of [['X2', '120'], ['S2', '1.5'], ['S2', '2000']]) assert.notEqual((await fillRow(a, b)).json.ok, true, a + ' ' + b);
 });
 
 test('a removed question stays removed, its answers stay in the table, and it can be put back', async () => {
   const q = (id, label, type, more) => Object.assign({ id, label, type, required: true }, more);
-  const luu = (code, questions) => post('/_datasets/form/save', { code, title: 'Stock check', enabled: true, audience: 'all', destination: 'portal', sections: [], questions });
-  const a = await luu(undefined, [q('q1', 'Store', 'text', { keep: true }), q('q2', 'Items', 'number'), q('q3', 'Notes', 'paragraph')]);
+  const saveForm = (code, questions) => post('/_datasets/form/save', { code, title: 'Stock check', enabled: true, audience: 'all', destination: 'portal', sections: [], questions });
+  const a = await saveForm(undefined, [q('q1', 'Store', 'text', { keep: true }), q('q2', 'Items', 'number'), q('q3', 'Notes', 'paragraph')]);
   assert.equal(a.status, 200, a.text);
   const code = a.json.code;
-  const dien = (values) => post('/_datasets/row', { code, values }, FILL);
-  assert.equal((await dien({ Store: 'S1', Items: '5', Notes: 'old note' })).json.ok, true);
+  const fillRow = (values) => post('/_datasets/row', { code, values }, FILL);
+  assert.equal((await fillRow({ Store: 'S1', Items: '5', Notes: 'old note' })).json.ok, true);
   let t = await item(code);
   assert.equal(t.form.first, true, 'made from questions');
   assert.deepEqual(t.form.questions.map((x) => [x.column, x.keep]), [['Store', true], ['Items', false], ['Notes', false]]);
 
-  assert.equal((await luu(code, t.form.questions.slice(0, 2))).status, 200);
+  assert.equal((await saveForm(code, t.form.questions.slice(0, 2))).status, 200);
   t = await item(code);
   assert.deepEqual(t.form.questions.map((x) => x.column), ['Store', 'Items']);
   assert.deepEqual(t.form.unused.map((x) => x.column), ['Notes']);
   assert.equal(t.form.first, true);
   assert.equal((await item(code, FILL)).form.unused, undefined, 'only admins see what was left out');
-  assert.equal((await dien({ Store: 'S2', Items: '6' })).json.ok, true, 'not asked, not required');
+  assert.equal((await fillRow({ Store: 'S2', Items: '6' })).json.ok, true, 'not asked, not required');
   const rows = (await call('/_datasets/rows?code=' + code)).json;
   assert.deepEqual(rows.rows.map((r) => r.Notes).sort(), ['old note', null].sort());
 
@@ -157,7 +157,7 @@ test('a removed question stays removed, its answers stay in the table, and it ca
   t = await item(code);
   assert.deepEqual(t.form.questions.map((x) => x.column), ['Store', 'Items', 'Shelf']);
 
-  assert.equal((await luu(code, t.form.questions.concat(t.form.unused))).status, 200);
+  assert.equal((await saveForm(code, t.form.questions.concat(t.form.unused))).status, 200);
   t = await item(code);
   assert.deepEqual(t.form.questions.map((x) => x.column), ['Store', 'Items', 'Shelf', 'Notes']);
   assert.deepEqual(t.form.unused, []);
@@ -173,10 +173,10 @@ test('the question of a unique key cannot be removed: every entry would have the
 
 test('settings keep the form; Replace closes it, because each upload would remove the entries', async () => {
   const t = await item('visits');
-  const luu = (mode) => post('/_datasets/save', { code: 'visits', name: 'Store visits', mode, columns: t.columns, uploaders: t.uploaders });
-  assert.equal((await luu('append')).status, 200);
+  const saveForm = (mode) => post('/_datasets/save', { code: 'visits', name: 'Store visits', mode, columns: t.columns, uploaders: t.uploaders });
+  assert.equal((await saveForm('append')).status, 200);
   assert.equal((await item('visits')).form.enabled, true);
-  assert.equal((await luu('replace')).status, 200);
+  assert.equal((await saveForm('replace')).status, 200);
   assert.equal((await item('visits')).form.enabled, false);
   assert.equal((await item('visits', FILL)), undefined);
   const r = await post('/_datasets/form/save', { code: 'visits', title: 'x', enabled: true, questions: [{ id: 'q1', label: 'a', type: 'text' }] });

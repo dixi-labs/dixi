@@ -145,14 +145,14 @@
     return h + '</div>';
   }
   function mistakes(k, tail) { return '<div class="callout loi" style="margin:12px 0 0"><b>' + many(k.errorCount, 'row contains errors', 'rows contain errors') + '. ' + tail + '</b><ul class="sc-l">' + k.errors.slice(0, 12).map(function (e) { return '<li>Row ' + e.row + ': ' + esc(e.message) + '</li>'; }).join('') + (k.errorCount > 12 ? '<li>…</li>' : '') + '</ul></div>'; }
-  var VI_DU = 'SELECT LOWER(TRIM(work_email)) AS email,\n       \'region\'                AS dimension,\n       region_code             AS value\nFROM   hr.employees\nWHERE  status = \'active\'';
+  var EXAMPLE_SQL = 'SELECT LOWER(TRIM(work_email)) AS email,\n       \'region\'                AS dimension,\n       region_code             AS value\nFROM   hr.employees\nWHERE  status = \'active\'';
   function connSel(id, key, b) { return '<select class="sel" id="' + id + '" data-b="' + key + '">' + opt([['', 'Choose…']].concat(D.connections.map(function (c) { return [c.id, c.name, 1]; })), b) + '</select>'; }
   function dbPanel() {
     var b = S.db, t = S.test;
     if (!D.connections.length) return '<div class="card"><h3>Database sync</h3><p class="note">A database connection is required. Add it in Data → Connections.</p><div class="sc-act">' + btn('close', 'Close') + '</div></div>';
     return '<div class="card"><h3>Database sync</h3><p class="note" style="margin-top:0">This query runs once a day and its result is copied into the table. Opening a report does not query the database. Rows that the query no longer returns are removed at the next sync. Rows added manually or from a file are retained.</p><div class="sc-g">'
       + '<label for="scConn">Connection</label><div>' + connSel('scConn', 'connection', b.connection) + '</div>'
-      + '<label for="scSql">Query</label><div><textarea id="scSql" data-b="sql" spellcheck="false" translate="no" placeholder="' + esc(VI_DU) + '">' + esc(b.sql) + '</textarea><span class="note">One row per user and value. <code>email</code> is the sign-in address, <code>value</code> must match the report data exactly, <code>*</code> means all data. Recommended: a dedicated view, so that Dixi requires no access to the HR tables. <a href="help/data-scopes" target="_blank" rel="noopener">How to create the view</a></span></div>'
+      + '<label for="scSql">Query</label><div><textarea id="scSql" data-b="sql" spellcheck="false" translate="no" placeholder="' + esc(EXAMPLE_SQL) + '">' + esc(b.sql) + '</textarea><span class="note">One row per user and value. <code>email</code> is the sign-in address, <code>value</code> must match the report data exactly, <code>*</code> means all data. Recommended: a dedicated view, so that Dixi requires no access to the HR tables. <a href="help/data-scopes" target="_blank" rel="noopener">How to create the view</a></span></div>'
       + '<label for="scTime">Daily at</label><div><input class="btn" type="time" id="scTime" data-b="time" value="' + esc(b.time) + '" style="max-width:130px"></div></div>'
       + (t ? '<div class="callout info" style="margin:12px 0 0"><b>' + many(t.rows, 'row', 'rows') + ' for ' + many(t.people, 'user', 'users') + '</b> · ' + (t.dims.length ? no(t.dims.join(', ')) + ' · ' : '') + n(t.add) + ' to add, ' + n(t.del) + ' to remove'
         + (t.skipped ? '<br>' + many(t.skipped, 'row', 'rows') + ' skipped: ' + esc(t.why.join(' · ')) : '')
@@ -187,7 +187,7 @@
       + one(false, 3, 'Check one person', 'Enter an email address and see what that person gets in each report, before you share it.') + '</div></div>';
   }
   function access() {
-    var f = S.f, loc = f.q || f.dimension || f.source || f.state;
+    var f = S.f, filtering = f.q || f.dimension || f.source || f.state;
     var h = '<div class="sc-bar">' + [['file', 'Upload a file'], ['db', 'Database sync']].map(function (b) { return '<button type="button" class="btn" data-sc="open" data-p="' + b[0] + '" aria-expanded="' + (S.panel === b[0]) + '">' + b[1] + '</button>'; }).join('') + '<span class="sp"></span><a class="btn" href="_scopes/export">Download</a></div>'
       + status() + (S.panel === 'file' ? filePanel() : S.panel === 'db' ? dbPanel() : '') + steps();
     if (!D.all) return h;
@@ -195,7 +195,7 @@
       + '<select class="sel" data-f="dimension" aria-label="Dimension">' + opt([['', 'All dimensions']].concat(D.dims.filter(function (d) { return d.rows; }).map(function (d) { return [d.key, d.name, 1]; })), f.dimension) + '</select>'
       + '<select class="sel" data-f="source" aria-label="Source">' + opt([['', 'All sources'], ['sync', 'Database'], ['file', 'File'], ['manual', 'Manual']], f.source) + '</select>'
       + '<select class="sel" data-f="state" aria-label="State">' + opt([['', 'In force'], ['ending', 'Ending within 14 days'], ['expired', 'Ended']], f.state) + '</select></div>';
-    if (!D.people.length) return h + '<div class="empty">' + (loc ? 'No matching users or groups.' : 'No access in force.') + '</div>';
+    if (!D.people.length) return h + '<div class="empty">' + (filtering ? 'No matching users or groups.' : 'No access in force.') + '</div>';
     h += '<div class="card" style="padding:0"><table class="t fit"><thead><tr><th style="width:34%">User or group</th><th>May see</th><th style="width:120px">Until</th><th style="width:36px"></th></tr></thead><tbody>'
       + D.people.map(function (p) {
         var on = S.open === p.principal;
@@ -251,13 +251,13 @@
   }
   /** Rows that differ only by their value are one line. */
   function lines(rows) {
-    var ra = [], cu = null;
+    var out = [], current = null;
     rows.forEach(function (r) {
       var k = [r.dimension, r.report, r.source, r.file, r.until, r.note].join('\n');
-      if (!cu || cu.k !== k) { cu = { k: k, r: r, v: [], ids: [] }; ra.push(cu); }
-      cu.v.push(r); cu.ids.push(r.id);
+      if (!current || current.k !== k) { current = { k: k, r: r, v: [], ids: [] }; out.push(current); }
+      current.v.push(r); current.ids.push(r.id);
     });
-    return ra;
+    return out;
   }
   function checkPanel() {
     return '<div class="card"><h3>Check a person</h3><p class="note" style="margin-top:0">What somebody sees in every report that limits rows, and why. Nothing is changed.</p>'

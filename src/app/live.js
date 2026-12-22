@@ -70,7 +70,7 @@ function configOf(id) {
 }
 
 /** Today on the report's own clock. */
-function homNay(id) { const c = configOf(id); return c ? P.keyNow(c.spec) : ctx.vnDate(); }
+function todayFn(id) { const c = configOf(id); return c ? P.keyNow(c.spec) : ctx.vnDate(); }
 
 // ── kept import data ──────────────────────────────────────────────────────────
 const liveDir = (id) => path.join(ctx.WORK, id, 'live');
@@ -134,12 +134,12 @@ function dixiLiveAgent(VER) {
       b: window.DIXI_STATE && window.DIXI_STATE.get ? window.DIXI_STATE.get() : null };
   };
   // The builder draws after its data is unpacked: wait until the row count stops moving (at most 4 s).
-  var drawn = function (cb) {
+  var drawn = function (colsB) {
     var t0 = Date.now(), last = -1, same = 0;
     (function poll() {
       var n = document.querySelectorAll('tr').length;
       if (n === last && n > 0) same += 50; else { same = 0; last = n; }
-      if (same >= 250 || Date.now() - t0 > 4000) cb(); else setTimeout(poll, 50);
+      if (same >= 250 || Date.now() - t0 > 4000) colsB(); else setTimeout(poll, 50);
     })();
   };
   var restore = function (s) {
@@ -358,7 +358,7 @@ const ICON = {
 function framePage(id, opts) {
   const cfg = configOf(id);
   const r = cfg ? cfg.r : { id, title: id };
-  const today = homNay(id);
+  const today = todayFn(id);
   const p = (ctx.cockpit.listPeriods(id) || []).find((x) => x.date === today);
   const q = new URLSearchParams(opts.search || '');
   q.delete('v'); q.delete('refresh'); q.set('frame', '1');
@@ -412,7 +412,7 @@ function status(id) {
   const cfg = configOf(id);
   if (!cfg) return { error: 'Live refresh is not enabled for this report.' };
   const s = S(id);
-  const p = (ctx.cockpit.listPeriods(id) || []).find((x) => x.date === homNay(id));
+  const p = (ctx.cockpit.listPeriods(id) || []).find((x) => x.date === todayFn(id));
   return { ttl: cfg.ttl, checkedAt: s.at, dataAt: p ? p.at : 0, error: s.error, running: !!s.running };
 }
 
@@ -444,18 +444,18 @@ function child(args, cwd, env, timeoutMs) {
     });
   });
 }
-let dangChay = 0;
-const cho = [];
+let running = 0;
+const waiting = [];
 async function slot() {
-  if (dangChay < MAX_PARALLEL) { dangChay++; return; }
-  await new Promise((r) => cho.push(r));
-  dangChay++;
+  if (running < MAX_PARALLEL) { running++; return; }
+  await new Promise((r) => waiting.push(r));
+  running++;
 }
-function free() { dangChay--; const n = cho.shift(); if (n) n(); }
+function free() { running--; const n = waiting.shift(); if (n) n(); }
 
 async function refresh(id, cfg) {
   const s = S(id);
-  const today = homNay(id);
+  const today = todayFn(id);
   await slot();
   const work = path.join(liveDir(id), `w-${crypto.randomBytes(4).toString('hex')}`);
   const t0 = Date.now();
@@ -475,18 +475,18 @@ async function refresh(id, cfg) {
     const heap = ctx.heapOf(id);
     for (const q of spec.queries.filter(isDirect)) {
       // Every live query also tells the Connections page whether its connection works (Status column).
-      const daDung = (ok, e) => { if (ctx.daDung) ctx.daDung(q.connection, ok, { report: id, error: e && e.message }); };
+      const lastUsed = (ok, e) => { if (ctx.markUsed) ctx.markUsed(q.connection, ok, { report: id, error: e && e.message }); };
       try {
-        const ketNoi = await ctx.envFor(q.connection);
-        ketNoi.DIXI_REPORT_TITLE = String(r.title || r.id);
-        ketNoi.DIXI_QUERY = JSON.stringify(Object.assign({}, q, q.file ? { sqlFile: path.join(pkg, q.file) } : {}));
-        if (P.declared(spec)) ketNoi.DIXI_VARS = JSON.stringify(P.vars(P.range(spec, q, today, t0)));
-        ketNoi.DIXI_PERIOD_TZ = P.tzOf(spec);
-        ketNoi.DIXI_RANGE_FILE = path.join(work, 'range', `${q.label}.json`);
+        const connEnv = await ctx.envFor(q.connection);
+        connEnv.DIXI_REPORT_TITLE = String(r.title || r.id);
+        connEnv.DIXI_QUERY = JSON.stringify(Object.assign({}, q, q.file ? { sqlFile: path.join(pkg, q.file) } : {}));
+        if (P.declared(spec)) connEnv.DIXI_VARS = JSON.stringify(P.vars(P.range(spec, q, today, t0)));
+        connEnv.DIXI_PERIOD_TZ = P.tzOf(spec);
+        connEnv.DIXI_RANGE_FILE = path.join(work, 'range', `${q.label}.json`);
         await child(['--import', ctx.PRELOAD, path.join(ctx.ROOT, 'dixi-query.mjs'), `--run-date=${today}`], pkg,
-          ctx.childEnv(Object.assign(ketNoi, { OUT_DIR: json }), heap), QUERY_TIMEOUT_MS);
-        daDung(true);
-      } catch (e) { daDung(false, e); throw e; }
+          ctx.childEnv(Object.assign(connEnv, { OUT_DIR: json }), heap), QUERY_TIMEOUT_MS);
+        lastUsed(true);
+      } catch (e) { lastUsed(false, e); throw e; }
     }
     // Same numbers as the copy on disk: nothing to rebuild. The check counts as a fresh look (viewers see «checked
     // just now»), the file and its ETag stay, so open frames do not reload. A copy without the agent is rebuilt once.
@@ -497,31 +497,31 @@ async function refresh(id, cfg) {
       return;
     }
     const rlsCfg = ctx.rls.cfgFromSpec(spec);
-    const manh = path.join(work, 'rls');               // the data split by scope value (until 19.12.2026 this folder was missing: reports with RLS never refreshed)
-    const rlsScan = rlsCfg ? await ctx.rls.scan(id, json, rlsCfg, heap, manh) : null;
+    const scopedDir = path.join(work, 'rls');               // the data split by scope value (until 19.12.2026 this folder was missing: reports with RLS never refreshed)
+    const rlsScan = rlsCfg ? await ctx.rls.scan(id, json, rlsCfg, heap, scopedDir) : null;
     const tplDir = spec.builder ? path.join(pkg, path.dirname(spec.builder)) : path.join(ctx.ROOT, 'dixi-builder');
     const tpl = fs.readdirSync(tplDir).filter((f) => f.toLowerCase().endsWith('.html'));
     if (tpl.length !== 1) throw new Error(`Exactly one .html template is required in ${tplDir}. Found: ${tpl.length}.`);
-    const trangMau = require('./reportmodel.js').template(spec, path.join(tplDir, tpl[0]), path.join(work, 'tpl'));
+    const templatePage = require('./reportmodel.js').template(spec, path.join(tplDir, tpl[0]), path.join(work, 'tpl'));
     // Import queries were not read again: what they covered is what the last full refresh wrote down.
-    const cu = ctx.cockpit.periodInfo(id, ctx.cockpit.activePeriod(id)), got = {};
+    const current = ctx.cockpit.periodInfo(id, ctx.cockpit.activePeriod(id)), got = {};
     for (const q of spec.queries) {
       if (isDirect(q)) { try { got[q.label] = JSON.parse(fs.readFileSync(path.join(work, 'range', `${q.label}.json`), 'utf8')); } catch { /* not measured */ } }
-      else { const x = cu && cu.queries && cu.queries[q.label]; if (x && x.dataUntil) got[q.label] = { from: x.dataFrom || '', until: x.dataUntil }; else if (x && x.empty) got[q.label] = { empty: true }; }
+      else { const x = current && current.queries && current.queries[q.label]; if (x && x.dataUntil) got[q.label] = { from: x.dataFrom || '', until: x.dataUntil }; else if (x && x.empty) got[q.label] = { empty: true }; }
     }
-    const kyTin = P.payload(spec, today, t0, got);
+    const periodInfo = P.payload(spec, today, t0, got);
     // The log keeps full refreshes only; a live page still carries what they wrote.
-    const so = kyTin && spec.log && !spec.rls ? require('./runlog.js').embed(id) : [];
-    const trang = so.length ? Object.assign({}, kyTin, { log: so, logNames: Object.fromEntries(spec.log.map((x) => [x.id, x.name || x.id])) }) : kyTin;
+    const numbers = periodInfo && spec.log && !spec.rls ? require('./runlog.js').embed(id) : [];
+    const pageInfo = numbers.length ? Object.assign({}, periodInfo, { log: numbers, logNames: Object.fromEntries(spec.log.map((x) => [x.id, x.name || x.id])) }) : periodInfo;
     await child(['--import', ctx.PRELOAD, path.join(ctx.ROOT, 'inject-lean.mjs'), json, '--output', out], pkg,
-      ctx.childEnv(Object.assign({ BUILDER_TEMPLATE: trangMau }, trang ? { DIXI_PERIOD: JSON.stringify(trang) } : {}), heap), INJECT_TIMEOUT_MS);
+      ctx.childEnv(Object.assign({ BUILDER_TEMPLATE: templatePage }, pageInfo ? { DIXI_PERIOD: JSON.stringify(pageInfo) } : {}), heap), INJECT_TIMEOUT_MS);
     const built = path.join(out, 'report.html');
     ctx.postProcess(built);
     addAgent(built, t0);
     if (ctx.isBuilding(id, today)) return;           // a full build started meanwhile: let it win
-    ctx.cockpit.savePeriod(id, today, built, 'live refresh', t0, kyTin);
-    if (rlsCfg) await ctx.rls.keep(id, today, manh, trangMau, rlsCfg, rlsScan);
-    try { const mo = ctx.datamodel.quetThuMucJson(json); if (mo) ctx.cockpit.luuModel(id, today, mo); } catch (e) { /* the data model is optional */ }
+    ctx.cockpit.savePeriod(id, today, built, 'live refresh', t0, periodInfo);
+    if (rlsCfg) await ctx.rls.keep(id, today, scopedDir, templatePage, rlsCfg, rlsScan);
+    try { const model = ctx.datamodel.scanJsonDir(json); if (model) ctx.cockpit.saveModel(id, today, model); } catch (e) { /* the data model is optional */ }
     if (s.error) ctx.note(id, `live refresh works again (${Date.now() - t0} ms)`);
     else if (!s.count) ctx.note(id, `live refresh: first run since start-up took ${Date.now() - t0} ms`);
     Object.assign(s, { at: t0, ms: Date.now() - t0, count: s.count + 1, error: '', errAt: 0, hash });
@@ -536,10 +536,10 @@ async function refresh(id, cfg) {
 }
 
 /** Should opening this report (with this ?period=) try a live refresh? Only for today's numbers. */
-function wants(id, xinKy) {
+function wants(id, wantedPeriod) {
   if (!configOf(id)) return false;
-  const today = homNay(id);
-  if (xinKy) return xinKy === today;
+  const today = todayFn(id);
+  if (wantedPeriod) return wantedPeriod === today;
   // No period asked: refresh unless an admin pinned an older period as the official copy.
   const ps = (ctx.cockpit.listPeriods(id) || []).map((p) => p.date);
   const act = ctx.cockpit.activePeriod(id);
@@ -555,8 +555,8 @@ function ensureFresh(id, opts) {
   const age = now - s.at;
   // 2 s of slack: a frame polling exactly every ttl would otherwise land just short of it and refresh every other time.
   if (!(force ? age > FORCE_MIN_MS : age > cfg.ttl * 1000 - 2000)) return Promise.resolve();
-  const nghi = Math.max(cfg.ttl * 1000, FAIL_COOLDOWN_MS);
-  if (s.errAt && now - s.errAt < (force ? FORCE_MIN_MS : nghi)) return Promise.resolve();
+  const coolDown = Math.max(cfg.ttl * 1000, FAIL_COOLDOWN_MS);
+  if (s.errAt && now - s.errAt < (force ? FORCE_MIN_MS : coolDown)) return Promise.resolve();
   if (!s.running) s.running = refresh(id, cfg).finally(() => { s.running = null; });
   return Promise.race([s.running, new Promise((r) => setTimeout(r, WAIT_MS))]);
 }

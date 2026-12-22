@@ -279,13 +279,13 @@ class Reader {
 
   // ── where a column comes from ──
   /** Column `col` of a FROM item → { key, col } of a real table, or null. */
-  origin(it, col, hop) {
-    if (!it || it.fn || (hop || 0) > 30) return null;
+  origin(it, col, packages) {
+    if (!it || it.fn || (packages || 0) > 30) return null;
     if (it.ref) return { key: it.ref, col };
     if (!it.res) return null;
     const c = it.res.cols.get(col.toLowerCase());
-    if (c) return this.origin(c.item, c.col, (hop || 0) + 1);
-    return it.res.star.length === 1 ? this.origin(it.res.star[0], col, (hop || 0) + 1) : null;
+    if (c) return this.origin(c.item, c.col, (packages || 0) + 1);
+    return it.res.star.length === 1 ? this.origin(it.res.star[0], col, (packages || 0) + 1) : null;
   }
   /** [i, j) is just «alias.column» → { item, col } */
   colref(i, j, scope) {
@@ -348,15 +348,15 @@ class Reader {
       if (R.how === 'comma') W.forEach((c) => take(c.eq));
       if (!pairs.length) { if (R.how !== 'comma') this.skipped++; return; }
       const L = pairs[0].l.item;
-      const lo = this.origin(L, pairs[0].l.col), ro = this.origin(R, pairs[0].r.col);
-      if (!lo || !ro) { this.skipped++; return; }
-      if (lo.key === ro.key) return;                                                         // a table against itself (this year / last year)
+      const leftFrom = this.origin(L, pairs[0].l.col), rightFrom = this.origin(R, pairs[0].r.col);
+      if (!leftFrom || !rightFrom) { this.skipped++; return; }
+      if (leftFrom.key === rightFrom.key) return;                                                         // a table against itself (this year / last year)
       const filt = (X) => W.filter((c) => c.about && c.about.size === 1 && c.about.has(X) && !c.eq).map((c) => this.text(c.a, c.b));
       // WHERE on the joined table throws away the rows a LEFT JOIN had kept (unless it speaks about NULL)
       const emptied = R.how === 'left' && filt(R).some((t) => !/\b(null|coalesce|ifnull|nvl|or)\b/i.test(t));
       const same = pairs.filter((x) => x.l.item === L);
       const j = {
-        left: lo.key, right: ro.key, leftAs: L.res ? L.as || '' : '', rightAs: R.res ? R.as || '' : '',
+        left: leftFrom.key, right: rightFrom.key, leftAs: L.res ? L.as || '' : '', rightAs: R.res ? R.as || '' : '',
         leftCols: same.map((x) => (this.origin(x.l.item, x.l.col) || { col: x.l.col }).col), rightCols: same.map((x) => (this.origin(R, x.r.col) || { col: x.r.col }).col),
         how: R.how === 'comma' ? 'inner' : R.how, keeps: R.how === 'full' || R.how === 'right' || (R.how === 'left' && !emptied),
         check: null,
@@ -384,8 +384,8 @@ class Reader {
     const ks = refs.map((x) => x.text);
     const cond = where.map((x) => `(${x})`).concat(ks.map((k) => `${k} IS NOT NULL`)).join(' AND ');
     const pre = it.defs.length ? `WITH ${it.defs.join(',\n')}\n` : '';
-    const lim = this.type === 'sqlserver' ? ['TOP 5 ', ''] : ['', ' LIMIT 5'];
-    return `${pre}SELECT ${lim[0]}${ks.map((k, n) => `${k} AS dixi_k${n}`).join(', ')}, COUNT(*) AS dixi_n FROM ${it.text} WHERE ${cond} GROUP BY ${ks.join(', ')} HAVING COUNT(*) > 1${lim[1]}`;
+    const limitSql = this.type === 'sqlserver' ? ['TOP 5 ', ''] : ['', ' LIMIT 5'];
+    return `${pre}SELECT ${limitSql[0]}${ks.map((k, n) => `${k} AS dixi_k${n}`).join(', ')}, COUNT(*) AS dixi_n FROM ${it.text} WHERE ${cond} GROUP BY ${ks.join(', ')} HAVING COUNT(*) > 1${limitSql[1]}`;
   }
   /** Every «alias.column» of this SELECT, so a table card can show the columns the report really uses. */
   columnsUsed(scope, i, j) {

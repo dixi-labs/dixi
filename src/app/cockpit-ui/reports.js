@@ -4,29 +4,29 @@
   // no second source of truth; change the code and the group follows.
   // Read from the admin-managed book file (env.loai); keep the two built-in kinds as a base so the
   // right names still show before the book file exists or when the connection drops.
-  function bangLoai() { return Object.assign({ report: 'Report', dashboard: 'Dashboard', analysis: 'Analysis', tool: 'Tool' }, (S.data && S.data.env && S.data.env.loai) || {}); }
+  function kindTable() { return Object.assign({ report: 'Report', dashboard: 'Dashboard', analysis: 'Analysis', tool: 'Tool' }, (S.data && S.data.env && S.data.env.loai) || {}); }
   /** A tool (kind «tool») is listed under Tools, everything else under Reports. */
-  function laTool(r) { return (r && r.tag) === 'tool'; }
-  function tenLoai(id) { return bangLoai()[id] || String(id || ''); }
-  function loaiCua(r) {
+  function isTool(r) { return (r && r.tag) === 'tool'; }
+  function kindName(id) { return kindTable()[id] || String(id || ''); }
+  function kindOf(r) {
     // The tag is what the server returns (set by hand, or inferred from the code when nobody set one). The UI
     // does NOT guess any more — that guess was exactly what forced a code change to change the tag.
     var tg = r.tag || '';
     if (!tg) return { ma: '', ten: 'Untagged' };
-    return { ma: tg, ten: tenLoai(tg) };
+    return { ma: tg, ten: kindName(tg) };
   }
   // Which group, what the group is called, and group order — one small function per grouping. Order
   // (`uu`) decides which group sits on top: what needs attention comes first, not a mechanical A–Z.
-  var CACH_NHOM = {
-    loai: function (r) { var lo = loaiCua(r); return { khoa: lo.ma || 'z', ten: lo.ten, uu: lo.ma || 'z' }; },
+  var GROUPINGS = {
+    loai: function (r) { var kindInfo = kindOf(r); return { khoa: kindInfo.ma || 'z', ten: kindInfo.ten, uu: kindInfo.ma || 'z' }; },
     lich: function (r) {
-      var t = trangThaiLich(r);
-      var uu = { 'overdue, not run': '1', 'running': '2', 'queued': '2', 'not yet due': '3',
+      var t = scheduleState(r);
+      var rank = { 'overdue, not run': '1', 'running': '2', 'queued': '2', 'not yet due': '3',
         'ran today': '4', 'paused': '5', 'not scheduled': '6' }[t.chu] || '9';
-      return { khoa: t.chu, ten: t.chu, uu: uu };
+      return { khoa: t.chu, ten: t.chu, uu: rank };
     },
     chu: function (r) {
-      var ds = (r.chu || []).map(function (g) { return g.kieu === 'nhom' ? tenNhom(g.id) : String(g.id).split('@')[0]; });
+      var ds = (r.chu || []).map(function (g) { return g.kieu === 'nhom' ? groupName(g.id) : String(g.id).split('@')[0]; });
       if (!ds.length) return { khoa: '~', ten: 'No owner', uu: '0' };   // missing owner goes first, that's work to do
       return { khoa: ds.join(', '), ten: ds.join(', '), uu: '1' + ds.join(', ') };
     },
@@ -39,18 +39,18 @@
       return { khoa: 'd', ten: 'Older than a week', uu: '4' };
     },
   };
-  function nhomDaGap(cach) {
-    try { return JSON.parse(localStorage.getItem('dixi-nhom-gap.' + cach) || '[]'); } catch (e) { return []; }
+  function foldedGroups(by) {
+    try { return JSON.parse(localStorage.getItem('dixi-nhom-gap.' + by) || '[]'); } catch (e) { return []; }
   }
-  function datNhomGap(cach, ds) {
-    try { localStorage.setItem('dixi-nhom-gap.' + cach, JSON.stringify(ds.slice(0, 40))); } catch (e) { /* ignore */ }
+  function setFolded(by, ds) {
+    try { localStorage.setItem('dixi-nhom-gap.' + by, JSON.stringify(ds.slice(0, 40))); } catch (e) { /* ignore */ }
   }
   function rowHtml(r) {
     // Status badge shows ONLY when something is up: "Ready" stuck on every row
     // says nothing and just makes the row longer.
-    var meta = ['<span class="rid">' + esc(ma(r.id)) + '</span>'];
-    var lo = loaiCua(r);
-    if (lo.ma) meta.push('<span class="badge b-mute" title="Kind">' + esc(lo.ten) + '</span>');
+    var meta = ['<span class="rid">' + esc(codeOf(r.id)) + '</span>'];
+    var kindInfo = kindOf(r);
+    if (kindInfo.ma) meta.push('<span class="badge b-mute" title="Kind">' + esc(kindInfo.ten) + '</span>');
     if (r.phase !== 'san-sang') meta.push(phaseBadge(r));
     if (r.isPreview) meta.push('<span class="badge b-warn" title="Not published">Draft</span>');
     // "Manual upload" says exactly what to do to update it, while "built elsewhere"
@@ -65,14 +65,14 @@
     }
     // Build duration is an admin concern — it is already in the Manage panel, so dropped here.
     if (r.error) {
-      var than = loiThanThien(r.error);
-      meta.push('<span class="badge b-err" title="' + esc(r.error) + '">' + (than ? 'No data access' : 'Error: ' + esc(r.error.slice(0, 70))) + '</span>');
+      var friendly = friendlyError(r.error);
+      meta.push('<span class="badge b-err" title="' + esc(r.error) + '">' + (friendly ? 'No data access' : 'Error: ' + esc(r.error.slice(0, 70))) + '</span>');
     }
 
     var right = [ageBadge(r)];
     if (r.periods && r.periods.length) {
       right.push('<select class="sel" data-period="' + esc(r.id) + '" title="Data period">'
-        + chonKy(r.periods, r.activePeriod) + '</select>');
+        + periodPicker(r.periods, r.activePeriod) + '</select>');
     }
     // With no build yet, the left-hand badge already says so; don't repeat it.
     if (r.ready) right.push('<a class="btn primary" id="open-' + esc(r.id) + '" href="r/' + esc(r.id) + '?period=' + esc(r.activePeriod) + '' + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>');
@@ -81,16 +81,16 @@
     var busy = r.phase === 'dang-dung' || r.phase === 'cho-dung';
     // Print / PDF and the data as Excel are for EVERY reader (15.12.2026: viewers had no way to reach them — they
     // lived only in the Manage panel). Both follow the period picked on the row.
-    var mang = r.ready ? '<a href="r/' + esc(r.id) + '?period=' + esc(r.activePeriod) + '&print=1" id="print-' + esc(r.id) + '" target="_blank" rel="noopener"'
+    var openLink = r.ready ? '<a href="r/' + esc(r.id) + '?period=' + esc(r.activePeriod) + '&print=1" id="print-' + esc(r.id) + '" target="_blank" rel="noopener"'
         + ' title="Opens the report and the print dialog. Select Save as PDF to create a PDF file.">' + ic('doc') + 'Print / PDF</a>'
         + '<button data-xlsx="' + esc(r.id) + '" data-xperiod="' + esc(r.activePeriod || '') + '" id="xl-' + esc(r.id) + '" title="Report data, one sheet per dataset">' + ic('download') + 'Download data (Excel)</button>' : '';
-    var quanLy = r.canManage ? (r.external
+    var manageHtml = r.canManage ? (r.external
           ? '<button data-upnew="' + esc(r.id) + '">' + ic('refresh') + 'Upload new version</button>'
           : '<button data-refresh="' + esc(r.id) + '"' + (busy ? ' disabled' : '') + '>' + ic('refresh') + 'Refresh data</button>')
         + '<button data-manage="' + esc(r.id) + '">' + ic('gear') + 'Manage</button>' : '';
-    if (mang || quanLy) {
+    if (openLink || manageHtml) {
       right.push('<div class="more"><button class="btn" data-more="' + esc(r.id) + '" title="More actions" aria-label="More actions for ' + esc(r.title) + '">' + ic('more') + '</button>'
-        + '<div class="more-menu" id="mm-' + esc(r.id) + '">' + mang + quanLy + '</div></div>');
+        + '<div class="more-menu" id="mm-' + esc(r.id) + '">' + openLink + manageHtml + '</div></div>');
     }
     // The source note must stay reachable, but it is long and only needed when someone wonders —
     // hang it on the ⓘ next to the title, full text on hover. The full version is in the Manage panel.
@@ -106,7 +106,7 @@
       // Sort by ma(id) — the SAME function that draws the label on screen. It used to sort by the technical key
       // (like `sales`, `006`), so the picker said «Report code» while the order shown was
       // A006 · A004 · A005 · A002 · A001. numeric:true puts A2 before A10.
-      if (by === 'id') return ma(a.id).localeCompare(ma(b.id), 'vi', { numeric: true });
+      if (by === 'id') return codeOf(a.id).localeCompare(codeOf(b.id), 'vi', { numeric: true });
       if (by === 'fresh') return (b.builtAt || 0) - (a.builtAt || 0);
       return String(a.builtFor || '') < String(b.builtFor || '') ? -1 : 1;    // oldest data first
     });
@@ -116,28 +116,28 @@
   function renderStart() {
     var box = $('#startCard'); if (!box || !S.data) return;
     var d = S.data, me = d.me || {};
-    var an = false; try { an = localStorage.getItem('dixi-start-hidden') === '1'; } catch (e) {}
-    if (!me.isAdmin || an || S.view !== 'catalog') { box.innerHTML = ''; return; }
+    var hideStart = false; try { hideStart = localStorage.getItem('dixi-start-hidden') === '1'; } catch (e) {}
+    if (!me.isAdmin || hideStart || S.view !== 'catalog') { box.innerHTML = ''; return; }
     if (S.connN === undefined) {
       S.connN = 0;
       fetch('_connections').then(function (r) { return r.json(); }).then(function (j) { S.connN = (j.items || []).length; renderStart(); }).catch(function () {});
     }
     var rs = (d.reports || []).filter(function (r) { return !r.isPreview; });
-    var mau = function (r) { return /^sample-/.test(r.id); };
-    var cuaMinh = rs.filter(function (r) { return !mau(r); });
-    var buoc = [
-      { xong: rs.some(mau) || cuaMinh.length > 0, ten: 'Explore sample reports', mo: 'Fictional data: three completed reports, one report that refreshes automatically, and a table for Explore.', nut: '<button class="btn sm" id="stSamples">Load samples</button>' },
+    var isSample = function (r) { return /^sample-/.test(r.id); };
+    var ownRows = rs.filter(function (r) { return !isSample(r); });
+    var steps = [
+      { xong: rs.some(isSample) || ownRows.length > 0, ten: 'Explore sample reports', mo: 'Fictional data: three completed reports, one report that refreshes automatically, and a table for Explore.', nut: '<button class="btn sm" id="stSamples">Load samples</button>' },
       { xong: S.connN > 0, ten: 'Connect your data', mo: 'Databricks, BigQuery, Postgres, SQL Server, Snowflake, Google Sheets, Excel 365…', nut: '<button class="btn sm" data-go="conn">Open Connections</button>' },
-      { xong: cuaMinh.length > 0, ten: 'Build your first report with AI', mo: 'Describe the report to Claude, ChatGPT or another AI assistant, review the preview, then publish it.', nut: '<button class="btn sm" id="stAi">Build with AI</button>' },
-      { xong: cuaMinh.some(function (r) { return (r.quyen || []).some(function (g) { return g.vai !== 'chu'; }); }), ten: 'Share the report with your team', mo: 'Viewers are free of charge. Add people or groups on the Sharing tab of the report.', nut: cuaMinh.length ? '<button class="btn sm" data-stopen="' + esc(cuaMinh[0].id) + '" data-sttab="acl">Open Sharing</button>' : '' },
-      { xong: cuaMinh.some(function (r) { return r.sched && r.sched.enabled; }), ten: 'Schedule refresh and delivery', mo: 'Refresh the report automatically and email it to its viewers.', nut: cuaMinh.length ? '<button class="btn sm" data-stopen="' + esc(cuaMinh[0].id) + '" data-sttab="sched">Open Schedule</button>' : '' },
+      { xong: ownRows.length > 0, ten: 'Build your first report with AI', mo: 'Describe the report to Claude, ChatGPT or another AI assistant, review the preview, then publish it.', nut: '<button class="btn sm" id="stAi">Build with AI</button>' },
+      { xong: ownRows.some(function (r) { return (r.quyen || []).some(function (g) { return g.vai !== 'chu'; }); }), ten: 'Share the report with your team', mo: 'Viewers are free of charge. Add people or groups on the Sharing tab of the report.', nut: ownRows.length ? '<button class="btn sm" data-stopen="' + esc(ownRows[0].id) + '" data-sttab="acl">Open Sharing</button>' : '' },
+      { xong: ownRows.some(function (r) { return r.sched && r.sched.enabled; }), ten: 'Schedule refresh and delivery', mo: 'Refresh the report automatically and email it to its viewers.', nut: ownRows.length ? '<button class="btn sm" data-stopen="' + esc(ownRows[0].id) + '" data-sttab="sched">Open Schedule</button>' : '' },
     ];
-    var n = buoc.filter(function (b) { return b.xong; }).length;
-    if (n === buoc.length) { box.innerHTML = ''; return; }
+    var n = steps.filter(function (b) { return b.xong; }).length;
+    if (n === steps.length) { box.innerHTML = ''; return; }
     box.innerHTML = '<div class="card" style="margin-bottom:14px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">Get started</h3>'
-      + '<span class="note">' + n + ' of ' + buoc.length + ' complete</span><span style="flex:1;min-width:80px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden">'
-      + '<i style="display:block;height:100%;width:' + Math.round(n / buoc.length * 100) + '%;background:var(--ok)"></i></span><button class="lk" id="stHide">Hide</button></div>'
-      + '<ol style="margin:10px 0 0;padding-left:20px">' + buoc.map(function (b) {
+      + '<span class="note">' + n + ' of ' + steps.length + ' complete</span><span style="flex:1;min-width:80px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden">'
+      + '<i style="display:block;height:100%;width:' + Math.round(n / steps.length * 100) + '%;background:var(--ok)"></i></span><button class="lk" id="stHide">Hide</button></div>'
+      + '<ol style="margin:10px 0 0;padding-left:20px">' + steps.map(function (b) {
         return '<li style="margin:8px 0' + (b.xong ? ';color:var(--muted)' : '') + '"><b>' + (b.xong ? '✓ ' : '') + esc(b.ten) + '</b>'
           + (b.xong ? '' : '<div class="note" style="margin:2px 0 4px">' + esc(b.mo) + '</div>' + b.nut) + '</li>';
       }).join('') + '</ol></div>';
@@ -151,8 +151,8 @@
     }
     if (S.nhom === undefined) {
       try {
-        var luuNhom = localStorage.getItem('dixi-nhom-theo');
-        S.nhom = luuNhom === null ? 'loai' : luuNhom;     // never chosen → group by kind
+        var savedGrouping = localStorage.getItem('dixi-nhom-theo');
+        S.nhom = savedGrouping === null ? 'loai' : savedGrouping;     // never chosen → group by kind
       } catch (x) { S.nhom = 'loai'; }
     }
     var wantPreview = S.view === 'preview';
@@ -165,90 +165,90 @@
     if ($('#aiOpen')) $('#aiOpen').style.display = !wantTools && !d.me.isGuest ? '' : 'none';
     if ($('#catMore')) $('#catMore').style.display = !wantTools && d.me.isAdmin && d.env.luuBen ? '' : 'none';
     // Published | Drafts: a draft (preview) is a state of a report, so it is a tab here, not a menu item.
-    var soNhap = (d.reports || []).filter(function (r) { return r.isPreview; }).length;
+    var draftCount = (d.reports || []).filter(function (r) { return r.isPreview; }).length;
     var tabs = $('#catTabs');
     if (tabs) {
-      tabs.hidden = wantTools || (!soNhap && !wantPreview);
+      tabs.hidden = wantTools || (!draftCount && !wantPreview);
       tabs.innerHTML = '<button data-go="catalog" role="tab" aria-pressed="' + !wantPreview + '">Published</button>'
-        + '<button data-go="preview" role="tab" aria-pressed="' + wantPreview + '" title="Not published">Drafts (' + soNhap + ')</button>';
+        + '<button data-go="preview" role="tab" aria-pressed="' + wantPreview + '" title="Not published">Drafts (' + draftCount + ')</button>';
     }
     // The kind list is built from the data itself, so adding a C-code later gets its own filter entry.
-    var deu = (d.reports || []).filter(function (r) { return !r.isPreview && (!wantTools || laTool(r)); });
-    var dsLoai = [];
-    deu.forEach(function (r) {
-      var lo = loaiCua(r);
-      if (lo.ma && !dsLoai.some(function (x) { return x.ma === lo.ma; })) dsLoai.push(lo);
+    var all = (d.reports || []).filter(function (r) { return !r.isPreview && (!wantTools || isTool(r)); });
+    var kindList = [];
+    all.forEach(function (r) {
+      var kindInfo = kindOf(r);
+      if (kindInfo.ma && !kindList.some(function (x) { return x.ma === kindInfo.ma; })) kindList.push(kindInfo);
     });
-    dsLoai.sort(function (a, b) { return a.ma < b.ma ? -1 : 1; });
+    kindList.sort(function (a, b) { return a.ma < b.ma ? -1 : 1; });
     var sel = $('#locLoai');
     if (sel) {
-      var canVe = sel.options.length !== dsLoai.length + 1;
-      if (canVe) {
-        sel.innerHTML = '<option value="">All kinds</option>' + dsLoai.map(function (x) {
+      var needsRedraw = sel.options.length !== kindList.length + 1;
+      if (needsRedraw) {
+        sel.innerHTML = '<option value="">All kinds</option>' + kindList.map(function (x) {
           return '<option value="' + esc(x.ma) + '">' + esc(x.ten) + ' ('
-            + deu.filter(function (r) { return loaiCua(r).ma === x.ma; }).length + ')</option>';
+            + all.filter(function (r) { return kindOf(r).ma === x.ma; }).length + ')</option>';
         }).join('');
       }
       sel.value = S.loai || '';
       // With a single kind the filter just takes up space; Tools has one kind by definition.
-      sel.style.display = dsLoai.length > 1 && !wantTools ? '' : 'none';
+      sel.style.display = kindList.length > 1 && !wantTools ? '' : 'none';
     }
     var rows = sortRows((d.reports || []).filter(function (r) {
       if (wantPreview !== !!r.isPreview) return false;
-      if (!wantPreview && wantTools && !laTool(r)) return false;
-      if (!wantTools && S.loai && loaiCua(r).ma !== S.loai) return false;
+      if (!wantPreview && wantTools && !isTool(r)) return false;
+      if (!wantTools && S.loai && kindOf(r).ma !== S.loai) return false;
       // Also search by display code: typing «A004» must find it. Same slip as the sorting —
       // v40 added the code where rows are drawn but forgot two other places that read the report identity.
-      return !q || (r.title + ' ' + r.id + ' ' + ma(r.id)).toLowerCase().indexOf(q) >= 0;
+      return !q || (r.title + ' ' + r.id + ' ' + codeOf(r.id)).toLowerCase().indexOf(q) >= 0;
     }));
     var stale = rows.filter(function (r) { var n = ageDays(r.activePeriod); return n === null || n > 14; }).length;
     // "keep the latest N periods" is already in the Manage panel; not repeated here.
-    var san = wantTools && !q ? toolSan(d) : [];
+    var tools = wantTools && !q ? toolSan(d) : [];
     // One big card per tool: icon, name, what it is for, how many things it holds, one main action.
     // Every action button has the same size; the Builder opens in a new tab, said by its title, not by a wider label.
-    var sanHtml = san.length ? '<div class="tool-cards">' + san.map(function (t) {
-      var nut = t.href
+    var toolsHtml = tools.length ? '<div class="tool-cards">' + tools.map(function (t) {
+      var buttons = t.href
         ? '<a class="btn primary tc-go" href="' + esc(t.href) + '" target="_blank" rel="noopener" title="Opens in a new tab">Open</a>'
         : '<button class="btn primary tc-go" data-go="' + t.view + '">Open</button>';
       return '<div class="tool-card"' + (t.view ? ' data-go="' + t.view + '"' : '') + '>'
         + '<div class="tc-ic">' + ic(t.icon) + '</div>'
         + '<div class="tc-t">' + esc(t.ten) + '</div>'
         + '<div class="tc-d">' + esc(t.moTa) + '</div>'
-        + '<div class="tc-f"><span class="tc-n">' + t.dem.map(esc).join(' · ') + '</span>' + nut + '</div></div>';
+        + '<div class="tc-f"><span class="tc-n">' + t.dem.map(esc).join(' · ') + '</span>' + buttons + '</div></div>';
     }).join('') + '</div>'
       + (rows.length ? '<h4 class="tool-h">Uploaded tools</h4>' : '') : '';
-    var tong = rows.length + san.length;
-    $('#catSub').textContent = tong + (wantTools ? (tong === 1 ? ' tool' : ' tools') : (rows.length === 1 ? ' report' : ' reports'))
-      + (S.loai && !wantTools ? ' · ' + tenLoai(S.loai) : '')
+    var total = rows.length + tools.length;
+    $('#catSub').textContent = total + (wantTools ? (total === 1 ? ' tool' : ' tools') : (rows.length === 1 ? ' report' : ' reports'))
+      + (S.loai && !wantTools ? ' · ' + kindName(S.loai) : '')
       + (stale ? ' · ' + stale + ' with outdated data' : '');
-    var cach = S.nhom && CACH_NHOM[S.nhom] ? S.nhom : '';
-    var selN = $('#nhomTheo'); if (selN) selN.value = cach;
-    if (wantTools) cach = '';                          // Tools has no grouping control
+    var by = S.nhom && GROUPINGS[S.nhom] ? S.nhom : '';
+    var selN = $('#nhomTheo'); if (selN) selN.value = by;
+    if (wantTools) by = '';                          // Tools has no grouping control
     // Tools: the cards stand on the page itself; uploaded tools keep the usual bordered list below them.
-    $('#list').classList.toggle('bare', wantTools && !!san.length);
-    if (!rows.length && san.length) {
-      $('#list').innerHTML = sanHtml;
+    $('#list').classList.toggle('bare', wantTools && !!tools.length);
+    if (!rows.length && tools.length) {
+      $('#list').innerHTML = toolsHtml;
     } else if (!rows.length) {
       $('#list').innerHTML = '<div class="empty">' + (wantPreview ? 'No drafts.' : wantTools ? 'No tools match.' : 'No reports match.') + '</div>';
-    } else if (!cach) {
-      $('#list').innerHTML = san.length ? sanHtml + '<div class="list">' + rows.map(rowHtml).join('') + '</div>' : rows.map(rowHtml).join('');
+    } else if (!by) {
+      $('#list').innerHTML = tools.length ? toolsHtml + '<div class="list">' + rows.map(rowHtml).join('') + '</div>' : rows.map(rowHtml).join('');
     } else {
       // Keep the sort order WITHIN each group: grouping only gathers rows, it does not reshuffle
       // the order the person just picked.
-      var ham = CACH_NHOM[cach], thuTu = [], theo = {};
+      var grouping = GROUPINGS[by], order = [], byGroup = {};
       rows.forEach(function (r) {
-        var g = ham(r);
-        if (!theo[g.khoa]) { theo[g.khoa] = { ten: g.ten, uu: g.uu, ds: [] }; thuTu.push(g.khoa); }
-        theo[g.khoa].ds.push(r);
+        var g = grouping(r);
+        if (!byGroup[g.khoa]) { byGroup[g.khoa] = { ten: g.ten, uu: g.uu, ds: [] }; order.push(g.khoa); }
+        byGroup[g.khoa].ds.push(r);
       });
-      thuTu.sort(function (a, b) { return String(theo[a].uu) < String(theo[b].uu) ? -1 : 1; });
-      var gap = nhomDaGap(cach);
-      $('#list').innerHTML = sanHtml + thuTu.map(function (k) {
-        var g = theo[k], daGap = gap.indexOf(k) >= 0;
-        return '<button class="nh" type="button" data-nhom="' + esc(k) + '" aria-expanded="' + (daGap ? 'false' : 'true') + '">'
+      order.sort(function (a, b) { return String(byGroup[a].uu) < String(byGroup[b].uu) ? -1 : 1; });
+      var gap = foldedGroups(by);
+      $('#list').innerHTML = toolsHtml + order.map(function (k) {
+        var g = byGroup[k], isFolded = gap.indexOf(k) >= 0;
+        return '<button class="nh" type="button" data-nhom="' + esc(k) + '" aria-expanded="' + (isFolded ? 'false' : 'true') + '">'
           + '<span class="mui">▾</span>' + esc(g.ten)
           + '<span class="dem">' + g.ds.length + '</span></button>'
-          + (daGap ? '' : g.ds.map(rowHtml).join(''));
+          + (isFolded ? '' : g.ds.map(rowHtml).join(''));
       }).join('');
     }
   }

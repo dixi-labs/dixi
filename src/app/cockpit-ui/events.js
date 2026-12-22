@@ -1,15 +1,15 @@
 /* One listener each for click, change, input and keys: it calls the functions of the files above. Part of the cockpit page: see index.js. */
   document.addEventListener('focusout', function (e) {
     if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-qden')) {
-      setTimeout(function () { if (moDenDangMo() && !(document.activeElement && document.activeElement.hasAttribute('data-qden'))) { S.qDenMo = null; renderQuyen(); } }, 150);
+      setTimeout(function () { if (isUntilOpen() && !(document.activeElement && document.activeElement.hasAttribute('data-qden'))) { S.qDenMo = null; renderQuyen(); } }, 150);
     }
   });
   // Count while typing, not on blur — results show right after pasting.
   document.addEventListener('input', function (e) {
     if (!e.target || !e.target.id) return;
-    if (e.target.id === 'nEmails') veDemEmail();
-    if (e.target.id === 'pplQ') { S.pplQ = e.target.value; vePeople(); }
-    if (e.target.id === 'nDuoi') veKhopQuyTac();
+    if (e.target.id === 'nEmails') drawEmailCount();
+    if (e.target.id === 'pplQ') { S.pplQ = e.target.value; drawPeople(); }
+    if (e.target.id === 'nDuoi') drawRuleMatches();
   });
   document.addEventListener('click', function (e) {
     var t = e.target;
@@ -20,10 +20,10 @@
     }
     // The per-row "…" menu and the account menu: opening one closes the other.
     var moreBtn = t.closest('[data-more]');
-    var dangMo = moreBtn ? $('#mm-' + moreBtn.dataset.more) : null;
-    $$('.more-menu').forEach(function (m) { if (m !== dangMo) m.classList.remove('on'); });
+    var openedMenu = moreBtn ? $('#mm-' + moreBtn.dataset.more) : null;
+    $$('.more-menu').forEach(function (m) { if (m !== openedMenu) m.classList.remove('on'); });
     if (!t.closest('#meMenu') && t.id !== 'avatar' && $('#meMenu')) $('#meMenu').classList.remove('on');
-    if (moreBtn) { if (dangMo) dangMo.classList.toggle('on'); return; }
+    if (moreBtn) { if (openedMenu) openedMenu.classList.toggle('on'); return; }
     if (t.id === 'avatar' || t.closest('#avatar')) { $('#meMenu').classList.toggle('on'); return; }
 
     var nav = t.closest('[data-go]');
@@ -31,7 +31,7 @@
     if (t.id === 'burger') return $('#nav').classList.toggle('on');
     if (t.id === 'usageReload') return renderUsage();
     if (t.id === 'stHide') { try { localStorage.setItem('dixi-start-hidden', '1'); } catch (x) {} return renderStart(); }
-    if (t.id === 'stAi') return moAI();
+    if (t.id === 'stAi') return openAi();
     var stOpen = t.closest('[data-stopen]');
     if (stOpen) return openDrawer(stOpen.dataset.stopen, stOpen.dataset.sttab);
     if (t.id === 'stSamples') {
@@ -41,7 +41,7 @@
     }
     var xl = t.closest('[data-xlsx]');
     if (xl) {
-      xl.disabled = true; var cu = xl.textContent; xl.textContent = 'Preparing…';
+      xl.disabled = true; var oldText = xl.textContent; xl.textContent = 'Preparing…';
       return fetch('_export/xlsx?id=' + encodeURIComponent(xl.dataset.xlsx) + (xl.dataset.xperiod ? '&period=' + encodeURIComponent(xl.dataset.xperiod) : '')).then(function (r) {
         if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || ('HTTP ' + r.status)); });
         var cd = r.headers.get('content-disposition') || '', m = /filename\*=UTF-8''([^;]+)/.exec(cd);
@@ -49,22 +49,22 @@
           var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = m ? decodeURIComponent(m[1]) : 'report.xlsx';
           document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
         });
-      }).catch(function (e) { toast(e.message, true); }).then(function () { xl.disabled = false; xl.textContent = cu; });
+      }).catch(function (e) { toast(e.message, true); }).then(function () { xl.disabled = false; xl.textContent = oldText; });
     }
-    if (t.id === 'upSeen') { try { localStorage.setItem('dixi-update-seen', (S.data.env.update || {}).version || ''); } catch (x) {} return canhBaoGiayPhep(); }
-    if (t.id === 'aiOpen') return moAI();
+    if (t.id === 'upSeen') { try { localStorage.setItem('dixi-update-seen', (S.data.env.update || {}).version || ''); } catch (x) {} return licenseWarning(); }
+    if (t.id === 'aiOpen') return openAi();
     if (t.dataset && t.dataset.aicopy) {
       var src = $('#' + t.dataset.aicopy); if (!src) return;
       var txt = src.value;
-      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('Copied.'); if (t.textContent !== 'Copied') { var nhanCu = t.textContent; t.textContent = 'Copied'; setTimeout(function () { t.textContent = nhanCu; }, 1500); } },
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('Copied.'); if (t.textContent !== 'Copied') { var oldLabel = t.textContent; t.textContent = 'Copied'; setTimeout(function () { t.textContent = oldLabel; }, 1500); } },
         function () { window.prompt('Copy this text:', txt); });
       return;
     }
     if (t.id === 'bkRun') {
       t.disabled = true; t.textContent = 'Running…';
       fetch('_backup/run', { method: 'POST' }).then(function (r) { return r.json(); }).then(function (d) {
-        toast(d.error ? 'Backup failed: ' + d.error : 'Backup saved: ' + d.file, !!d.error); veBackup();
-      }).catch(function (e) { toast('Backup failed: ' + e.message, true); veBackup(); });
+        toast(d.error ? 'Backup failed: ' + d.error : 'Backup saved: ' + d.file, !!d.error); drawBackup();
+      }).catch(function (e) { toast('Backup failed: ' + e.message, true); drawBackup(); });
       return;
     }
     if (t.dataset && t.dataset.checkas) {
@@ -73,57 +73,57 @@
       return;
     }
     var pplRow = t.closest('[data-pplmo]');
-    if (pplRow && !t.closest('button,a,input,select')) return moNguoi(pplRow.dataset.pplmo);
-    var thuHoi = t.closest('[data-pplthuhoi]');
-    if (thuHoi) {
-      var emR = thuHoi.dataset.pplthuhoi;
-      var pR = (S.people.people || []).filter(function (x) { return x.email === emR; })[0] || {};
+    if (pplRow && !t.closest('button,a,input,select')) return openPerson(pplRow.dataset.pplmo);
+    var revokeBtn = t.closest('[data-pplthuhoi]');
+    if (revokeBtn) {
+      var revokeEmail = revokeBtn.dataset.pplthuhoi;
+      var pR = (S.people.people || []).filter(function (x) { return x.email === revokeEmail; })[0] || {};
       var lg = pR.listGroups || [];
-      return confirmBox('<h3>Revoke access for ' + esc(emR) + '?</h3>'
+      return confirmBox('<h3>Revoke access for ' + esc(revokeEmail) + '?</h3>'
         + '<p class="note">' + (pR.direct ? 'Removes direct access to ' + pR.direct + ' report' + (pR.direct === 1 ? '' : 's') + '.' : 'This person has no direct access to remove.')
         + ' Access to reports where this person is the only owner is kept until another owner is assigned.</p>'
         + (lg.length ? '<p class="note" style="margin-bottom:4px">Also remove this person from these groups:</p>'
           + lg.map(function (g) { return '<label class="check"><input type="checkbox" data-pplnhom="' + esc(g.id) + '" checked> ' + esc(g.ten) + '</label>'; }).join('<br>') : '')
         + (pR.groups && pR.groups.length > lg.length ? '<p class="note">Groups defined by an email domain cannot be changed here. This person keeps that access while the email address is active.</p>' : ''),
         function () {
-          var nhomBo = $$('[data-pplnhom]').filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.pplnhom; });
-          post('_people_revoke', { email: emR, groups: nhomBo })
+          var uncheckedGroups = $$('[data-pplnhom]').filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.pplnhom; });
+          post('_people_revoke', { email: revokeEmail, groups: uncheckedGroups })
             .then(function (j) { toast(j.message); S.pplCt = ''; S.sig = ''; return load(); })
-            .then(function () { renderPeople(); if (S.pplMo === emR) { S.pplMo = null; moNguoi(emR); } })
+            .then(function () { renderPeople(); if (S.pplMo === revokeEmail) { S.pplMo = null; openPerson(revokeEmail); } })
             .catch(function (err) { toast(err.message, true); });
         }, 'Revoke access');
     }
     if (t.dataset && t.dataset.umuc) { S.usageMuc = t.dataset.umuc; return renderUsage(); }
-    var ua = t.closest && t.closest('[data-uact]');
-    if (ua) return openDrawer(ua.dataset.uact, 'act');
+    var usageAct = t.closest && t.closest('[data-uact]');
+    if (usageAct) return openDrawer(usageAct.dataset.uact, 'act');
     if (t.dataset && t.dataset.ud) { S.usageDays = +t.dataset.ud; return renderUsage(); }
     var ur = t.closest && t.closest('[data-ur]');
-    if (ur) { var det = document.querySelector('[data-urd="' + ur.dataset.ur + '"]'); if (det) det.hidden = !det.hidden; return; }
-    if (t.id === 'accSave') return luuAccount();
+    if (ur) { var detailRow = document.querySelector('[data-urd="' + ur.dataset.ur + '"]'); if (detailRow) detailRow.hidden = !detailRow.hidden; return; }
+    if (t.id === 'accSave') return saveAccount();
     if (t.dataset && t.dataset.bcopy) {
       var url = new URL('a/' + encodeURIComponent(t.dataset.bcopy), location.href).href;
-      var xong = function () { toast('Link copied: ' + url); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(xong, function () { prompt('Copy this link:', url); });
+      var onCopied = function () { toast('Link copied: ' + url); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(onCopied, function () { prompt('Copy this link:', url); });
       else prompt('Copy this link:', url);
       return;
     }
     if (t.id === 'lichReload') { S.sig = ''; return load(); }
-    var lsua = t.closest('[data-lichsua]');
-    if (lsua) { openDrawer(lsua.dataset.lichsua); return setTimeout(function () { selTab('sched'); }, 0); }
+    var schedEdit = t.closest('[data-lichsua]');
+    if (schedEdit) { openDrawer(schedEdit.dataset.lichsua); return setTimeout(function () { selTab('sched'); }, 0); }
     if (t.id === 'schDateAdd') {
       var vNew = ($('#schDateNew') || {}).value || '';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(vNew)) return toast('Select a date first.', true);
-      if (vNew < homNayISO()) return toast('This date is in the past.', true);
-      var daCo = $$('#schDateList [data-date]').map(function (x) { return x.dataset.date; });
-      if (daCo.indexOf(vNew) >= 0) return toast('This date is already in the list.', true);
-      $('#schDateList').innerHTML = chipNgay(daCo.concat([vNew]));
+      if (vNew < todayIso()) return toast('This date is in the past.', true);
+      var have = $$('#schDateList [data-date]').map(function (x) { return x.dataset.date; });
+      if (have.indexOf(vNew) >= 0) return toast('This date is already in the list.', true);
+      $('#schDateList').innerHTML = dayChips(have.concat([vNew]));
       $('#schDateNew').value = '';
       return;
     }
     if (t.closest('[data-schdatedel]')) {
       var chip = t.closest('[data-date]');
       if (chip) chip.remove();
-      if (!$$('#schDateList [data-date]').length) $('#schDateList').innerHTML = chipNgay([]);
+      if (!$$('#schDateList [data-date]').length) $('#schDateList').innerHTML = dayChips([]);
       return;
     }
     var gt = t.closest('[data-giothem],[data-giobot]');
@@ -132,11 +132,11 @@
       if (gt.dataset.giobot) gt.parentNode.remove();
       var gs = $$('#sch' + gk + 'Times input[data-gio]').map(function (i) { return i.value; });
       if (gt.dataset.giothem) {                                   // suggest a time five hours after the last one
-        var sau = gs.length ? gs[gs.length - 1] : '';
-        gs.push(sau && Number(sau.slice(0, 2)) < 19 ? ('0' + (Number(sau.slice(0, 2)) + 5)).slice(-2) + sau.slice(2) : '');
+        var lastGroup = gs.length ? gs[gs.length - 1] : '';
+        gs.push(lastGroup && Number(lastGroup.slice(0, 2)) < 19 ? ('0' + (Number(lastGroup.slice(0, 2)) + 5)).slice(-2) + lastGroup.slice(2) : '');
       }
-      $('#sch' + gk + 'Times').innerHTML = oNhapGio(gk, gs);
-      xetKeep();
+      $('#sch' + gk + 'Times').innerHTML = timeInputs(gk, gs);
+      syncKeep();
       return;
     }
     if (t.id === 'schSave' || t.id === 'schPause') {
@@ -145,14 +145,14 @@
       // Split on anything that is not a digit, so "1, 15", "1 15" or "1;15" all work.
       var doms = ($('#schDoms') ? $('#schDoms').value : '').split(/[^0-9]+/)
         .map(Number).filter(function (n) { return n >= 1 && n <= 31; });
-      var tat = t.id === 'schPause';
+      var toggle = t.id === 'schPause';
       var body = {
         id: S.cur,
-        daily: { enabled: !tat && $('#schDailyEn').checked, times: docGio('Daily') },
-        weekly: { enabled: !tat && $('#schWeeklyEn').checked, times: docGio('Weekly'), dows: dows },
-        monthly: { enabled: !tat && $('#schMonthlyEn').checked, times: docGio('Monthly'), doms: doms },
+        daily: { enabled: !toggle && $('#schDailyEn').checked, times: readTimes('Daily') },
+        weekly: { enabled: !toggle && $('#schWeeklyEn').checked, times: readTimes('Weekly'), dows: dows },
+        monthly: { enabled: !toggle && $('#schMonthlyEn').checked, times: readTimes('Monthly'), doms: doms },
         dates: {
-          enabled: !tat && $('#schDatesEn').checked, times: docGio('Dates'),
+          enabled: !toggle && $('#schDatesEn').checked, times: readTimes('Dates'),
           list: $$('#schDateList [data-date]').map(function (x) { return x.dataset.date; }),
         },
       };
@@ -160,15 +160,15 @@
       // empty thinks it was saved, and the report keeps running on the old schedule without anyone knowing.
       if (body.weekly.enabled && !dows.length) return toast('Weekly is on but no weekday is selected.', true);
       if (body.monthly.enabled && !doms.length) return toast('Monthly is on but no day is entered, e.g. 1, 15.', true);
-      if (body.dates.enabled && !body.dates.list.filter(function (x) { return x >= homNayISO(); }).length) {
+      if (body.dates.enabled && !body.dates.list.filter(function (x) { return x >= todayIso(); }).length) {
         return toast('Specific dates is on but no upcoming date is added.', true);
       }
-      var trong = ['daily', 'weekly', 'monthly', 'dates'].filter(function (k) { return body[k].enabled && !body[k].times.length; })[0];
-      if (trong) return toast('Set at least one run time for the ' + trong + ' schedule.', true);
+      var missingFreq = ['daily', 'weekly', 'monthly', 'dates'].filter(function (k) { return body[k].enabled && !body[k].times.length; })[0];
+      if (missingFreq) return toast('Set at least one run time for the ' + missingFreq + ' schedule.', true);
       if (!$('#schKeep').hidden) body.keep = $('#schKeep input:checked').value;
       return post('_schedule', body).then(function (j) {
         toast(j.enabled
-          ? 'Schedule saved: ' + moTaLich(j)
+          ? 'Schedule saved: ' + describeSchedule(j)
           : 'Schedule paused.');
         return load();
       }).catch(function (err) { toast(err.message, true); });
@@ -184,11 +184,11 @@
     if (fix) return openDrawer(fix.dataset.aclfix, 'acl');
     var upnew = t.closest('[data-upnew]');
     if (upnew) return openDrawer(upnew.dataset.upnew, 'data');   // open straight at the new-build upload
-    var racve = t.closest('[data-racve]');
-    if (racve) return khoiPhuc(racve.dataset.racve);
-    var racxoa = t.closest('[data-racxoa]');
-    if (racxoa) {
-      var xr = (S.data.trash || []).filter(function (x) { return x.id === racxoa.dataset.racxoa; })[0] || {};
+    var restoreBtn = t.closest('[data-racve]');
+    if (restoreBtn) return restoreAdmin(restoreBtn.dataset.racve);
+    var purgeBtn = t.closest('[data-racxoa]');
+    if (purgeBtn) {
+      var xr = (S.data.trash || []).filter(function (x) { return x.id === purgeBtn.dataset.racxoa; })[0] || {};
       // Deleting for good cannot be undone: type the name to confirm.
       confirmBox('<h3>Permanently delete ' + esc(xr.title || '') + '?</h3>'
         + '<p class="note">This cannot be undone. Enter the report name to confirm.</p>'
@@ -210,7 +210,7 @@
         post('_external', { id: rid2, remove: true })
           .then(function (j) {
             closeDrawer(true); S.sig = '';
-            toastHoanTac('Deleted ' + (rr2.title || rid2) + '.', 'Undo', function () { khoiPhuc(rid2); });
+            toastUndo('Deleted ' + (rr2.title || rid2) + '.', 'Undo', function () { restoreAdmin(rid2); });
             return load();
           })
           .catch(function (err) { toast(err.message, true); });
@@ -218,14 +218,14 @@
     }
     var refr = t.closest('[data-refresh]');
     if (refr) {
-      return moRefresh(refr.dataset.refresh);
+      return openRefresh(refr.dataset.refresh);
     }
     var man = t.closest('[data-manage]');
-    var xemSo = t.closest('[data-look]'); if (xemSo) return openDrawer(xemSo.dataset.look, 'model');
+    var lookBtn = t.closest('[data-look]'); if (lookBtn) return openDrawer(lookBtn.dataset.look, 'model');
     if (man) return openDrawer(man.dataset.manage);
     // Click anywhere on a report row (not on its buttons, links or period picker) = open Manage.
-    var dongBC = t.closest('.row[data-row]');
-    if (dongBC && !t.closest('button,a,select,input,label,.more-menu')) return openDrawer(dongBC.dataset.row);
+    var reportRow = t.closest('.row[data-row]');
+    if (reportRow && !t.closest('button,a,select,input,label,.more-menu')) return openDrawer(reportRow.dataset.row);
     if (t.closest('[data-close]') || t.id === 'scrim') return closeDrawer();
     var tab = t.closest('.tab');
     if (tab) return selTab(tab.dataset.tab);
@@ -247,16 +247,16 @@
         }, 'Stop run');
     }
 
-    var kk = t.closest('[data-khoaky]');
-    if (kk) {
-      var khoaGui = function (ghi) {
-        post('_period_lock', { id: S.cur, period: kk.dataset.khoaky, lock: !!kk.dataset.khoa, note: ghi })
+    var lockBtn = t.closest('[data-khoaky]');
+    if (lockBtn) {
+      var sendLock = function (note) {
+        post('_period_lock', { id: S.cur, period: lockBtn.dataset.khoaky, lock: !!lockBtn.dataset.khoa, note: note })
           .then(function (j) { toast(j.message); S.sig = ''; return load(); }).catch(function (err) { toast(err.message, true); });
       };
-      if (!kk.dataset.khoa) return khoaGui('');
-      return confirmBox('<h3>Lock period ' + esc(fmtD(kk.dataset.khoaky)) + '?</h3><p class="note">For reported figures that must not change. Refreshes, schedules and cleanup do not affect this version until it is unlocked.</p>'
+      if (!lockBtn.dataset.khoa) return sendLock('');
+      return confirmBox('<h3>Lock period ' + esc(fmtD(lockBtn.dataset.khoaky)) + '?</h3><p class="note">For reported figures that must not change. Refreshes, schedules and cleanup do not affect this version until it is unlocked.</p>'
         + '<div class="field"><label for="khoaGhi">Note (optional)</label><input id="khoaGhi" maxlength="120" placeholder="e.g. month-end close, sent to the board"></div>',
-        function () { khoaGui($('#khoaGhi').value.trim()); }, 'Lock');
+        function () { sendLock($('#khoaGhi').value.trim()); }, 'Lock');
     }
     if (t.closest('[data-bfdung]')) return post('_backfill', { id: S.cur, stop: true }).then(function (j) { toast(j.message); S.sig = ''; return load(); }).catch(function (err) { toast(err.message, true); });
     var kpk = t.closest('[data-khoiphucky]');
@@ -283,7 +283,7 @@
       var idv = S.cur;
       return fetch('_version_plan?id=' + encodeURIComponent(idv) + '&v=' + encodeURIComponent(v0)).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; }).then(function (/** @type {any} */ j) {
         confirmBox('<h3>Use package ' + esc(v0) + '?</h3><p class="note">The package is used from the next refresh. The published report does not change until then'
-          + (j.rls && j.rls.off ? ', but its rows become visible to everyone immediately' : '') + '.</p>' + canhBaoRls(j), function () {
+          + (j.rls && j.rls.off ? ', but its rows become visible to everyone immediately' : '') + '.</p>' + rlsWarning(j), function () {
           post('_version_activate', { id: idv, v: v0, rlsOk: !!j.rls })
             .then(function (k) { toast('Now using ' + k.active + '. ' + (k.hint || '')); if (window.DIXI_RLS) window.DIXI_RLS.reset(idv); return load(); })
             .catch(function (err) { toast(err.message, true); });
@@ -292,9 +292,9 @@
       });
     }
     var qbo = t.closest('[data-qbo]');
-    if (qbo) { S.ds.splice(Number(qbo.dataset.qbo), 1); S.qDenMo = null; renderQuyen(); return luuQuyen(); }
-    var qdm = t.closest('[data-qdenmo]');
-    if (qdm) { S.qDenMo = Number(qdm.dataset.qdenmo); return renderQuyen(); }
+    if (qbo) { S.ds.splice(Number(qbo.dataset.qbo), 1); S.qDenMo = null; renderQuyen(); return saveGrants(); }
+    var untilOpen = t.closest('[data-qdenmo]');
+    if (untilOpen) { S.qDenMo = Number(untilOpen.dataset.qdenmo); return renderQuyen(); }
     if (t.id === 'chuDoi') {
       // Change owner = add (or pick) the new person with the «Report owner» role.
       if ($('#qVai')) $('#qVai').value = 'chu';
@@ -303,143 +303,143 @@
     }
     if (t.id === 'qThem') {
       var inp = $('#qIn'); var val = (inp.value || '').trim();
-      loiQuyen('');
-      if (!val) return loiQuyen('Enter an email or a group name.');
-      var vai = $('#qVai').value;
+      grantsError('');
+      if (!val) return grantsError('Enter an email or a group name.');
+      var role = $('#qVai').value;
       // Match on the group CODE first, then the display name — two groups with the same name
       // can still be told apart by code, but not by name.
       var g = (S.data.nhoms || []).filter(function (x) { return x.id === val.toLowerCase(); })[0]
         || (S.data.nhoms || []).filter(function (x) { return x.ten.toLowerCase() === val.toLowerCase(); })[0];
-      var trung = g ? null : (S.data.nhoms || []).filter(function (x) { return x.ten.toLowerCase() === val.toLowerCase(); });
-      if (trung && trung.length > 1) return loiQuyen(trung.length + ' groups have this name. Enter the group code instead.');
-      var muc = g ? { kieu: 'nhom', id: g.id, vai: vai, den: '' } : { kieu: 'nguoi', id: val.toLowerCase(), vai: vai, den: '' };
+      var duplicate = g ? null : (S.data.nhoms || []).filter(function (x) { return x.ten.toLowerCase() === val.toLowerCase(); });
+      if (duplicate && duplicate.length > 1) return grantsError(duplicate.length + ' groups have this name. Enter the group code instead.');
+      var entry = g ? { kieu: 'nhom', id: g.id, vai: role, den: '' } : { kieu: 'nguoi', id: val.toLowerCase(), vai: role, den: '' };
       if (!g) {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(muc.id)) return loiQuyen('Enter an email or a group name.');
-        if (!new RegExp(window.DIXI_CFG.emailOk).test(muc.id)) return loiQuyen('Only email addresses at ' + window.DIXI_CFG.domains + ' are accepted.');
-        if (!nguoiBiet(muc.id)) loiQuyen('This person has never signed in. Verify the email address.');
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry.id)) return grantsError('Enter an email or a group name.');
+        if (!new RegExp(window.DIXI_CFG.emailOk).test(entry.id)) return grantsError('Only email addresses at ' + window.DIXI_CFG.domains + ' are accepted.');
+        if (!knownPerson(entry.id)) grantsError('This person has never signed in. Verify the email address.');
       }
-      var da = S.ds.filter(function (x) { return x.kieu === muc.kieu && x.id === muc.id; })[0];
-      if (da) da.vai = vai; else S.ds.push(muc);
-      inp.value = ''; renderQuyen(); return luuQuyen();
+      var existing = S.ds.filter(function (x) { return x.kieu === entry.kieu && x.id === entry.id; })[0];
+      if (existing) existing.vai = role; else S.ds.push(entry);
+      inp.value = ''; renderQuyen(); return saveGrants();
     }
-    var nxem = t.closest('[data-nxem]');
-    if (nxem) {
-      var gx = (S.data.nhoms || []).filter(function (x) { return x.id === nxem.dataset.nxem; })[0] || {};
+    var viewGroup = t.closest('[data-nxem]');
+    if (viewGroup) {
+      var gx = (S.data.nhoms || []).filter(function (x) { return x.id === viewGroup.dataset.nxem; })[0] || {};
       var ems = gx.emails || [];
       return confirmBox('<h3>Members of group “' + esc(gx.ten || '') + '”</h3>'
         + (ems.length
           ? '<div class="chips">' + ems.map(function (e) {
-            var n = nguoiBiet(e);
+            var n = knownPerson(e);
             return '<span class="chip' + (n ? '' : ' cho') + '" title="' + esc(e) + '">' + esc(n && n.ten ? n.ten : e.split('@')[0])
               + (n ? '' : ' <i>never signed in</i>') + '</span>';
           }).join('') + '</div>'
           : '<p class="note">This group has no members.</p>'), null, '', 'Close');
     }
-    var ndung = t.closest('[data-ndung]');
-    if (ndung) {
-      var gid2 = ndung.dataset.ndung;
+    var useGroup = t.closest('[data-ndung]');
+    if (useGroup) {
+      var gid2 = useGroup.dataset.ndung;
       var gy = (S.data.nhoms || []).filter(function (x) { return x.id === gid2; })[0] || {};
-      var hang = (S.data.reports || []).map(function (r) {
+      var rows = (S.data.reports || []).map(function (r) {
         var c = (r.quyen || []).filter(function (x) { return x.kieu === 'nhom' && x.id === gid2; })[0];
         return c ? '<tr><td>' + esc(r.title) + '</td><td><b>' + esc(S.data.env.vaiTen[c.vai] || c.vai) + '</b></td>'
           + '<td class="note">' + (c.den ? 'until ' + esc(fmtD(c.den)) : 'No expiry') + '</td></tr>' : '';
       }).filter(Boolean).join('');
       return confirmBox('<h3>Reports accessible to group “' + esc(gy.ten || gid2) + '”</h3>'
-        + (hang ? '<table class="t"><thead><tr><th>Report</th><th>Role</th><th>Expiry</th></tr></thead><tbody>' + hang + '</tbody></table>'
+        + (rows ? '<table class="t"><thead><tr><th>Report</th><th>Role</th><th>Expiry</th></tr></thead><tbody>' + rows + '</tbody></table>'
           : '<p class="note">No access to any report you manage.</p>'), null, '', 'Close');
     }
     var adx = t.closest('[data-adxoa]');
     if (adx) {
-      var em2 = adx.dataset.adxoa;
-      return confirmBox('<h3>Remove admin rights from ' + esc(em2) + '?</h3>'
+      var removeEmail = adx.dataset.adxoa;
+      return confirmBox('<h3>Remove admin rights from ' + esc(removeEmail) + '?</h3>'
         + '<p class="note">Access granted on individual reports is kept.</p>', function () {
-        post('_admins', { email: em2, xoa: true })
+        post('_admins', { email: removeEmail, xoa: true })
           .then(function (j) { toast(j.message); return load(); })
           .catch(function (err) { toast(err.message, true); });
       }, 'Remove admin');
     }
     if (t.id === 'admThem') {
-      var em3 = ($('#admIn').value || '').trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em3)) return toast('Enter an email address.', true);
-      return confirmBox('<h3>Make ' + esc(em3) + ' an admin?</h3>'
+      var newAdmin = ($('#admIn').value || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newAdmin)) return toast('Enter an email address.', true);
+      return confirmBox('<h3>Make ' + esc(newAdmin) + ' an admin?</h3>'
         + '<p class="note">Admins can manage every report, its access, and other admins.</p>', function () {
-        post('_admins', { email: em3 })
+        post('_admins', { email: newAdmin })
           .then(function (j) { toast(j.message); $('#admIn').value = ''; return load(); })
           .catch(function (err) { toast(err.message, true); });
       }, 'Make admin');
     }
     if (t.id === 'nhuXem') {
-      var emNhu = ($('#nhuIn').value || '').trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emNhu)) return toast('Enter an email address.', true);
+      var asEmail = ($('#nhuIn').value || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(asEmail)) return toast('Enter an email address.', true);
       $('#nhuRa').innerHTML = '<p class="note">Loading…</p>';
-      return fetch('_nhu?email=' + encodeURIComponent(emNhu))
+      return fetch('_nhu?email=' + encodeURIComponent(asEmail))
         .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
-        .then(renderNhu)
+        .then(renderViewAs)
         .catch(function (err) { $('#nhuRa').innerHTML = ''; toast(err.message, true); });
     }
-    if (t.id === 'boMoi') return hopBo(null);
-    var bsua = t.closest('[data-bsua]');
-    if (bsua) return hopBo((S.data.bos || []).filter(function (x) { return x.id === bsua.dataset.bsua; })[0]);
+    if (t.id === 'boMoi') return setDialog(null);
+    var editSet = t.closest('[data-bsua]');
+    if (editSet) return setDialog((S.data.bos || []).filter(function (x) { return x.id === editSet.dataset.bsua; })[0]);
     if (t.id === 'toiLamChu' || t.id === 'chuToi' || t.id === 'chuDat') {
-      var emChu = t.id === 'chuDat'
+      var ownerEmail = t.id === 'chuDat'
         ? String(($('#chuIn') && $('#chuIn').value) || '').trim()
         : String((S.data && S.data.me && S.data.me.email) || '');
-      if (!emChu) { toast('Enter the owner’s email.', true); return; }
-      return post('_owner', { id: S.cur, email: emChu })
+      if (!ownerEmail) { toast('Enter the owner’s email.', true); return; }
+      return post('_owner', { id: S.cur, email: ownerEmail })
         .then(function (j) { toast(j.message || 'Report owner set.'); S.sig = ''; return load(); })
         .catch(function (err) { toast(err.message, true); });
     }
     if (t.id === 'loaiThem') {
-      var tenM = String(($('#loaiTen') || {}).value || '').trim();
-      if (!tenM) return toast('Enter a kind name.', true);
-      return post('_kinds', { ten: tenM })
+      var newKindName = String(($('#loaiTen') || {}).value || '').trim();
+      if (!newKindName) return toast('Enter a kind name.', true);
+      return post('_kinds', { ten: newKindName })
         .then(function (j) { toast(j.message || 'Kind added.'); S.sig = ''; return load(); })
         .catch(function (err) { toast(err.message, true); });
     }
-    var loaiSua = t.closest('[data-loaisua]');
-    if (loaiSua) {
-      var chS = loaiSua.dataset.loaisua;
-      return confirmBox('<h3>Rename kind “' + esc(tenLoai(chS)) + '”</h3>'
-        + '<div class="field"><label>Kind name</label><input id="loaiTen2" maxlength="24" value="' + esc(tenLoai(chS)) + '"></div>',
+    var kindEdit = t.closest('[data-loaisua]');
+    if (kindEdit) {
+      var kindId = kindEdit.dataset.loaisua;
+      return confirmBox('<h3>Rename kind “' + esc(kindName(kindId)) + '”</h3>'
+        + '<div class="field"><label>Kind name</label><input id="loaiTen2" maxlength="24" value="' + esc(kindName(kindId)) + '"></div>',
         function () {
           var t2 = String(($('#loaiTen2') || {}).value || '').trim();
           if (!t2) return toast('Kind name cannot be empty.', true);
-          post('_kinds', { id: chS, ten: t2 })
+          post('_kinds', { id: kindId, ten: t2 })
             .then(function (j) { toast(j.message || 'Renamed.'); S.sig = ''; return load(); })
             .catch(function (err) { toast(err.message, true); });
         }, 'Save');
     }
-    var lxoa = t.closest('[data-loaixoa]');
-    if (lxoa) {
-      var chX = lxoa.dataset.loaixoa;
-      return confirmBox('<h3>Delete kind “' + esc(tenLoai(chX)) + '”?</h3>'
+    var kindDelete = t.closest('[data-loaixoa]');
+    if (kindDelete) {
+      var chX = kindDelete.dataset.loaixoa;
+      return confirmBox('<h3>Delete kind “' + esc(kindName(chX)) + '”?</h3>'
         + '<p class="note">The kind is removed from its reports. Codes and links do not change.</p>', function () {
         post('_kinds', { id: chX, ten: '', cuXoa: true })
           .then(function (j) { toast(j.message || 'Deleted.'); S.sig = ''; return load(); })
           .catch(function (err) { toast(err.message, true); });
       }, 'Delete kind');
     }
-    var nh = t.closest('[data-nhom]');
-    if (nh) {
-      var cachG = S.nhom || '';
-      var ds = nhomDaGap(cachG), k = nh.dataset.nhom, i = ds.indexOf(k);
+    var groupBy = t.closest('[data-nhom]');
+    if (groupBy) {
+      var groupMode = S.nhom || '';
+      var ds = foldedGroups(groupMode), k = groupBy.dataset.nhom, i = ds.indexOf(k);
       if (i >= 0) ds.splice(i, 1); else ds.push(k);
-      datNhomGap(cachG, ds);
+      setFolded(groupMode, ds);
       return renderCatalog();
     }
     var bmenu = t.closest('[data-bmenu]');
     if (bmenu) {
-      var hopMo = document.querySelector('[data-bmore="' + String(bmenu.dataset.bmenu).replace(/"/g, '') + '"]');
-      if (hopMo) {
-        var dangAn = hopMo.hasAttribute('hidden');
-        if (dangAn) hopMo.removeAttribute('hidden'); else hopMo.setAttribute('hidden', '');
-        bmenu.setAttribute('aria-expanded', dangAn ? 'true' : 'false');
+      var openBox = document.querySelector('[data-bmore="' + String(bmenu.dataset.bmenu).replace(/"/g, '') + '"]');
+      if (openBox) {
+        var isHidden = openBox.hasAttribute('hidden');
+        if (isHidden) openBox.removeAttribute('hidden'); else openBox.setAttribute('hidden', '');
+        bmenu.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
       }
       return;
     }
-    var bxoa = t.closest('[data-bxoa]');
-    if (bxoa) {
-      var bid = bxoa.dataset.bxoa;
+    var deleteSet = t.closest('[data-bxoa]');
+    if (deleteSet) {
+      var bid = deleteSet.dataset.bxoa;
       var bq = (S.data.bos || []).filter(function (x) { return x.id === bid; })[0] || {};
       return confirmBox('<h3>Delete workspace “' + esc(bq.ten || bid) + '”?</h3>'
         + '<p class="note">The link <code>/a/' + esc(bid) + '</code> will stop working. Reports are not affected.</p>', function () {
@@ -448,56 +448,56 @@
           .catch(function (err) { toast(err.message, true); });
       }, 'Delete workspace');
     }
-    if (t.id === 'nhomMoi') { hopNhom(null); return setTimeout(nhomDoiLoai, 0); }
-    var nsua = t.closest('[data-nsua]');
-    if (nsua) {
-      var gg = (S.data.nhoms || []).filter(function (x) { return x.id === nsua.dataset.nsua; })[0];
-      hopNhom(gg); return setTimeout(nhomDoiLoai, 0);
+    if (t.id === 'nhomMoi') { groupDialog(null); return setTimeout(onGroupKind, 0); }
+    var editGroup = t.closest('[data-nsua]');
+    if (editGroup) {
+      var gg = (S.data.nhoms || []).filter(function (x) { return x.id === editGroup.dataset.nsua; })[0];
+      groupDialog(gg); return setTimeout(onGroupKind, 0);
     }
-    var nxoa = t.closest('[data-nxoa]');
-    if (nxoa) {
-      var g2 = (S.data.nhoms || []).filter(function (x) { return x.id === nxoa.dataset.nxoa; })[0] || {};
-      return confirmBox('<h3>Delete group “' + esc(g2.ten || nxoa.dataset.nxoa) + '”?</h3>', function () {
-        post('_groups', { id: nxoa.dataset.nxoa, xoa: true })
+    var deleteGroup = t.closest('[data-nxoa]');
+    if (deleteGroup) {
+      var g2 = (S.data.nhoms || []).filter(function (x) { return x.id === deleteGroup.dataset.nxoa; })[0] || {};
+      return confirmBox('<h3>Delete group “' + esc(g2.ten || deleteGroup.dataset.nxoa) + '”?</h3>', function () {
+        post('_groups', { id: deleteGroup.dataset.nxoa, xoa: true })
           .then(function (j) { toast(j.message || 'Deleted.'); return load(); })
           .catch(function (err) { toast(err.message, true); });
       }, 'Delete group');
     }
-    if (t.closest('[data-addrep]')) return arMo();
+    if (t.closest('[data-addrep]')) return arOpen();
     var dv = t.closest('[data-doiver]');
     if (dv) {
       return fetch('_reportsources/diff?id=' + encodeURIComponent((S.cur || '').replace(/-preview$/, '')) + '&v=' + encodeURIComponent(dv.dataset.doiver)).then(function (x) { return x.json().then(function (j) { if (!x.ok) throw new Error(j.error || 'HTTP ' + x.status); return j; }); })
-        .then(function (j) { confirmBox('<h3>Changes in ' + esc(j.v) + '</h3>' + (j.first ? '<p class="note">This is the earliest available version.</p>' : '<p class="note">Compared with ' + esc(j.to) + '</p>' + (j.changes.length ? doiGi(j.changes) : '<p>No changes that affect the figures.</p>')), null, '', 'Close'); })
+        .then(function (j) { confirmBox('<h3>Changes in ' + esc(j.v) + '</h3>' + (j.first ? '<p class="note">This is the earliest available version.</p>' : '<p class="note">Compared with ' + esc(j.to) + '</p>' + (j.changes.length ? changesList(j.changes) : '<p>No changes that affect the figures.</p>')), null, '', 'Close'); })
         .catch(function (er) { toast(er.message, true); });
     }
-    var tai = t.closest('[data-taiver]');
-    if (tai) return taiGoi((S.cur || '').replace(/-preview$/, ''), tai.dataset.taiver);
+    var download = t.closest('[data-taiver]');
+    if (download) return downloadPackage((S.cur || '').replace(/-preview$/, ''), download.dataset.taiver);
     var gv = t.closest('[data-ghiver]');
     if (gv) {
-      var vGhi = gv.dataset.ghiver, idGhi = (S.cur || '').replace(/-preview$/, '');
-      var rGhi = rep(S.cur) || {};
-      var itGhi = (((rGhi.versions || {}).items) || []).filter(function (x) { return x.v === vGhi; })[0] || {};
-      return confirmBox('<h3>Describe the changes in ' + esc(itGhi.specVersion || vGhi) + '</h3>'
+      var editVersion = gv.dataset.ghiver, editId = (S.cur || '').replace(/-preview$/, '');
+      var editReport = rep(S.cur) || {};
+      var editItem = (((editReport.versions || {}).items) || []).filter(function (x) { return x.v === editVersion; })[0] || {};
+      return confirmBox('<h3>Describe the changes in ' + esc(editItem.specVersion || editVersion) + '</h3>'
                 + '<div class="field"><label>Description</label>'
-        + '<input id="vNote2" maxlength="300" value="' + esc(coMoTa(itGhi.note) ? itGhi.note : '') + '" placeholder="e.g. Add net revenue column">'
+        + '<input id="vNote2" maxlength="300" value="' + esc(withNote(editItem.note) ? editItem.note : '') + '" placeholder="e.g. Add net revenue column">'
         + '</div>', function () {
-        post('_version_note', { id: idGhi, v: vGhi, note: String(($('#vNote2') || {}).value || '').trim() })
+        post('_version_note', { id: editId, v: editVersion, note: String(($('#vNote2') || {}).value || '').trim() })
           .then(function (j) { toast(j.message); return load(); })
           .catch(function (err) { toast(err.message, true); });
       }, 'Save');
     }
     var xv = t.closest('[data-xoaver]');
     if (xv) {
-      var vXoa = xv.dataset.xoaver, idXoa = (S.cur || '').replace(/-preview$/, '');
-      return confirmBox('<h3>Delete version ' + esc(vXoa) + '?</h3>'
+      var deleteVersionOf = xv.dataset.xoaver, deleteId = (S.cur || '').replace(/-preview$/, '');
+      return confirmBox('<h3>Delete version ' + esc(deleteVersionOf) + '?</h3>'
         + '<p class="note">This package is deleted permanently. Download the .zip first to keep a copy.</p>', function () {
-        post('_version_delete', { id: idXoa, v: vXoa })
+        post('_version_delete', { id: deleteId, v: deleteVersionOf })
           .then(function (j) { toast(j.message); return load(); })
           .catch(function (err) { toast(err.message, true); });
       }, 'Delete version');
     }
     var npk = t.closest('[data-newpkg]');
-    if (npk) { var rp = rep(npk.dataset.newpkg) || {}; return arMo({ id: npk.dataset.newpkg, title: rp.title }); }
+    if (npk) { var rp = rep(npk.dataset.newpkg) || {}; return arOpen({ id: npk.dataset.newpkg, title: rp.title }); }
     if (t.id === 'boPreview') {
       // The route appends the `-preview` suffix itself (server.js:554 calls previewId), so send the BASE code.
       // Sending `pnl-preview` as is makes it look up `pnl-preview-preview` and return 404.
@@ -512,14 +512,14 @@
     }
     if (t.id === 'kichHoatPkg' || t.closest('[data-kichhoat]')) {
       var kid = t.id === 'kichHoatPkg' ? (S.cur || '').replace(/-preview$/, '') : t.closest('[data-kichhoat]').dataset.kichhoat;
-      return moPublish(kid);
+      return openPublish(kid);
     }
     if (t.id === 'dFull') { S.full = !S.full; return selTab(S.tab); }
     var cpt = t.closest('[data-copytext]');
     if (cpt) {
       // If copying works, say so; if not (old browser, page not on https) show the text to copy — never claim it was copied.
-      var chuoi = cpt.dataset.copytext; $$('.more-menu').forEach(function (m) { m.classList.remove('on'); });
-      return (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(chuoi) : Promise.reject()).then(function () { toast('Copied: ' + chuoi); }, function () { window.prompt('Copy:', chuoi); });
+      var copied = cpt.dataset.copytext; $$('.more-menu').forEach(function (m) { m.classList.remove('on'); });
+      return (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(copied) : Promise.reject()).then(function () { toast('Copied: ' + copied); }, function () { window.prompt('Copy:', copied); });
     }
     if (t.id === 'suaExt' || t.id === 'suaTen') {
       var rx = rep(S.cur) || {};
@@ -537,9 +537,9 @@
         // rather than select, because a select cannot be typed into, and a separate «create tag» button
         // would make people take two paths for one job.
         + '<input class="btn" style="width:100%" id="exLoai" list="exLoaiDS" maxlength="24" autocomplete="off"'
-        + ' placeholder="Select or enter a kind" value="' + esc(tenLoai(rx.tag || '')) + '">'
+        + ' placeholder="Select or enter a kind" value="' + esc(kindName(rx.tag || '')) + '">'
         + '<datalist id="exLoaiDS">'
-        + Object.keys(bangLoai()).map(function (lid) { return '<option value="' + esc(tenLoai(lid)) + '"></option>'; }).join('')
+        + Object.keys(kindTable()).map(function (kindId) { return '<option value="' + esc(kindName(kindId)) + '"></option>'; }).join('')
         + '</datalist>'
         + '<span class="note">A new name creates a new kind (admins only). Leave empty to remove.</span></div>'
         + (rx.external
@@ -559,33 +559,33 @@
         var body = { id: S.cur, title: String(($('#exTitle2') || {}).value || '').trim() };
         if ($('#exMa2')) body.ma = String($('#exMa2').value || '').trim();
         if ($('#exNote2')) body.note = String($('#exNote2').value || '').trim();
-        var tagChu = $('#exLoai') ? String($('#exLoai').value || '').trim() : null;
-        var rCu = rep(S.cur) || {};
-        var heapMoi = $('#exHeap') ? Math.round(Number($('#exHeap').value) || 0) : null;
+        var ownTag = $('#exLoai') ? String($('#exLoai').value || '').trim() : null;
+        var oldReport = rep(S.cur) || {};
+        var newHeap = $('#exHeap') ? Math.round(Number($('#exHeap').value) || 0) : null;
         post('_rename', body)
           .then(function (j) {
             // The memory cap goes through its own route like the tag: only sent when it really changed.
-            if (heapMoi === null || heapMoi === ((rCu.heap || {}).dat || 0)) return j;
-            return post('_heap', { id: body.id, mb: heapMoi }).then(function (h) { toast(h.message); return j; });
+            if (newHeap === null || newHeap === ((oldReport.heap || {}).dat || 0)) return j;
+            return post('_heap', { id: body.id, mb: newHeap }).then(function (h) { toast(h.message); return j; });
           })
           .then(function (j) {
             // The tag goes through its own route: it is not part of renaming, and if one fails the other
             // must still save. This box accepts BOTH existing names and new ones.
-            if (tagChu === null) return j;
-            var bang = bangLoai();
-            var khop = Object.keys(bang).filter(function (k) {
-              return String(bang[k]).toLowerCase() === tagChu.toLowerCase();
+            if (ownTag === null) return j;
+            var kindNames = kindTable();
+            var matched = Object.keys(kindNames).filter(function (k) {
+              return String(kindNames[k]).toLowerCase() === ownTag.toLowerCase();
             })[0];
-            var dangCo = rCu.tag || '';
-            if (!tagChu) return dangCo ? post('_tag', { id: body.id, loai: '' }).then(function () { return j; }) : j;
-            if (khop) return khop === dangCo ? j : post('_tag', { id: body.id, loai: khop }).then(function () { return j; });
+            var currentTag = oldReport.tag || '';
+            if (!ownTag) return currentTag ? post('_tag', { id: body.id, loai: '' }).then(function () { return j; }) : j;
+            if (matched) return matched === currentTag ? j : post('_tag', { id: body.id, loai: matched }).then(function () { return j; });
             // Name does not exist yet → create a new kind, then attach it. For non-admins the _kinds route refuses on its own.
-            return post('_kinds', { ten: tagChu }).then(function (k) {
+            return post('_kinds', { ten: ownTag }).then(function (k) {
               var b2 = k.loai || {};
-              var moi = Object.keys(b2).filter(function (x) {
-                return String(b2[x]).toLowerCase() === tagChu.toLowerCase();
+              var adds = Object.keys(b2).filter(function (x) {
+                return String(b2[x]).toLowerCase() === ownTag.toLowerCase();
               })[0];
-              return moi ? post('_tag', { id: body.id, loai: moi }).then(function () { return j; }) : j;
+              return adds ? post('_tag', { id: body.id, loai: adds }).then(function () { return j; }) : j;
             });
           })
           .then(function (j) { toast(j.message || 'Saved.'); return load(); })
@@ -600,14 +600,14 @@
         .then(function () { sb.disabled = false; sb.textContent = '⟲ Sync from storage'; });
     }
     if (t.id === 'upBtn') return uploadPeriod();
-    if (t.id === 'runBtn') return moRefresh(S.cur);
+    if (t.id === 'runBtn') return openRefresh(S.cur);
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { closeDrawer(); $('#modal').classList.remove('on'); $('#nav').classList.remove('on'); }
     if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); $('#q').focus(); }
     // Enter in «Check a person's access» / «Add a person or group» = press the button next to it.
     if (e.key === 'Enter' && e.target && (e.target.id === 'nhuIn' || e.target.id === 'qIn')) {
-      e.preventDefault(); var nut = $(e.target.id === 'nhuIn' ? '#nhuXem' : '#qThem'); if (nut) nut.click();
+      e.preventDefault(); var button = $(e.target.id === 'nhuIn' ? '#nhuXem' : '#qThem'); if (button) button.click();
     }
   });
   $('#q').addEventListener('input', function (e) {
@@ -619,33 +619,33 @@
   (function () {
     var ar = $('#ar'); if (!ar) return;
     $$('#ar .fp').forEach(function (fp) {
-      fp._trong = fp.querySelector('.fp-zone').innerHTML;
+      fp._emptyHtml = fp.querySelector('.fp-zone').innerHTML;
       [].forEach.call(fp.querySelectorAll('input[type=file]'), function (inp) {
         inp.addEventListener('change', function () {
           if (!inp.files || !inp.files.length) return;
-          if (inp.hasAttribute('webkitdirectory')) return arNhanThuMuc(fp, [].slice.call(inp.files));
-          arNhanTep(fp, inp.files[0]);
+          if (inp.hasAttribute('webkitdirectory')) return arTakeFolder(fp, [].slice.call(inp.files));
+          arTakeFile(fp, inp.files[0]);
         });
       });
       ['dragenter', 'dragover'].forEach(function (ev) { fp.addEventListener(ev, function (v) { v.preventDefault(); fp.classList.add('over'); }); });
       ['dragleave', 'drop'].forEach(function (ev) { fp.addEventListener(ev, function (v) { v.preventDefault(); fp.classList.remove('over'); }); });
-      fp.addEventListener('drop', function (v) { if (v.dataTransfer.files[0]) arNhanTep(fp, v.dataTransfer.files[0]); });
+      fp.addEventListener('drop', function (v) { if (v.dataTransfer.files[0]) arTakeFile(fp, v.dataTransfer.files[0]); });
     });
     ar.addEventListener('click', function (e) {
-      if (e.target === ar) return arDong();
+      if (e.target === ar) return arClose();
       // The "pick the whole package folder" text sits inside <label for=arFile2>: stop the label,
       // otherwise clicking it opens the .zip file picker instead.
       var dir = e.target.closest('.ar-dir');
       if (dir) { e.preventDefault(); e.stopPropagation(); if ($('#arFile3')) $('#arFile3').click(); return; }
       var a = e.target.closest('[data-ar]'); if (!a) return;
-      if (a.dataset.ar === 'close') return arDong();
-      if (a.dataset.ar === 'back') return arMo();
-      if (a.dataset.ar === 'pick') return arChon(a.dataset.kind);
+      if (a.dataset.ar === 'close') return arClose();
+      if (a.dataset.ar === 'back') return arOpen();
+      if (a.dataset.ar === 'pick') return arPick(a.dataset.kind);
     });
-    ar.addEventListener('input', arKiem);
-    ar.addEventListener('change', function (e) { if (e.target.id === 'arPeriod') arKiem(); });
-    $('#arOk').addEventListener('click', arGui);
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ar.classList.contains('on')) arDong(); });
+    ar.addEventListener('input', arCheck);
+    ar.addEventListener('change', function (e) { if (e.target.id === 'arPeriod') arCheck(); });
+    $('#arOk').addEventListener('click', arSend);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ar.classList.contains('on')) arClose(); });
   })();
   $('#sort').value = S.sort;
   $('#sort').addEventListener('change', function (e) {
@@ -656,13 +656,13 @@
   document.addEventListener('change', function (e) {
     // Once it is public, the email block means nothing — hide it so people do not
     // type names into a list nobody reads.
-    if (e.target && e.target.id === 'nLoai') return nhomDoiLoai();
-    if (e.target && e.target.id === 'qChung') { renderQuyen(); return luuQuyen(); }
+    if (e.target && e.target.id === 'nLoai') return onGroupKind();
+    if (e.target && e.target.id === 'qChung') { renderQuyen(); return saveGrants(); }
     var qv = e.target && e.target.closest && e.target.closest('[data-qvai]');
-    if (qv) { S.ds[Number(qv.dataset.qvai)].vai = qv.value; return luuQuyen(); }
-    var qd = e.target && e.target.closest && e.target.closest('[data-qden]');
-    if (qd) { S.ds[Number(qd.dataset.qden)].den = qd.value || ''; S.qDenMo = null; renderQuyen(); return luuQuyen(); }
-    if (e.target && e.target.id === 'pplLoc') { S.pplLoc = e.target.value; return vePeople(); }
+    if (qv) { S.ds[Number(qv.dataset.qvai)].vai = qv.value; return saveGrants(); }
+    var untilInput = e.target && e.target.closest && e.target.closest('[data-qden]');
+    if (untilInput) { S.ds[Number(untilInput.dataset.qden)].den = untilInput.value || ''; S.qDenMo = null; renderQuyen(); return saveGrants(); }
+    if (e.target && e.target.id === 'pplLoc') { S.pplLoc = e.target.value; return drawPeople(); }
     if (e.target && e.target.id === 'aclLocChung') { S.aclLocChung = e.target.value; return renderAclPage(); }
     if (e.target && e.target.id === 'aclLocChu') { S.aclLocChu = e.target.value; return renderAclPage(); }
     if (e.target && e.target.id === 'aclPub' && $('#viewerWrap')) {
@@ -702,12 +702,12 @@
       if (xlb) xlb.dataset.xperiod = e.target.value;
       return;
     }
-    if (e.target && e.target.id === 'nEmails') return veDemEmail();
-    if (e.target && e.target.id === 'nDuoi') return veKhopQuyTac();
+    if (e.target && e.target.id === 'nEmails') return drawEmailCount();
+    if (e.target && e.target.id === 'nDuoi') return drawRuleMatches();
     if (e.target && e.target.dataset && e.target.dataset.luat) {
-      var kh = $('#sch' + e.target.dataset.luat);
-      if (kh) kh.classList.toggle('on', e.target.checked);
-      xetKeep();
+      var schedBox = $('#sch' + e.target.dataset.luat);
+      if (schedBox) schedBox.classList.toggle('on', e.target.checked);
+      syncKeep();
     }
   });
 

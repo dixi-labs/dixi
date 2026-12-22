@@ -23,7 +23,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
-const { CSS: CSS_KHUNG, TIP_JS } = require('./dixi-ui.js');
+const { CSS: FRAME_CSS, TIP_JS } = require('./dixi-ui.js');
 
 let DatabaseSync = null;
 try { ({ DatabaseSync } = require('node:sqlite')); } catch (e) { /* Node without sqlite: the feature reports itself off */ }
@@ -38,7 +38,7 @@ const MAX_ERRORS = 200;
 const MAX_FILE = 12 * 1024 * 1024;
 const HISTORY_DAYS = 180;
 const PENDING_MS = 30 * 60000;
-const NGAY = 86400000;
+const DAY_MS = 86400000;
 
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mail = (x) => String(x || '').trim().toLowerCase();
@@ -47,33 +47,33 @@ const nowIso = () => new Date().toISOString();
 const batchId = () => crypto.randomBytes(4).toString('hex').toUpperCase();
 
 let ctx = null;          // { DATA, isAdmin, isGuest, groups(), inGroup(gid, email) }
-let so = { items: [] };
+let book = { items: [] };
 let db = null;
 const pending = new Map(); // token → { code, by, fileName, buf, data, at }
 
 // Client scripts are plain files read once: no template-literal escaping to get wrong.
 const CLIENT = {};
-const clientJs = (ten) => {
-  if (!CLIENT[ten]) CLIENT[ten] = fs.readFileSync(path.join(__dirname, ten), 'utf8').replace(/<\/script/gi, '<\\/script');
-  return CLIENT[ten];
+const clientJs = (name) => {
+  if (!CLIENT[name]) CLIENT[name] = fs.readFileSync(path.join(__dirname, name), 'utf8').replace(/<\/script/gi, '<\\/script');
+  return CLIENT[name];
 };
 
 // ── book + database ─────────────────────────────────────────────────────────────
-const tep = () => path.join(ctx.DATA, 'datasets.json');
+const bookFile = () => path.join(ctx.DATA, 'datasets.json');
 const dbPath = () => path.join(ctx.DATA, 'datasets.sqlite');
 const fileDir = (code) => path.join(ctx.DATA, 'datasets-files', code);
-function doc() {
-  try { so = JSON.parse(fs.readFileSync(tep(), 'utf8')); if (!Array.isArray(so.items)) so = { items: [] }; }
-  catch (e) { so = { items: [] }; }
+function loadBook() {
+  try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); if (!Array.isArray(book.items)) book = { items: [] }; }
+  catch (e) { book = { items: [] }; }
 }
-function ghi() {
-  fs.mkdirSync(path.dirname(tep()), { recursive: true });
-  const tam = tep() + '.tmp';
-  fs.writeFileSync(tam, JSON.stringify(so, null, 1), { mode: 0o600 });
-  fs.renameSync(tam, tep());
+function saveBook() {
+  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
+  const tmpFile = bookFile() + '.tmp';
+  fs.writeFileSync(tmpFile, JSON.stringify(book, null, 1), { mode: 0o600 });
+  fs.renameSync(tmpFile, bookFile());
 }
-const tim = (code) => so.items.find((x) => x.code === code);
-function moDb() {
+const find = (code) => book.items.find((x) => x.code === code);
+function openDb() {
   if (db) return db;
   if (!DatabaseSync) throw new Error('Data entry is unavailable. This Node version has no built-in SQLite.');
   fs.mkdirSync(ctx.DATA, { recursive: true });
@@ -82,51 +82,51 @@ function moDb() {
     rows INTEGER, mode TEXT, status TEXT, message TEXT, source TEXT, file TEXT)`);
   return db;
 }
-function coBang(code) { return !!moDb().prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(code); }
-function soDong(code) { try { return coBang(code) ? moDb().prepare(`SELECT COUNT(*) AS n FROM ${qi(code)}`).get().n : 0; } catch (e) { return 0; } }
-function cotDangCo(code) { return moDb().prepare(`PRAGMA table_info(${qi(code)})`).all().map((c) => ({ name: c.name, type: c.type })); }
+function tableExists(code) { return !!openDb().prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(code); }
+function rowCount(code) { try { return tableExists(code) ? openDb().prepare(`SELECT COUNT(*) AS n FROM ${qi(code)}`).get().n : 0; } catch (e) { return 0; } }
+function currentCols(code) { return openDb().prepare(`PRAGMA table_info(${qi(code)})`).all().map((c) => ({ name: c.name, type: c.type })); }
 /** Create the SQL table, or add the columns the definition gained. Never drops a column (old data stays queryable). */
-function dongBoBang(ds) {
-  const d = moDb();
-  if (!coBang(ds.code)) {
+function syncTable(ds) {
+  const d = openDb();
+  if (!tableExists(ds.code)) {
     const cols = ds.columns.map((c) => `${qi(c.name)} ${SQL_TYPE[c.type]}`).concat(META.map((m) => `${qi(m)} TEXT`));
     d.exec(`CREATE TABLE ${qi(ds.code)} (${cols.join(', ')})`);
     return;
   }
-  const co = cotDangCo(ds.code).map((c) => c.name.toLowerCase());
-  for (const c of ds.columns) if (!co.includes(c.name.toLowerCase())) d.exec(`ALTER TABLE ${qi(ds.code)} ADD COLUMN ${qi(c.name)} ${SQL_TYPE[c.type]}`);
-  for (const m of META) if (!co.includes(m)) d.exec(`ALTER TABLE ${qi(ds.code)} ADD COLUMN ${qi(m)} TEXT`);
+  const existing = currentCols(ds.code).map((c) => c.name.toLowerCase());
+  for (const c of ds.columns) if (!existing.includes(c.name.toLowerCase())) d.exec(`ALTER TABLE ${qi(ds.code)} ADD COLUMN ${qi(c.name)} ${SQL_TYPE[c.type]}`);
+  for (const m of META) if (!existing.includes(m)) d.exec(`ALTER TABLE ${qi(ds.code)} ADD COLUMN ${qi(m)} TEXT`);
 }
-function lichSu(row) {
-  moDb().prepare('INSERT INTO _dixi_uploads VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(
+function historyRow(row) {
+  openDb().prepare('INSERT INTO _dixi_uploads VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(
     row.batch, nowIso(), row.by, row.code, row.fileName || '', row.rows || 0, row.mode || '', row.status, String(row.message || '').slice(0, 500),
     row.source || 'upload', row.file || '');
 }
 
 // ── permissions ─────────────────────────────────────────────────────────────────
-const laAdmin = (u) => !!u && ctx.isAdmin(u);
-const laKhach = (u) => !u || (ctx.isGuest && ctx.isGuest(u));
-function laUploader(ds, u) {
-  if (laKhach(u)) return false;
-  if (laAdmin(u)) return true;
+const isAdmin = (u) => !!u && ctx.isAdmin(u);
+const isGuest = (u) => !u || (ctx.isGuest && ctx.isGuest(u));
+function isUploader(ds, u) {
+  if (isGuest(u)) return false;
+  if (isAdmin(u)) return true;
   if (ds.active === false) return false;
   const e = mail(u.email);
   return (ds.uploaders || []).some((g) => (g.kieu === 'email' ? mail(g.id) === e : g.kieu === 'nhom' ? !!(ctx.inGroup && ctx.inGroup(g.id, e)) : false));
 }
-function laNguoiDien(ds, u) {
-  if (!ds.form || !ds.form.enabled || ds.mode !== 'append' || laKhach(u)) return false;
-  if (ds.active === false && !laAdmin(u)) return false;
-  return ds.form.audience === 'all' ? true : laUploader(ds, u);
+function isFiller(ds, u) {
+  if (!ds.form || !ds.form.enabled || ds.mode !== 'append' || isGuest(u)) return false;
+  if (ds.active === false && !isAdmin(u)) return false;
+  return ds.form.audience === 'all' ? true : isUploader(ds, u);
 }
 /** What the menu shows for this person: «Data entry» when there is something to upload or fill in (admins: always). */
 function tools(u) {
-  if (!DatabaseSync || laKhach(u)) return { entry: false };
-  const n = so.items.filter((d) => laUploader(d, u) || laNguoiDien(d, u)).length;
-  return { entry: laAdmin(u) || n > 0, entryCount: n };
+  if (!DatabaseSync || isGuest(u)) return { entry: false };
+  const n = book.items.filter((d) => isUploader(d, u) || isFiller(d, u)).length;
+  return { entry: isAdmin(u) || n > 0, entryCount: n };
 }
 
 // ── definition check ────────────────────────────────────────────────────────────
-function chuanHoa(b, cu) {
+function normalize(b, existing) {
   const code = String(b.code || '').trim().toLowerCase();
   if (!CODE_RE.test(code) || /^(sqlite_|_dixi)/.test(code)) return 'Code: 2–40 characters, lowercase a–z, 0–9 and _, starting with a letter.';
   const cols = Array.isArray(b.columns) ? b.columns : [];
@@ -141,12 +141,12 @@ function chuanHoa(b, cu) {
     if (seen.has(name.toLowerCase())) return `Column "${name}" is duplicated.`;
     seen.add(name.toLowerCase());
     const type = TYPES.includes(String(c.type).toUpperCase()) ? String(c.type).toUpperCase() : 'STRING';
-    const so_ = (v) => (v === '' || v === null || v === undefined || isNaN(Number(v)) ? null : Number(v));
+    const numOrNull = (v) => (v === '' || v === null || v === undefined || isNaN(Number(v)) ? null : Number(v));
     const regex = String(c.regex || '').trim().slice(0, 300);
     if (regex) { try { new RegExp(regex); } catch (e) { return `Column "${name}": the regex is not valid.`; } }
     columns.push({
       name, type, required: !!c.required, key: !!c.key,
-      maxLength: so_(c.maxLength), min: so_(c.min), max: so_(c.max), regex,
+      maxLength: numOrNull(c.maxLength), min: numOrNull(c.min), max: numOrNull(c.max), regex,
       allowed: (Array.isArray(c.allowed) ? c.allowed : String(c.allowed || '').split(/[,;|\n]/)).map((s) => String(s).trim()).filter(Boolean).slice(0, 200),
       note: String(c.note || '').trim().slice(0, 200),
     });
@@ -165,12 +165,12 @@ function chuanHoa(b, cu) {
     active: b.active !== false,
     // The form is built in the Form tab (form builder). Saving the Settings tab keeps it as it is;
     // a Replace table cannot take form entries, so switching to Replace turns the form off.
-    form: b.form === undefined && cu && cu.form
-      ? Object.assign({}, cu.form, { enabled: !!cu.form.enabled && mode === 'append',
-        removed: (cu.form.removed || []).filter((n) => columns.some((c) => c.name === n)) })
+    form: b.form === undefined && existing && existing.form
+      ? Object.assign({}, existing.form, { enabled: !!existing.form.enabled && mode === 'append',
+        removed: (existing.form.removed || []).filter((n) => columns.some((c) => c.name === n)) })
       : { enabled: !!f.enabled && mode === 'append', audience: f.audience === 'all' ? 'all' : 'uploaders',
         title: String(f.title || '').trim().slice(0, 120), intro: String(f.intro || '').trim().slice(0, 1000) },
-    by: cu ? cu.by : undefined, at: cu ? cu.at : undefined,
+    by: existing ? existing.by : undefined, at: existing ? existing.at : undefined,
   };
 }
 
@@ -186,18 +186,18 @@ const CHOICE_Q = ['single', 'dropdown', 'multi'];
 const DESTS = ['portal', 'sheet', 'both'];
 const MEDIA_MAX = 1536 * 1024;            // one photo or signature, after the browser shrank it
 const Q_ID_RE = /^[a-z][a-z0-9_]{0,39}$/;
-const khongDau = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+const plainText = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 /** A column name from a question label: «Độ sạch sẽ (1–5)» → Do_sach_se_1_5. */
-function tenCot(label, dung) {
-  let b = khongDau(label).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'Answer';
+function columnName(label, taken) {
+  let b = plainText(label).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'Answer';
   if (!/^[A-Za-z]/.test(b)) b = 'Q_' + b;
   if (META.includes(b.toLowerCase())) b = 'Q' + b;
-  let ten = b, i = 2;
-  while (dung.has(ten.toLowerCase())) ten = `${b.slice(0, 36)}_${i++}`;
-  dung.add(ten.toLowerCase());
-  return ten;
+  let name = b, i = 2;
+  while (taken.has(name.toLowerCase())) name = `${b.slice(0, 36)}_${i++}`;
+  taken.add(name.toLowerCase());
+  return name;
 }
-function cauTuCot(c) {
+function questionFromCol(c) {
   let type = 'text';
   if (c.allowed && c.allowed.length) type = c.allowed.length <= 5 ? 'single' : 'dropdown';
   else if (c.type === 'BOOLEAN') type = 'yesno';
@@ -212,28 +212,28 @@ function cauTuCot(c) {
 }
 /** The questions of a form, in order. Columns added later in Settings are asked too — but not the columns whose
  *  question was removed in the form builder (form.removed): those stay in the table with their old answers only. */
-function cauHoi(ds) {
+function questionsOf(ds) {
   const f = ds.form || {};
-  const bo = new Set(f.removed || []);
+  const removed = new Set(f.removed || []);
   const qs = (Array.isArray(f.questions) ? f.questions : []).filter((q) => ds.columns.some((c) => c.name === q.column));
-  const co = new Set(qs.map((q) => q.column));
-  return qs.concat(ds.columns.filter((c) => !co.has(c.name) && !bo.has(c.name)).map(cauTuCot));
+  const existing = new Set(qs.map((q) => q.column));
+  return qs.concat(ds.columns.filter((c) => !existing.has(c.name) && !removed.has(c.name)).map(questionFromCol));
 }
 /** Columns not asked in the form, as questions ready to be put back (form builder: «Not in the form»). */
-function cauDaBo(ds) {
-  const co = new Set(cauHoi(ds).map((q) => q.column));
-  return ds.columns.filter((c) => !co.has(c.name)).map(cauTuCot);
+function removedQuestions(ds) {
+  const existing = new Set(questionsOf(ds).map((q) => q.column));
+  return ds.columns.filter((c) => !existing.has(c.name)).map(questionFromCol);
 }
 /** Made from questions (not from an uploaded table): the form is its main way in. Forms saved before 20.12.2026 have no
  *  «origin»: they count as made from questions when every column belongs to a question written in the builder. */
-function tuForm(ds) {
+function fromForm(ds) {
   const f = ds.form || {};
   if (f.origin) return f.origin === 'form';
   const c = new Set((f.questions || []).filter((q) => !String(q.id).startsWith('c_')).map((q) => q.column));
   return ds.columns.every((x) => c.has(x.name));
 }
 /** Which questions are shown for a set of answers (keyed by column). Same rule as the browser (datasets-formfill.client.js). */
-function hienThi(qs, v) {
+function visibleOf(qs, v) {
   const on = {};
   for (const q of qs) {
     let show = true;
@@ -254,7 +254,7 @@ function hienThi(qs, v) {
   return on;
 }
 /** Form settings + questions from the builder. Returns an error string or the clean form. */
-function chuanForm(b, cu) {
+function normalizeForm(b, existing) {
   const title = String(b.title || '').trim().slice(0, 120);
   if (!title) return 'A form title is required.';
   const sections = (Array.isArray(b.sections) ? b.sections : []).slice(0, 20).map((s) => ({
@@ -283,9 +283,9 @@ function chuanForm(b, cu) {
     let scale = null;
     if (type === 'rating') {
       const s = q.scale || {};
-      const lo = Number(s.min) === 0 ? 0 : 1;
-      const hi = Math.max(lo + 1, Math.min(10, Math.round(Number(s.max) || 5)));
-      scale = { min: lo, max: hi, minLabel: String(s.minLabel || '').trim().slice(0, 40), maxLabel: String(s.maxLabel || '').trim().slice(0, 40) };
+      const min = Number(s.min) === 0 ? 0 : 1;
+      const hi = Math.max(min + 1, Math.min(10, Math.round(Number(s.max) || 5)));
+      scale = { min: min, max: hi, minLabel: String(s.minLabel || '').trim().slice(0, 40), maxLabel: String(s.maxLabel || '').trim().slice(0, 40) };
     }
     let showIf = null;
     const si = q.showIf;
@@ -316,38 +316,38 @@ function chuanForm(b, cu) {
   }
   return { enabled: b.enabled !== false, audience: b.audience === 'all' ? 'all' : 'uploaders', title,
     intro: String(b.intro || '').trim().slice(0, 1000), destination, sheet, sections, questions,
-    builtBy: cu && cu.form && cu.form.builtBy ? cu.form.builtBy : undefined };
+    builtBy: existing && existing.form && existing.form.builtBy ? existing.form.builtBy : undefined };
 }
 /** Columns for the questions: keep every existing column (old data stays queryable), update the ones a question
  *  owns, add new ones. A choice list becomes «allowed values», a rating its min / max — so uploads to the same
  *  table follow the same rules. A question whose type did not change keeps the rules set in Settings that a form
  *  cannot show (whole numbers, min / max, length, regex): adding a form to an uploaded table must not drop them. */
-function cotTuCau(questions, cu) {
-  const cols = cu ? cu.columns.map((c) => Object.assign({}, c)) : [];
-  const dung = new Set(cols.map((c) => c.name.toLowerCase()));
-  const daGan = new Set();                       // one column per question
-  const truoc = new Map((cu ? cauHoi(cu).concat(cauDaBo(cu)) : []).map((q) => [q.column, q.type]));
+function colsFromQuestions(questions, existing) {
+  const cols = existing ? existing.columns.map((c) => Object.assign({}, c)) : [];
+  const taken = new Set(cols.map((c) => c.name.toLowerCase()));
+  const assigned = new Set();                       // one column per question
+  const previous = new Map((existing ? questionsOf(existing).concat(removedQuestions(existing)) : []).map((q) => [q.column, q.type]));
   for (const q of questions) {
-    let c = q.column && !daGan.has(q.column) && cols.find((x) => x.name === q.column);
-    if (c) daGan.add(c.name);
-    if (!c) { c = { name: tenCot(q.label, dung) }; cols.push(c); q.column = c.name; daGan.add(c.name); }
-    const giu = truoc.get(c.name) === q.type ? c : {};
-    const so = q.type === 'number' ? giu : {};
+    let c = q.column && !assigned.has(q.column) && cols.find((x) => x.name === q.column);
+    if (c) assigned.add(c.name);
+    if (!c) { c = { name: columnName(q.label, taken) }; cols.push(c); q.column = c.name; assigned.add(c.name); }
+    const prevCol = previous.get(c.name) === q.type ? c : {};
+    const prevValue = q.type === 'number' ? prevCol : {};
     Object.assign(c, {
-      type: so.type === 'INTEGER' ? 'INTEGER' : QTYPES[q.type], required: !!q.required && !q.showIf, key: !!c.key,
-      maxLength: q.type === 'text' ? giu.maxLength || 500 : q.type === 'paragraph' ? giu.maxLength || 4000 : null,
-      min: q.type === 'rating' ? q.scale.min : so.min ?? null, max: q.type === 'rating' ? q.scale.max : so.max ?? null,
-      regex: giu.regex || '', allowed: q.type === 'single' || q.type === 'dropdown' ? q.options.slice() : [], note: q.help.slice(0, 200),
+      type: prevValue.type === 'INTEGER' ? 'INTEGER' : QTYPES[q.type], required: !!q.required && !q.showIf, key: !!c.key,
+      maxLength: q.type === 'text' ? prevCol.maxLength || 500 : q.type === 'paragraph' ? prevCol.maxLength || 4000 : null,
+      min: q.type === 'rating' ? q.scale.min : prevValue.min ?? null, max: q.type === 'rating' ? q.scale.max : prevValue.max ?? null,
+      regex: prevCol.regex || '', allowed: q.type === 'single' || q.type === 'dropdown' ? q.options.slice() : [], note: q.help.slice(0, 200),
     });
   }
   return cols;
 }
 /** Prepare one form entry: decide which questions are shown, check each answer, stage photos / signatures.
  *  Returns { errors } or { row (in column order), media }. Errors are keyed by column, like upload errors. */
-function chuanBiDong(d, values) {
-  const qs = cauHoi(d);
+function prepareRow(d, values) {
+  const qs = questionsOf(d);
   const v = values && typeof values === 'object' ? values : {};
-  const on = hienThi(qs, v);
+  const on = visibleOf(qs, v);
   const errors = []; const media = []; const out = {};
   for (const q of qs) {
     let a = on[q.id] ? v[q.column] : '';
@@ -369,100 +369,100 @@ function chuanBiDong(d, values) {
   if (errors.length) return { errors };
   // Column rules (type, range, allowed values, length, key). «Required» was decided per question above, because a
   // hidden question is never required.
-  const dsK = Object.assign({}, d, { columns: d.columns.map((c) => Object.assign({}, c, { required: false })) });
-  const kq = kiemTra(dsK, [{ n: 1, v: d.columns.map((c) => (out[c.name] === undefined ? '' : out[c.name])) }],
-    { header: d.columns.map((c) => c.name), keyCu: khoaCu(d) });
-  if (!kq.ok) return { errors: kq.errors };
-  return { row: kq.data[0], media };
+  const keyedSet = Object.assign({}, d, { columns: d.columns.map((c) => Object.assign({}, c, { required: false })) });
+  const result = validate(keyedSet, [{ n: 1, v: d.columns.map((c) => (out[c.name] === undefined ? '' : out[c.name])) }],
+    { header: d.columns.map((c) => c.name), keyCu: existingKeys(d) });
+  if (!result.ok) return { errors: result.errors };
+  return { row: result.data[0], media };
 }
-const dichDen = (d) => (d.form && DESTS.includes(d.form.destination) ? d.form.destination : 'portal');
+const destinationOf = (d) => (d.form && DESTS.includes(d.form.destination) ? d.form.destination : 'portal');
 /** Store one prepared entry: photos to disk, the row into the table and / or the Google Sheet outbox. */
-function luuDong(d, prep, by, source, byLog) {
+function saveRow(d, prep, by, source, byLog) {
   const batch = batchId(), at = nowIso();
   const row = prep.row.slice();
   for (const m of prep.media) {
-    const ten = `${batch}-${m.q.id}.${m.ext}`;
+    const name = `${batch}-${m.q.id}.${m.ext}`;
     fs.mkdirSync(path.join(fileDir(d.code), 'media'), { recursive: true });
-    fs.writeFileSync(path.join(fileDir(d.code), 'media', ten), m.buf, { mode: 0o600 });
-    row[d.columns.findIndex((c) => c.name === m.q.column)] = 'media/' + ten;
+    fs.writeFileSync(path.join(fileDir(d.code), 'media', name), m.buf, { mode: 0o600 });
+    row[d.columns.findIndex((c) => c.name === m.q.column)] = 'media/' + name;
   }
-  const dich = dichDen(d);
-  if (dich !== 'sheet') ghiDuLieu(d, [row], { batch, at, by, source });
-  if (dich !== 'portal') xepHangSheet(d, row, at, by);
-  lichSu({ batch, by: byLog || by, code: d.code, rows: 1, mode: d.mode, status: 'SUCCESS',
-    message: (source === 'link' ? 'Form link entry' : 'Form entry') + (dich === 'portal' ? '' : dich === 'sheet' ? ' → Google Sheet' : ' (+ Google Sheet)'), source });
+  const destination = destinationOf(d);
+  if (destination !== 'sheet') writeData(d, [row], { batch, at, by, source });
+  if (destination !== 'portal') queueSheet(d, row, at, by);
+  historyRow({ batch, by: byLog || by, code: d.code, rows: 1, mode: d.mode, status: 'SUCCESS',
+    message: (source === 'link' ? 'Form link entry' : 'Form entry') + (destination === 'portal' ? '' : destination === 'sheet' ? ' → Google Sheet' : ' (+ Google Sheet)'), source });
   return batch;
 }
 
 // ── Google Sheet outbox: form entries on their way to a sheet ───────────────────────
 // An entry is saved in the outbox first and sent right after; if Google is down or the sheet is not shared, it
 // stays there and is retried (1, 2, 4 … 60 minutes). Nothing a person typed is lost because a sheet was unreachable.
-function moOutbox() {
-  moDb().exec(`CREATE TABLE IF NOT EXISTS _dixi_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, at TEXT, by TEXT,
+function openOutbox() {
+  openDb().exec(`CREATE TABLE IF NOT EXISTS _dixi_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, at TEXT, by TEXT,
     payload TEXT, tries INTEGER DEFAULT 0, error TEXT DEFAULT '', next_at INTEGER DEFAULT 0)`);
 }
 function oSheet(v, c, q) {
   if (v === null || v === undefined) return '';
   if (c.type === 'BOOLEAN') return v ? 'Yes' : 'No';
   if (q && MEDIA_Q.includes(q.type) && String(v).startsWith('media/')) {
-    const goc = String(process.env.DIXI_PUBLIC_URL || '').trim().replace(/\/?$/, '/');
-    return goc.length > 1 ? `${goc}_datasets/media?code=${encodeURIComponent(c.code || '')}&f=${encodeURIComponent(String(v).slice(6))}` : String(v);
+    const publicBase = String(process.env.DIXI_PUBLIC_URL || '').trim().replace(/\/?$/, '/');
+    return publicBase.length > 1 ? `${publicBase}_datasets/media?code=${encodeURIComponent(c.code || '')}&f=${encodeURIComponent(String(v).slice(6))}` : String(v);
   }
   return v;
 }
-function xepHangSheet(d, row, at, by) {
-  moOutbox();
-  const qs = cauHoi(d);
+function queueSheet(d, row, at, by) {
+  openOutbox();
+  const qs = questionsOf(d);
   const header = d.columns.map((c) => { const q = qs.find((x) => x.column === c.name); return q ? q.label : c.name; }).concat(['Submitted at', 'Submitted by']);
   const values = d.columns.map((c, i) => oSheet(row[i], Object.assign({ code: d.code }, c), qs.find((x) => x.column === c.name)))
     .concat([at.replace('T', ' ').slice(0, 19) + ' UTC', String(by).startsWith('link:') ? 'Form link' : by]);
-  moDb().prepare('INSERT INTO _dixi_outbox (code, at, by, payload) VALUES (?,?,?,?)').run(d.code, at, by, JSON.stringify({ header, values }));
-  setImmediate(guiSheet);
+  openDb().prepare('INSERT INTO _dixi_outbox (code, at, by, payload) VALUES (?,?,?,?)').run(d.code, at, by, JSON.stringify({ header, values }));
+  setImmediate(pushSheet);
 }
-let dangGui = false;
-async function guiSheet() {
-  if (dangGui || !DatabaseSync || !ctx.sheetAppend) return;
-  dangGui = true;
+let sending = false;
+async function pushSheet() {
+  if (sending || !DatabaseSync || !ctx.sheetAppend) return;
+  sending = true;
   try {
-    moOutbox();
+    openOutbox();
     const now = Date.now();
-    const codes = moDb().prepare('SELECT DISTINCT code FROM _dixi_outbox WHERE next_at <= ?').all(now).map((r) => r.code);
+    const codes = openDb().prepare('SELECT DISTINCT code FROM _dixi_outbox WHERE next_at <= ?').all(now).map((r) => r.code);
     for (const code of codes) {
-      const d = tim(code);
+      const d = find(code);
       const sh = d && d.form && d.form.sheet;
-      if (!sh || dichDen(d) === 'portal') continue;            // destination changed: entries wait until it is set again
-      const rows = moDb().prepare('SELECT id, payload, tries FROM _dixi_outbox WHERE code = ? AND next_at <= ? ORDER BY id LIMIT 200').all(code, now);
+      if (!sh || destinationOf(d) === 'portal') continue;            // destination changed: entries wait until it is set again
+      const rows = openDb().prepare('SELECT id, payload, tries FROM _dixi_outbox WHERE code = ? AND next_at <= ? ORDER BY id LIMIT 200').all(code, now);
       if (!rows.length) continue;
       const ps = rows.map((r) => JSON.parse(r.payload));
       try {
         await ctx.sheetAppend(sh.connection, sh.spreadsheet, sh.tab, ps[ps.length - 1].header, ps.map((p) => p.values));
-        moDb().prepare(`DELETE FROM _dixi_outbox WHERE id IN (${rows.map(() => '?').join(',')})`).run(...rows.map((r) => r.id));
+        openDb().prepare(`DELETE FROM _dixi_outbox WHERE id IN (${rows.map(() => '?').join(',')})`).run(...rows.map((r) => r.id));
       } catch (e) {
         const msg = String(e && e.message || e).slice(0, 400);
         for (const r of rows) {
           const tries = r.tries + 1;
-          moDb().prepare('UPDATE _dixi_outbox SET tries = ?, error = ?, next_at = ? WHERE id = ?').run(tries, msg, Date.now() + Math.min(60, 2 ** (tries - 1)) * 60000, r.id);
+          openDb().prepare('UPDATE _dixi_outbox SET tries = ?, error = ?, next_at = ? WHERE id = ?').run(tries, msg, Date.now() + Math.min(60, 2 ** (tries - 1)) * 60000, r.id);
         }
         console.log(`[datasets] Google Sheet for ${code}: ${msg}`);
       }
     }
   } catch (e) { console.log('[datasets] outbox:', e.message); }
-  finally { dangGui = false; }
+  finally { sending = false; }
 }
-function trangThaiSheet(code) {
+function sheetState(code) {
   try {
-    moOutbox();
-    const r = moDb().prepare("SELECT COUNT(*) AS n, MAX(error) AS error FROM _dixi_outbox WHERE code = ?").get(code);
+    openOutbox();
+    const r = openDb().prepare("SELECT COUNT(*) AS n, MAX(error) AS error FROM _dixi_outbox WHERE code = ?").get(code);
     return { waiting: r.n || 0, error: r.n ? r.error || '' : '' };
   } catch (e) { return { waiting: 0, error: '' }; }
 }
 
 // ── file parsing: CSV and XLSX, no npm package ─────────────────────────────────
-function tachCsv(text) {
+function parseCsv(text) {
   text = text.replace(/^\uFEFF/, '');
-  const dong1 = text.split(/\r?\n/, 1)[0] || '';
-  const dem = (ch) => { let n = 0, q = false; for (const x of dong1) { if (x === '"') q = !q; else if (!q && x === ch) n++; } return n; };
-  const sep = [',', ';', '\t'].sort((a, b) => dem(b) - dem(a))[0];
+  const firstLine = text.split(/\r?\n/, 1)[0] || '';
+  const count = (ch) => { let n = 0, q = false; for (const x of firstLine) { if (x === '"') q = !q; else if (!q && x === ch) n++; } return n; };
+  const sep = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0];
   const rows = []; let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -478,7 +478,7 @@ function tachCsv(text) {
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
   return rows.map((v, i) => ({ n: i + 1, v }));
 }
-function docZip(buf) {
+function readZip(buf) {
   let i = buf.length - 22;
   while (i >= 0 && buf.readUInt32LE(i) !== 0x06054b50) i--;
   if (i < 0) throw new Error('The file is not a valid .xlsx (zip) file.');
@@ -493,8 +493,8 @@ function docZip(buf) {
     files[buf.toString('utf8', p + 46, p + 46 + nl)] = { method, csize, lho };
     p += 46 + nl + xl + cl;
   }
-  return (ten) => {
-    const f = files[ten];
+  return (name) => {
+    const f = files[name];
     if (!f) return null;
     const start = f.lho + 30 + buf.readUInt16LE(f.lho + 26) + buf.readUInt16LE(f.lho + 28);
     const raw = buf.subarray(start, start + f.csize);
@@ -506,23 +506,23 @@ const xmlText = (s) => String(s).replace(/<[^>]+>/g, '').replace(/&(lt|gt|amp|qu
   if (map[e.toLowerCase()]) return map[e.toLowerCase()];
   return String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
 });
-const cotSo = (ref) => { let n = 0; for (const ch of String(ref).replace(/\d+/g, '').toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
-function docXlsx(buf) {
-  const lay = docZip(buf);
-  const wb = lay('xl/workbook.xml');
+const colNumber = (ref) => { let n = 0; for (const ch of String(ref).replace(/\d+/g, '').toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
+function readXlsx(buf) {
+  const partOf = readZip(buf);
+  const wb = partOf('xl/workbook.xml');
   if (!wb) throw new Error('No workbook found in this .xlsx file.');
   const sheet1 = /<sheet\b[^>]*\br:id="([^"]+)"/.exec(wb);
-  let dich = 'xl/worksheets/sheet1.xml';
-  const rels = lay('xl/_rels/workbook.xml.rels');
+  let destination = 'xl/worksheets/sheet1.xml';
+  const rels = partOf('xl/_rels/workbook.xml.rels');
   if (sheet1 && rels) {
     const re = new RegExp(`<Relationship\\b[^>]*Id="${sheet1[1]}"[^>]*>`);
     const m = re.exec(rels); const t = m && /Target="([^"]+)"/.exec(m[0]);
-    if (t) dich = t[1].startsWith('/') ? t[1].slice(1) : 'xl/' + t[1].replace(/^\.\//, '');
+    if (t) destination = t[1].startsWith('/') ? t[1].slice(1) : 'xl/' + t[1].replace(/^\.\//, '');
   }
   const ss = [];
-  const sst = lay('xl/sharedStrings.xml');
+  const sst = partOf('xl/sharedStrings.xml');
   if (sst) { const re = /<si\b[^>]*>([\s\S]*?)<\/si>/g; let m; while ((m = re.exec(sst))) ss.push(xmlText((m[1].match(/<t\b[^>]*>[\s\S]*?<\/t>/g) || []).join(''))); }
-  const xml = lay(dich);
+  const xml = partOf(destination);
   if (!xml) throw new Error('The first sheet of this .xlsx file could not be read.');
   const rows = [];
   const reRow = /<row\b([^>]*)>([\s\S]*?)<\/row>/g; let mr;
@@ -541,24 +541,24 @@ function docXlsx(buf) {
       else if (t === 'b') val = vv === '1';
       else if (t === 'str' || t === 'e') val = vv === undefined ? '' : xmlText(vv);
       else val = vv === undefined ? '' : Number(vv);
-      v[ref ? cotSo(ref) : v.length] = val;
+      v[ref ? colNumber(ref) : v.length] = val;
     }
     for (let k = 0; k < v.length; k++) if (v[k] === undefined) v[k] = '';
     rows.push({ n, v });
   }
   return rows;
 }
-function docTep(buf, fileName) {
+function parseFile(buf, fileName) {
   if (buf.length >= 4 && buf.readUInt32LE(0) === 0xe011cfd0) throw new Error('.xls files are not supported. Save as .xlsx or .csv and upload again.');
-  if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) return docXlsx(buf);
+  if (buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50) return readXlsx(buf);
   if (/\.xlsx$/i.test(fileName)) throw new Error('The file is not a valid .xlsx file.');
-  return tachCsv(buf.toString('utf8'));
+  return parseCsv(buf.toString('utf8'));
 }
 
 // ── validation (same rules for uploads and forms) ──────────────────────────────
-const nh = (h) => String(h == null ? '' : h).trim().toUpperCase();
+const normHead = (h) => String(h == null ? '' : h).trim().toUpperCase();
 const pad = (x) => String(x).padStart(2, '0');
-function ngayTuChuoi(s) {
+function dateFromText(s) {
   let m, y, mo, d, hh = null, mi = 0, ss = 0;
   const t = /[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(s);
   if (t) { hh = +t[1]; mi = +t[2]; ss = +(t[3] || 0); }
@@ -569,7 +569,7 @@ function ngayTuChuoi(s) {
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
   return `${y}-${pad(mo)}-${pad(d)}` + (hh === null ? '' : ` ${pad(hh)}:${pad(mi)}:${pad(ss)}`);
 }
-function doiKieu(col, raw, str) {
+function convert(col, raw, str) {
   switch (col.type) {
     case 'INTEGER': {
       if (typeof raw === 'number') return Number.isInteger(raw) ? { value: raw } : { error: 'Must be a whole number' };
@@ -583,11 +583,11 @@ function doiKieu(col, raw, str) {
     }
     case 'DATE': {
       if (typeof raw === 'number' && raw > 0 && raw < 2958466) {          // Excel serial date
-        const dt = new Date(Date.UTC(1899, 11, 30) + Math.round(raw * NGAY));
+        const dt = new Date(Date.UTC(1899, 11, 30) + Math.round(raw * DAY_MS));
         const hasTime = Math.abs(raw % 1) > 1e-9;
         return { value: dt.toISOString().slice(0, hasTime ? 19 : 10).replace('T', ' ') };
       }
-      const v = ngayTuChuoi(str);
+      const v = dateFromText(str);
       return v ? { value: v } : { error: 'Not a valid date (use yyyy-mm-dd or dd/mm/yyyy)' };
     }
     case 'BOOLEAN': {
@@ -604,75 +604,75 @@ function doiKieu(col, raw, str) {
   }
 }
 /** rows = [{ n: row number in the file, v: [cells] }], the first non-empty row is the header (when header is null). */
-function kiemTra(ds, rows, opt) {
+function validate(ds, rows, opt) {
   const o = opt || {};
   const errors = []; const warnings = []; let errorCount = 0;
-  const loi = (row, column, message) => { errorCount++; if (errors.length < MAX_ERRORS) errors.push({ row, column, message }); };
+  const addError = (row, column, message) => { errorCount++; if (errors.length < MAX_ERRORS) errors.push({ row, column, message }); };
   let header = o.header, hRow = 0;
   let body = rows;
   if (!header) {
     const i = rows.findIndex((r) => r.v.some((x) => String(x).trim() !== ''));
-    if (i < 0) { loi(1, '', 'The file is empty.'); return { ok: false, errors, errorCount, warnings, data: [] }; }
+    if (i < 0) { addError(1, '', 'The file is empty.'); return { ok: false, errors, errorCount, warnings, data: [] }; }
     header = rows[i].v; hRow = rows[i].n; body = rows.slice(i + 1);
   }
-  const idx = {}; const thay = {};
-  header.forEach((h, i) => { const k = nh(h); if (!k) return; if (thay[k]) loi(hRow, k, `Column "${h}" is duplicated in the file.`); thay[k] = 1; idx[k] = i; });
-  for (const c of ds.columns) if (!(nh(c.name) in idx)) loi(hRow, c.name, `Missing column "${c.name}".`);
-  const thua = Object.keys(idx).filter((k) => !ds.columns.some((c) => nh(c.name) === k));
-  if (thua.length) warnings.push(`Ignored ${thua.length} column(s) not in the table: ${thua.slice(0, 10).join(', ')}.`);
+  const idx = {}; const seen = {};
+  header.forEach((h, i) => { const k = normHead(h); if (!k) return; if (seen[k]) addError(hRow, k, `Column "${h}" is duplicated in the file.`); seen[k] = 1; idx[k] = i; });
+  for (const c of ds.columns) if (!(normHead(c.name) in idx)) addError(hRow, c.name, `Missing column "${c.name}".`);
+  const extra = Object.keys(idx).filter((k) => !ds.columns.some((c) => normHead(c.name) === k));
+  if (extra.length) warnings.push(`Ignored ${extra.length} column(s) not in the table: ${extra.slice(0, 10).join(', ')}.`);
   if (errorCount) return { ok: false, errors, errorCount, warnings, data: [] };
-  const conDu = body.filter((r) => r.v.some((x) => String(x == null ? '' : x).trim() !== ''));
-  if (!conDu.length) { loi(hRow + 1, '', 'No data rows.'); return { ok: false, errors, errorCount, warnings, data: [] }; }
-  if (conDu.length > MAX_ROWS) { loi('', '', `${conDu.length} rows. The limit is ${MAX_ROWS} per file.`); return { ok: false, errors, errorCount, warnings, data: [] }; }
+  const dataRows = body.filter((r) => r.v.some((x) => String(x == null ? '' : x).trim() !== ''));
+  if (!dataRows.length) { addError(hRow + 1, '', 'No data rows.'); return { ok: false, errors, errorCount, warnings, data: [] }; }
+  if (dataRows.length > MAX_ROWS) { addError('', '', `${dataRows.length} rows. The limit is ${MAX_ROWS} per file.`); return { ok: false, errors, errorCount, warnings, data: [] }; }
 
   const keyCols = ds.columns.filter((c) => c.key);
   const keySeen = new Map();
-  const keyCu = o.keyCu || null;
+  const oldKey = o.keyCu || null;
   const data = [];
-  for (const r of conDu) {
+  for (const r of dataRows) {
     const out = [];
     for (const col of ds.columns) {
-      const raw = r.v[idx[nh(col.name)]];
+      const raw = r.v[idx[normHead(col.name)]];
       const str = raw === null || raw === undefined ? '' : String(raw).trim();
-      if (str === '') { if (col.required) loi(r.n, col.name, 'Required.'); out.push(null); continue; }
-      const cv = doiKieu(col, raw, str);
-      if (cv.error) { loi(r.n, col.name, `${cv.error} (value: "${str.slice(0, 60)}")`); out.push(null); continue; }
+      if (str === '') { if (col.required) addError(r.n, col.name, 'Required.'); out.push(null); continue; }
+      const cv = convert(col, raw, str);
+      if (cv.error) { addError(r.n, col.name, `${cv.error} (value: "${str.slice(0, 60)}")`); out.push(null); continue; }
       let v = cv.value;
-      if (col.maxLength && str.length > col.maxLength) loi(r.n, col.name, `${str.length} characters, at most ${col.maxLength}.`);
-      if (col.regex) { let re = null; try { re = new RegExp(col.regex); } catch (e) { /* checked on save */ } if (re && !re.test(str)) loi(r.n, col.name, `Wrong format: "${str.slice(0, 60)}"`); }
+      if (col.maxLength && str.length > col.maxLength) addError(r.n, col.name, `${str.length} characters, at most ${col.maxLength}.`);
+      if (col.regex) { let re = null; try { re = new RegExp(col.regex); } catch (e) { /* checked on save */ } if (re && !re.test(str)) addError(r.n, col.name, `Wrong format: "${str.slice(0, 60)}"`); }
       if (col.allowed.length) {
         const hit = col.allowed.find((a) => a.toUpperCase() === str.toUpperCase());
-        if (!hit) loi(r.n, col.name, `"${str.slice(0, 60)}" is not one of: ${col.allowed.slice(0, 20).join(', ')}`); else if (col.type === 'STRING') v = hit;
+        if (!hit) addError(r.n, col.name, `"${str.slice(0, 60)}" is not one of: ${col.allowed.slice(0, 20).join(', ')}`); else if (col.type === 'STRING') v = hit;
       }
       if (typeof v === 'number' && col.type !== 'BOOLEAN') {
-        if (col.min !== null && v < col.min) loi(r.n, col.name, `${v} is below the minimum ${col.min}.`);
-        if (col.max !== null && v > col.max) loi(r.n, col.name, `${v} is above the maximum ${col.max}.`);
+        if (col.min !== null && v < col.min) addError(r.n, col.name, `${v} is below the minimum ${col.min}.`);
+        if (col.max !== null && v > col.max) addError(r.n, col.name, `${v} is above the maximum ${col.max}.`);
       }
       out.push(v);
     }
     if (keyCols.length) {
       const k = keyCols.map((c) => String(out[ds.columns.indexOf(c)] ?? '').toUpperCase()).join('||');
-      if (keySeen.has(k)) loi(r.n, keyCols.map((c) => c.name).join('+'), `Same key as row ${keySeen.get(k)}: ${k.split('||').join(' | ')}`);
+      if (keySeen.has(k)) addError(r.n, keyCols.map((c) => c.name).join('+'), `Same key as row ${keySeen.get(k)}: ${k.split('||').join(' | ')}`);
       else keySeen.set(k, r.n);
-      if (keyCu && keyCu.has(k)) loi(r.n, keyCols.map((c) => c.name).join('+'), `Key already in the table: ${k.split('||').join(' | ')}`);
+      if (oldKey && oldKey.has(k)) addError(r.n, keyCols.map((c) => c.name).join('+'), `Key already in the table: ${k.split('||').join(' | ')}`);
     }
     data.push(out);
   }
   return { ok: errorCount === 0, errors, errorCount, warnings, data };
 }
 /** Existing keys of an APPEND table, so an upload cannot add a row whose key is already stored. */
-function khoaCu(ds) {
+function existingKeys(ds) {
   const keyCols = ds.columns.filter((c) => c.key);
-  if (!keyCols.length || ds.mode !== 'append' || !coBang(ds.code)) return null;
+  if (!keyCols.length || ds.mode !== 'append' || !tableExists(ds.code)) return null;
   const s = new Set();
-  for (const r of moDb().prepare(`SELECT ${keyCols.map((c) => qi(c.name)).join(', ')} FROM ${qi(ds.code)}`).all()) {
+  for (const r of openDb().prepare(`SELECT ${keyCols.map((c) => qi(c.name)).join(', ')} FROM ${qi(ds.code)}`).all()) {
     s.add(keyCols.map((c) => String(r[c.name] ?? '').toUpperCase()).join('||'));
   }
   return s;
 }
-function ghiDuLieu(ds, data, meta) {
-  dongBoBang(ds);
-  const d = moDb();
+function writeData(ds, data, meta) {
+  syncTable(ds);
+  const d = openDb();
   const cols = ds.columns.map((c) => c.name).concat(META);
   const st = d.prepare(`INSERT INTO ${qi(ds.code)} (${cols.map(qi).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`);
   d.exec('BEGIN');
@@ -684,17 +684,17 @@ function ghiDuLieu(ds, data, meta) {
 }
 
 // ── housekeeping: retention + old history ──────────────────────────────────────
-function donDep() {
+function cleanUp() {
   if (!DatabaseSync) return;
   try {
-    const d = moDb();
-    for (const ds of so.items) {
-      if (ds.mode !== 'append' || !ds.retentionDays || !coBang(ds.code)) continue;
-      const cut = new Date(Date.now() - ds.retentionDays * NGAY).toISOString();
+    const d = openDb();
+    for (const ds of book.items) {
+      if (ds.mode !== 'append' || !ds.retentionDays || !tableExists(ds.code)) continue;
+      const cut = new Date(Date.now() - ds.retentionDays * DAY_MS).toISOString();
       const n = d.prepare(`DELETE FROM ${qi(ds.code)} WHERE _uploaded_at < ?`).run(cut).changes;
-      if (n) lichSu({ batch: 'CLEANUP', by: 'system', code: ds.code, rows: n, mode: ds.mode, status: 'CLEANUP', message: `Removed ${n} rows older than ${ds.retentionDays} days`, source: 'system' });
+      if (n) historyRow({ batch: 'CLEANUP', by: 'system', code: ds.code, rows: n, mode: ds.mode, status: 'CLEANUP', message: `Removed ${n} rows older than ${ds.retentionDays} days`, source: 'system' });
     }
-    const cut = new Date(Date.now() - HISTORY_DAYS * NGAY).toISOString();
+    const cut = new Date(Date.now() - HISTORY_DAYS * DAY_MS).toISOString();
     for (const r of d.prepare("SELECT file FROM _dixi_uploads WHERE at < ? AND file <> ''").all(cut)) {
       try { fs.unlinkSync(path.join(ctx.DATA, r.file)); } catch (e) { /* already gone */ }
     }
@@ -703,20 +703,20 @@ function donDep() {
 }
 function init(c) {
   ctx = c;
-  doc();
-  if (DatabaseSync) { try { moDb(); moOutbox(); for (const ds of so.items) dongBoBang(ds); } catch (e) { console.log('[datasets] cannot open database:', e.message); } }
-  if (DatabaseSync) { setInterval(guiSheet, 120000).unref(); setTimeout(guiSheet, 15000).unref(); }
+  loadBook();
+  if (DatabaseSync) { try { openDb(); openOutbox(); for (const ds of book.items) syncTable(ds); } catch (e) { console.log('[datasets] cannot open database:', e.message); } }
+  if (DatabaseSync) { setInterval(pushSheet, 120000).unref(); setTimeout(pushSheet, 15000).unref(); }
   setInterval(() => {
-    donDep();
+    cleanUp();
     const t = Date.now() - PENDING_MS;
     for (const [k, p] of pending) if (p.at < t) pending.delete(k);
   }, 3600000).unref();
-  setTimeout(donDep, 60000).unref();
-  console.log(`[datasets] ${so.items.length} tables${DatabaseSync ? '' : ' — node:sqlite missing, feature off'}`);
+  setTimeout(cleanUp, 60000).unref();
+  console.log(`[datasets] ${book.items.length} tables${DatabaseSync ? '' : ' — node:sqlite missing, feature off'}`);
 }
 
 // ── API ─────────────────────────────────────────────────────────────────────────
-function docBody(req, limit) {
+function readBody(req, limit) {
   return new Promise((resolve) => {
     const chunks = []; let n = 0;
     req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else chunks.push(c); });
@@ -725,48 +725,48 @@ function docBody(req, limit) {
   });
 }
 const csvO = (v) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-function congDs(ds, u) {
+function publicSet(ds, u) {
   const f = ds.form || {};
-  const admin = laAdmin(u);
+  const admin = isAdmin(u);
   // Fillers get what they need to fill in; where the entries go (sheet, connection) is for admins only.
   const form = { enabled: !!f.enabled && ds.mode === 'append', audience: f.audience || 'uploaders', title: f.title || '', intro: f.intro || '',
-    sections: f.sections || [], questions: cauHoi(ds), first: tuForm(ds), unused: admin ? cauDaBo(ds) : undefined, destination: dichDen(ds), built: Array.isArray(f.questions) && f.questions.length > 0,
-    sheet: admin ? f.sheet || null : undefined, sheetStatus: admin && dichDen(ds) !== 'portal' ? trangThaiSheet(ds.code) : undefined };
+    sections: f.sections || [], questions: questionsOf(ds), first: fromForm(ds), unused: admin ? removedQuestions(ds) : undefined, destination: destinationOf(ds), built: Array.isArray(f.questions) && f.questions.length > 0,
+    sheet: admin ? f.sheet || null : undefined, sheetStatus: admin && destinationOf(ds) !== 'portal' ? sheetState(ds.code) : undefined };
   return {
     code: ds.code, name: ds.name, description: ds.description, tags: ds.tags, mode: ds.mode, retentionDays: ds.retentionDays,
     active: ds.active !== false, columns: ds.columns, form,
-    canUpload: laUploader(ds, u), canFill: laNguoiDien(ds, u),
+    canUpload: isUploader(ds, u), canFill: isFiller(ds, u),
     uploaders: admin ? ds.uploaders : undefined,
   };
 }
 
 function api(req, res, url, user) {
   const p = url.pathname;
-  const trang = p === '/entry' || p === '/portal' || p === '/forms';      // the last two: addresses from before 20.12.2026
-  if (!trang && !p.startsWith('/_datasets')) return false;
+  const isPage = p === '/entry' || p === '/portal' || p === '/forms';      // the last two: addresses from before 20.12.2026
+  if (!isPage && !p.startsWith('/_datasets')) return false;
   const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
-  if (laKhach(user)) { if (p.startsWith('/_')) json(403, { error: 'Sign in to use Data entry.' }); else { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Sign in to use Data entry.'); } return true; }
-  const admin = laAdmin(user);
-  if (req.method === 'GET' && trang) {
+  if (isGuest(user)) { if (p.startsWith('/_')) json(403, { error: 'Sign in to use Data entry.' }); else { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Sign in to use Data entry.'); } return true; }
+  const admin = isAdmin(user);
+  if (req.method === 'GET' && isPage) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(trangEntry());
+    res.end(entryPage());
     return true;
   }
   if (!DatabaseSync) { json(503, { error: 'Data entry is unavailable. The server requires Node 22.13 or later.' }); return true; }
-  const ds = (code) => tim(String(code || ''));
+  const ds = (code) => find(String(code || ''));
   try {
     if (req.method === 'GET' && p === '/_datasets') {
-      const list = so.items.filter((d) => admin || laUploader(d, user) || laNguoiDien(d, user)).map((d) => {
-        const o = congDs(d, user);
+      const list = book.items.filter((d) => admin || isUploader(d, user) || isFiller(d, user)).map((d) => {
+        const o = publicSet(d, user);
         if (o.canUpload) {
-          o.rowCount = soDong(d.code);
+          o.rowCount = rowCount(d.code);
           // When the data last changed, by file or by form. A rejected file or an undone upload changed nothing.
-          const last = moDb().prepare("SELECT at, by, rows, status FROM _dixi_uploads WHERE code=? AND source IN ('upload','form','link') AND status='SUCCESS' ORDER BY at DESC LIMIT 1").get(d.code);
+          const last = openDb().prepare("SELECT at, by, rows, status FROM _dixi_uploads WHERE code=? AND source IN ('upload','form','link') AND status='SUCCESS' ORDER BY at DESC LIMIT 1").get(d.code);
           o.last = last || null;
         }
         // The person's own last file or entry: «Recent» at the top of the list, and «Your last entry» for fillers.
-        const cua = moDb().prepare("SELECT MAX(at) AS at FROM _dixi_uploads WHERE code=? AND by=? AND source IN ('upload','form') AND status='SUCCESS'").get(d.code, mail(user.email));
-        o.myLast = (cua && cua.at) || null;
+        const lastRow = openDb().prepare("SELECT MAX(at) AS at FROM _dixi_uploads WHERE code=? AND by=? AND source IN ('upload','form') AND status='SUCCESS'").get(d.code, mail(user.email));
+        o.myLast = (lastRow && lastRow.at) || null;
         return o;
       });
       json(200, { items: list, admin, me: mail(user.email), types: TYPES,
@@ -784,7 +784,7 @@ function api(req, res, url, user) {
     if (req.method === 'GET' && p === '/_datasets/media') {
       const d = ds(url.searchParams.get('code'));
       const f = String(url.searchParams.get('f') || '');
-      if (!d || !laUploader(d, user) || !/^[A-Z0-9]{8}-[a-z][a-z0-9_]{0,39}\.(jpg|png|webp)$/.test(f)) { json(404, { error: 'Not found.' }); return true; }
+      if (!d || !isUploader(d, user) || !/^[A-Z0-9]{8}-[a-z][a-z0-9_]{0,39}\.(jpg|png|webp)$/.test(f)) { json(404, { error: 'Not found.' }); return true; }
       const file = path.join(fileDir(d.code), 'media', f);
       if (!fs.existsSync(file)) { json(404, { error: 'Not found.' }); return true; }
       res.writeHead(200, { 'content-type': f.endsWith('.png') ? 'image/png' : f.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
@@ -794,9 +794,9 @@ function api(req, res, url, user) {
     }
     if (req.method === 'GET' && p === '/_datasets/history') {
       const code = url.searchParams.get('code') || '';
-      const nhin = new Set(so.items.filter((d) => admin || laUploader(d, user)).map((d) => d.code));
-      const rows = moDb().prepare(`SELECT * FROM _dixi_uploads ${code ? 'WHERE code = ?' : ''} ORDER BY at DESC LIMIT 1000`).all(...(code ? [code] : []))
-        .filter((r) => nhin.has(r.code) || (admin && r.code === ''))
+      const visible = new Set(book.items.filter((d) => admin || isUploader(d, user)).map((d) => d.code));
+      const rows = openDb().prepare(`SELECT * FROM _dixi_uploads ${code ? 'WHERE code = ?' : ''} ORDER BY at DESC LIMIT 1000`).all(...(code ? [code] : []))
+        .filter((r) => visible.has(r.code) || (admin && r.code === ''))
         .filter((r) => admin || r.source !== 'form' || r.by === mail(user.email))
         .slice(0, 300)
         .map((r) => Object.assign({}, r, { file: undefined, hasFile: !!r.file, undoable: admin && r.status === 'SUCCESS' && r.mode === 'append' && r.source === 'upload' }));
@@ -805,70 +805,70 @@ function api(req, res, url, user) {
     }
     if (req.method === 'GET' && (p === '/_datasets/template' || p === '/_datasets/export' || p === '/_datasets/file')) {
       const d = ds(url.searchParams.get('code'));
-      if (!d || !laUploader(d, user)) { json(404, { error: 'Not found.' }); return true; }
+      if (!d || !isUploader(d, user)) { json(404, { error: 'Not found.' }); return true; }
       if (p === '/_datasets/file') {
         const b = String(url.searchParams.get('batch') || '');
-        const r = moDb().prepare('SELECT file, file_name FROM _dixi_uploads WHERE batch_id=? AND code=?').get(b, d.code);
+        const r = openDb().prepare('SELECT file, file_name FROM _dixi_uploads WHERE batch_id=? AND code=?').get(b, d.code);
         if (!r || !r.file) { json(404, { error: 'No stored file for this upload.' }); return true; }
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${encodeURIComponent(r.file_name)}"`, 'cache-control': 'no-store' });
         fs.createReadStream(path.join(ctx.DATA, r.file)).pipe(res);
         return true;
       }
-      const ten = `${d.code}${p.endsWith('template') ? '_template' : '_' + new Date().toISOString().slice(0, 10)}.csv`;
-      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${ten}"`, 'cache-control': 'no-store' });
+      const name = `${d.code}${p.endsWith('template') ? '_template' : '_' + new Date().toISOString().slice(0, 10)}.csv`;
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' });
       const head = d.columns.map((c) => c.name);
       if (p.endsWith('template')) { res.end('﻿' + head.map(csvO).join(',') + '\r\n'); return true; }
       const cols = head.concat(META);
       let out = '﻿' + cols.map(csvO).join(',') + '\r\n';
-      if (coBang(d.code)) for (const r of moDb().prepare(`SELECT ${cols.map(qi).join(', ')} FROM ${qi(d.code)} LIMIT 200000`).all()) out += cols.map((c) => csvO(r[c])).join(',') + '\r\n';
+      if (tableExists(d.code)) for (const r of openDb().prepare(`SELECT ${cols.map(qi).join(', ')} FROM ${qi(d.code)} LIMIT 200000`).all()) out += cols.map((c) => csvO(r[c])).join(',') + '\r\n';
       res.end(out);
       return true;
     }
     if (req.method === 'GET' && (p === '/_datasets/rows' || p === '/_datasets/mine')) {
       const d = ds(url.searchParams.get('code'));
       const mine = p.endsWith('mine');
-      if (!d || !(mine ? laNguoiDien(d, user) : laUploader(d, user))) { json(404, { error: 'Not found.' }); return true; }
-      if (mine && dichDen(d) === 'sheet') { json(200, { columns: [], rows: [], total: 0, toSheet: true }); return true; }
-      if (!coBang(d.code)) { json(200, { columns: d.columns.map((c) => c.name), rows: [], total: 0 }); return true; }
+      if (!d || !(mine ? isFiller(d, user) : isUploader(d, user))) { json(404, { error: 'Not found.' }); return true; }
+      if (mine && destinationOf(d) === 'sheet') { json(200, { columns: [], rows: [], total: 0, toSheet: true }); return true; }
+      if (!tableExists(d.code)) { json(200, { columns: d.columns.map((c) => c.name), rows: [], total: 0 }); return true; }
       const cols = d.columns.map((c) => c.name);
       const sql = mine
         ? `SELECT rowid AS _rowid, ${cols.concat(['_uploaded_at']).map(qi).join(', ')} FROM ${qi(d.code)} WHERE _uploaded_by = ? AND _source = 'form' ORDER BY rowid DESC LIMIT 20`
         : `SELECT ${cols.concat(META).map(qi).join(', ')} FROM ${qi(d.code)} ORDER BY rowid DESC LIMIT 100`;
-      const rows = moDb().prepare(sql).all(...(mine ? [mail(user.email)] : []));
-      json(200, { columns: mine ? cols.concat(['_uploaded_at']) : cols.concat(META), rows, total: soDong(d.code) });
+      const rows = openDb().prepare(sql).all(...(mine ? [mail(user.email)] : []));
+      json(200, { columns: mine ? cols.concat(['_uploaded_at']) : cols.concat(META), rows, total: rowCount(d.code) });
       return true;
     }
   } catch (e) { json(500, { error: String(e && e.message || e) }); return true; }
 
   if (req.method !== 'POST') { json(405, { error: 'Method not allowed.' }); return true; }
   if (!/^application\/json/i.test(req.headers['content-type'] || '')) { json(415, { error: 'JSON only.' }); return true; }
-  const lon = p === '/_datasets/check';
+  const large = p === '/_datasets/check';
   // A form entry may carry photos and signatures (each ≤ 1.5 MB after the browser shrank it).
-  docBody(req, lon ? Math.ceil(MAX_FILE * 1.4) + 4096 : p === '/_datasets/row' ? 8 * 1048576 : 300000).then((b) => {
-    if (!b || typeof b !== 'object') return json(400, { error: lon ? `File too large. The limit is ${MAX_FILE / 1048576} MB.` : 'Invalid JSON.' });
+  readBody(req, large ? Math.ceil(MAX_FILE * 1.4) + 4096 : p === '/_datasets/row' ? 8 * 1048576 : 300000).then((b) => {
+    if (!b || typeof b !== 'object') return json(400, { error: large ? `File too large. The limit is ${MAX_FILE / 1048576} MB.` : 'Invalid JSON.' });
     const by = mail(user.email);
 
     if (p.startsWith('/_datasets/links')) { if (apiLinks(req, res, url, user, json, b) === null) json(404, { error: 'not found' }); return; }
     if (p === '/_datasets/save') {
       if (!admin) return json(403, { error: 'Admins only.' });
-      const cu = tim(String(b.code || '').trim().toLowerCase());
-      if (b.isNew && cu) return json(400, { error: 'A table with this code already exists.' });
-      if (!b.isNew && !cu) return json(404, { error: 'Table not found.' });
-      const moi = chuanHoa(b, cu);
-      if (typeof moi === 'string') return json(400, { error: moi });
-      if (cu && coBang(cu.code) && soDong(cu.code)) {
-        const co = cotDangCo(cu.code);
-        for (const c of moi.columns) {
-          const x = co.find((k) => k.name.toLowerCase() === c.name.toLowerCase());
+      const existing = find(String(b.code || '').trim().toLowerCase());
+      if (b.isNew && existing) return json(400, { error: 'A table with this code already exists.' });
+      if (!b.isNew && !existing) return json(404, { error: 'Table not found.' });
+      const next = normalize(b, existing);
+      if (typeof next === 'string') return json(400, { error: next });
+      if (existing && tableExists(existing.code) && rowCount(existing.code)) {
+        const dataCols = currentCols(existing.code);
+        for (const c of next.columns) {
+          const x = dataCols.find((k) => k.name.toLowerCase() === c.name.toLowerCase());
           if (x && x.type.toUpperCase() !== SQL_TYPE[c.type]) return json(400, { error: `Column "${c.name}" contains data of another type. Clear the table or add a new column.` });
         }
       }
-      moi.by = cu ? cu.by : by; moi.at = cu ? cu.at : Date.now();
-      if (cu) Object.assign(moi, { updatedBy: by, updatedAt: Date.now() });
-      dongBoBang(moi);
-      if (cu) so.items[so.items.indexOf(cu)] = moi; else so.items.push(moi);
-      so.items.sort((x, y) => x.code.localeCompare(y.code));
-      ghi();
+      next.by = existing ? existing.by : by; next.at = existing ? existing.at : Date.now();
+      if (existing) Object.assign(next, { updatedBy: by, updatedAt: Date.now() });
+      syncTable(next);
+      if (existing) book.items[book.items.indexOf(existing)] = next; else book.items.push(next);
+      book.items.sort((x, y) => x.code.localeCompare(y.code));
+      saveBook();
       return json(200, { ok: true });
     }
     if (p === '/_datasets/delete') {
@@ -876,37 +876,37 @@ function api(req, res, url, user) {
       const d = ds(b.code);
       if (!d) return json(404, { error: 'Table not found.' });
       if (String(b.confirm || '') !== d.code) return json(400, { error: 'Enter the table code to confirm.' });
-      so.items = so.items.filter((x) => x !== d); ghi();
-      if (coBang(d.code)) moDb().exec(`DROP TABLE ${qi(d.code)}`);
+      book.items = book.items.filter((x) => x !== d); saveBook();
+      if (tableExists(d.code)) openDb().exec(`DROP TABLE ${qi(d.code)}`);
       try { fs.rmSync(fileDir(d.code), { recursive: true, force: true }); } catch (e) { /* nothing kept */ }
-      lichSu({ batch: 'DELETE', by, code: d.code, status: 'DELETED', message: 'Table and its data deleted', source: 'admin' });
+      historyRow({ batch: 'DELETE', by, code: d.code, status: 'DELETED', message: 'Table and its data deleted', source: 'admin' });
       return json(200, { ok: true });
     }
     if (p === '/_datasets/check') {
       const d = ds(b.code);
-      if (!d || !laUploader(d, user)) return json(404, { error: 'Table not found.' });
+      if (!d || !isUploader(d, user)) return json(404, { error: 'Table not found.' });
       const fileName = String(b.fileName || 'upload').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
       let buf;
       try { buf = Buffer.from(String(b.b64 || ''), 'base64'); } catch (e) { return json(400, { error: 'Could not read the file.' }); }
       if (!buf.length) return json(400, { error: 'The file is empty.' });
       if (buf.length > MAX_FILE) return json(400, { error: `File too large. The limit is ${MAX_FILE / 1048576} MB.` });
       let rows;
-      try { rows = docTep(buf, fileName); } catch (e) { return json(200, { ok: false, errors: [{ row: '', column: '', message: e.message }], errorCount: 1, warnings: [] }); }
-      const kq = kiemTra(d, rows, { keyCu: khoaCu(d) });
-      if (!kq.ok) {
-        lichSu({ batch: batchId(), by, code: d.code, fileName, rows: Math.max(0, rows.filter((r) => r.v.some((x) => String(x == null ? '' : x).trim() !== '')).length - 1), mode: d.mode, status: 'REJECTED', message: `${kq.errorCount} validation error(s)` });
-        return json(200, { ok: false, errors: kq.errors, errorCount: kq.errorCount, warnings: kq.warnings });
+      try { rows = parseFile(buf, fileName); } catch (e) { return json(200, { ok: false, errors: [{ row: '', column: '', message: e.message }], errorCount: 1, warnings: [] }); }
+      const result = validate(d, rows, { keyCu: existingKeys(d) });
+      if (!result.ok) {
+        historyRow({ batch: batchId(), by, code: d.code, fileName, rows: Math.max(0, rows.filter((r) => r.v.some((x) => String(x == null ? '' : x).trim() !== '')).length - 1), mode: d.mode, status: 'REJECTED', message: `${result.errorCount} validation error(s)` });
+        return json(200, { ok: false, errors: result.errors, errorCount: result.errorCount, warnings: result.warnings });
       }
       const token = crypto.randomBytes(16).toString('hex');
-      pending.set(token, { code: d.code, by, fileName, buf, data: kq.data, at: Date.now() });
-      return json(200, { ok: true, token, rowCount: kq.data.length, mode: d.mode, warnings: kq.warnings,
-        existing: soDong(d.code), preview: { columns: d.columns.map((c) => c.name), rows: kq.data.slice(0, 10) } });
+      pending.set(token, { code: d.code, by, fileName, buf, data: result.data, at: Date.now() });
+      return json(200, { ok: true, token, rowCount: result.data.length, mode: d.mode, warnings: result.warnings,
+        existing: rowCount(d.code), preview: { columns: d.columns.map((c) => c.name), rows: result.data.slice(0, 10) } });
     }
     if (p === '/_datasets/commit') {
       const pd = pending.get(String(b.token || ''));
       if (!pd || pd.by !== by) return json(400, { error: 'This check has expired. Choose the file again.' });
       const d = ds(pd.code);
-      if (!d || !laUploader(d, user)) return json(404, { error: 'Table not found.' });
+      if (!d || !isUploader(d, user)) return json(404, { error: 'Table not found.' });
       pending.delete(String(b.token));
       const batch = batchId(), at = nowIso();
       let file = '';
@@ -916,81 +916,81 @@ function api(req, res, url, user) {
         fs.writeFileSync(path.join(ctx.DATA, file), pd.buf, { mode: 0o600 });
       } catch (e) { file = ''; }
       try {
-        ghiDuLieu(d, pd.data, { batch, at, by, source: 'upload' });
+        writeData(d, pd.data, { batch, at, by, source: 'upload' });
       } catch (e) {
-        lichSu({ batch, by, code: d.code, fileName: pd.fileName, rows: pd.data.length, mode: d.mode, status: 'FAILED', message: e.message, file });
+        historyRow({ batch, by, code: d.code, fileName: pd.fileName, rows: pd.data.length, mode: d.mode, status: 'FAILED', message: e.message, file });
         return json(500, { error: 'Could not write: ' + e.message });
       }
-      lichSu({ batch, by, code: d.code, fileName: pd.fileName, rows: pd.data.length, mode: d.mode, status: 'SUCCESS',
+      historyRow({ batch, by, code: d.code, fileName: pd.fileName, rows: pd.data.length, mode: d.mode, status: 'SUCCESS',
         message: `${d.mode === 'replace' ? 'Replaced the table with' : 'Added'} ${pd.data.length} rows`, file });
-      return json(200, { ok: true, batch, rowCount: pd.data.length, mode: d.mode, total: soDong(d.code) });
+      return json(200, { ok: true, batch, rowCount: pd.data.length, mode: d.mode, total: rowCount(d.code) });
     }
     if (p === '/_datasets/undo') {
       if (!admin) return json(403, { error: 'Admins only.' });
-      const r = moDb().prepare("SELECT * FROM _dixi_uploads WHERE batch_id=? AND status='SUCCESS' AND mode='append' AND source='upload'").get(String(b.batch || ''));
+      const r = openDb().prepare("SELECT * FROM _dixi_uploads WHERE batch_id=? AND status='SUCCESS' AND mode='append' AND source='upload'").get(String(b.batch || ''));
       const d = r && ds(r.code);
-      if (!d || !coBang(d.code)) return json(404, { error: 'Upload not found, or it cannot be undone.' });
-      const n = moDb().prepare(`DELETE FROM ${qi(d.code)} WHERE _batch_id = ?`).run(r.batch_id).changes;
-      moDb().prepare("UPDATE _dixi_uploads SET status='UNDONE', message=? WHERE batch_id=? AND status='SUCCESS'").run(`Undone by ${by}: removed ${n} rows`, r.batch_id);
+      if (!d || !tableExists(d.code)) return json(404, { error: 'Upload not found, or it cannot be undone.' });
+      const n = openDb().prepare(`DELETE FROM ${qi(d.code)} WHERE _batch_id = ?`).run(r.batch_id).changes;
+      openDb().prepare("UPDATE _dixi_uploads SET status='UNDONE', message=? WHERE batch_id=? AND status='SUCCESS'").run(`Undone by ${by}: removed ${n} rows`, r.batch_id);
       return json(200, { ok: true, removed: n });
     }
     if (p === '/_datasets/row') {
       const d = ds(b.code);
-      if (!d || !laNguoiDien(d, user)) return json(404, { error: 'Form not found.' });
-      const prep = chuanBiDong(d, b.values);
+      if (!d || !isFiller(d, user)) return json(404, { error: 'Form not found.' });
+      const prep = prepareRow(d, b.values);
       if (prep.errors) return json(200, { ok: false, errors: prep.errors });
-      return json(200, { ok: true, batch: luuDong(d, prep, by, 'form') });
+      return json(200, { ok: true, batch: saveRow(d, prep, by, 'form') });
     }
     // Form builder (admins): create a form — and the table behind it — or change one. The table's columns follow
     // the questions; existing columns are never dropped, and a column holding data cannot change type.
     if (p === '/_datasets/form/save') {
       if (!admin) return json(403, { error: 'Admins only.' });
-      const cu = b.code ? tim(String(b.code)) : null;
-      if (b.code && !cu) return json(404, { error: 'Form not found.' });
-      if (cu && cu.mode !== 'append') return json(400, { error: 'Each upload replaces all rows, so a form cannot be used. Change the write mode to Append in Settings.' });
-      const form = chuanForm(b, cu);
+      const existing = b.code ? find(String(b.code)) : null;
+      if (b.code && !existing) return json(404, { error: 'Form not found.' });
+      if (existing && existing.mode !== 'append') return json(400, { error: 'Each upload replaces all rows, so a form cannot be used. Change the write mode to Append in Settings.' });
+      const form = normalizeForm(b, existing);
       if (typeof form === 'string') return json(400, { error: form });
-      const cols = cotTuCau(form.questions, cu);
+      const cols = colsFromQuestions(form.questions, existing);
       // A removed question leaves its column (and the answers in it) in the table; it is just not asked any more.
-      const hoi = new Set(form.questions.map((q) => q.column));
-      form.removed = cu ? cu.columns.map((c) => c.name).filter((n) => !hoi.has(n)) : [];
-      form.origin = cu ? (tuForm(cu) ? 'form' : 'table') : 'form';
-      const khoa = cols.find((c) => c.key && !hoi.has(c.name));
-      if (khoa) return json(400, { error: `"${khoa.name}" is the unique key of each row and must stay in the form.` });
+      const asked = new Set(form.questions.map((q) => q.column));
+      form.removed = existing ? existing.columns.map((c) => c.name).filter((n) => !asked.has(n)) : [];
+      form.origin = existing ? (fromForm(existing) ? 'form' : 'table') : 'form';
+      const keyCol = cols.find((c) => c.key && !asked.has(c.name));
+      if (keyCol) return json(400, { error: `"${keyCol.name}" is the unique key of each row and must stay in the form.` });
       if (cols.length > 100) return json(400, { error: 'At most 100 questions and columns.' });
-      if (cu && coBang(cu.code) && soDong(cu.code)) {
-        const co = cotDangCo(cu.code);
+      if (existing && tableExists(existing.code) && rowCount(existing.code)) {
+        const nowCols = currentCols(existing.code);
         for (const c of cols) {
-          const x = co.find((k) => k.name.toLowerCase() === c.name.toLowerCase());
+          const x = nowCols.find((k) => k.name.toLowerCase() === c.name.toLowerCase());
           if (x && x.type.toUpperCase() !== SQL_TYPE[c.type]) {
             const q = form.questions.find((y) => y.column === c.name);
             return json(400, { error: `"${q ? q.label.slice(0, 60) : c.name}" already has answers of another type. Add a new question instead of changing the type.` });
           }
         }
       }
-      let code = cu ? cu.code : '';
+      let code = existing ? existing.code : '';
       if (!code) {
-        const base = (khongDau(form.title).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1') || 'form').slice(0, 34);
+        const base = (plainText(form.title).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1') || 'form').slice(0, 34);
         code = /^[a-z]/.test(base) && base.length >= 2 ? base : 'form_' + base;
-        for (let i = 2; tim(code) || /^(sqlite_|_dixi)/.test(code); i++) code = `${base.slice(0, 34)}_${i}`;
+        for (let i = 2; find(code) || /^(sqlite_|_dixi)/.test(code); i++) code = `${base.slice(0, 34)}_${i}`;
       }
       form.builtBy = form.builtBy || by;
-      const moi = Object.assign({}, cu || { mode: 'append', uploaders: [], tags: ['form'], retentionDays: 0, active: true, by, at: Date.now() },
-        { code, columns: cols, name: cu ? cu.name : form.title, description: cu ? cu.description : form.intro.slice(0, 500), form });
-      if (cu) Object.assign(moi, { updatedBy: by, updatedAt: Date.now() });
-      dongBoBang(moi);
-      if (cu) so.items[so.items.indexOf(cu)] = moi; else so.items.push(moi);
-      so.items.sort((x, y) => x.code.localeCompare(y.code));
-      ghi();
-      if (dichDen(moi) !== 'portal') setImmediate(guiSheet);
+      const next = Object.assign({}, existing || { mode: 'append', uploaders: [], tags: ['form'], retentionDays: 0, active: true, by, at: Date.now() },
+        { code, columns: cols, name: existing ? existing.name : form.title, description: existing ? existing.description : form.intro.slice(0, 500), form });
+      if (existing) Object.assign(next, { updatedBy: by, updatedAt: Date.now() });
+      syncTable(next);
+      if (existing) book.items[book.items.indexOf(existing)] = next; else book.items.push(next);
+      book.items.sort((x, y) => x.code.localeCompare(y.code));
+      saveBook();
+      if (destinationOf(next) !== 'portal') setImmediate(pushSheet);
       return json(200, { ok: true, code });
     }
     if (p === '/_datasets/row/delete') {
       const d = ds(b.code);
-      if (!d || !coBang(d.code) || !(admin || laNguoiDien(d, user))) return json(404, { error: 'Not found.' });
-      const r = moDb().prepare(`SELECT _uploaded_by, _source FROM ${qi(d.code)} WHERE rowid = ?`).get(Number(b.rowid) || 0);
+      if (!d || !tableExists(d.code) || !(admin || isFiller(d, user))) return json(404, { error: 'Not found.' });
+      const r = openDb().prepare(`SELECT _uploaded_by, _source FROM ${qi(d.code)} WHERE rowid = ?`).get(Number(b.rowid) || 0);
       if (!r || r._source !== 'form' || (!admin && r._uploaded_by !== by)) return json(403, { error: 'You can only delete your own form entries.' });
-      moDb().prepare(`DELETE FROM ${qi(d.code)} WHERE rowid = ?`).run(Number(b.rowid));
+      openDb().prepare(`DELETE FROM ${qi(d.code)} WHERE rowid = ?`).run(Number(b.rowid));
       return json(200, { ok: true });
     }
     return json(404, { error: 'not found' });
@@ -1011,25 +1011,25 @@ function api(req, res, url, user) {
 const LINK_TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 const LINK_MAX_DAYS = 365;
 const LINK_RATE = 20, LINK_WINDOW = 10 * 60000;
-const nhip = new Map();   // "lid|ip" → [timestamps]
-function linkGoc() {
+const recentHits = new Map();   // "lid|ip" → [timestamps]
+function linkBase() {
   const g = String(process.env.DIXI_SHARE_URL || process.env.DIXI_PUBLIC_URL
     || (process.env.DIXI_DOMAIN ? `https://${process.env.DIXI_DOMAIN}/` : '')).trim();
   return g ? g.replace(/\/?$/, '/') : '';
 }
-const dsLinks = () => (Array.isArray(so.links) ? so.links : (so.links = []));
-function trangThaiLink(l, now) {
-  const d = tim(l.code);
+const dsLinks = () => (Array.isArray(book.links) ? book.links : (book.links = []));
+function linkState(l, now) {
+  const d = find(l.code);
   if (l.revoked) return 'revoked';
   if (now > l.exp) return 'expired';
   if (!d || d.active === false || !d.form || !d.form.enabled || d.mode !== 'append') return 'off';
   if (l.maxEntries && l.entries >= l.maxEntries) return 'full';
   return 'active';
 }
-function congLink(l, now) {
+function publicLink(l, now) {
   return { lid: l.lid, code: l.code, note: l.note, by: l.by, at: l.at, exp: l.exp, maxEntries: l.maxEntries || 0,
     entries: l.entries || 0, opens: l.opens || 0, lastAt: l.lastAt || 0, revokedBy: l.revokedBy || '',
-    status: trangThaiLink(l, now), url: linkGoc() + 'f/' + l.token, path: 'f/' + l.token };
+    status: linkState(l, now), url: linkBase() + 'f/' + l.token, path: 'f/' + l.token };
 }
 function apiLinks(req, res, url, user, json, b) {
   const p = url.pathname;
@@ -1037,41 +1037,41 @@ function apiLinks(req, res, url, user, json, b) {
   const now = Date.now();
   if (p === '/_datasets/links' && req.method === 'GET') {
     const code = url.searchParams.get('code') || '';
-    const d = tim(code);
-    if (!d || !laUploader(d, user)) return json(404, { error: 'Not found.' });
-    return json(200, { items: dsLinks().filter((l) => l.code === code).map((l) => congLink(l, now)).reverse(), base: linkGoc(), maxDays: LINK_MAX_DAYS });
+    const d = find(code);
+    if (!d || !isUploader(d, user)) return json(404, { error: 'Not found.' });
+    return json(200, { items: dsLinks().filter((l) => l.code === code).map((l) => publicLink(l, now)).reverse(), base: linkBase(), maxDays: LINK_MAX_DAYS });
   }
   if (p === '/_datasets/links') {
-    const d = tim(String(b.code || ''));
-    if (!d || !laUploader(d, user)) return json(404, { error: 'Not found.' });
+    const d = find(String(b.code || ''));
+    if (!d || !isUploader(d, user)) return json(404, { error: 'Not found.' });
     if (d.mode !== 'append' || !d.form || !d.form.enabled) return json(400, { error: 'The form is closed. Open it in Form → Options.' });
     const days = Math.round(Number(b.days));
     if (!(days >= 1 && days <= LINK_MAX_DAYS)) return json(400, { error: `Expiry: 1–${LINK_MAX_DAYS} days.` });
-    if (dsLinks().filter((l) => l.code === d.code && trangThaiLink(l, now) === 'active').length >= 50) return json(400, { error: 'This form already has 50 active links. Revoke unused links first.' });
+    if (dsLinks().filter((l) => l.code === d.code && linkState(l, now) === 'active').length >= 50) return json(400, { error: 'This form already has 50 active links. Revoke unused links first.' });
     const maxEntries = Math.max(0, Math.min(1000000, Math.round(Number(b.maxEntries) || 0)));
     const l = { lid: crypto.randomBytes(4).toString('hex'), token: crypto.randomBytes(18).toString('base64url'), code: d.code,
-      note: String(b.note || '').trim().slice(0, 120), by, at: now, exp: now + days * NGAY, maxEntries, entries: 0, opens: 0 };
-    dsLinks().push(l); ghi();
-    return json(200, { ok: true, item: congLink(l, now) });
+      note: String(b.note || '').trim().slice(0, 120), by, at: now, exp: now + days * DAY_MS, maxEntries, entries: 0, opens: 0 };
+    dsLinks().push(l); saveBook();
+    return json(200, { ok: true, item: publicLink(l, now) });
   }
   if (p === '/_datasets/links/revoke') {
     const l = dsLinks().find((x) => x.lid === String(b.lid || ''));
-    const d = l && tim(l.code);
-    if (!l || !d || !laUploader(d, user)) return json(404, { error: 'Not found.' });
-    if (!l.revoked) { l.revoked = now; l.revokedBy = by; ghi(); }
+    const d = l && find(l.code);
+    if (!l || !d || !isUploader(d, user)) return json(404, { error: 'Not found.' });
+    if (!l.revoked) { l.revoked = now; l.revokedBy = by; saveBook(); }
     return json(200, { ok: true });
   }
   return null;
 }
 // Counters are written in batches, not on every open.
-let henGhi = null;
-function ghiSau() { if (!henGhi) henGhi = setTimeout(() => { henGhi = null; try { ghi(); } catch (e) { /* next time */ } }, 5000); }
-function trangLoi(res, code, tieu, cau) {
+let saveTimer = null;
+function saveLater() { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; try { saveBook(); } catch (e) { /* next time */ } }, 5000); }
+function errorPage(res, code, title, sentence) {
   res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer' });
-  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(tieu)}</title>
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#F7F7FB;color:#16123F;display:grid;place-items:center;min-height:90vh;margin:0}
 div{background:#fff;border:1px solid #e3e1f2;border-radius:14px;padding:28px 32px;max-width:440px}h1{font-size:20px;margin:0 0 8px}p{color:#5d5a7a;margin:0}</style></head>
-<body><div><h1>${esc(tieu)}</h1><p>${cau}</p></div></body></html>`);
+<body><div><h1>${esc(title)}</h1><p>${sentence}</p></div></body></html>`);
 }
 /** /f/<token> — public form page (GET) and submission (POST). Runs BEFORE sign-in, like share links. */
 function serveLink(req, res, url) {
@@ -1079,18 +1079,18 @@ function serveLink(req, res, url) {
   const token = decodeURIComponent(url.pathname.slice(3).replace(/\/+$/, ''));
   const now = Date.now();
   const l = LINK_TOKEN_RE.test(token) ? dsLinks().find((x) => x.token === token) : null;
-  const st = l ? trangThaiLink(l, now) : 'none';
-  const d = l && tim(l.code);
+  const st = l ? linkState(l, now) : 'none';
+  const d = l && find(l.code);
   const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); res.end(JSON.stringify(o)); };
   const TEN = { none: ['Link not found', 'Check that the link is complete.'], revoked: ['Link revoked', 'The sender has revoked this form link.'],
     expired: ['Link expired', 'Request a new form link from the sender.'], off: ['Form closed', 'This form does not currently accept entries.'],
     full: ['Form full', 'This form has reached its entry limit.'] };
   if (req.method === 'GET' || req.method === 'HEAD') {
-    if (st !== 'active') { trangLoi(res, st === 'none' ? 404 : 410, TEN[st][0], TEN[st][1]); return true; }
-    l.opens = (l.opens || 0) + 1; ghiSau();
+    if (st !== 'active') { errorPage(res, st === 'none' ? 404 : 410, TEN[st][0], TEN[st][1]); return true; }
+    l.opens = (l.opens || 0) + 1; saveLater();
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
-    res.end(req.method === 'HEAD' ? '' : trangCongKhai(d));
+    res.end(req.method === 'HEAD' ? '' : publicPage(d));
     return true;
   }
   if (req.method !== 'POST') { json(405, { error: 'Method not allowed.' }); return true; }
@@ -1098,30 +1098,30 @@ function serveLink(req, res, url) {
   if (st !== 'active') { json(410, { error: TEN[st === 'none' ? 'none' : st][0] + '.' }); return true; }
   const ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
   const k = l.lid + '|' + ip;
-  const ds = (nhip.get(k) || []).filter((t) => t > now - LINK_WINDOW);
+  const ds = (recentHits.get(k) || []).filter((t) => t > now - LINK_WINDOW);
   if (ds.length >= LINK_RATE) { json(429, { error: 'Too many entries from your network. Try again in a few minutes.' }); return true; }
   // 64 KB is plenty for typed answers; a form with photo / signature questions takes up to 8 MB.
-  const coAnh = cauHoi(d).some((q) => MEDIA_Q.includes(q.type));
-  docBody(req, coAnh ? 8 * 1048576 : 65536).then((b) => {
+  const hasImage = questionsOf(d).some((q) => MEDIA_Q.includes(q.type));
+  readBody(req, hasImage ? 8 * 1048576 : 65536).then((b) => {
     if (!b || typeof b !== 'object') return json(400, { error: 'Invalid request.' });
     if (String(b.website || '') !== '') return json(200, { ok: true });     // honeypot: bots fill every field
-    const prep = chuanBiDong(d, b.values);
+    const prep = prepareRow(d, b.values);
     if (prep.errors) return json(200, { ok: false, errors: prep.errors });
-    ds.push(now); nhip.set(k, ds);
-    luuDong(d, prep, 'link:' + l.lid, 'link', 'link:' + l.lid + (l.note ? ' (' + l.note + ')' : ''));
-    l.entries = (l.entries || 0) + 1; l.lastAt = now; ghi();
+    ds.push(now); recentHits.set(k, ds);
+    saveRow(d, prep, 'link:' + l.lid, 'link', 'link:' + l.lid + (l.note ? ' (' + l.note + ')' : ''));
+    l.entries = (l.entries || 0) + 1; l.lastAt = now; saveBook();
     return json(200, { ok: true });
   }).catch((e) => json(500, { error: String(e && e.message || e) }));
   return true;
 }
-function trangCongKhai(d) {
+function publicPage(d) {
   const f = d.form || {};
-  const cfg = JSON.stringify({ sections: f.sections || [], questions: cauHoi(d) }).replace(/</g, '\\u003c');
+  const cfg = JSON.stringify({ sections: f.sections || [], questions: questionsOf(d) }).replace(/</g, '\\u003c');
   const brand = require('./branding.js').name();
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(f.title || d.name)}</title>
 <script src="_i18n.js"></script>
-<style>${CSS_KHUNG()}
+<style>${FRAME_CSS()}
 body{max-width:none;padding:0;background:var(--bg)}
 .wrap{max-width:680px;margin:0 auto;padding:32px 20px 60px}
 .head{background:var(--brand);color:var(--brand-ink);border-radius:14px 14px 0 0;padding:22px 26px}
@@ -1152,8 +1152,8 @@ body{max-width:none;padding:0;background:var(--bg)}
       .then(function (r) { return r.json(); }).then(function (r) {
         if (r.error) { $('#msg').innerHTML = '<span class="bad">' + esc(r.error) + '</span>'; return; }
         if (!r.ok) {
-          var co = F.errors(r.errors || []);
-          $('#msg').innerHTML = '<span class="bad">' + (co ? 'Correct the highlighted answers.' : esc((r.errors || []).map(function (e) { return e.message; }).join(' '))) + '</span>';
+          var failed = F.errors(r.errors || []);
+          $('#msg').innerHTML = '<span class="bad">' + (failed ? 'Correct the highlighted answers.' : esc((r.errors || []).map(function (e) { return e.message; }).join(' '))) + '</span>';
           return;
         }
         $('#f').hidden = true; $('#acts').hidden = true; $('#done').hidden = false; $('#msg').textContent = '';
@@ -1169,12 +1169,12 @@ body{max-width:none;padding:0;background:var(--bg)}
 }
 
 // ── pages (run inside the cockpit frame, like Connections) ─────────────────────
-function vo(tieuDe, hashCha, body, js) {
+function vo(heading, parentHash, body, js) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(tieuDe)}</title>
+<title>${esc(heading)}</title>
 <script src="_i18n.js"></script>
-<script>if (window.top === window) location.replace('./#${hashCha}');</script>
-<style>${CSS_KHUNG()}
+<script>if (window.top === window) location.replace('./#${parentHash}');</script>
+<style>${FRAME_CSS()}
 [hidden]{display:none!important}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:12px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;display:flex;flex-direction:column;gap:8px}
@@ -1201,7 +1201,7 @@ ${body}
 }
 /** Data entry (20.12.2026): one page for data that people send in. It was two — Uploads and Forms — over the same tables;
  *  /portal and /forms still answer with this page, and their old #addresses still open the right tab. */
-function trangEntry() {
+function entryPage() {
   return vo('Data entry', 'entry', `
 <style>
 .fb{max-width:1240px}.fb .card{margin-bottom:12px}#bEdit,#bSet{max-width:860px}
@@ -1383,20 +1383,20 @@ button.lnk{border:0;background:none;padding:0;height:auto;color:var(--brand);fon
 
 /** Getting started (15.12.2026): a sample table, so Explore and the Data entry have something to show on a fresh
  *  install. rows = arrays in column order. Does nothing if the table already exists. */
-function taoBangMau(code, name, columns, rows, by) {
-  if (!DatabaseSync || tim(code)) return false;
-  const ds = chuanHoa({ code, name, columns, mode: 'replace', isNew: true, description: 'Sample data (fictional). Can be deleted.', tags: 'sample' }, null);
+function createSampleTable(code, name, columns, rows, by) {
+  if (!DatabaseSync || find(code)) return false;
+  const ds = normalize({ code, name, columns, mode: 'replace', isNew: true, description: 'Sample data (fictional). Can be deleted.', tags: 'sample' }, null);
   if (typeof ds === 'string') throw new Error(ds);
   ds.by = by; ds.at = Date.now();
-  dongBoBang(ds);
-  so.items.push(ds);
-  so.items.sort((x, y) => x.code.localeCompare(y.code));
-  ghi();
-  ghiDuLieu(ds, rows, { batch: batchId(), at: nowIso(), by, source: 'upload' });
+  syncTable(ds);
+  book.items.push(ds);
+  book.items.sort((x, y) => x.code.localeCompare(y.code));
+  saveBook();
+  writeData(ds, rows, { batch: batchId(), at: nowIso(), by, source: 'upload' });
   return true;
 }
 
-module.exports = { init, api, tools, serveLink, taoBangMau,
+module.exports = { init, api, tools, serveLink, createSampleTable,
   // For the files of «Data scopes» (scopes.js): rows of an .xlsx / .csv, and a date cell → { value } or { error }.
-  readFile: docTep, toDate: (x) => doiKieu({ type: 'DATE' }, x, String(x).trim()),
+  readFile: parseFile, toDate: (x) => convert({ type: 'DATE' }, x, String(x).trim()),
   dbPath: () => (ctx ? dbPath() : ''), enabled: () => !!DatabaseSync };

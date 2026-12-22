@@ -45,7 +45,7 @@ async function upload(id, p) {
 }
 async function report(id, rls, labels) {
   const r = await upload(id, pkg(rls, labels)); assert.equal(r.status, 200, r.text); await ok(post('/_pkg_activate', { id }));
-  const c = (await call('/_cockpit')).json.reports.find((x) => x.id === id), g = (e, vai) => ({ kieu: 'nguoi', id: e, vai, den: '' });
+  const c = (await call('/_cockpit')).json.reports.find((x) => x.id === id), g = (e, role) => ({ kieu: 'nguoi', id: e, vai: role, den: '' });
   await ok(post('/_grants', { id, ds: c.quyen.concat([g(ANA, 'xem'), g(LEO, 'xem'), g(MIA, 'xem'), g(NEW, 'xem'), g(OWNER, 'chu')]), v: c.quyenV }));
 }
 const opened = (t) => [...t.matchAll(/H4sI[A-Za-z0-9+/=]+/g)].map((m) => { try { return zlib.gunzipSync(Buffer.from(m[0], 'base64')).toString(); } catch (e) { return ''; } }).join(' ');

@@ -239,8 +239,8 @@
   }
   function compare(a, b) {
     if (a === b) return 0; if (a === null || a === undefined) return 1; if (b === null || b === undefined) return -1;
-    var na = num(a), nb = num(b);
-    if (na !== null && nb !== null && typeof a === 'number' && typeof b === 'number') return na - nb;
+    var numA = num(a), numB = num(b);
+    if (numA !== null && numB !== null && typeof a === 'number' && typeof b === 'number') return numA - numB;
     return String(a).localeCompare(String(b), 'en', { numeric: true });
   }
 

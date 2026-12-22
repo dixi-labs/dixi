@@ -7,7 +7,7 @@
 // «Local ms» below = a moment shifted so that getUTC* reads the local clock; toUtc brings it back.
 'use strict';
 const VN = 'Asia/Ho_Chi_Minh', FIXED = /^([+-])(\d{2}):(\d{2})$/;
-const dtf = new Map(), nho = new Map();
+const dtf = new Map(), remembered = new Map();
 
 function valid(tz) {
   if (typeof tz !== 'string' || !tz) return false;
@@ -31,14 +31,14 @@ function off(ms, tz) {
   const f = FIXED.exec(tz);
   if (f) return (f[1] === '-' ? -1 : 1) * (Number(f[2]) * 60 + Number(f[3])) * 60000;
   const o = Math.floor(ms / 900000), k = `${tz}|${o}`;          // zones only ever change on a quarter of an hour
-  if (nho.has(k)) return nho.get(k);
+  if (remembered.has(k)) return remembered.get(k);
   let d = dtf.get(tz);
   if (!d) { d = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }); dtf.set(tz, d); }
   const t = o * 900000, p = {};
   for (const x of d.formatToParts(new Date(t))) p[x.type] = Number(x.value);
   const r = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - t;
-  if (nho.size > 5000) nho.clear();
-  nho.set(k, r);
+  if (remembered.size > 5000) remembered.clear();
+  remembered.set(k, r);
   return r;
 }
 const toLocal = (ms, tz) => ms + off(ms, tz);

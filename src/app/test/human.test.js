@@ -11,12 +11,12 @@ const SECRET = 's'.repeat(40), UA = 'Mozilla/5.0 (test)';
 const solve = (q) => { for (let n = 0; ; n++) if (!(crypto.createHash('sha256').update(`${q}:${n}`).digest().readUInt32BE(0) >>> (32 - human.BITS))) return `${q}:${n}`; };
 
 test('an answer counts once, only for our own question, only for five minutes', () => {
-  const q = human.deBai(), a = solve(q);
-  assert.equal(human.dung(a.replace(/\d+$/, (n) => Number(n) + 1)), false, 'wrong number');
-  assert.equal(human.dung(a, Date.now() + 6 * 60000), false, 'too late');
-  assert.equal(human.dung(solve('abc.def.ghi')), false, 'a question we never asked');
-  assert.equal(human.dung(a), true);
-  assert.equal(human.dung(a), false, 'used twice');
+  const q = human.puzzle(), a = solve(q);
+  assert.equal(human.solved(a.replace(/\d+$/, (n) => Number(n) + 1)), false, 'wrong number');
+  assert.equal(human.solved(a, Date.now() + 6 * 60000), false, 'too late');
+  assert.equal(human.solved(solve('abc.def.ghi')), false, 'a question we never asked');
+  assert.equal(human.solved(a), true);
+  assert.equal(human.solved(a), false, 'used twice');
 });
 
 let child, PORT, work, logs = '';

@@ -25,51 +25,51 @@ let saved = {};
 const KIT = (() => {
   const d = process.env.APP_BRAND_DIR;
   if (!d) return { logo: '', favicon: '', css: '' };
-  const doc = (n) => { try { return fs.readFileSync(path.join(__dirname, d, n), 'utf8').trim(); } catch { return ''; } };
-  return { logo: doc('logo.svg'), favicon: doc('favicon.svg'), css: doc('theme.css') };
+  const readText = (n) => { try { return fs.readFileSync(path.join(__dirname, d, n), 'utf8').trim(); } catch { return ''; } };
+  return { logo: readText('logo.svg'), favicon: readText('favicon.svg'), css: readText('theme.css') };
 })();
 const ENV_NAME = (clean(process.env.APP_TITLE, 40) || 'Dixi');
 const ENV_SUB = clean(process.env.APP_SUB, 24);
 const ENV_ORG = (clean(process.env.DIXI_ORG_NAME, 60) || 'your organization');
 
 // ── book ───────────────────────────────────────────────────────────────────────────────────────────────────────
-const tep = () => path.join(ctx.DATA, 'branding.json');
-function doc() { try { saved = JSON.parse(fs.readFileSync(tep(), 'utf8')) || {}; } catch (e) { saved = {}; } }
-function ghi() {
-  fs.mkdirSync(path.dirname(tep()), { recursive: true });
-  const tam = tep() + '.tmp';
-  fs.writeFileSync(tam, JSON.stringify(saved, null, 1));
-  fs.renameSync(tam, tep());
+const bookFile = () => path.join(ctx.DATA, 'branding.json');
+function loadBook() { try { saved = JSON.parse(fs.readFileSync(bookFile(), 'utf8')) || {}; } catch (e) { saved = {}; } }
+function saveBook() {
+  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
+  const tmpFile = bookFile() + '.tmp';
+  fs.writeFileSync(tmpFile, JSON.stringify(saved, null, 1));
+  fs.renameSync(tmpFile, bookFile());
 }
-function init(c) { ctx = c; doc(); }
+function init(c) { ctx = c; loadBook(); }
 
 // ── colours ────────────────────────────────────────────────────────────────────────────────────────────────────
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const hex = (a) => '#' + a.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 const mix = (h, k, t) => { const a = rgb(h), b = rgb(k); return hex(a.map((v, i) => v + (b[i] - v) * t)); };
-function lum(h) {   // WCAG relative luminance
+function luminance(h) {   // WCAG relative luminance
   const c = rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 }
-const ink = (h) => (lum(h) > 0.4 ? '#16123f' : '#ffffff');   // text ON the colour
+const ink = (h) => (luminance(h) > 0.4 ? '#16123f' : '#ffffff');   // text ON the colour
 
 /** CSS layered after the base CSS (and after the kit's theme.css). `frame` = pages inside the app frame (no top bar). */
 function css(frame) {
   const c = saved.color, hd = saved.header;
   let out = '';
   if (c) {
-    const dark = mix(c, '#ffffff', lum(c) < 0.08 ? 0.5 : 0.3);
+    const dark = mix(c, '#ffffff', luminance(c) < 0.08 ? 0.5 : 0.3);
     out += `:root{--brand:${c};--brand-ink:${ink(c)};--brand-soft:${mix(c, '#ffffff', 0.88)}}`
       + `@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--brand:${dark};--brand-ink:${ink(dark)};--brand-soft:${mix(c, '#12151d', 0.72)}}}`;
   }
   if (frame || (!c && !hd)) return out;
   // The top bar: on the main colour, dark, or light. Its text colour follows, and the search box, avatar and menu
   // button take theirs from it (color-mix on currentColor), so a pale main colour still gets dark text.
-  const kieu = hd || 'color';
-  const nen = kieu === 'dark' ? (c ? mix(c, '#000000', 0.72) : '#16123f') : kieu === 'light' ? 'var(--surface)' : (c || 'var(--brand)');
-  const chu = kieu === 'dark' ? '#ffffff' : kieu === 'light' ? 'var(--text)' : (c ? ink(c) : 'var(--brand-ink)');
+  const variant = hd || 'color';
+  const bg = variant === 'dark' ? (c ? mix(c, '#000000', 0.72) : '#16123f') : variant === 'light' ? 'var(--surface)' : (c || 'var(--brand)');
+  const textInk = variant === 'dark' ? '#ffffff' : variant === 'light' ? 'var(--text)' : (c ? ink(c) : 'var(--brand-ink)');
   const soft = (p) => `color-mix(in srgb,currentColor ${p}%,transparent)`;
-  out += `header{background:${nen};color:${chu}${kieu === 'light' ? ';border-bottom:1px solid var(--line)' : ''}}`
+  out += `header{background:${bg};color:${textInk}${variant === 'light' ? ';border-bottom:1px solid var(--line)' : ''}}`
     + `header .burger{color:inherit}header .search input{background:${soft(12)};color:inherit}`
     + `header .search input::placeholder{color:${soft(65)}}`
     + `header .avatar{background:${soft(16)};color:inherit;border-color:${soft(30)}}header .logo small{border-color:${soft(40)}}`;
@@ -99,24 +99,24 @@ const appCss = () => KIT.css + '.brand-logo{height:30px;max-width:220px;width:au
 function builderCss() {
   const c = saved.color, hd = saved.header;
   if (!c && !hd) return '';
-  const kieu = hd || 'color';
-  const nen = kieu === 'dark' ? (c ? mix(c, '#000000', 0.72) : '#16123f') : kieu === 'light' ? '#ffffff' : (c || '#16123f');
-  return `.bar{background:${nen};color:${kieu === 'light' ? '#1d2238' : ink(nen)}${kieu === 'light' ? ';border-bottom:1px solid #e3e6ef' : ''}}`;
+  const variant = hd || 'color';
+  const bg = variant === 'dark' ? (c ? mix(c, '#000000', 0.72) : '#16123f') : variant === 'light' ? '#ffffff' : (c || '#16123f');
+  return `.bar{background:${bg};color:${variant === 'light' ? '#1d2238' : ink(bg)}${variant === 'light' ? ';border-bottom:1px solid #e3e6ef' : ''}}`;
 }
 /** For pages inside the app frame (Connections, Health…): same order, no top bar rules. */
 const frameCss = () => KIT.css + css(true);
 const color = () => saved.color || '';
 
 // ── API (admins) ───────────────────────────────────────────────────────────────────────────────────────────────
-function anh(v, max, ten) {
+function imageOf(v, max, label) {
   if (v === undefined) return undefined;          // not sent = keep
   if (v === null || v === '') return '';          // cleared
   const m = IMG_RE.exec(String(v));
-  if (!m) throw new Error(`${ten}: use an SVG, PNG, JPEG, WebP, GIF or ICO image.`);
-  if (Buffer.byteLength(m[2], 'base64') > max) throw new Error(`${ten} exceeds ${Math.round(max / 1024)} KB.`);
+  if (!m) throw new Error(`${label}: use an SVG, PNG, JPEG, WebP, GIF or ICO image.`);
+  if (Buffer.byteLength(m[2], 'base64') > max) throw new Error(`${label} exceeds ${Math.round(max / 1024)} KB.`);
   return String(v);
 }
-function cong(user) {
+function publicView(user) {
   return {
     saved: { name: saved.name || '', sub: saved.sub || '', org: saved.org || '', color: saved.color || '', header: saved.header || '',
       logo: saved.logo || '', favicon: saved.favicon || '', at: saved.at || '', by: saved.by || '' },
@@ -125,25 +125,25 @@ function cong(user) {
     me: user && user.email,
   };
 }
-function luu(b, user) {
-  const moi = /** @type {any} */ (Object.assign({}, saved));
-  for (const [k, n] of [['name', 40], ['sub', 24], ['org', 60]]) if (b[k] !== undefined) moi[k] = clean(b[k], n);
+function saveBranding(b, user) {
+  const next = /** @type {any} */ (Object.assign({}, saved));
+  for (const [k, n] of [['name', 40], ['sub', 24], ['org', 60]]) if (b[k] !== undefined) next[k] = clean(b[k], n);
   if (b.color !== undefined) {
     const c = String(b.color || '').trim().toLowerCase();
     if (c && !HEX_RE.test(c)) throw new Error('Main color: enter a hex color such as #4c3fe0.');
-    moi.color = c;
+    next.color = c;
   }
   if (b.header !== undefined) {
     if (b.header && !HEADERS.includes(b.header)) throw new Error('Top bar: color, dark or light.');
-    moi.header = b.header || '';
+    next.header = b.header || '';
   }
-  const l = anh(b.logo, LOGO_MAX, 'Logo'); if (l !== undefined) moi.logo = l;
-  const f = anh(b.favicon, ICON_MAX, 'Favicon'); if (f !== undefined) moi.favicon = f;
-  for (const k of Object.keys(moi)) if (moi[k] === '') delete moi[k];
-  delete moi.at; delete moi.by;
-  if (Object.keys(moi).length) { moi.at = new Date().toISOString(); moi.by = String((user && user.email) || ''); }
-  saved = moi;
-  ghi();
+  const l = imageOf(b.logo, LOGO_MAX, 'Logo'); if (l !== undefined) next.logo = l;
+  const f = imageOf(b.favicon, ICON_MAX, 'Favicon'); if (f !== undefined) next.favicon = f;
+  for (const k of Object.keys(next)) if (next[k] === '') delete next[k];
+  delete next.at; delete next.by;
+  if (Object.keys(next).length) { next.at = new Date().toISOString(); next.by = String((user && user.email) || ''); }
+  saved = next;
+  saveBook();
 }
 
 function api(req, res, url, user) {
@@ -151,19 +151,19 @@ function api(req, res, url, user) {
   if (p !== '/_branding' && p !== '/_branding/reset') return false;
   const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
   if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can change branding.' }); return true; }
-  if (req.method === 'GET' && p === '/_branding') { json(200, cong(user)); return true; }
+  if (req.method === 'GET' && p === '/_branding') { json(200, publicView(user)); return true; }
   if (req.method !== 'POST') { json(405, { error: 'POST only.' }); return true; }
-  let n = 0; const parts = []; let qua = false;
-  req.on('data', (c) => { n += c.length; if (n > 600 * 1024) { qua = true; req.destroy(); } else parts.push(c); });
+  let n = 0; const parts = []; let tooBig = false;
+  req.on('data', (c) => { n += c.length; if (n > 600 * 1024) { tooBig = true; req.destroy(); } else parts.push(c); });
   req.on('end', () => {
-    if (qua) return json(413, { error: 'Too large: the logo and favicon together must stay under 600 KB.' });
+    if (tooBig) return json(413, { error: 'Too large: the logo and favicon together must stay under 600 KB.' });
     let b = {};
     try { b = JSON.parse(Buffer.concat(parts).toString('utf8') || '{}'); } catch (e) { return json(400, { error: 'Invalid JSON.' }); }
     try {
-      if (p === '/_branding/reset') { saved = {}; ghi(); }
-      else luu(b, user);
+      if (p === '/_branding/reset') { saved = {}; saveBook(); }
+      else saveBranding(b, user);
       console.log(`[branding] ${user.email} ${p === '/_branding/reset' ? 'reset branding to the defaults' : 'saved branding'}`);
-      json(200, Object.assign({ ok: true }, cong(user)));
+      json(200, Object.assign({ ok: true }, publicView(user)));
     } catch (e) { json(422, { error: e.message }); }
   });
   return true;

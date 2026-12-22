@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const RT = require('../runtimes.js');
 const NOW = Date.parse('2026-12-20T10:00:00Z'), H = 3600000;
-const run = (i, sec, ket, id) => ({ id: id || 'a', batDau: NOW - i * H - sec * 1000, xong: NOW - i * H, giay: Math.round(sec), ket: ket || 'ok' });
+const run = (i, sec, result, id) => ({ id: id || 'a', batDau: NOW - i * H - sec * 1000, xong: NOW - i * H, giay: Math.round(sec), ket: result || 'ok' });
 
 test('median, slowest and errors; a stopped run is neither', () => {
   const s = RT.stats([run(6, 3), run(5, 2), run(4, 0.4, 'loi'), run(3, 4), run(2, 9, 'dung'), run(1, 3)], NOW, 0);

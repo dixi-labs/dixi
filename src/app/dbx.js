@@ -122,14 +122,14 @@ async function listDir(volPath) {
 async function probe() {
   const steps = [];
   const t0 = Date.now();
-  const mark = (ten, ok, chiTiet) => steps.push({ buoc: ten, ok, chiTiet, giay: Math.round((Date.now() - t0) / 100) / 10 });
+  const mark = (stepName, ok, detail) => steps.push({ buoc: stepName, ok, chiTiet: detail, giay: Math.round((Date.now() - t0) / 100) / 10 });
   const out = {
     host: HOST, proxy: PROXY ? 'yes' : 'no', thuMuc: VOLUME_DIR,
     spn: CLIENT_ID ? `${CLIENT_ID.slice(0, 8)}…` : 'NONE',      // never print the full id, never print the secret
   };
   const name = `_probe-${Date.now()}.txt`;
   const p = `${VOLUME_DIR}/${name}`;
-  const noiDung = Buffer.from(`dixi write-permission probe at ${new Date().toISOString()}\n`.repeat(12), 'utf8');
+  const content = Buffer.from(`dixi write-permission probe at ${new Date().toISOString()}\n`.repeat(12), 'utf8');
 
   try {
     await token();
@@ -145,17 +145,17 @@ async function probe() {
     mark('list folder', r.status === 200 || r.status === 404, `HTTP ${r.status}${r.status >= 400 ? ' ' + String(r.body).slice(0, 160) : ''}`);
   } catch (e) { mark('list folder', false, String(e.message || e)); }
 
-  let ghiDuoc = false;
+  let wrote = false;
   try {
-    const r = await putFile(p, noiDung);
-    ghiDuoc = r.status >= 200 && r.status < 300;
-    mark('write test file', ghiDuoc, `HTTP ${r.status}${ghiDuoc ? '' : ' ' + String(r.body).slice(0, 200)}`);
+    const r = await putFile(p, content);
+    wrote = r.status >= 200 && r.status < 300;
+    mark('write test file', wrote, `HTTP ${r.status}${wrote ? '' : ' ' + String(r.body).slice(0, 200)}`);
   } catch (e) { mark('write test file', false, String(e.message || e)); }
 
-  if (ghiDuoc) {
+  if (wrote) {
     try {
       const r = await getFile(p);
-      mark('read back', r.status === 200 && r.body.length === noiDung.length, `HTTP ${r.status}, ${r.body.length} bytes (sent ${noiDung.length})`);
+      mark('read back', r.status === 200 && r.body.length === content.length, `HTTP ${r.status}, ${r.body.length} bytes (sent ${content.length})`);
     } catch (e) { mark('read back', false, String(e.message || e)); }
     try {
       const r = await deleteFile(p);
@@ -164,8 +164,8 @@ async function probe() {
   }
 
   out.steps = steps;
-  out.ghiDuoc = ghiDuoc;
-  out.ketLuan = ghiDuoc
+  out.ghiDuoc = wrote;
+  out.ketLuan = wrote
     ? 'The SPN can write to the volume. Versions can be stored there instead of on the app host disk.'
     : 'The SPN cannot write to the volume. Request WRITE VOLUME for this SPN, or a dedicated volume for the app.';
   return out;
@@ -192,7 +192,7 @@ const ENABLED = () => process.env.DBX_STORE !== '0' && !!(VOLUME_DIR && HOST && 
 const remotePeriodDir = (id) => `${VOLUME_DIR}/${id}/periods`;
 const remotePeriod = (id, date) => `${remotePeriodDir(id)}/${date}.html`;
 const remoteState = (id) => `${VOLUME_DIR}/${id}/state.json`;
-const remoteBook = (ten) => `${VOLUME_DIR}/books/${ten}`;
+const remoteBook = (stepName) => `${VOLUME_DIR}/books/${stepName}`;
 const log = (s) => console.log(`[dbx] ${s}`);
 // MCP cannot read the pod console, so anything worth remembering is also written to the log
 // of that report — open the Log tab in the cockpit to see it.
@@ -234,33 +234,33 @@ async function getState(id) {
 }
 async function delPeriod(id, date) {
   if (!ENABLED()) return;
-  for (const duoi of ['', '.gz']) {
-    try { await deleteFile(`${remotePeriod(id, date)}${duoi}`); } catch (e) { /* missing is fine */ }
+  for (const ext of ['', '.gz']) {
+    try { await deleteFile(`${remotePeriod(id, date)}${ext}`); } catch (e) { /* missing is fine */ }
   }
   try { await deleteFile(remotePeriod(id, date).replace(/\.html$/, '.json')); } catch (e) { /* missing is fine */ }
 }
-async function putBook(ten, obj) {
+async function putBook(stepName, obj) {
   if (!ENABLED()) return;
-  try { await putFile(remoteBook(ten), Buffer.from(JSON.stringify(obj, null, 1), 'utf8')); }
-  catch (e) { log(`store book ${ten} FAILED: ${e.message}`); }
+  try { await putFile(remoteBook(stepName), Buffer.from(JSON.stringify(obj, null, 1), 'utf8')); }
+  catch (e) { log(`store book ${stepName} FAILED: ${e.message}`); }
 }
-async function delBook(ten) {
+async function delBook(stepName) {
   if (!ENABLED()) return false;
   try {
-    const r = await deleteFile(remoteBook(ten));
+    const r = await deleteFile(remoteBook(stepName));
     return r.status >= 200 && r.status < 300;
-  } catch (e) { log(`delete book ${ten} FAILED: ${e.message}`); return false; }
+  } catch (e) { log(`delete book ${stepName} FAILED: ${e.message}`); return false; }
 }
-async function getBook(ten) {
+async function getBook(stepName) {
   if (!ENABLED()) return null;
   try {
-    const r = await getFile(remoteBook(ten));
+    const r = await getFile(remoteBook(stepName));
     return r.status === 200 ? JSON.parse(r.body.toString('utf8')) : null;
-  } catch (e) { log(`read book ${ten} FAILED: ${e.message}`); return null; }
+  } catch (e) { log(`read book ${stepName} FAILED: ${e.message}`); return null; }
 }
 
-/** Download at most `giu` newest periods of a report into `thuMucDich`. Returns the number of periods fetched. */
-async function restore(id, thuMucDich, giu) {
+/** Download at most `giu` newest periods of a report into `targetDir`. Returns the number of periods fetched. */
+async function restore(id, targetDir, keep) {
   if (!ENABLED()) return 0;
   let ds = [];
   try {
@@ -271,22 +271,22 @@ async function restore(id, thuMucDich, giu) {
       .map((f) => String(f.name || ''))
       .filter((n) => /^\d{4}-\d{2}-\d{2}(T\d{4})?\.html$/.test(n))
       .map((n) => n.slice(0, -5))
-      .sort().reverse().slice(0, giu);
+      .sort().reverse().slice(0, keep);
   } catch (e) { log(`${id}: listing FAILED: ${e.message}`); return 0; }
 
   let n = 0;
   for (const d of ds) {
     try {
       // Already on disk — do not re-download 42 MB just to overwrite itself.
-      if (fs.existsSync(path.join(thuMucDich, `${d}.html`))) { n++; continue; }
+      if (fs.existsSync(path.join(targetDir, `${d}.html`))) { n++; continue; }
       const t0 = Date.now();
       const r = await getFile(remotePeriod(id, d));
       if (r.status !== 200) { log(`fetch ${id}/${d} FAILED: HTTP ${r.status}`); continue; }
-      fs.mkdirSync(thuMucDich, { recursive: true });
-      fs.writeFileSync(path.join(thuMucDich, `${d}.html`), r.body);
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.writeFileSync(path.join(targetDir, `${d}.html`), r.body);
       try {                                   // with the birth certificate, if there is one
         const m = await getFile(remotePeriod(id, d).replace(/\.html$/, '.json'));
-        if (m.status === 200) fs.writeFileSync(path.join(thuMucDich, `${d}.json`), m.body);
+        if (m.status === 200) fs.writeFileSync(path.join(targetDir, `${d}.json`), m.body);
       } catch (e) { /* old period has no stamp */ }
       n++;
       const msg = `fetched period ${d} from volume — ${Math.round(r.body.length / 1048576)} MB in ${Math.round((Date.now() - t0) / 1000)} seconds`;

@@ -11,34 +11,34 @@
 'use strict';
 const crypto = require('crypto');
 
-const COOKIE = 'dixi_h', LAU = 24 * 3600 * 1000, HAN = 5 * 60 * 1000, BITS = 16;
+const COOKIE = 'dixi_h', PASS_MS = 24 * 3600 * 1000, SOLVE_MS = 5 * 60 * 1000, BITS = 16;
 let KEY = crypto.randomBytes(32);
 function init(secret) { if (secret && secret.length) KEY = crypto.createHash('sha256').update('dixi-human|').update(secret).digest(); }
 
 const mac = (s) => crypto.createHmac('sha256', KEY).update(s).digest('base64url').slice(0, 27);
-const bang = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const sameText = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 const may = (req) => crypto.createHash('sha256').update(String(req.headers['user-agent'] || '')).digest('base64url').slice(0, 16);   // a cookie works in the browser that earned it
 
 /** Does this request carry a valid cookie? */
 function ok(req, now) {
   const m = new RegExp('(?:^|;\\s*)' + COOKIE + '=([0-9a-z]+)\\.([\\w-]+)').exec(String(req.headers.cookie || ''));
-  return !!m && parseInt(m[1], 36) > (now || Date.now()) && bang(m[2], mac(`c|${m[1]}|${may(req)}`));
+  return !!m && parseInt(m[1], 36) > (now || Date.now()) && sameText(m[2], mac(`c|${m[1]}|${may(req)}`));
 }
-const deBai = (now) => { const p = `${(now || Date.now()).toString(36)}.${crypto.randomBytes(9).toString('base64url')}`; return `${p}.${mac('q|' + p)}`; };
-const daDung = new Map();                              // each question pays for one cookie
-function dung(answer, now) {
+const puzzle = (now) => { const p = `${(now || Date.now()).toString(36)}.${crypto.randomBytes(9).toString('base64url')}`; return `${p}.${mac('q|' + p)}`; };
+const usedOnce = new Map();                              // each question pays for one cookie
+function solved(answer, now) {
   const t = now || Date.now(), m = /^(([0-9a-z]+)\.[\w-]+)\.([\w-]+):(\d{1,12})$/.exec(String(answer || ''));
-  if (!m || !bang(m[3], mac('q|' + m[1])) || daDung.has(m[1])) return false;
-  const tuoi = t - parseInt(m[2], 36);
-  if (!(tuoi >= 0 && tuoi < HAN)) return false;
+  if (!m || !sameText(m[3], mac('q|' + m[1])) || usedOnce.has(m[1])) return false;
+  const age = t - parseInt(m[2], 36);
+  if (!(age >= 0 && age < SOLVE_MS)) return false;
   if (crypto.createHash('sha256').update(String(answer)).digest().readUInt32BE(0) >>> (32 - BITS)) return false;
-  if (daDung.size > 20000) daDung.clear();
-  for (const [k, v] of daDung) { if (t - v > HAN) daDung.delete(k); else break; }
-  daDung.set(m[1], t);
+  if (usedOnce.size > 20000) usedOnce.clear();
+  for (const [k, v] of usedOnce) { if (t - v > SOLVE_MS) usedOnce.delete(k); else break; }
+  usedOnce.set(m[1], t);
   return true;
 }
 
-function trang() {
+function page() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>Dixi</title><style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F7F7FB;color:#16123F;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -47,7 +47,7 @@ main{max-width:420px;padding:24px;text-align:center}svg{height:48px}p{margin:14p
 <svg viewBox="0 0 64 64" role="img" aria-label="Dixi"><path d="M20 6H32A23 23 0 0 1 32 52H24L10 61V16Q10 6 20 6Z" fill="#7B70FF"/><rect x="18" y="34" width="6" height="9" rx="2" fill="#fff"/><rect x="28" y="27" width="6" height="16" rx="2" fill="#fff"/><rect x="38" y="19" width="6" height="24" rx="2" fill="#FF6A3D"/></svg>
 <p id="t" role="status"><b>Opening Dixi…</b></p><noscript><p>This page needs JavaScript. Please turn it on and reload.</p></noscript></main>
 <script>(function(){
-var C=${JSON.stringify(deBai())},B=${BITS},vi=/^vi/i.test(navigator.language||''),T=document.getElementById('t');
+var C=${JSON.stringify(puzzle())},B=${BITS},vi=/^vi/i.test(navigator.language||''),T=document.getElementById('t');
 function say(e,v){T.textContent=vi?v:e}
 if(vi)T.innerHTML='<b>Đang mở Dixi…</b>';
 if(navigator.webdriver)return say('Automated browsers cannot open the live demo. Sign in to continue.','Trình duyệt tự động không mở được bản demo. Hãy đăng nhập để tiếp tục.');
@@ -71,17 +71,17 @@ function handle(req, res) {
   if (req.method === 'POST' && req.headers['x-dixi-answer']) {
     req.resume();
     const sfs = String(req.headers['sec-fetch-site'] || 'same-origin');
-    if (sfs !== 'same-origin' || !dung(req.headers['x-dixi-answer'])) return send(403, 'application/json', '{"error":"Reload the page and try again."}');
-    const het = (Date.now() + LAU).toString(36);
+    if (sfs !== 'same-origin' || !solved(req.headers['x-dixi-answer'])) return send(403, 'application/json', '{"error":"Reload the page and try again."}');
+    const until = (Date.now() + PASS_MS).toString(36);
     const https = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
-    return send(204, 'text/plain', '', { 'set-cookie': `${COOKIE}=${het}.${mac(`c|${het}|${may(req)}`)}; Path=/; Max-Age=${LAU / 1000}; HttpOnly; SameSite=Lax${https ? '; Secure' : ''}` });
+    return send(204, 'text/plain', '', { 'set-cookie': `${COOKIE}=${until}.${mac(`c|${until}|${may(req)}`)}; Path=/; Max-Age=${PASS_MS / 1000}; HttpOnly; SameSite=Lax${https ? '; Secure' : ''}` });
   }
   if (ok(req)) return false;
   req.resume();
   // Pages get the check; scripts, data and everything else a plain refusal.
   if (req.method === 'GET' && /text\/html/.test(String(req.headers.accept || '')))
-    return send(403, 'text/html; charset=utf-8', trang(), { 'x-frame-options': 'SAMEORIGIN', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' });
+    return send(403, 'text/html; charset=utf-8', page(), { 'x-frame-options': 'SAMEORIGIN', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' });
   return send(401, 'application/json', '{"error":"Reload the page to continue."}');
 }
 
-module.exports = { init, handle, ok, deBai, dung, BITS, COOKIE };
+module.exports = { init, handle, ok, puzzle, solved, BITS, COOKIE };

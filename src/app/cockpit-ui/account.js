@@ -5,10 +5,10 @@
     var me = d.me, pf = me.profile || {};
     if (me.isGuest) { $('#accWrap').innerHTML = '<div class="empty">Guests have no account.</div>'; return; }
     var ds = (d.reports || []).filter(function (r) { return !r.isPreview && r.vai; });
-    var dem = {}; ds.forEach(function (r) { dem[r.vai] = (dem[r.vai] || 0) + 1; });
-    var tom = me.isAdmin ? 'You are an <b>admin</b>: you can view and manage all reports.'
-      : ['chu', 'sua', 'xem'].filter(function (v) { return dem[v]; }).map(function (v) {
-        return dem[v] + ' ' + ({ chu: 'as owner', sua: 'as editor', xem: 'as viewer' })[v];
+    var byRole = {}; ds.forEach(function (r) { byRole[r.vai] = (byRole[r.vai] || 0) + 1; });
+    var summary = me.isAdmin ? 'You are an <b>admin</b>: you can view and manage all reports.'
+      : ['chu', 'sua', 'xem'].filter(function (v) { return byRole[v]; }).map(function (v) {
+        return byRole[v] + ' ' + ({ chu: 'as owner', sua: 'as editor', xem: 'as viewer' })[v];
       }).join(' · ') || 'No reports are shared with you.';
     var opt = function (v, t) { return '<option value="' + v + '"' + (pf.start === v ? ' selected' : '') + '>' + t + '</option>'; };
     $('#accWrap').innerHTML =
@@ -19,7 +19,7 @@
       + opt('', 'Default') + opt('bo', 'Workspaces') + opt('catalog', 'Reports') + opt('tools', 'Tools') + opt('lich', 'Schedules') + '</select></div>'
       + '<div class="field"><label>Language</label><span id="accLangSlot"></span></div>'
       + '<button class="btn primary" id="accSave">Save</button></div>'
-      + '<div class="card"><h3 style="margin-top:0">Your access</h3><p>' + tom + '</p>'
+      + '<div class="card"><h3 style="margin-top:0">Your access</h3><p>' + summary + '</p>'
       + (ds.length && !me.isAdmin ? '<table class="tbl" style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Report</th><th style="text-align:left">Code</th><th style="text-align:left">Role</th></tr></thead><tbody>'
         + ds.map(function (r) { return '<tr><td>' + esc(r.title) + '</td><td>' + esc(r.ma || r.id) + '</td><td>' + esc(r.vaiText || r.vai) + '</td></tr>'; }).join('')
         + '</tbody></table><p class="note">To request access, contact the report owner.</p>' : '')
@@ -32,16 +32,16 @@
       + '</div>';
     // Language picker (dixi-i18n.js), same as in the account menu: applies at once, kept in localStorage.
     if (window.DIXI_I18N && $('#accLangSlot')) $('#accLangSlot').appendChild(window.DIXI_I18N.picker());
-    veMcp();
+    drawMcp();
   }
   // ── AI access (MCP, mcp.js): personal tokens. The raw token is shown ONCE, right after creating it. ──
-  function veMcp(moi) {
+  function drawMcp(fresh) {
     var box = $('#accMcp'); if (!box) return;
     var me = S.data.me;
     fetch('_mcp_tokens' + (me.isAdmin && S.mcpAll ? '?all=1' : ''), { cache: 'no-store' })
       .then(function (r) { return r.json(); }).then(function (j) {
         var url = location.origin + '/mcp';
-        var ngay = function (ms) { return ms ? vnISO(ms).slice(0, 10) : '—'; };
+        var dayOf = function (ms) { return ms ? vnISO(ms).slice(0, 10) : '—'; };
         var h = '<h3 style="margin-top:0">AI access</h3>'
           + '<p>Connect Claude, ChatGPT or another AI assistant to your reports. Its access is limited to your own permissions.'
           + (j.enabled !== false && (j.tokens || []).some(function (t) { return t.status === 'active' && t.email === me.email; }) ? ' <button class="lk" id="mcpBuild">Build a report with AI</button>' : '') + '</p>'
@@ -50,14 +50,14 @@
           + '<li>It cannot change access, connections, schedules or admins, or delete anything.</li></ul>';
         if (j.enabled === false) h += '<div class="empty">AI access is turned off (DIXI_MCP=0).</div>';
         else h += '<details id="mcpSetup"' + (S.mcpSetup || !(j.tokens || []).length ? ' open' : '') + ' style="margin:0 0 12px"><summary style="cursor:pointer"><b>Connect an AI</b></summary><div id="mcpSetupBox" style="padding-top:10px"></div></details>';
-        if (moi) {
+        if (fresh) {
           h += '<div class="card" style="border-color:var(--ok,#0aac23)"><b>Copy your new token now. It will not be shown again.</b>'
-            + '<div class="field" style="margin-top:8px"><input id="mcpTok" readonly value="' + esc(moi) + '" style="font-family:ui-monospace,monospace"></div>'
+            + '<div class="field" style="margin-top:8px"><input id="mcpTok" readonly value="' + esc(fresh) + '" style="font-family:ui-monospace,monospace"></div>'
             + '<button class="btn" id="mcpCopy">Copy token</button>'
             + '<p class="note" style="margin-top:12px">Claude Code (run in a terminal):</p>'
-            + '<pre style="white-space:pre-wrap;word-break:break-all">claude mcp add --transport http dixi ' + esc(url) + ' --header "Authorization: Bearer ' + esc(moi) + '"</pre>'
+            + '<pre style="white-space:pre-wrap;word-break:break-all">claude mcp add --transport http dixi ' + esc(url) + ' --header "Authorization: Bearer ' + esc(fresh) + '"</pre>'
             + '<p class="note">Claude Desktop (add to claude_desktop_config.json, then restart):</p>'
-            + '<pre style="white-space:pre-wrap;word-break:break-all">' + esc(JSON.stringify({ mcpServers: { dixi: { command: 'npx', args: ['-y', 'mcp-remote', url, '--header', 'Authorization: Bearer ' + moi] } } }, null, 2)) + '</pre></div>';
+            + '<pre style="white-space:pre-wrap;word-break:break-all">' + esc(JSON.stringify({ mcpServers: { dixi: { command: 'npx', args: ['-y', 'mcp-remote', url, '--header', 'Authorization: Bearer ' + fresh] } } }, null, 2)) + '</pre></div>';
         }
         h += '<h4 style="margin:16px 0 2px">Tokens</h4><p class="note" style="margin:0 0 8px">Only for apps that cannot sign in. Most AI apps sign in with your Dixi account and do not require a token.</p>'
           + '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">'
@@ -75,7 +75,7 @@
             + ds.map(function (t) {
               return '<tr>' + (S.mcpAll ? '<td>' + esc(t.email) + '</td>' : '')
                 + '<td>' + esc(t.name) + (t.kind === 'app' ? ' <span class="note">(connected app)</span>' : '') + '</td><td>' + esc(t.scope === 'edit' ? 'Read + propose' : 'Read') + '</td>'
-                + '<td>' + ngay(t.expires) + '</td><td>' + ngay(t.lastUsed) + '</td><td style="text-align:right">' + (t.calls || 0) + '</td>'
+                + '<td>' + dayOf(t.expires) + '</td><td>' + dayOf(t.lastUsed) + '</td><td style="text-align:right">' + (t.calls || 0) + '</td>'
                 + '<td>' + esc(t.status === 'active' ? 'Active' : t.status === 'expired' ? 'Expired' : 'Revoked') + '</td>'
                 + '<td>' + (t.status === 'active' ? '<button class="btn sm" data-mcprevoke="' + esc(t.id) + '">Revoke</button>' : '') + '</td></tr>';
             }).join('') + '</tbody></table>'
@@ -84,29 +84,29 @@
         box.innerHTML = h;
         if (S.mcpCuon) { S.mcpCuon = false; box.scrollIntoView({ block: 'start' }); }
         var q = function (id) { return box.querySelector(id); };
-        if (q('#mcpCopy')) q('#mcpCopy').onclick = function () { navigator.clipboard.writeText(moi).then(function () { toast('Copied.'); }); };
-        if (q('#mcpBuild')) q('#mcpBuild').onclick = function () { moAI(); };
+        if (q('#mcpCopy')) q('#mcpCopy').onclick = function () { navigator.clipboard.writeText(fresh).then(function () { toast('Copied.'); }); };
+        if (q('#mcpBuild')) q('#mcpBuild').onclick = function () { openAi(); };
         if (q('#mcpSetupBox') && window.DIXI_AI) window.DIXI_AI.setup(q('#mcpSetupBox'));
         if (q('#mcpSetup')) q('#mcpSetup').ontoggle = function () { S.mcpSetup = this.open; };
-        if (q('#mcpAll')) q('#mcpAll').onchange = function () { S.mcpAll = this.checked; veMcp(); };
+        if (q('#mcpAll')) q('#mcpAll').onchange = function () { S.mcpAll = this.checked; drawMcp(); };
         q('#mcpNew').onclick = function () {
           var b = this; b.disabled = true;
           post('_mcp_tokens', { name: q('#mcpName').value, scope: q('#mcpScope').value, days: Number(q('#mcpDays').value) })
-            .then(function (r) { veMcp(r.token); }).catch(function (e) { toast(e.message, true); b.disabled = false; });
+            .then(function (r) { drawMcp(r.token); }).catch(function (e) { toast(e.message, true); b.disabled = false; });
         };
         Array.prototype.forEach.call(box.querySelectorAll('[data-mcprevoke]'), function (b) {
           b.onclick = function () {
             if (!confirm('Revoke this token? AI access through it ends immediately.')) return;
-            post('_mcp_tokens/revoke', { id: b.getAttribute('data-mcprevoke') }).then(function () { toast('Token revoked.'); veMcp(); }).catch(function (e) { toast(e.message, true); });
+            post('_mcp_tokens/revoke', { id: b.getAttribute('data-mcprevoke') }).then(function () { toast('Token revoked.'); drawMcp(); }).catch(function (e) { toast(e.message, true); });
           };
         });
         if (q('#mcpRevokeAll')) q('#mcpRevokeAll').onclick = function () {
           if (!confirm('Revoke all active AI tokens of all users?')) return;
-          post('_mcp_tokens/revoke', { all: true }).then(function (r) { toast(r.revoked + ' token(s) revoked.'); veMcp(); }).catch(function (e) { toast(e.message, true); });
+          post('_mcp_tokens/revoke', { all: true }).then(function (r) { toast(r.revoked + ' token(s) revoked.'); drawMcp(); }).catch(function (e) { toast(e.message, true); });
         };
       }).catch(function (e) { box.innerHTML = '<h3 style="margin-top:0">AI access</h3><div class="empty">Could not load: ' + esc(e.message) + '</div>'; });
   }
-  function luuAccount() {
+  function saveAccount() {
     var b = $('#accSave'); if (b) b.disabled = true;
     post('_profile', { name: ($('#accName') || {}).value || '', start: ($('#accStart') || {}).value || '' })
       .then(function (j) { toast(j.message || 'Saved.'); S.sig = ''; return load(); })

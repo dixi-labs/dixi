@@ -29,15 +29,15 @@ const crypto = require('crypto');
 
 const ctx = /** @type {any} */ ({ WORK: '', isAdmin: () => false });
 const TEN = /^dixi-data-\d{4}-\d{2}-\d{2}-\d{4}\.tar\.gz$/;
-let dangChay = false;
-let lanCuoi = null;          // { at, ok, file, bytes, ms, error }
+let running = false;
+let lastRun = null;          // { at, ok, file, bytes, ms, error }
 
-function thuMuc() { return path.join(ctx.WORK, '_backups'); }
-function bat() { return String(process.env.DIXI_BACKUP || '1') !== '0'; }
-function giu() { return Math.max(1, Math.min(365, Number(process.env.DIXI_BACKUP_KEEP) || 14)); }
-function gioChay() { const m = /^(\d{1,2}):(\d{2})$/.exec(String(process.env.DIXI_BACKUP_AT || '02:30')); return m ? [+m[1], +m[2]] : [2, 30]; }
+function backupDir() { return path.join(ctx.WORK, '_backups'); }
+function isOn() { return String(process.env.DIXI_BACKUP || '1') !== '0'; }
+function keepCount() { return Math.max(1, Math.min(365, Number(process.env.DIXI_BACKUP_KEEP) || 14)); }
+function runTime() { const m = /^(\d{1,2}):(\d{2})$/.exec(String(process.env.DIXI_BACKUP_AT || '02:30')); return m ? [+m[1], +m[2]] : [2, 30]; }
 const TZ = require('./tz.js');
-function nhanGio(ms) { const d = TZ.text(ms); return d.slice(0, 10) + '-' + d.slice(11, 13) + d.slice(14, 16); }
+function timeLabel(ms) { const d = TZ.text(ms); return d.slice(0, 10) + '-' + d.slice(11, 13) + d.slice(14, 16); }
 
 // ── Minimal tar writer (POSIX ustar + PAX header for long names) ────────────────────────────────────────────
 function oct(n, len) { return n.toString(8).padStart(len - 1, '0') + '\0'; }
@@ -70,58 +70,58 @@ function entryHeader(name, size, mtime, type) {
 }
 
 /** Every file under the data folder, except the backups themselves and temporary files. */
-function danhSach(goc) {
-  const ra = [];
-  (function di(rel) {
+function listFiles(root) {
+  const out = [];
+  (function walk(rel) {
     let ds = [];
-    try { ds = fs.readdirSync(path.join(goc, rel), { withFileTypes: true }); } catch (e) { return; }
+    try { ds = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (e) { return; }
     for (const d of ds) {
       const r = rel ? rel + '/' + d.name : d.name;
       if (!rel && (d.name === '_backups' || d.name === 'tmp' || d.name === '.tmp')) continue;
-      if (d.isDirectory()) { ra.push({ r, dir: true }); di(r); }
-      else if (d.isFile() && !/\.(tmp|partial)$/.test(d.name)) ra.push({ r, dir: false });
+      if (d.isDirectory()) { out.push({ r, dir: true }); walk(r); }
+      else if (d.isFile() && !/\.(tmp|partial)$/.test(d.name)) out.push({ r, dir: false });
     }
   })('');
-  return ra;
+  return out;
 }
 
-function chay(lyDo) {
-  if (dangChay) return Promise.resolve(lanCuoi);
-  dangChay = true;
+function run(reason) {
+  if (running) return Promise.resolve(lastRun);
+  running = true;
   const t0 = Date.now();
-  const dir = thuMuc();
-  const file = 'dixi-data-' + nhanGio(t0) + '.tar.gz';
-  const dich = path.join(dir, file), tam = dich + '.partial';
+  const dir = backupDir();
+  const file = 'dixi-data-' + timeLabel(t0) + '.tar.gz';
+  const target = path.join(dir, file), tmpFile = target + '.partial';
   return new Promise((ok) => {
-    const xong = (err) => {
-      dangChay = false;
-      if (err) { try { fs.unlinkSync(tam); } catch (e) { /* ignore */ } }
+    const finish = (err) => {
+      running = false;
+      if (err) { try { fs.unlinkSync(tmpFile); } catch (e) { /* ignore */ } }
       let bytes = 0;
-      if (!err) { try { fs.renameSync(tam, dich); bytes = fs.statSync(dich).size; } catch (e) { err = e; } }
-      lanCuoi = { at: t0, ok: !err, file: err ? '' : file, bytes, ms: Date.now() - t0, error: err ? String(err.message || err) : '', reason: lyDo };
-      try { fs.writeFileSync(path.join(dir, 'last.json'), JSON.stringify(lanCuoi)); } catch (e) { /* ignore */ }
-      console.log(`[backup] ${lanCuoi.ok ? 'ok ' + file + ' · ' + Math.round(bytes / 1024) + ' KB' : 'FAILED: ' + lanCuoi.error} · ${lanCuoi.ms} ms (${lyDo})`);
-      if (!lanCuoi.ok) return ok(lanCuoi);
-      donCu();
+      if (!err) { try { fs.renameSync(tmpFile, target); bytes = fs.statSync(target).size; } catch (e) { err = e; } }
+      lastRun = { at: t0, ok: !err, file: err ? '' : file, bytes, ms: Date.now() - t0, error: err ? String(err.message || err) : '', reason: reason };
+      try { fs.writeFileSync(path.join(dir, 'last.json'), JSON.stringify(lastRun)); } catch (e) { /* ignore */ }
+      console.log(`[backup] ${lastRun.ok ? 'ok ' + file + ' · ' + Math.round(bytes / 1024) + ' KB' : 'FAILED: ' + lastRun.error} · ${lastRun.ms} ms (${reason})`);
+      if (!lastRun.ok) return ok(lastRun);
+      pruneOld();
       // Off-site copy, when configured; the local backup is already safe whatever happens here.
-      dayLen(file).then((kq) => {
-        if (kq) { lanCuoi.offsite = kq; try { fs.writeFileSync(path.join(dir, 'last.json'), JSON.stringify(lanCuoi)); } catch (e) { /* ignore */ } }
-        ok(lanCuoi);
-      }).catch((e) => { lanCuoi.offsite = { ok: false, at: Date.now(), error: e.message }; ok(lanCuoi); });
+      dayLen(file).then((result) => {
+        if (result) { lastRun.offsite = result; try { fs.writeFileSync(path.join(dir, 'last.json'), JSON.stringify(lastRun)); } catch (e) { /* ignore */ } }
+        ok(lastRun);
+      }).catch((e) => { lastRun.offsite = { ok: false, at: Date.now(), error: e.message }; ok(lastRun); });
     };
     try {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       // Do not fill the disk: need room for about one more backup of the same size.
-      const cu = lanCuoi && lanCuoi.bytes ? lanCuoi.bytes : 0;
-      if (fs.statfsSync) { const s = fs.statfsSync(dir); if (s.bavail * s.bsize < Math.max(200 * 1048576, cu * 2)) throw new Error('Not enough free disk space for a backup.'); }
+      const lastBytes = lastRun && lastRun.bytes ? lastRun.bytes : 0;
+      if (fs.statfsSync) { const s = fs.statfsSync(dir); if (s.bavail * s.bsize < Math.max(200 * 1048576, lastBytes * 2)) throw new Error('Not enough free disk space for a backup.'); }
       const gz = zlib.createGzip({ level: 6 });
-      const out = fs.createWriteStream(tam, { mode: 0o600 });
+      const out = fs.createWriteStream(tmpFile, { mode: 0o600 });
       gz.pipe(out);
-      out.on('finish', () => xong(null));
-      out.on('error', xong); gz.on('error', xong);
-      const ds = danhSach(ctx.WORK);
+      out.on('finish', () => finish(null));
+      out.on('error', finish); gz.on('error', finish);
+      const ds = listFiles(ctx.WORK);
       let i = 0;
-      const tiep = () => {
+      const sendNext = () => {
         while (i < ds.length) {
           const e = ds[i++];
           const full = path.join(ctx.WORK, e.r);
@@ -130,24 +130,24 @@ function chay(lyDo) {
           let buf; try { buf = fs.readFileSync(full); } catch (er) { continue; }
           gz.write(entryHeader(e.r, buf.length, st.mtimeMs, '0')); gz.write(buf);
           const more = gz.write(pad(buf.length));
-          if (!more) { gz.once('drain', tiep); return; }
+          if (!more) { gz.once('drain', sendNext); return; }
         }
         gz.end(Buffer.alloc(1024));
       };
-      tiep();
-    } catch (e) { xong(e); }
+      sendNext();
+    } catch (e) { finish(e); }
   });
 }
 
-function dsBan() {
+function listBackups() {
   try {
-    return fs.readdirSync(thuMuc()).filter((f) => TEN.test(f)).sort().reverse().map((f) => {
-      const st = fs.statSync(path.join(thuMuc(), f));
+    return fs.readdirSync(backupDir()).filter((f) => TEN.test(f)).sort().reverse().map((f) => {
+      const st = fs.statSync(path.join(backupDir(), f));
       return { file: f, bytes: st.size, at: st.mtimeMs };
     });
   } catch (e) { return []; }
 }
-function donCu() { dsBan().slice(giu()).forEach((b) => { try { fs.unlinkSync(path.join(thuMuc(), b.file)); } catch (e) { /* ignore */ } }); }
+function pruneOld() { listBackups().slice(keepCount()).forEach((b) => { try { fs.unlinkSync(path.join(backupDir(), b.file)); } catch (e) { /* ignore */ } }); }
 
 // ── Off-site copy: S3-compatible PUT, AWS Signature V4 ─────────────────────────────────────────────────────
 const s3 = () => {
@@ -164,30 +164,30 @@ const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.char
 function dayLen(file) {
   const c = s3();
   if (!c) return Promise.resolve(null);
-  const full = path.join(thuMuc(), file);
+  const full = path.join(backupDir(), file);
   const size = fs.statSync(full).size;
   const objKey = (c.prefix + file).replace(/^\/+/, '');
   const host = c.style === 'virtual' ? `${c.bucket}.${c.u.host}` : c.u.host;
-  const duong = (c.style === 'virtual' ? '' : '/' + enc(c.bucket)) + '/' + objKey.split('/').map(enc).join('/');
-  const amz = new Date().toISOString().replace(/[-:]|\.\d{3}/g, ''), ngay = amz.slice(0, 8);
+  const objectPath = (c.style === 'virtual' ? '' : '/' + enc(c.bucket)) + '/' + objKey.split('/').map(enc).join('/');
+  const amz = new Date().toISOString().replace(/[-:]|\.\d{3}/g, ''), day = amz.slice(0, 8);
   const h = { host, 'x-amz-content-sha256': 'UNSIGNED-PAYLOAD', 'x-amz-date': amz };
-  const ten = Object.keys(h).sort();
-  const chuan = ['PUT', duong, '', ten.map((k) => k + ':' + h[k]).join('\n'), '', ten.join(';'), 'UNSIGNED-PAYLOAD'].join('\n');
-  const pham = `${ngay}/${c.region}/s3/aws4_request`;
-  const ky = hm(hm(hm(hm(hm('AWS4' + c.secret, ngay), c.region), 's3'), 'aws4_request'), ['AWS4-HMAC-SHA256', amz, pham, sha(chuan)].join('\n')).toString('hex');
+  const headerNames = Object.keys(h).sort();
+  const canonical = ['PUT', objectPath, '', headerNames.map((k) => k + ':' + h[k]).join('\n'), '', headerNames.join(';'), 'UNSIGNED-PAYLOAD'].join('\n');
+  const credentialScope = `${day}/${c.region}/s3/aws4_request`;
+  const signature = hm(hm(hm(hm(hm('AWS4' + c.secret, day), c.region), 's3'), 'aws4_request'), ['AWS4-HMAC-SHA256', amz, credentialScope, sha(canonical)].join('\n')).toString('hex');
   const lib = c.u.protocol === 'http:' ? require('http') : require('https');
   const t0 = Date.now();
   return new Promise((ok) => {
-    const req = lib.request({ method: 'PUT', hostname: c.style === 'virtual' ? host : c.u.hostname, port: c.u.port || undefined, path: duong,
+    const req = lib.request({ method: 'PUT', hostname: c.style === 'virtual' ? host : c.u.hostname, port: c.u.port || undefined, path: objectPath,
       headers: Object.assign({}, h, { 'content-length': size, 'content-type': 'application/gzip',
-        authorization: `AWS4-HMAC-SHA256 Credential=${c.key}/${pham}, SignedHeaders=${ten.join(';')}, Signature=${ky}` }), timeout: 30 * 60000 }, (res) => {
+        authorization: `AWS4-HMAC-SHA256 Credential=${c.key}/${credentialScope}, SignedHeaders=${headerNames.join(';')}, Signature=${signature}` }), timeout: 30 * 60000 }, (res) => {
       let body = ''; res.on('data', (d) => { if (body.length < 2000) body += d; });
       res.on('end', () => {
-        const kq = res.statusCode >= 200 && res.statusCode < 300
+        const result = res.statusCode >= 200 && res.statusCode < 300
           ? { ok: true, at: Date.now(), key: objKey, bucket: c.bucket, ms: Date.now() - t0 }
           : { ok: false, at: Date.now(), error: `Storage returned ${res.statusCode}: ${(/<Message>([^<]*)/.exec(body) || [])[1] || body.slice(0, 200)}` };
-        console.log(`[backup] off-site ${kq.ok ? 'ok s3://' + c.bucket + '/' + objKey : 'FAILED: ' + kq.error}`);
-        ok(kq);
+        console.log(`[backup] off-site ${result.ok ? 'ok s3://' + c.bucket + '/' + objKey : 'FAILED: ' + result.error}`);
+        ok(result);
       });
     });
     req.on('timeout', () => req.destroy(new Error('Upload timed out.')));
@@ -198,33 +198,33 @@ function dayLen(file) {
 
 /** For Health and the cockpit. */
 function status() {
-  const ds = dsBan();
+  const ds = listBackups();
   const c = s3();
-  return { enabled: bat(), managed: process.env.DIXI_MANAGED === '1', keep: giu(), at: (process.env.DIXI_BACKUP_AT || '02:30'), running: dangChay, last: lanCuoi,
+  return { enabled: isOn(), managed: process.env.DIXI_MANAGED === '1', keep: keepCount(), at: (process.env.DIXI_BACKUP_AT || '02:30'), running: running, last: lastRun,
     offsite: c ? { configured: true, where: `${c.u.host}/${c.bucket}/${c.prefix}` } : { configured: false },
     count: ds.length, newest: ds[0] || null, totalBytes: ds.reduce((a, b) => a + b.bytes, 0) };
 }
 
-function lap() {
+function schedule() {
   // Check every 10 minutes whether today's backup is due and not done yet.
-  const kiem = () => {
-    if (!bat() || dangChay) return;
-    const [h, m] = gioChay();
+  const tick = () => {
+    if (!isOn() || running) return;
+    const [h, m] = runTime();
     const now = new Date(TZ.toLocal(Date.now()));
     const hom = now.toISOString().slice(0, 10);
-    const daQua = now.getUTCHours() * 60 + now.getUTCMinutes() >= h * 60 + m;
-    const moi = dsBan()[0];
-    const coHomNay = moi && moi.file.slice(10, 20) === hom;
-    if (daQua && !coHomNay) chay('nightly');
+    const minutesPast = now.getUTCHours() * 60 + now.getUTCMinutes() >= h * 60 + m;
+    const newest = listBackups()[0];
+    const hasToday = newest && newest.file.slice(10, 20) === hom;
+    if (minutesPast && !hasToday) run('nightly');
   };
-  setTimeout(kiem, 90 * 1000).unref();
-  setInterval(kiem, 10 * 60 * 1000).unref();
+  setTimeout(tick, 90 * 1000).unref();
+  setInterval(tick, 10 * 60 * 1000).unref();
 }
 
 function init(o) {
   Object.assign(ctx, o);
-  try { lanCuoi = JSON.parse(fs.readFileSync(path.join(thuMuc(), 'last.json'), 'utf8')); } catch (e) { /* none yet */ }
-  if (bat()) lap();
+  try { lastRun = JSON.parse(fs.readFileSync(path.join(backupDir(), 'last.json'), 'utf8')); } catch (e) { /* none yet */ }
+  if (isOn()) schedule();
 }
 
 function api(req, res, url, user) {
@@ -232,16 +232,16 @@ function api(req, res, url, user) {
   if (!p.startsWith('/_backup/')) return false;
   const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
   if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can manage backups.' }); return true; }
-  if (req.method === 'GET' && p === '/_backup/list') { json(200, Object.assign(status(), { backups: dsBan() })); return true; }
+  if (req.method === 'GET' && p === '/_backup/list') { json(200, Object.assign(status(), { backups: listBackups() })); return true; }
   if (req.method === 'POST' && p === '/_backup/run') {
-    if (dangChay) { json(409, { error: 'A backup is already running.' }); return true; }
-    chay('manual by ' + (user && user.email || 'admin')).then((kq) => json(kq.ok ? 200 : 500, kq.ok ? kq : { error: kq.error }));
+    if (running) { json(409, { error: 'A backup is already running.' }); return true; }
+    run('manual by ' + (user && user.email || 'admin')).then((result) => json(result.ok ? 200 : 500, result.ok ? result : { error: result.error }));
     return true;
   }
   if (req.method === 'GET' && p === '/_backup/download') {
     const f = String(url.searchParams.get('f') || '');
     if (!TEN.test(f)) { json(400, { error: 'Unknown backup.' }); return true; }
-    const full = path.join(thuMuc(), f);
+    const full = path.join(backupDir(), f);
     let st; try { st = fs.statSync(full); } catch (e) { json(404, { error: 'This backup no longer exists.' }); return true; }
     res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': st.size, 'cache-control': 'no-store',
       'content-disposition': 'attachment; filename="' + f + '"', 'x-content-type-options': 'nosniff' });
@@ -252,4 +252,4 @@ function api(req, res, url, user) {
   return true;
 }
 
-module.exports = { init, api, status, run: chay };
+module.exports = { init, api, status, run: run };

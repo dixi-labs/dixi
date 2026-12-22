@@ -23,8 +23,8 @@ function qStr(t, v) {
   else s = s.replace(/'/g, "''");
   return (t === 'sqlserver' ? "N'" : "'") + s + "'";
 }
-const laSo = (v) => typeof v === 'number' ? Number.isFinite(v) : /^-?\d+(\.\d+)?$/.test(String(v).trim());
-function qVal(t, v, kieu) { return kieu === 'number' && laSo(v) ? String(Number(v)) : qStr(t, v); }
+const isNumber = (v) => typeof v === 'number' ? Number.isFinite(v) : /^-?\d+(\.\d+)?$/.test(String(v).trim());
+function qVal(t, v, type) { return type === 'number' && isNumber(v) ? String(Number(v)) : qStr(t, v); }
 /** Date truncated to a level; the result is the first day of the period (a date, or «YYYY-MM-DD» text in SQLite). */
 function bucket(t, col, b) {
   // SQLite (Data entry tables, report data) keeps dates as text, sometimes as «2026-07» without a day: complete it.
@@ -43,16 +43,16 @@ function bucket(t, col, b) {
   return D[b] && D[b][t] ? D[b][t] : c;
 }
 function limit(t, sql, n) { return t === 'sqlserver' ? sql.replace(/^SELECT /, `SELECT TOP ${n} `) : `${sql} LIMIT ${n}`; }
-function tach(sch) { const i = String(sch).indexOf('.'); return i < 0 ? ['', sch] : [sch.slice(0, i), sch.slice(i + 1)]; }
+function split(sch) { const i = String(sch).indexOf('.'); return i < 0 ? ['', sch] : [sch.slice(0, i), sch.slice(i + 1)]; }
 /** Fully qualified table name. Databricks: «catalog.schema»; BigQuery: dataset in the connection's project; Data entry: the table. */
-function bangDu(t, k, sch, tbl) {
+function tableRef(t, k, sch, tbl) {
   if (t === 'dixi') return qId(t, tbl);
-  if (t === 'databricks') { const [cat, s] = tach(sch); return `${qId(t, cat)}.${qId(t, s)}.${qId(t, tbl)}`; }
+  if (t === 'databricks') { const [cat, s] = split(sch); return `${qId(t, cat)}.${qId(t, s)}.${qId(t, tbl)}`; }
   if (t === 'bigquery') return `${qId(t, k.projectId)}.${qId(t, sch)}.${qId(t, tbl)}`;
   return `${qId(t, sch)}.${qId(t, tbl)}`;
 }
 /** Source data type → number / date / boolean / string. */
-function kieuCot(dt) {
+function colType(dt) {
   const s = String(dt || '').toLowerCase();
   if (/int|num|dec|float|double|real|money|bigint|smallint|tinyint/.test(s)) return 'number';
   if (/date|time/.test(s)) return 'date';
@@ -62,13 +62,13 @@ function kieuCot(dt) {
 
 // ── filters ─────────────────────────────────────────────────────────────────────────────────────────
 /** One WHERE condition. f: { op, values?, value? }; expr = the (already quoted / bucketed) column expression. */
-function dieuKienExpr(t, f, expr, kieu) {
+function conditionExpr(t, f, expr, type) {
   const vals = (Array.isArray(f.values) ? f.values : []).slice(0, 500);
   switch (f.op) {
-    case 'in': if (!vals.length) return '1 = 0'; return `${expr} IN (${vals.map((v) => qVal(t, v, kieu)).join(', ')})`;
-    case 'notin': if (!vals.length) return ''; return `(${expr} NOT IN (${vals.map((v) => qVal(t, v, kieu)).join(', ')}) OR ${expr} IS NULL)`;
-    case 'gte': return f.value === '' || f.value == null ? '' : `${expr} >= ${qVal(t, f.value, kieu)}`;
-    case 'lte': return f.value === '' || f.value == null ? '' : `${expr} <= ${qVal(t, f.value, kieu)}`;
+    case 'in': if (!vals.length) return '1 = 0'; return `${expr} IN (${vals.map((v) => qVal(t, v, type)).join(', ')})`;
+    case 'notin': if (!vals.length) return ''; return `(${expr} NOT IN (${vals.map((v) => qVal(t, v, type)).join(', ')}) OR ${expr} IS NULL)`;
+    case 'gte': return f.value === '' || f.value == null ? '' : `${expr} >= ${qVal(t, f.value, type)}`;
+    case 'lte': return f.value === '' || f.value == null ? '' : `${expr} <= ${qVal(t, f.value, type)}`;
     case 'contains': {
       if (!f.value) return '';
       const s = String(f.value).replace(/[%_\\]/g, (x) => '\\' + x);
@@ -82,7 +82,7 @@ function dieuKienExpr(t, f, expr, kieu) {
   }
 }
 /** Explore's table browser: a filter on a plain column. */
-function dieuKien(t, f, cot) { return f.op === 'in' && !(Array.isArray(f.values) && f.values.length) ? '' : dieuKienExpr(t, f, qId(t, f.col), cot.type); }
+function condition(t, f, colOf) { return f.op === 'in' && !(Array.isArray(f.values) && f.values.length) ? '' : conditionExpr(t, f, qId(t, f.col), colOf.type); }
 
 // ── models ──────────────────────────────────────────────────────────────────────────────────────────
 const MAX_GROUPS = 5000, MAX_ROWS = 1000;
@@ -96,7 +96,7 @@ function aggSql(t, fn, colExpr) {
   return `${fn.toUpperCase()}(${colExpr})`;
 }
 /** Visible columns of a model by name AND by label (case-insensitive), for names in requests and formulas. */
-function cotModel(model) {
+function modelCols(model) {
   const by = new Map();
   for (const c of model.columns || []) {
     if (c.hidden) continue;
@@ -107,7 +107,7 @@ function cotModel(model) {
 }
 /** Resolver for formulas: visible columns + the model's approved calculated fields (+ extra local ones). */
 function resolver(model, local) {
-  const cols = cotModel(model), calcs = new Map(), dang = new Set();
+  const cols = modelCols(model), calcs = new Map(), resolving = new Set();
   const all = (model.calcs || []).filter((c) => c.status === 'approved').concat(local || []);
   const res = (name) => {
     const k = String(name).toLowerCase();
@@ -116,9 +116,9 @@ function resolver(model, local) {
     const f = all.find((x) => String(x.name).toLowerCase() === k);
     if (!f) return null;
     if (!calcs.has(k)) {
-      if (dang.has(k)) throw new Error(`[${f.name}] refers to itself.`);
-      dang.add(k);
-      try { calcs.set(k, engine.parse(f.expr, res)); } finally { dang.delete(k); }
+      if (resolving.has(k)) throw new Error(`[${f.name}] refers to itself.`);
+      resolving.add(k);
+      try { calcs.set(k, engine.parse(f.expr, res)); } finally { resolving.delete(k); }
     }
     return { kind: 'calc', name: f.name, ast: calcs.get(k) };
   };
@@ -130,25 +130,25 @@ function resolver(model, local) {
 // twice). A dimension column in model.columns carries t (the join's alias) and src (its name in that table); its field
 // name is «alias__src». A query joins only the dimension tables it uses. Without joins the SQL is exactly as before.
 const FACT = 'f';
-const coJoin = (model) => Array.isArray(model.joins) && model.joins.length > 0;
+const hasJoins = (model) => Array.isArray(model.joins) && model.joins.length > 0;
 /** The SQL expression of a model column (fact or dimension table). */
 function colExpr(t, model, c) {
   if (c.t) return `${qId(t, c.t)}.${qId(t, c.src || c.name)}`;
-  return coJoin(model) ? `${FACT}.${qId(t, c.name)}` : qId(t, c.name);
+  return hasJoins(model) ? `${FACT}.${qId(t, c.name)}` : qId(t, c.name);
 }
 /** The FROM of a model: its table, or its SQL as a sub-query; plus the dimension tables in «used» (a Set of aliases). */
-function tuModel(t, k, model, used) {
+function modelMeasure(t, k, model, used) {
   const s = model.source || {};
-  if (!coJoin(model)) {
+  if (!hasJoins(model)) {
     if (s.kind === 'sql') return `(${String(s.sql).trim().replace(/;\s*$/, '')}) dixi_m`;
-    return bangDu(t, k, s.schema, s.table);
+    return tableRef(t, k, s.schema, s.table);
   }
-  let from = s.kind === 'sql' ? `(${String(s.sql).trim().replace(/;\s*$/, '')}) ${FACT}` : `${bangDu(t, k, s.schema, s.table)} ${FACT}`;
+  let from = s.kind === 'sql' ? `(${String(s.sql).trim().replace(/;\s*$/, '')}) ${FACT}` : `${tableRef(t, k, s.schema, s.table)} ${FACT}`;
   for (const j of model.joins) {
     if (used && !used.has(j.alias)) continue;
     const on = (j.on || []).map((p) => `${FACT}.${qId(t, p.fact)} = ${qId(t, j.alias)}.${qId(t, p.dim)}`);
     if (!on.length) throw new Error(`The table "${j.label || j.alias}" has no join key. Contact the model owner.`);
-    from += ` LEFT JOIN ${bangDu(t, k, j.schema, j.table)} ${qId(t, j.alias)} ON ${on.join(' AND ')}`;
+    from += ` LEFT JOIN ${tableRef(t, k, j.schema, j.table)} ${qId(t, j.alias)} ON ${on.join(' AND ')}`;
   }
   return from;
 }
@@ -163,13 +163,13 @@ function tuModel(t, k, model, used) {
  */
 function prep(t, k, model, spec, opts) {
   opts = opts || {};
-  const cols = cotModel(model), res = resolver(model, (Array.isArray(spec.calcs) ? spec.calcs : []).slice(0, 20));
-  const cot = (n) => { const c = cols.get(String(n || '').toLowerCase()); if (!c) throw new Error(`No field "${String(n).slice(0, 60)}" in this model.`); return c; };
+  const cols = modelCols(model), res = resolver(model, (Array.isArray(spec.calcs) ? spec.calcs : []).slice(0, 20));
+  const colOf = (n) => { const c = cols.get(String(n || '').toLowerCase()); if (!c) throw new Error(`No field "${String(n).slice(0, 60)}" in this model.`); return c; };
   // Every column expression goes through ex(): it notes the dimension tables the query needs.
   const used = new Set(), ex = (c) => { if (c.t) used.add(c.t); return colExpr(t, model, c); };
-  const exName = (n) => ex(cot(n));
+  const exName = (n) => ex(colOf(n));
   const dimExpr = (d) => {
-    const c = cot(d.col);
+    const c = colOf(d.col);
     if (d.level) {
       if (!engine.LEVELS.includes(d.level)) throw new Error(`Unknown date level "${String(d.level).slice(0, 12)}".`);
       if (c.type !== 'date') throw new Error(`"${c.label || c.name}" is not a date.`);
@@ -187,7 +187,7 @@ function prep(t, k, model, spec, opts) {
   const filters = Array.isArray(spec.filters) ? spec.filters.slice(0, 40) : [];
   for (const f of filters) {
     if (f.op === 'rel') {
-      const c = cot(f.col);
+      const c = colOf(f.col);
       if (c.type !== 'date') throw new Error(`"${c.label || c.name}" is not a date.`);
       if (!engine.RELATIVE[f.rel]) throw new Error(`Unknown relative date "${String(f.rel).slice(0, 12)}".`);
       // A report's SQL keeps the window as placeholders, filled with the dates of the period being built.
@@ -196,14 +196,14 @@ function prep(t, k, model, spec, opts) {
       continue;
     }
     const d = dimExpr(f);
-    const w = dieuKienExpr(t, f, d.expr, f.level ? 'date' : d.c.type);
+    const w = conditionExpr(t, f, d.expr, f.level ? 'date' : d.c.type);
     if (w) where.push(w);
   }
   const df = model.dateFilter && (model.columns || []).find((c) => c.name === model.dateFilter);
   if (df && !filters.some((f) => { const c = cols.get(String(f.col || '').toLowerCase()); return c && c.name === df.name && ['rel', 'gte', 'lte', 'in'].includes(f.op); }))
     throw new Error(`This model needs a filter on "${df.label || df.name}" because the table is large. Add one, e.g. Last 12 months.`);
   // from() is read last, once every expression of the query has been built.
-  return { cot, dimExpr, res, ex, exName, W: where.length ? ` WHERE ${where.join(' AND ')}` : '', from: () => tuModel(t, k, model, used) };
+  return { colOf, dimExpr, res, ex, exName, W: where.length ? ` WHERE ${where.join(' AND ')}` : '', from: () => modelMeasure(t, k, model, used) };
 }
 /**
  * Compile a view spec on a model to SQL.
@@ -225,7 +225,7 @@ function compileView(t, k, model, spec, opts) {
     }
     const fn = FN.includes(m.fn) ? m.fn : 'sum';
     if (fn === 'count' && !m.col) return { expr: 'COUNT(*)' };
-    const c = P.cot(m.col);
+    const c = P.colOf(m.col);
     if ((fn === 'sum' || fn === 'avg') && c.type !== 'number') throw new Error(`"${c.label || c.name}" is not a number field. Use Count or Count distinct.`);
     return { expr: aggSql(t, fn, P.ex(c)) };
   });
@@ -236,8 +236,8 @@ function compileView(t, k, model, spec, opts) {
   const having = (Array.isArray(spec.having) ? spec.having : []).slice(0, 10).map((h) => {
     const m = measures[Number(h.m)]; if (!m) return '';
     const p = [];
-    if (h.min !== null && h.min !== undefined && h.min !== '' && laSo(h.min)) p.push(`${m.expr} >= ${Number(h.min)}`);
-    if (h.max !== null && h.max !== undefined && h.max !== '' && laSo(h.max)) p.push(`${m.expr} <= ${Number(h.max)}`);
+    if (h.min !== null && h.min !== undefined && h.min !== '' && isNumber(h.min)) p.push(`${m.expr} >= ${Number(h.min)}`);
+    if (h.max !== null && h.max !== undefined && h.max !== '' && isNumber(h.max)) p.push(`${m.expr} <= ${Number(h.max)}`);
     return p.join(' AND ');
   }).filter(Boolean);
   const H = having.length ? ' HAVING ' + having.join(' AND ') : '';
@@ -255,7 +255,7 @@ function compileView(t, k, model, spec, opts) {
 function compileRows(t, k, model, spec, opts) {
   const P = prep(t, k, model, spec, opts);
   const vis = (model.columns || []).filter((c) => !c.hidden).slice(0, 80);
-  const sel = vis.map((c) => (c.t || coJoin(model) ? `${P.ex(c)} AS ${qId(t, c.name)}` : qId(t, c.name))).join(', ');
+  const sel = vis.map((c) => (c.t || hasJoins(model) ? `${P.ex(c)} AS ${qId(t, c.name)}` : qId(t, c.name))).join(', ');
   return { sql: limit(t, `SELECT ${sel} FROM ${P.from()}${P.W}`, MAX_ROWS + 1), cols: vis, max: MAX_ROWS };
 }
 /** Values of one field for a filter list, with row counts (the asker's row-level security + the given filters). */
@@ -263,5 +263,5 @@ function compileValues(t, k, model, col, level, opts) {
   return compileView(t, k, model, { dims: [{ col, level }], measures: [{ fn: 'count' }], filters: (opts && opts.filters) || [], limit: 1000 }, opts);
 }
 
-module.exports = { BACKSLASH, qId, qStr, qVal, laSo, bucket, limit, tach, bangDu, kieuCot, dieuKien, dieuKienExpr,
-  aggSql, cotModel, resolver, tuModel, colExpr, compileView, compileRows, compileValues, MAX_GROUPS, MAX_ROWS, FN };
+module.exports = { BACKSLASH, qId, qStr, qVal, isNumber, bucket, limit, split, tableRef, colType, condition, conditionExpr,
+  aggSql, modelCols, resolver, modelMeasure, colExpr, compileView, compileRows, compileValues, MAX_GROUPS, MAX_ROWS, FN };

@@ -76,7 +76,7 @@ const REBUILD_AT = /^\d{2}:\d{2}$/.test(process.env.REBUILD_AT || '') ? process.
 // hatch when the admins.json book breaks or someone accidentally removes every admin added later.
 const ADMINS = (process.env.ADMIN_EMAILS || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean);
 /** Admins added in the UI — cockpit keeps the book, the server only asks. */
-const adminThem = () => (cockpit.adminThemList ? cockpit.adminThemList() : []);
+const addedAdmins = () => (cockpit.addedAdminsList ? cockpit.addedAdminsList() : []);
 // Anonymous guest of the public page (the proxy sets the user = DIXI_GUEST_USER, e.g. «guest»). A guest is
 // NEVER admin and never has more than «view» permission, whatever the admin book / permission book says.
 const GUEST = (() => {
@@ -84,11 +84,11 @@ const GUEST = (() => {
   if (!g) return '';
   return g.includes('@') ? g : `${g}@${String(process.env.DIXI_BASIC_DOMAIN || 'local').toLowerCase().replace(/^@/, '')}`;
 })();
-const laKhach = (u) => !!GUEST && String((u && u.email) || '').toLowerCase() === GUEST;
-const laAdmin = (u) => {
+const isGuest = (u) => !!GUEST && String((u && u.email) || '').toLowerCase() === GUEST;
+const userIsAdmin = (u) => {
   const e = String((u && u.email) || '').toLowerCase();
-  if (laKhach(u)) return false;
-  return DEV || ADMINS.includes(e) || adminThem().includes(e);
+  if (isGuest(u)) return false;
+  return DEV || ADMINS.includes(e) || addedAdmins().includes(e);
 };
 // Reports run the package author's JS and show data from external sources. Served on the same domain as the
 // admin pages, one script line slipped into a report could call every admin route with the basic auth the browser
@@ -101,7 +101,7 @@ const SANDBOX_CSP = 'sandbox allow-scripts allow-popups allow-popups-to-escape-s
 // A PREVIEW is always sandboxed, even for a trusted report: it holds an unreviewed package (possibly proposed
 // through MCP by an editor), and the admin who opens it to review must not run its scripts on Dixi's origin.
 const canSandbox = (id) => /-preview$/.test(String(id)) || (!REPORT_TRUSTED.has('*') && !REPORT_TRUSTED.has(String(id)));
-const laTinCay = (id) => REPORT_TRUSTED.has('*') || REPORT_TRUSTED.has(String(id).replace(/-preview$/, ''));
+const isTrusted = (id) => REPORT_TRUSTED.has('*') || REPORT_TRUSTED.has(String(id).replace(/-preview$/, ''));
 const QUERY_TIMEOUT_MS = Number(process.env.QUERY_TIMEOUT_MIN || 60) * 60000;
 const BUILD_TIMEOUT_MS = 30 * 60000;
 const HEAP_MB = Number(process.env.CHILD_HEAP_MB || 800);
@@ -138,7 +138,7 @@ function applyRenames(text) {
  *    { label, connection, range | path }             Google Sheets / URL, no file needed
  *  The connection does NOT have to exist when the package is uploaded: an admin can upload the package first and declare the connection later.
  *  A missing connection makes the build fail with an error naming the connection. */
-function loiQuery(q, seen) {
+function queryError(q, seen) {
   if (!q || !/^[a-z0-9_-]{1,20}$/i.test(String(q.label || ''))) return 'spec.json: each query needs a short label (a–z, 0–9, _ -, max 20).';
   if (q.connection !== undefined && !/^[a-z0-9][a-z0-9-]{1,39}$/.test(String(q.connection))) return `spec.json: connection "${String(q.connection).slice(0, 40)}" is not valid.`;
   if (typeof q.file === 'string') {
@@ -151,29 +151,29 @@ function loiQuery(q, seen) {
 }
 
 /** Which reports use connection `id` — reads the spec.json of each report's ACTIVE package. */
-function baoCaoDungKetNoi(id) {
-  const ra = [];
+function reportsUsingConnection(id) {
+  const out = [];
   for (const r of REPORTS) {
     if (r.external || !r.dir) continue;
     try {
       const pkg = cockpit.activePkgDir(r) || (path.isAbsolute(r.dir) ? r.dir : path.join(ROOT, r.dir));
       const spec = JSON.parse(fs.readFileSync(path.join(pkg, 'spec.json'), 'utf8').replace(/^\uFEFF/, ''));
-      if ((spec.queries || []).some((q) => q && q.connection === id)) ra.push(r.id);
+      if ((spec.queries || []).some((q) => q && q.connection === id)) out.push(r.id);
     } catch (e) { /* package not on disk yet */ }
   }
-  return ra;
+  return out;
 }
 
 /** The same list for people: a report and its draft are one entry, with the title (only the ID when this person may not open it). */
-function baoCaoCuaKetNoi(id, user) {
-  const ra = new Map();
-  for (const x of baoCaoDungKetNoi(id)) {
-    const goc = x.replace(/-preview$/, ''), draft = x !== goc, co = ra.get(goc);
-    if (co) { if (!draft) Object.assign(co, { id: x, draft: false }); continue; }
-    const r = REPORTS.find((y) => y.id === goc) || REPORTS.find((y) => y.id === x);
-    ra.set(goc, { id: x, draft, title: !user || cockpit.canView(user, goc) ? String(cockpit.tenDat(goc) || (r && r.title) || goc) : goc });
+function reportsOnConnection(id, user) {
+  const out = new Map();
+  for (const x of reportsUsingConnection(id)) {
+    const baseId = x.replace(/-preview$/, ''), draft = x !== baseId, known = out.get(baseId);
+    if (known) { if (!draft) Object.assign(known, { id: x, draft: false }); continue; }
+    const r = REPORTS.find((y) => y.id === baseId) || REPORTS.find((y) => y.id === x);
+    out.set(baseId, { id: x, draft, title: !user || cockpit.canView(user, baseId) ? String(cockpit.titleOf(baseId) || (r && r.title) || baseId) : baseId });
   }
-  return [...ra.values()];
+  return [...out.values()];
 }
 
 /** Validate a preview package; returns an error string or null. This is the APP's fence, independent of any check on the sender's side. */
@@ -196,19 +196,19 @@ function checkPackage(files) {
   try { spec = JSON.parse(specF.content.replace(/^\uFEFF/, '')); } catch { return 'spec.json is not valid JSON.'; }
   if ((spec.engine || 'node') !== 'node') return 'Only packages with engine "node" are supported.';
   if (!Array.isArray(spec.queries) || spec.queries.length === 0 || spec.queries.length > 10) return 'spec.json must declare 1–10 queries.';
-  for (const q of spec.queries) { const loi = loiQuery(q, seen) || live.checkQuery(q); if (loi) return loi; }
-  const loiRls = rls.checkSpec(spec);
-  if (loiRls) return loiRls;
-  const loiKy = period.check(spec, (file) => (files.find((f) => f.path === file) || {}).content);
-  if (loiKy) return loiKy;
-  const loiSo = runlog.check(spec);
-  if (loiSo) return loiSo;
-  const loiMo = reportmodel.check(spec, (files.find((f) => /^builder\/[^/]+\.html$/.test(f.path)) || {}).content);
-  if (loiMo) return loiMo;
+  for (const q of spec.queries) { const problem = queryError(q, seen) || live.checkQuery(q); if (problem) return problem; }
+  const rlsError = rls.checkSpec(spec);
+  if (rlsError) return rlsError;
+  const periodError = period.check(spec, (file) => (files.find((f) => f.path === file) || {}).content);
+  if (periodError) return periodError;
+  const logError = runlog.check(spec);
+  if (logError) return logError;
+  const modelError = reportmodel.check(spec, (files.find((f) => /^builder\/[^/]+\.html$/.test(f.path)) || {}).content);
+  if (modelError) return modelError;
   // No `builder` declared and no builder/*.html → use the app's default builder (dixi-builder/):
   // table + filter + CSV download for each query. Enough for reports with only spec.json + .sql files.
-  const soBuilder = files.filter(f => /^builder\/[^/]+\.html$/.test(f.path)).length;
-  if (!(soBuilder === 1 || (soBuilder === 0 && !spec.builder))) return 'The package must contain exactly one builder/*.html file. To use the default page, omit "builder" in spec.json.';
+  const builderFiles = files.filter(f => /^builder\/[^/]+\.html$/.test(f.path)).length;
+  if (!(builderFiles === 1 || (builderFiles === 0 && !spec.builder))) return 'The package must contain exactly one builder/*.html file. To use the default page, omit "builder" in spec.json.';
   return null;
 }
 
@@ -274,7 +274,7 @@ fs.mkdirSync(QCACHE_GLOBAL, { recursive: true });
  *  Goes back a full month (not the start of the current month) because the source
  *  date table still gets reloaded — always rescanning the current month
  *  AND the month before lets a late backfill still make it in. */
-function mocDongBang(runDate) {
+function freezeTime(runDate) {
   const [y, m] = String(runDate).split('-').map(Number);
   if (!y || !m) return '';   // odd date → return empty = freezing OFF
   return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
@@ -283,15 +283,15 @@ function mocDongBang(runDate) {
 // The REAL heap cap of one build (08.12.2026: "let the app set the cap for each report").
 // Order: the level the admin set in the cockpit for this exact id (heaps.json book) → the level the package declares
 // (spec.heapMb / reports.json / report book) → for a preview, the level set for the original report →
-// CHILD_HEAP_MB. The upper cap is enforced AT INPUT (spec: cockpit.nhanGoi ≤ 2500; cockpit: route /_heap ≤
-// HEAP_TRAN) — NOT enforced again here, because a large report may take 3072 from the source code's reports.json and run fine.
+// CHILD_HEAP_MB. The upper cap is enforced AT INPUT (spec: cockpit.receivePackage ≤ 2500; cockpit: route /_heap ≤
+// HEAP_CEILING) — NOT enforced again here, because a large report may take 3072 from the source code's reports.json and run fine.
 // Previously a preview did NOT carry the package's heapMb (previewFromPkg ignored it), so it always ran at 800 MB:
 // a heavy preview died with SIGABRT twice although its package declared 2200.
-const HEAP_TRAN = 3072;
-function heapCua(r) {
+const HEAP_CEILING = 3072;
+function heapOf(r) {
   if (!r) return HEAP_MB;
-  const dat = (id) => (cockpit.heapDat ? cockpit.heapDat(id) : 0);
-  const mb = dat(r.id) || Number(r.heapMb) || (r.preview ? dat(r.id.replace(/-preview$/, '')) : 0) || HEAP_MB;
+  const heapSet = (id) => (cockpit.heapSetOf ? cockpit.heapSetOf(id) : 0);
+  const mb = heapSet(r.id) || Number(r.heapMb) || (r.preview ? heapSet(r.id.replace(/-preview$/, '')) : 0) || HEAP_MB;
   return Math.max(256, mb);
 }
 
@@ -309,7 +309,7 @@ function childEnv(extra, heapMb) {
  *  Off (an admin's choice on their own server): DIXI_PACKAGE_SANDBOX=0. Our own tools (dixi-query, inject, rls)
  *  are not sandboxed: they need the data folder and run no uploaded code. */
 const HOP_CAT = process.env.DIXI_PACKAGE_SANDBOX !== '0';
-function hopCat(pkg, dir) {
+function mergeCatalog(pkg, dir) {
   if (!HOP_CAT) return [];
   const tmp = path.join(dir, 'tmp');
   fs.mkdirSync(tmp, { recursive: true });
@@ -324,30 +324,30 @@ function hopCat(pkg, dir) {
 // Before 01.12.2026 `startedAt` / `peakMb` / `step` sat directly on `state[id]`, i.e. ONE set for
 // the whole report. Building two periods at once made them trample each other. Now each build has a record in
 // `state[id].chay[period]`; the flat fields are still updated so old readers do not break.
-const luotCua = (id, ky) => ((state[id] || {}).chay || {})[ky];
-function moLuot(id, ky) {
+const runOf = (id, period) => ((state[id] || {}).chay || {})[period];
+function openRun(id, period) {
   const s = state[id];
   s.chay = s.chay || {};
-  s.chay[ky] = { ky, startedAt: Date.now(), peakMb: 0, step: '' };
-  return s.chay[ky];
+  s.chay[period] = { ky: period, startedAt: Date.now(), peakMb: 0, step: '' };
+  return s.chay[period];
 }
-function dongLuot(id, ky) {
+function closeRun(id, period) {
   const s = state[id];
   if (!s || !s.chay) return;
-  delete s.chay[ky];
+  delete s.chay[period];
   // If another period is still running the report stays «building» — the success branch above has already
   // set 'san-sang' for its own period.
   if (!Object.keys(s.chay).length) delete s.chay; else s.phase = 'dang-dung';
   s.step = gopStep(s);
-  s.peakMb = dinhLuot(id);
+  s.peakMb = runPeaks(id);
 }
-const dinhLuot = (id) => Object.values(((state[id] || {}).chay) || {})
+const runPeaks = (id) => Object.values(((state[id] || {}).chay) || {})
   .reduce((a, l) => Math.max(a, Number(l.peakMb) || 0), 0);
 /** Child process of each build, KEPT OUTSIDE `state`. It cannot go into `state[id].chay`:
  *  `/_status` returns `JSON.stringify({...state[r.id], log: undefined})` — it drops `log` but
  *  not `chay`, and ChildProcess has circular references so JSON.stringify would throw. Kept
  *  here, every place that serializes `state` is safe, including ones someone adds later. */
-const procCua = new Map();   // "id|period" → ChildProcess
+const procOf = new Map();   // "id|period" → ChildProcess
 /** One period shows the step as is; several periods spell out which period is at which step, otherwise
  *  the viewer thinks the report is jumping around between steps. */
 function gopStep(s) {
@@ -358,24 +358,24 @@ function gopStep(s) {
 }
 
 /** @returns {Promise<void>} */
-function run(id, ky, args, cwd, env, timeoutMs) {
+function run(id, period, args, cwd, env, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    // Keep child processes by (report, period) pair, so `dungDung()` kills exactly the requested build
+    // Keep child processes by (report, period) pair, so `stopBuild()` kills exactly the requested build
     // and not another period of the same report running in parallel.
-    procCua.set(`${id}|${ky}`, p);
+    procOf.set(`${id}|${period}`, p);
     let last = '';
     // "[measure] …" lines printed by preload.mjs (row count of each dataset, peak memory) are written to the report's log.
     const onData = (d) => {
       for (const l of String(d).split('\n')) {
         const t = l.trim(); if (!t) continue;
-        const lv = luotCua(id, ky);
+        const lv = runOf(id, period);
         if (t.startsWith('[measure]')) {
           const m = /peak memory (\d+) MB/.exec(t);
           if (m && lv) {
             lv.peakMb = Math.max(lv.peakMb || 0, Number(m[1]));
             // The flat `peakMb` is still kept: the status page and the cockpit UI read it.
-            state[id].peakMb = dinhLuot(id);
+            state[id].peakMb = runPeaks(id);
           }
           note(id, t.slice(0, 400));
         } else {
@@ -402,7 +402,7 @@ function run(id, ky, args, cwd, env, timeoutMs) {
     p.on('exit', (code, sig) => {
       clearTimeout(timer);
       // Only delete if it is still OUR process: a later build of the same period may have overwritten it.
-      if (procCua.get(`${id}|${ky}`) === p) procCua.delete(`${id}|${ky}`);
+      if (procOf.get(`${id}|${period}`) === p) procOf.delete(`${id}|${period}`);
       code === 0 ? resolve() : reject(new Error(`exited with code ${code ?? sig}: ${last}`
         + (/ERR_ACCESS_DENIED/.test(last) ? '. Blocked by the package sandbox: package code may only read its own folder and write its output. It cannot start programs or workers (see DIXI_PACKAGE_SANDBOX).' : '')));
     });
@@ -414,7 +414,7 @@ function run(id, ky, args, cwd, env, timeoutMs) {
 // NOT bundled into the report package's vendor/: the zipped package should stay under 1 MB.
 // The second script exists only to NOT STAY SILENT when the CDN is blocked: then the template falls back to the SVG branch
 // and the images have off fonts/clipped text exactly as before 28.11.2026, so it must be said out loud.
-const H2C_DAU = Buffer.from('html2canvas.min.js');
+const H2C_MARK = Buffer.from('html2canvas.min.js');
 const THE_SCRIPT = Buffer.from('<script');
 const H2C_THE = Buffer.from(
   '<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>\n'
@@ -452,21 +452,21 @@ const H2C_THE = Buffer.from(
  *
  *  Works on a Buffer, not a string: report.html is 17–43 MB, reading it as a JS string
  *  doubles the memory (UTF-16). inject-lean.mjs only exists because pod memory is tight. */
-function vaReportHtml(file) {
-  const CU = Buffer.from("fetch('/api/");
-  const MOI = Buffer.from("fetch('../api/");
+function patchReportHtml(file) {
+  const OLD_CALL = Buffer.from("fetch('/api/");
+  const NEW_CALL = Buffer.from("fetch('../api/");
   let buf = fs.readFileSync(file);
-  const phan = [];
+  const parts = [];
   let i = 0, va = 0, pos;
-  while ((pos = buf.indexOf(CU, i)) !== -1 && va < 500) {
-    phan.push(buf.subarray(i, pos), MOI);
-    i = pos + CU.length;
+  while ((pos = buf.indexOf(OLD_CALL, i)) !== -1 && va < 500) {
+    parts.push(buf.subarray(i, pos), NEW_CALL);
+    i = pos + OLD_CALL.length;
     va++;
   }
   // A NEW Buffer, not overwritten in place: each replacement makes the file 2 bytes longer.
   if (va) {
-    phan.push(buf.subarray(i));
-    buf = Buffer.concat(phan);
+    parts.push(buf.subarray(i));
+    buf = Buffer.concat(parts);
   }
 
   // ── job 2: inject the html2canvas loader tag ───────────────────────────────────
@@ -488,12 +488,12 @@ function vaReportHtml(file) {
   // it would load twice. Injected before the FIRST <script> tag so html2canvas is present before
   // the builder's big code block.
   let h2c = 'da-co-san';
-  if (buf.indexOf(H2C_DAU) === -1) {
-    const moc = buf.indexOf(THE_SCRIPT);
-    if (moc === -1) {
+  if (buf.indexOf(H2C_MARK) === -1) {
+    const markAt = buf.indexOf(THE_SCRIPT);
+    if (markAt === -1) {
       h2c = 'khong-tim-duoc-cho-chen';
     } else {
-      buf = Buffer.concat([buf.subarray(0, moc), H2C_THE, buf.subarray(moc)]);
+      buf = Buffer.concat([buf.subarray(0, markAt), H2C_THE, buf.subarray(markAt)]);
       h2c = 'da-chen';
     }
   }
@@ -511,20 +511,20 @@ function vaReportHtml(file) {
   // («the app has no authentication yet so anyone with the link can still call `/api/data/...`»), not
   // a call site. Keeping the loose pattern would show a false warning on every build of those three reports
   // — and a warning that cries wolf is a warning nobody reads anymore.
-  let sot = 0;
-  for (const nhay of ["('/api/", '("/api/', '(`/api/']) {
-    const m = Buffer.from(nhay);
+  let left = 0;
+  for (const quoted of ["('/api/", '("/api/', '(`/api/']) {
+    const m = Buffer.from(quoted);
     let j = 0, p2;
-    while ((p2 = buf.indexOf(m, j)) !== -1) { sot++; j = p2 + m.length; }
+    while ((p2 = buf.indexOf(m, j)) !== -1) { left++; j = p2 + m.length; }
   }
-  return { va, sot, h2c };
+  return { va, sot: left, h2c };
 }
 
 /** Build one version. `runDate` = its key: a day, or a day + scheduled time. `job` = { asOf, slot, by, giu } from the queue.
- *  → { ket: 'ok' | 'loi' | 'dung', partial } for the scheduler (sauLuot). */
+ *  → { ket: 'ok' | 'loi' | 'dung', partial } for the scheduler (afterRun). */
 async function buildOne(r, runDate, job) {
   job = job || {};
-  const ngayKy = period.dayPart(runDate);
+  const periodDay = period.dayPart(runDate);
   const s = state[r.id];
   // Package used for this build: the activated version (if any), otherwise the package in the app source code.
   // A preview lives on the temp disk (r.dir is an absolute path).
@@ -537,50 +537,50 @@ async function buildOne(r, runDate, job) {
   const json = path.join(dir, 'json'), out = path.join(dir, 'out');
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(json, { recursive: true }); fs.mkdirSync(out, { recursive: true });
-  const lv = moLuot(r.id, runDate);
+  const lv = openRun(r.id, runDate);
   // Result of this build, so `finally` records it correctly in the history book. Default 'loi': leaving by
   // any path that does not pass through the two reset points below really is a failed build.
-  let ketQua = 'loi', partial = false;
+  let outcome = 'loi', partial = false;
   Object.assign(s, { phase: 'dang-dung', startedAt: lv.startedAt, error: '', lastTryDate: vnDate() });
   note(r.id, `started build for ${runDate}`);
   try {
     const spec = period.mark(JSON.parse(fs.readFileSync(path.join(pkg, 'spec.json'), 'utf8').replace(/^\uFEFF/, '')), (f) => fs.readFileSync(path.join(pkg, f), 'utf8'));
-    const docLuc = lv.startedAt || Date.now(), mocChot = job.asOf || docLuc;   // one cut-off for every query of this run
-    const tepKy = (q) => path.join(dir, 'range', `${q.label}.json`);
-    const giay = {};                               // seconds per query, for the Data tab
-    const cau = [];                                // the questions asked: runs are compared only while these stay the same
+    const readAt = lv.startedAt || Date.now(), cutoffAt = job.asOf || readAt;   // one cut-off for every query of this run
+    const rangeFile = (q) => path.join(dir, 'range', `${q.label}.json`);
+    const seconds = {};                               // seconds per query, for the Data tab
+    const questions = [];                                // the questions asked: runs are compared only while these stay the same
     for (const q of spec.queries) {
       const t0 = Date.now();
       note(r.id, `running query ${q.label}`);
       // Connections are declared on the Connections page. .sql files / range / path have no package code, so
       // dixi-query.mjs runs them; .mjs files run as before, only DIXI_CONN + DATABRICKS_* are added.
       // async: a signed-in connection fetches a fresh access token. Its result (and the query's) feeds the Status
-      // column of the Connections page (connectors.daDung).
-      let ketNoi = /** @type {any} */ ({});
-      try { ketNoi = q.connection ? await connectors.envFor(q.connection) : {}; }
-      catch (e) { connectors.daDung(q.connection, false, { report: r.id, error: e.message }); throw e; }
+      // column of the Connections page (connectors.markUsed).
+      let connEnv = /** @type {any} */ ({});
+      try { connEnv = q.connection ? await connectors.envFor(q.connection) : {}; }
+      catch (e) { connectors.markUsed(q.connection, false, { report: r.id, error: e.message }); throw e; }
       if (q.connection) note(r.id, `query ${q.label} uses connection «${q.connection}»`);
-      const khongCode = !q.file || q.file.endsWith('.sql');
-      const lenh = khongCode
-        ? ['--import', PRELOAD, path.join(ROOT, 'dixi-query.mjs'), `--run-date=${ngayKy}`]
-        : hopCat(pkg, dir).concat(['--import', PRELOAD, path.basename(q.file), `${spec.run_arg || '--run-date'}=${ngayKy}`]);
+      const noScript = !q.file || q.file.endsWith('.sql');
+      const command = noScript
+        ? ['--import', PRELOAD, path.join(ROOT, 'dixi-query.mjs'), `--run-date=${periodDay}`]
+        : mergeCatalog(pkg, dir).concat(['--import', PRELOAD, path.basename(q.file), `${spec.run_arg || '--run-date'}=${periodDay}`]);
       // Its own home and temp folder inside this build's folder (the sandbox lets it write nowhere else).
-      if (!khongCode && HOP_CAT) Object.assign(ketNoi, { HOME: path.join(dir, 'tmp'), TMPDIR: path.join(dir, 'tmp') });
-      if (khongCode) ketNoi.DIXI_REPORT_TITLE = String(r.title || r.id);
-      if (period.declared(spec)) ketNoi.DIXI_VARS = JSON.stringify(period.vars(period.range(spec, q, ngayKy, mocChot)));
-      if (khongCode && q.connection) Object.assign(ketNoi, { DIXI_RANGE_FILE: tepKy(q), DIXI_PERIOD_TZ: period.tzOf(spec) });
-      if (khongCode && q.connection) {
+      if (!noScript && HOP_CAT) Object.assign(connEnv, { HOME: path.join(dir, 'tmp'), TMPDIR: path.join(dir, 'tmp') });
+      if (noScript) connEnv.DIXI_REPORT_TITLE = String(r.title || r.id);
+      if (period.declared(spec)) connEnv.DIXI_VARS = JSON.stringify(period.vars(period.range(spec, q, periodDay, cutoffAt)));
+      if (noScript && q.connection) Object.assign(connEnv, { DIXI_RANGE_FILE: rangeFile(q), DIXI_PERIOD_TZ: period.tzOf(spec) });
+      if (noScript && q.connection) {
         const sql = q.file ? fs.readFileSync(path.join(pkg, q.file), 'utf8').replace(/^\uFEFF/, '') : String(q.range || q.path || '');
-        cau.push(`${q.label}\n${sql}`);
-        try { ketNoi.DIXI_CHECKS = JSON.stringify(reportchecks.planFor(spec, q, q.file ? lineage.read(sql, connectors.loai(q.connection)) : null)); }
+        questions.push(`${q.label}\n${sql}`);
+        try { connEnv.DIXI_CHECKS = JSON.stringify(reportchecks.planFor(spec, q, q.file ? lineage.read(sql, connectors.typeOf(q.connection)) : null)); }
         catch (e) { note(r.id, `query ${q.label} is not checked: ${e.message}`); }
       }
-      const ghiSo = (spec.log || []).filter((x) => x.query === q.label);
-      if (khongCode && ghiSo.length) ketNoi.DIXI_LOG = JSON.stringify(ghiSo);
-      if (khongCode) ketNoi.DIXI_QUERY = JSON.stringify(Object.assign({}, q, q.file ? { sqlFile: path.join(pkg, q.file) } : {}));
-      const chay = run(r.id, runDate, lenh,
-        khongCode ? pkg : path.join(pkg, path.dirname(q.file)), childEnv(Object.assign(ketNoi, { OUT_DIR: json, QCACHE_DIR: path.join(dir, 'qq'),
-          QCACHE_GLOBAL_DIR: QCACHE_GLOBAL, QCACHE_FREEZE_BEFORE: mocDongBang(ngayKy),
+      const logDefs = (spec.log || []).filter((x) => x.query === q.label);
+      if (noScript && logDefs.length) connEnv.DIXI_LOG = JSON.stringify(logDefs);
+      if (noScript) connEnv.DIXI_QUERY = JSON.stringify(Object.assign({}, q, q.file ? { sqlFile: path.join(pkg, q.file) } : {}));
+      const proc = run(r.id, runDate, command,
+        noScript ? pkg : path.join(pkg, path.dirname(q.file)), childEnv(Object.assign(connEnv, { OUT_DIR: json, QCACHE_DIR: path.join(dir, 'qq'),
+          QCACHE_GLOBAL_DIR: QCACHE_GLOBAL, QCACHE_FREEZE_BEFORE: freezeTime(periodDay),
           // 7-day expiry for FROZEN entries. `databricks-config.mjs` defaults to 60 days — too long:
           // the cache is keyed by SQL and does NOT know whether the source table changed, so a late
           // correction to a month OLDER than last month would not be picked up. With 7 days it is sure to come in
@@ -592,15 +592,15 @@ async function buildOne(r, runDate, job) {
           // ⚠ TRAP: `(parseInt(env || '60') || 0) * 86400000` then `if (TTL > 0 && expired)`.
           // Setting '0' or a junk string DISABLES the expiry check entirely → the cache lives forever, the exact OPPOSITE
           // of "expire immediately". To turn freezing off, drop QCACHE_FREEZE_BEFORE; do not touch this.
-          QCACHE_GLOBAL_TTL_DAYS: '7' }), heapCua(r)), QUERY_TIMEOUT_MS);
+          QCACHE_GLOBAL_TTL_DAYS: '7' }), heapOf(r)), QUERY_TIMEOUT_MS);
       if (q.connection) {
-        try { await chay; connectors.daDung(q.connection, true, { report: r.id }); }
-        catch (e) { connectors.daDung(q.connection, false, { report: r.id, error: e && e.message }); throw e; }
-      } else await chay;
-      const lvq = luotCua(r.id, runDate);
-      const qc = lvq && lvq.qc;
-      if (lvq) lvq.qc = null;                      // reset the count for the next step
-      giay[q.label] = Math.round((Date.now() - t0) / 100) / 10;
+        try { await proc; connectors.markUsed(q.connection, true, { report: r.id }); }
+        catch (e) { connectors.markUsed(q.connection, false, { report: r.id, error: e && e.message }); throw e; }
+      } else await proc;
+      const liveRun = runOf(r.id, runDate);
+      const qc = liveRun && liveRun.qc;
+      if (liveRun) liveRun.qc = null;                      // reset the count for the next step
+      seconds[q.label] = Math.round((Date.now() - t0) / 100) / 10;
       note(r.id, `done ${q.label} in ${Math.round((Date.now() - t0) / 1000)} seconds`
         + (qc ? ` · cache ${qc.dongBang} frozen + ${qc.trongNgay} same-day, ${qc.ghiMoi} newly written` : ''));
     }
@@ -611,21 +611,21 @@ async function buildOne(r, runDate, job) {
     const tplDir = spec.builder ? path.join(pkg, path.dirname(spec.builder)) : path.join(ROOT, 'dixi-builder');
     const tpl = fs.readdirSync(tplDir).filter(f => f.toLowerCase().endsWith('.html'));
     if (tpl.length !== 1) throw new Error(`Exactly one .html template is required in ${tplDir}. Found: ${tpl.length}.`);
-    const trangMau = reportmodel.template(spec, path.join(tplDir, tpl[0]), path.join(dir, 'tpl'));   // with the definitions behind each ⓘ
+    const templatePage = reportmodel.template(spec, path.join(tplDir, tpl[0]), path.join(dir, 'tpl'));   // with the definitions behind each ⓘ
     const jsonMb = Math.round(fs.readdirSync(json).filter(f => f.endsWith('.json')).reduce((n, f) => n + fs.statSync(path.join(json, f)).size, 0) / 1048576);
     // This period's data model, read from the VERY JSON files the queries just produced — this is the ONLY
     // place where dataset names, row counts, columns and the `meta` block (Databricks source,
     // formulas) are still visible. After the embed step the data is gzip+base64; reopening it wastes memory.
     // Streamed scan (datamodel.js), NO JSON.parse: one dataset of a large report measured 275 MB.
     // A failure only loses the data model table; it must never break the build.
-    let moHinhDL = null;
+    let dataModel = null;
     try {
       const tModel = Date.now();
-      moHinhDL = datamodel.quetThuMucJson(json);
-      if (moHinhDL) {
-        moHinhDL.giay = giay;
-        note(r.id, `read data model: ${moHinhDL.tep.length} files, `
-          + `${moHinhDL.tep.reduce((n, t) => n + (t.bo || []).length, 0)} datasets, ${Date.now() - tModel} ms`);
+      dataModel = datamodel.scanJsonDir(json);
+      if (dataModel) {
+        dataModel.giay = seconds;
+        note(r.id, `read data model: ${dataModel.tep.length} files, `
+          + `${dataModel.tep.reduce((n, t) => n + (t.bo || []).length, 0)} datasets, ${Date.now() - tModel} ms`);
       }
     } catch (e) { note(r.id, `could not read data model: ${e.message}`); }
     // Row-level security: every data file must be declared and carry its scope column. A failure here FAILS the
@@ -634,24 +634,24 @@ async function buildOne(r, runDate, job) {
     let rlsScan = null;
     if (rlsCfg) {
       note(r.id, `row-level security: checking datasets against scope «${rlsCfg.dimensions.join(' + ')}»`);
-      rlsScan = await rls.scan(r.id, json, rlsCfg, heapCua(r), path.join(dir, 'rls'));   // also pre-splits the data by scope value
+      rlsScan = await rls.scan(r.id, json, rlsCfg, heapOf(r), path.join(dir, 'rls'));   // also pre-splits the data by scope value
       note(r.id, `row-level security: ${Object.keys(rlsScan.rows || {}).length} datasets declared, ${Array.isArray(rlsScan.values) ? `${rlsScan.values.length} scope values` : Object.entries(rlsScan.values || {}).map(([k, v]) => `${v.length} of ${k}`).join(', ')}`);
     }
-    const doDuoc = {};
-    for (const q of spec.queries) { try { doDuoc[q.label] = JSON.parse(fs.readFileSync(tepKy(q), 'utf8')); } catch (e) { /* not measured */ } }
-    const kyTin = period.payload(spec, runDate, docLuc, doDuoc, mocChot);   // null for a report without a connection
-    if (kyTin) note(r.id, kyTin.text);
-    const giaTri = Object.assign({}, ...Object.values(doDuoc).map((x) => x.values || {}));
-    const dongSo = kyTin && Object.keys(giaTri).length ? { key: runDate, kind: job.slot ? 'scheduled' : ngayKy < kyMoi(r).slice(0, 10) ? 'past' : 'hand', readAt: kyTin.readAt, ...(kyTin.partial ? { partial: true } : {}), v: giaTri } : null;
-    const trang = kyTin && dongSo && !spec.rls ? Object.assign({}, kyTin, { log: runlog.embed(r.id, dongSo), logNames: Object.fromEntries(spec.log.map((x) => [x.id, x.name || x.id])) }) : kyTin;
+    const measuredMs = {};
+    for (const q of spec.queries) { try { measuredMs[q.label] = JSON.parse(fs.readFileSync(rangeFile(q), 'utf8')); } catch (e) { /* not measured */ } }
+    const periodInfo = period.payload(spec, runDate, readAt, measuredMs, cutoffAt);   // null for a report without a connection
+    if (periodInfo) note(r.id, periodInfo.text);
+    const logValues = Object.assign({}, ...Object.values(measuredMs).map((x) => x.values || {}));
+    const numbersRow = periodInfo && Object.keys(logValues).length ? { key: runDate, kind: job.slot ? 'scheduled' : periodDay < newestPeriod(r).slice(0, 10) ? 'past' : 'hand', readAt: periodInfo.readAt, ...(periodInfo.partial ? { partial: true } : {}), v: logValues } : null;
+    const pageInfo = periodInfo && numbersRow && !spec.rls ? Object.assign({}, periodInfo, { log: runlog.embed(r.id, numbersRow), logNames: Object.fromEntries(spec.log.map((x) => [x.id, x.name || x.id])) }) : periodInfo;
     await run(r.id, runDate, ['--import', PRELOAD, path.join(ROOT, 'inject-lean.mjs'), json, '--output', out], pkg,
-      childEnv(Object.assign({ BUILDER_TEMPLATE: trangMau }, trang ? { DIXI_PERIOD: JSON.stringify(trang) } : {}), heapCua(r)), BUILD_TIMEOUT_MS);
+      childEnv(Object.assign({ BUILDER_TEMPLATE: templatePage }, pageInfo ? { DIXI_PERIOD: JSON.stringify(pageInfo) } : {}), heapOf(r)), BUILD_TIMEOUT_MS);
     const built = path.join(out, 'report.html');
     // statSync MUST come after: the patch makes the file 2 bytes longer per replacement.
-    const va = vaReportHtml(built);
-    if (va.va) note(r.id, `patched ${va.va} absolute API paths in report.html (/api/… → ../api/…) — see vaReportHtml`);
+    const va = patchReportHtml(built);
+    if (va.va) note(r.id, `patched ${va.va} absolute API paths in report.html (/api/… → ../api/…) — see patchReportHtml`);
     if (va.sot) note(r.id, `WARNING: ${va.sot} absolute «/api/…» paths remain that do NOT match the pattern \`fetch('/api/\` `
-      + '— the Export PPTX button of this report may still be broken. See vaReportHtml in server.js.');
+      + '— the Export PPTX button of this report may still be broken. See patchReportHtml in server.js.');
     // Say it EVEN WHEN not injecting: «already there» is good news, but silence cannot be told
     // apart from «forgot to inject» — and forgetting to inject is exactly the bug that lived for weeks.
     if (va.h2c === 'da-chen') note(r.id, 'injected the html2canvas loader tag into report.html — the Export PPTX button uses the standard capture branch, no more fallback');
@@ -659,20 +659,20 @@ async function buildOne(r, runDate, job) {
     else note(r.id, `WARNING: could not inject html2canvas (${va.h2c}) — the Export PPTX button will use the fallback path, with off fonts and clipped text`);
     if (live.hasDirect(spec)) live.addAgent(built, lv.startedAt || Date.now());   // keeps scroll / filters across live reloads
     const st = fs.statSync(built);
-    partial = !!(kyTin && kyTin.partial);
-    cockpit.savePeriod(r.id, runDate, built, '', 0, kyTin, { slot: job.slot || '', by: job.slot ? '' : job.by || '', giu: job.giu, so: dongSo });
+    partial = !!(periodInfo && periodInfo.partial);
+    cockpit.savePeriod(r.id, runDate, built, '', 0, periodInfo, { slot: job.slot || '', by: job.slot ? '' : job.by || '', giu: job.giu, so: numbersRow });
     try {
-      const dem = Object.fromEntries(Object.entries(doDuoc).filter(([, x]) => x.checks).map(([k, x]) => [k, x.checks]));
-      if (Object.keys(dem).length) {
-        const moi = reportchecks.after(r.id, spec, { key: runDate, at: Date.now(), pkg: crypto.createHash('sha1').update(cau.sort().join('\n')).digest('hex').slice(0, 12), stats: dem }, cockpit.activePeriod(r.id) === runDate);
-        moi.forEach((x) => note(r.id, `check: ${x.title}. ${x.detail}`));
+      const measuredCounts = Object.fromEntries(Object.entries(measuredMs).filter(([, x]) => x.checks).map(([k, x]) => [k, x.checks]));
+      if (Object.keys(measuredCounts).length) {
+        const checked = reportchecks.after(r.id, spec, { key: runDate, at: Date.now(), pkg: crypto.createHash('sha1').update(questions.sort().join('\n')).digest('hex').slice(0, 12), stats: measuredCounts }, cockpit.activePeriod(r.id) === runDate);
+        checked.forEach((x) => note(r.id, `check: ${x.title}. ${x.detail}`));
       }
     } catch (e) { note(r.id, `the numbers could not be checked: ${e.message}`); }
-    if (!r.preview && dongSo) runlog.append(r.id, dongSo);   // into the data-period store + set as the official build
+    if (!r.preview && numbersRow) runlog.append(r.id, numbersRow);   // into the data-period store + set as the official build
     // Keep this period's JSON for filtering at serve time. savePeriod has just removed the old kept data, so a
     // failure here leaves scoped viewers refused (never served the full file) until the next build.
     if (rlsCfg) {
-      await rls.keep(r.id, runDate, path.join(dir, 'rls'), trangMau, rlsCfg, rlsScan);
+      await rls.keep(r.id, runDate, path.join(dir, 'rls'), templatePage, rlsCfg, rlsScan);
       note(r.id, 'row-level security: kept the period data for per-viewer filtering');
       if (cockpit.activePeriod(r.id) === runDate) {
         const n = rls.prewarm(r.id, runDate);
@@ -682,16 +682,16 @@ async function buildOne(r, runDate, job) {
     // Direct queries (live.js): keep the import queries' JSON so opening the report re-runs only the direct ones.
     // A failure only costs live refresh until the next build; the period itself is saved.
     try { live.keep(r.id, spec, json); } catch (e) { note(r.id, `live refresh: could not keep the import data: ${e.message}`); }
-    if (moHinhDL) cockpit.luuModel(r.id, runDate, moHinhDL);   // models.json book, shown in the Data model tab
+    if (dataModel) cockpit.saveModel(r.id, runDate, dataModel);   // models.json book, shown in the Data model tab
     // Time and peak come from THIS build's own record, not the flat fields — the flat fields
-    // may carry numbers from another period running in parallel. `step` is recomputed by `dongLuot`.
+    // may carry numbers from another period running in parallel. `step` is recomputed by `closeRun`.
     Object.assign(s, { phase: 'san-sang', builtAt: Date.now(), builtFor: runDate, bytes: st.size,
       buildSec: Math.round((Date.now() - lv.startedAt) / 1000), dataMb: jsonMb, builtPeakMb: lv.peakMb || 0 });
-    ketQua = 'ok';
-    sources.sauXemThu(r);                          // a preview: ask the source whether its join keys repeat, before Publish
+    outcome = 'ok';
+    sources.afterPreview(r);                          // a preview: ask the source whether its join keys repeat, before Publish
     // «After every refresh» e-mails go out once per period, for the published report only (never for a preview build).
     // With several runs a day only the last one is sent: three e-mails a day is how people stop reading them.
-    if (!r.preview && cockpit.activePeriod(r.id) === runDate && guiThu(r.id, job)) { try { email.sauKhiDung(r.id); } catch (e) { note(r.id, `e-mail: ${e.message}`); } }
+    if (!r.preview && cockpit.activePeriod(r.id) === runDate && mailReport(r.id, job)) { try { email.afterBuild(r.id); } catch (e) { note(r.id, `e-mail: ${e.message}`); } }
     note(r.id, `done period ${runDate}, ${Math.round(st.size / 1048576)} MB (raw data ${jsonMb} MB, `
       + `${Math.round(s.buildSec / 60)} minutes, peak memory ${s.builtPeakMb} MB)`);
     // Store on the volume so it survives the next restart. A failure is only logged —
@@ -706,33 +706,33 @@ async function buildOne(r, runDate, job) {
   } catch (e) {
     // A manual stop is NOT an error: setting `phase: 'loi'` and a red `error` would leave the user unable to
     // tell «I pressed stop» from «the query broke», and then hunt for a cause that does not exist.
-    const dungTay = !!(lv && lv.huy);
-    const coBan = fs.existsSync(htmlPath(r.id));
+    const stoppedByHand = !!(lv && lv.huy);
+    const hasBuild = fs.existsSync(htmlPath(r.id));
     Object.assign(s, {
-      phase: coBan ? 'san-sang' : (dungTay ? 'chua-dung' : 'loi'),
-      error: dungTay ? '' : String(e.message || e).slice(0, 400), step: '',
+      phase: hasBuild ? 'san-sang' : (stoppedByHand ? 'chua-dung' : 'loi'),
+      error: stoppedByHand ? '' : String(e.message || e).slice(0, 400), step: '',
     });
-    ketQua = dungTay ? 'dung' : 'loi';
-    note(r.id, dungTay ? `period ${runDate}: STOPPED on request` : `ERROR: ${s.error}`);
+    outcome = stoppedByHand ? 'dung' : 'loi';
+    note(r.id, stoppedByHand ? `period ${runDate}: STOPPED on request` : `ERROR: ${s.error}`);
   } finally {
     // ONE history line for this build, whether it finished or failed. It must be in `finally`: the two branches above
     // exit differently; putting it in one branch loses half the lines. A failure to write the book is only logged —
     // the build is already done; bookkeeping must not break it.
     try {
-      const j = dangChay.get(`${r.id}|${runDate}`) || {};
-      cockpit.ghiDung({
+      const j = running.get(`${r.id}|${runDate}`) || {};
+      cockpit.logBuild({
         id: r.id, ky: runDate, batDau: lv.startedAt || j.batDau || 0, xong: Date.now(),
         giay: lv.startedAt ? Math.round((Date.now() - lv.startedAt) / 1000) : 0,
-        mb: ketQua === 'ok' ? (s.dataMb || 0) : 0,
-        dinhMb: lv.peakMb || 0, by: j.by || '', ket: ketQua,
-        loi: ketQua === 'loi' ? (s.error || '') : '',
+        mb: outcome === 'ok' ? (s.dataMb || 0) : 0,
+        dinhMb: lv.peakMb || 0, by: j.by || '', ket: outcome,
+        loi: outcome === 'loi' ? (s.error || '') : '',
       });
     } catch (e) { console.log(`[${r.id}] could not write the build history book: ${e.message}`); }
     // Delete the whole folder of THIS BUILD (including `qq`); do not touch builds of other periods that are running.
     fs.rmSync(dir, { recursive: true, force: true });
-    dongLuot(r.id, runDate);
+    closeRun(r.id, runDate);
   }
-  return { ket: ketQua, partial };
+  return { ket: outcome, partial };
 }
 
 // Queue: build SEVERAL reports at once, limited by a MEMORY BUDGET rather than by build count.
@@ -746,31 +746,31 @@ async function buildOne(r, runDate, job) {
 // other report could squeeze in — exactly what was reported: "3 reports used to run in parallel, now only 1".
 // 3,200 lets three typical reports (~3,100 MB together) run at once. Plus the parent process (RSS ~256 MB when idle)
 // that is 3,456 of the pod's 4,096 cap → ~640 MB left.
-// Do NOT raise it further: `daDat()` takes max(reservation, CURRENTLY measured peak) so the budget shrinks itself when a
+// Do NOT raise it further: `reservedMb()` takes max(reservation, CURRENTLY measured peak) so the budget shrinks itself when a
 // build grows beyond the previous period, but it only blocks NEW builds — if three running builds all grow
 // nobody can stop them. 640 MB is the room for exactly that situation.
 // Note: the BUILD_BUDGET_MB environment variable, if set, OVERRIDES this number.
 const BUDGET_MB = Number(process.env.BUILD_BUDGET_MB || 3200);   // leave the rest for the parent process
 const BUILD_MAX = Number(process.env.BUILD_MAX || 3);            // secondary limit: 1 CPU, running too many slows them all
 const queue = [];
-const dangChay = new Map();                       // "id|period" → { id, ky, dat } — dat = MB reserved
-const mucHeap = (r) => heapCua(r);
+const running = new Map();                       // "id|period" → { id, ky, dat } — dat = MB reserved
+const heapLevel = (r) => heapOf(r);
 /** Estimate the room a build will take.
  *  Takes the REAL PEAK of the latest build (measured, already recorded) plus a 25 % margin.
  *  `heapMb` is only the allowed CAP, not actual usage — a package may declare 2200 but
  *  peaks at 973 — so it is used only when there is no previous build to measure. */
-function uocCho(r) {
-  const dinh = Number((state[r.id] || {}).builtPeakMb) || 0;
-  return dinh ? Math.round(dinh * 1.25) : mucHeap(r);
+function waitEstimate(r) {
+  const peakMb = Number((state[r.id] || {}).builtPeakMb) || 0;
+  return peakMb ? Math.round(peakMb * 1.25) : heapLevel(r);
 }
 // The reservation is a number from the PAST — the running build may grow beyond it if this period has more data
 // than the previous one. `peakMb` is updated LIVE during the build, so take the larger of
 // the reservation and the measured peak: the budget shrinks itself when data grows, and the app stops
 // accepting new builds — instead of keeping the old number until the pod dies to find out.
-const daDat = () => [...dangChay.values()]
-  .reduce((a, j) => a + Math.max(j.dat, Number((luotCua(j.id, j.ky) || {}).peakMb) || 0), 0);
+const reservedMb = () => [...running.values()]
+  .reduce((a, j) => a + Math.max(j.dat, Number((runOf(j.id, j.ky) || {}).peakMb) || 0), 0);
 /** The period a run started now produces: today, or — when the package says so — yesterday or the end of last month. */
-function kyMoi(r) {
+function newestPeriod(r) {
   try { return period.keyNow(cockpit.specOf(r.id)); } catch (e) { return vnDate(); }
 }
 function enqueue(id, opts) {
@@ -779,16 +779,16 @@ function enqueue(id, opts) {
   if (rep && rep.external) return false;     // external report: the app does not build it, only serves the uploaded file
   // Only block an EXACT DUPLICATE pair (report, period). Before 01.12.2026 it blocked by report id, so a request
   // to build a DIFFERENT period got `false` and was lost — the user only saw «already building».
-  const ky = (opts && opts.runDate) || kyMoi(rep);
+  const period = (opts && opts.runDate) || newestPeriod(rep);
   // A locked version is final (the month the board has seen): no refresh, schedule or package writes over it.
-  const khoa = cockpit.lockOf(id, ky);
-  if (khoa) { note(id, `period ${ky} is locked by ${khoa.by}: not refreshed`); return false; }
-  if (dangChay.has(`${id}|${ky}`) || queue.some((j) => j.id === id && j.runDate === ky)) return false;
+  const key = cockpit.lockOf(id, period);
+  if (key) { note(id, `period ${period} is locked by ${key.by}: not refreshed`); return false; }
+  if (running.has(`${id}|${period}`) || queue.some((j) => j.id === id && j.runDate === period)) return false;
   // `by` + `at`: who pressed and when. Kept right in the job because while the build is still queued
   // there is no `state[id].chay[period]` record to write into — and that is exactly when people
   // need to know «who just queued one more build».
   const o = opts || {};
-  queue.push({ id, runDate: ky, by: String(o.by || ''), at: Date.now(), asOf: o.asOf || 0, slot: o.slot || '', giu: o.giu || null, backfill: !!o.backfill });
+  queue.push({ id, runDate: period, by: String(o.by || ''), at: Date.now(), asOf: o.asOf || 0, slot: o.slot || '', giu: o.giu || null, backfill: !!o.backfill });
   state[id].phase = state[id].builtAt ? state[id].phase : 'cho-dung';
   pump(); return true;
 }
@@ -796,64 +796,64 @@ function enqueue(id, opts) {
  *  each finished build calls pump() again so waiting builds can get in. */
 function pump() {
   for (let i = 0; i < queue.length; i++) {
-    if (dangChay.size >= BUILD_MAX) return;
+    if (running.size >= BUILD_MAX) return;
     const job = queue[i];
     const r = findReport(job.id);
     if (!r) { queue.splice(i, 1); i--; continue; }
-    const can = uocCho(r);
+    const can = waitEstimate(r);
     // A build heavier than the whole cap must still run, but only when nobody else is running — otherwise
     // it would be stuck forever. Scan the whole queue instead of stopping at the first one that does not fit:
     // a light report should not wait behind a heavy one. In exchange, a heavy build may
     // wait longer — acceptable since the app has only a few reports and sparse schedules.
-    if (dangChay.size && daDat() + can > BUDGET_MB) continue;
+    if (running.size && reservedMb() + can > BUDGET_MB) continue;
     queue.splice(i, 1); i--;
-    const khoa = `${job.id}|${job.runDate}`;
-    dangChay.set(khoa, { id: job.id, ky: job.runDate, dat: can, by: job.by || '', at: job.at || Date.now(), batDau: Date.now() });
-    note(job.id, `starting period ${job.runDate} (reserved ${can} MB; running ${dangChay.size}/${BUILD_MAX}, total ${daDat()}/${BUDGET_MB} MB)`);
+    const key = `${job.id}|${job.runDate}`;
+    running.set(key, { id: job.id, ky: job.runDate, dat: can, by: job.by || '', at: job.at || Date.now(), batDau: Date.now() });
+    note(job.id, `starting period ${job.runDate} (reserved ${can} MB; running ${running.size}/${BUILD_MAX}, total ${reservedMb()}/${BUDGET_MB} MB)`);
     Promise.resolve(buildOne(r, job.runDate, job))
       .catch((e) => { console.log(`[${job.id}] build of period ${job.runDate} FAILED unexpectedly: ${(e && e.stack) || e}`); return { ket: 'loi' }; })
-      .then((kq) => sauLuot(job, kq || { ket: 'loi' }))
-      .finally(() => { dangChay.delete(khoa); pump(); });
+      .then((result) => afterRun(job, result || { ket: 'loi' }))
+      .finally(() => { running.delete(key); pump(); });
   }
 }
 /** Stop a build. If it is still queued, remove it; if running, mark it cancelled and then kill
  *  the child process — `buildOne` sees the `huy` flag and records «stopped» instead of an error.
  *  Returns what was done, because «removed from the queue» and «killed a running build» are two different things
  *  and the person pressing the button needs to know which one just happened. */
-function dungDung(id, ky) {
-  const i = queue.findIndex((j) => j.id === id && j.runDate === ky);
-  if (i >= 0) { sauLuot(queue.splice(i, 1)[0], { ket: 'dung' }); note(id, `period ${ky}: removed from the queue on request`); pump(); return 'bo-hang-doi'; }
-  if (!dangChay.has(`${id}|${ky}`)) return 'khong-thay';
-  const lv = luotCua(id, ky);
+function stopBuild(id, period) {
+  const i = queue.findIndex((j) => j.id === id && j.runDate === period);
+  if (i >= 0) { afterRun(queue.splice(i, 1)[0], { ket: 'dung' }); note(id, `period ${period}: removed from the queue on request`); pump(); return 'bo-hang-doi'; }
+  if (!running.has(`${id}|${period}`)) return 'khong-thay';
+  const lv = runOf(id, period);
   if (lv) lv.huy = true;                       // mark BEFORE killing, so the catch branch knows
-  const p = procCua.get(`${id}|${ky}`);
+  const p = procOf.get(`${id}|${period}`);
   if (p) { try { p.kill('SIGKILL'); } catch (e) { /* already exited, fine */ } }
-  note(id, `period ${ky}: STOP requested — killing the child process`);
+  note(id, `period ${period}: STOP requested — killing the child process`);
   return 'da-dung';
 }
 
 /** Number of running builds and memory reserved — for the cockpit UI to show. */
-const dangDung = () => ({ so: dangChay.size, mb: daDat(), tranMb: BUDGET_MB, tranSo: BUILD_MAX });
+const building = () => ({ so: running.size, mb: reservedMb(), tranMb: BUDGET_MB, tranSo: BUILD_MAX });
 /** Each build individually: running AND queued, with who pressed / when.
- *  `dangDung()` only returns totals and cannot say which build is whose — and when three builds
+ *  `building()` only returns totals and cannot say which build is whose — and when three builds
  *  run at once the first question is always «which one is mine, which one can be dropped». */
-function dsDung() {
-  const ra = [];
-  for (const j of dangChay.values()) {
-    const lv = luotCua(j.id, j.ky) || {};
-    ra.push({
+function runsNow() {
+  const out = [];
+  for (const j of running.values()) {
+    const lv = runOf(j.id, j.ky) || {};
+    out.push({
       id: j.id, ky: j.ky, by: j.by || '', at: j.at || 0,
       batDau: lv.startedAt || j.batDau || 0, step: String(lv.step || ''),
       peakMb: Number(lv.peakMb) || 0, datMb: j.dat || 0, trangThai: 'dang-chay',
     });
   }
   for (const j of queue) {
-    ra.push({
+    out.push({
       id: j.id, ky: j.runDate, by: j.by || '', at: j.at || 0,
       batDau: 0, step: '', peakMb: 0, datMb: 0, trangThai: 'xep-hang',
     });
   }
-  return ra;
+  return out;
 }
 // ── Schedule ──────────────────────────────────────────────────────────────────
 // cockpit.js keeps the schedules (editable in the UI; default = REBUILD_AT daily); a day may have several runs. Here: which
@@ -865,97 +865,97 @@ function dsDung() {
 const RETRY_MIN = String(process.env.DIXI_RETRY_MINUTES || '5,15,45').split(',').map(Number).filter((n) => n > 0 && n <= 720);
 const LATE_MS = 60 * 60000;                          // a run later than this can only stand for its time if the source has history
 /** Clock of one report: its own time zone or the installation's. → { tz, day, hhmm, now (local, getUTC*) } */
-function dongHo(id) {
+function clockOf(id) {
   const z = period.tzOf(cockpit.specOf(id)), now = new Date(tz.toLocal(Date.now(), z)), s = now.toISOString();
   return { tz: z, now, day: s.slice(0, 10), hhmm: s.slice(11, 16) };
 }
 const slotMs = (day, t, z) => period.epoch(day, t, z);
-function lichCua(id) {
-  const st = state[id], { day } = dongHo(id);
+function scheduleOf(id) {
+  const st = state[id], { day } = clockOf(id);
   if (!st.lich || st.lich.day !== day) st.lich = { day, slots: {} };
   return st.lich;
 }
 /** Is the run of `t` already on disk? */
-function daCoLuot(r, t, keep) {
-  const ngay = kyMoi(r), ps = cockpit.listPeriods(r.id);
-  if (cockpit.lockOf(r.id, keep === 'run' ? period.verKey(ngay, t) : ngay)) return true;      // final: nothing left to run
-  if (keep === 'run') return ps.some((p) => p.date === period.verKey(ngay, t));
-  const h = dongHo(r.id), luc = slotMs(h.day, t, h.tz);
-  return ps.some((p) => p.day === ngay && p.at >= luc);
+function hasSlot(r, t, keep) {
+  const day = newestPeriod(r), ps = cockpit.listPeriods(r.id);
+  if (cockpit.lockOf(r.id, keep === 'run' ? period.verKey(day, t) : day)) return true;      // final: nothing left to run
+  if (keep === 'run') return ps.some((p) => p.date === period.verKey(day, t));
+  const h = clockOf(r.id), dueAt = slotMs(h.day, t, h.tz);
+  return ps.some((p) => p.day === day && p.at >= dueAt);
 }
 function tick() {
   for (const r of REPORTS) {
     if (r.preview || r.external || !state[r.id]) continue;
     const s = cockpit.scheduleOf(r.id);
     if (!s.enabled) continue;
-    const { day, hhmm, now, tz: z } = dongHo(r.id);
+    const { day, hhmm, now, tz: z } = clockOf(r.id);
     let due = cockpit.slotsOn(r.id, now).filter((t) => t <= hhmm);
     if (s.keep === 'run') due = due.filter((t) => slotMs(day, t, z) + 60000 > s.savedAt);   // runs from before the schedule existed were never due
     else due = due.slice(-1);
-    const L = lichCua(r.id);
+    const L = scheduleOf(r.id);
     for (const t of due) {
       const x = L.slots[t] || (L.slots[t] = { st: 'due', tries: 0 });
       if (x.st === 'queued' || x.st === 'ok' || x.st === 'failed' || x.st === 'missed' || x.st === 'stopped') continue;
-      if (x.st === 'retry' ? Date.now() < x.next : daCoLuot(r, t, s.keep)) { if (x.st !== 'retry') x.st = 'ok'; continue; }
-      chayLuot(r, t, x, s.keep);
+      if (x.st === 'retry' ? Date.now() < x.next : hasSlot(r, t, s.keep)) { if (x.st !== 'retry') x.st = 'ok'; continue; }
+      runSlot(r, t, x, s.keep);
     }
   }
 }
-function chayLuot(r, t, x, keep) {
-  const h = dongHo(r.id), asOf = slotMs(h.day, t, h.tz), tre = Date.now() - asOf, coSu = period.history(cockpit.specOf(r.id)) === true;
-  if (keep === 'run' && tre > LATE_MS && !coSu) {
+function runSlot(r, t, x, keep) {
+  const h = clockOf(r.id), asOf = slotMs(h.day, t, h.tz), lag = Date.now() - asOf, keepsHistory = period.history(cockpit.specOf(r.id)) === true;
+  if (keep === 'run' && lag > LATE_MS && !keepsHistory) {
     // The app was down at 10:00 and this source only knows «now»: a version labelled 10:00 would be a lie. People still get
     // today's numbers, as the day's latest version.
     x.st = 'missed';
-    note(r.id, `the ${t} run was missed by ${Math.round(tre / 60000)} minutes and its source keeps no history: not labelled ${t}`);
-    if (!cockpit.listPeriods(r.id).some((p) => p.day === kyMoi(r) && p.at > asOf)) enqueue(r.id, { by: 'auto schedule (late)' });
+    note(r.id, `the ${t} run was missed by ${Math.round(lag / 60000)} minutes and its source keeps no history: not labelled ${t}`);
+    if (!cockpit.listPeriods(r.id).some((p) => p.day === newestPeriod(r) && p.at > asOf)) enqueue(r.id, { by: 'auto schedule (late)' });
     return;
   }
-  const ky = keep === 'run' ? period.verKey(kyMoi(r), t) : kyMoi(r);
+  const runPeriod = keep === 'run' ? period.verKey(newestPeriod(r), t) : newestPeriod(r);
   // Same build already running (somebody pressed Refresh a moment ago): look again at the next tick.
-  if (!enqueue(r.id, { runDate: ky, by: 'auto schedule', slot: t, asOf: coSu && (keep === 'run' || tre <= LATE_MS) ? asOf : 0 })) return;
+  if (!enqueue(r.id, { runDate: runPeriod, by: 'auto schedule', slot: t, asOf: keepsHistory && (keep === 'run' || lag <= LATE_MS) ? asOf : 0 })) return;
   x.st = 'queued'; x.tries++;
 }
 /** After a build: a scheduled run that failed, or came back incomplete, is planned again. */
-function sauLuot(job, kq) {
-  if (job.backfill) return backfill.done(job, kq);
+function afterRun(job, result) {
+  if (job.backfill) return backfill.done(job, result);
   if (!job.slot || !state[job.id]) return;
-  const x = lichCua(job.id).slots[job.slot];
+  const x = scheduleOf(job.id).slots[job.slot];
   if (!x) return;                                     // past midnight: yesterday's runs are closed
-  if (kq.ket === 'dung') { x.st = 'stopped'; return; }
-  if (kq.ket === 'ok' && !kq.partial) { x.st = 'ok'; return; }
-  const cho = RETRY_MIN[x.tries - 1];
-  if (!cho) {
-    x.st = kq.ket === 'ok' ? 'ok' : 'failed'; x.partial = kq.ket === 'ok';
-    note(job.id, kq.ket === 'ok' ? `the ${job.slot} run stays partial after ${x.tries} tries` : `the ${job.slot} run failed ${x.tries} times: not trying again today`);
+  if (result.ket === 'dung') { x.st = 'stopped'; return; }
+  if (result.ket === 'ok' && !result.partial) { x.st = 'ok'; return; }
+  const delay = RETRY_MIN[x.tries - 1];
+  if (!delay) {
+    x.st = result.ket === 'ok' ? 'ok' : 'failed'; x.partial = result.ket === 'ok';
+    note(job.id, result.ket === 'ok' ? `the ${job.slot} run stays partial after ${x.tries} tries` : `the ${job.slot} run failed ${x.tries} times: not trying again today`);
     return;
   }
-  x.st = 'retry'; x.next = Date.now() + cho * 60000;
-  note(job.id, `the ${job.slot} run ${kq.ket === 'ok' ? 'found its source not fully loaded' : 'failed'}: trying again at ${tz.text(x.next, dongHo(job.id).tz).slice(11, 16)} (${x.tries} of ${RETRY_MIN.length})`);
+  x.st = 'retry'; x.next = Date.now() + delay * 60000;
+  note(job.id, `the ${job.slot} run ${result.ket === 'ok' ? 'found its source not fully loaded' : 'failed'}: trying again at ${tz.text(x.next, clockOf(job.id).tz).slice(11, 16)} (${x.tries} of ${RETRY_MIN.length})`);
 }
 /** Today's runs for the cockpit: [{ time, st: due | queued | retry | ok | failed | missed | stopped | ahead, next }]. */
-function lichHomNay(id) {
+function slotsToday(id) {
   const r = findReport(id), s = cockpit.scheduleOf(id);
   if (!r || r.external || r.preview || !s.enabled) return [];
-  const { day, hhmm, now, tz: z } = dongHo(id), L = lichCua(id);
+  const { day, hhmm, now, tz: z } = clockOf(id), L = scheduleOf(id);
   return cockpit.slotsOn(id, now).map((t) => {
     const x = L.slots[t];
     const late = Math.max(0, Math.round((Date.now() - slotMs(day, t, z)) / 60000));      // minutes since it was due
     if (x) return { time: t, st: x.st, next: x.st === 'retry' ? x.next : 0, partial: !!x.partial, late };
-    return { time: t, st: t > hhmm ? 'ahead' : daCoLuot(r, t, s.keep) ? 'ok' : s.keep === 'run' && slotMs(day, t, z) + 60000 <= s.savedAt ? 'skipped' : 'due', next: 0, late };
+    return { time: t, st: t > hhmm ? 'ahead' : hasSlot(r, t, s.keep) ? 'ok' : s.keep === 'run' && slotMs(day, t, z) + 60000 <= s.savedAt ? 'skipped' : 'due', next: 0, late };
   });
 }
 /** «After every refresh» e-mails: every refresh of a once-a-day report; only the last run when the day has several. */
-function guiThu(id, job) {
-  const ds = cockpit.slotsOn(id, dongHo(id).now);
+function mailReport(id, job) {
+  const ds = cockpit.slotsOn(id, clockOf(id).now);
   return ds.length < 2 || job.slot === ds[ds.length - 1];
 }
 
 /** Register an app-built report taken from the book in the store (the package must already be on disk). */
-async function themBaoCaoTuKho(e) {
+async function addReportFromStore(e) {
   if (state[e.id]) return false;
-  const co = await cockpit.restorePkg(e.id, e.version);
-  if (!co) { console.log(`[app] ${e.id}: could not get package ${e.version} from the store — skipped`); return false; }
+  const known = await cockpit.restorePkg(e.id, e.version);
+  if (!known) { console.log(`[app] ${e.id}: could not get package ${e.version} from the store — skipped`); return false; }
   REPORTS.push(Object.assign({ id: e.id, title: e.title, dir: cockpit.pkgDirFor(e.id, e.version), tuKho: true }, e.heapMb ? { heapMb: e.heapMb } : {}));
   state[e.id] = newState();
   fs.mkdirSync(path.join(WORK, e.id), { recursive: true });
@@ -974,16 +974,16 @@ async function themBaoCaoTuKho(e) {
 const BOOT_AT = Date.now();
 /** The report file `user` may open for period `ky` (empty = the published one), following the same rules as /r/:
  *  row-level security gives a scoped viewer a file holding only their rows; no kept data = null (never the full file). */
-async function tepChoNguoi(user, id, ky) {
-  ky = cockpit.resolveKey(id, ky || '') || ky;
-  const f = cockpit.resolvePath(id, ky);
+async function fileForUser(user, id, period) {
+  period = cockpit.resolveKey(id, period || '') || period;
+  const f = cockpit.resolvePath(id, period);
   if (!f) return null;
   if (!rls.isOn(id)) return f;
-  const pham = rls.scopeFor(user, id.replace(/-preview$/, ''));
-  if (!pham) return f;
-  return rls.view(id, ky || cockpit.activePeriod(id) || '', pham);
+  const scope = rls.scopeFor(user, id.replace(/-preview$/, ''));
+  if (!scope) return f;
+  return rls.view(id, period || cockpit.activePeriod(id) || '', scope);
 }
-const ghiPhucVu = (o) => cockpit.ghiLuot(o);
+const logServe = (o) => cockpit.logOpen(o);
 
 // ── HTTP ─────────────────────────────────────────────────────────────────────
 const PHASE = { 'chua-dung': 'Not refreshed', 'cho-dung': 'Queued', 'dang-dung': 'Refreshing', 'san-sang': 'Ready', 'loi': 'Error' };
@@ -1026,16 +1026,16 @@ a.btn,button{display:inline-block;background:${branding.color() || '#123e8c'};co
 // cockpit.js needs WORK to exist: the version book, permissions and the data-period store live there.
 fs.mkdirSync(WORK, { recursive: true });
 cockpit.init({
-  taoBangMau: (...a) => datasets.taoBangMau(...a),   // Getting started → sample table for Explore
-  ROOT, WORK, REPORTS, state, PHASE, esc, vnDate, vnStamp, REBUILD_AT, ADMINS, dangDung, BOOT_AT, live,
-  isAdmin: laAdmin, isGuest: laKhach, lichHomNay: (id) => lichHomNay(id), runlog, backfill, pinned: (id) => sharelinks.pinned(id),
+  createSampleTable: (...a) => datasets.createSampleTable(...a),   // Getting started → sample table for Explore
+  ROOT, WORK, REPORTS, state, PHASE, esc, vnDate, vnStamp, REBUILD_AT, ADMINS, building, BOOT_AT, live,
+  isAdmin: userIsAdmin, isGuest: isGuest, slotsToday: (id) => slotsToday(id), runlog, backfill, pinned: (id) => sharelinks.pinned(id),
   // Which extra tools (Data entry, builder, catalog) this person sees in the menu — datasets.js decides.
   // The Builder for the guest too (live demo): they build in the browser; dashboards.js refuses every save of a guest.
-  tools: (u) => Object.assign({}, datasets.tools(u), { builder: true, metrics: metrics.mayRead(u), builderStats: laKhach(u) ? null : dashboards.stats(u) }),
+  tools: (u) => Object.assign({}, datasets.tools(u), { builder: true, metrics: metrics.mayRead(u), builderStats: isGuest(u) ? null : dashboards.stats(u) }),
   // Problems on the Health page, shown as a badge on the menu item (admins only). Never throws.
   healthCount: () => { try { return health.board().issues.length; } catch (e) { return 0; } },
-  enqueue, dungDung, dsDung, note, newState, findReport, rls, sources, metrics, checks: reportchecks,
-  themTuKho: (e) => themBaoCaoTuKho(e),   // Trash → Restore of an app-built report
+  enqueue, stopBuild, runsNow, note, newState, findReport, rls, sources, metrics, checks: reportchecks,
+  addFromStore: (e) => addReportFromStore(e),   // Trash → Restore of an app-built report
   // External reports added/removed at runtime, not via reports.json and without redeploying.
   addExternal: (id, title) => {
     if (state[id]) return;
@@ -1059,7 +1059,7 @@ cockpit.init({
   previewFromPkg: (baseId, title, pkgDir, meta, heapMb) => {
     const pid = previewId(baseId);
     const i = REPORTS.findIndex(r => r.id === pid);
-    // heapMb = the level the package declares in spec.json (cockpit.nhanGoi already enforces the cap) — without it the preview
+    // heapMb = the level the package declares in spec.json (cockpit.receivePackage already enforces the cap) — without it the preview
     // always runs at CHILD_HEAP_MB, and heavy packages could never be test-built (08.12.2026).
     const rep = Object.assign({ id: pid, dir: pkgDir, title: `${title}`, preview: meta }, heapMb ? { heapMb } : {});
     if (i >= 0) REPORTS[i] = rep; else REPORTS.push(rep);
@@ -1073,8 +1073,8 @@ cockpit.init({
   },
   /** Drop an existing preview. */
   /** Change the display name in the running list (the titles.json book keeps the durable copy). */
-  datTen: (id, ten) => {
-    for (const r of REPORTS) if (r.id === id || r.id === previewId(id)) r.title = ten;
+  setTitle: (id, title) => {
+    for (const r of REPORTS) if (r.id === id || r.id === previewId(id)) r.title = title;
   },
   dropPreview: (baseId) => {
     const pid = previewId(baseId);
@@ -1087,7 +1087,7 @@ cockpit.init({
   /** A Manual report that now has a code package: converted in place into an app-built report.
    *  Does NOT touch state[id] — that holds activePeriod and the old periods; deleting it would
    *  lose the builds that were uploaded by hand before. */
-  nangCapNgoai: (id, title, pkgDir, heapMb) => {
+  upgradeExternal: (id, title, pkgDir, heapMb) => {
     const r = REPORTS.find((x) => x.id === id);
     if (!r || !r.external) return false;
     delete r.external;
@@ -1099,7 +1099,7 @@ cockpit.init({
     return true;
   },
   /** Remove an app-built report that was added at runtime (reports declared in reports.json cannot be removed). */
-  goBaoCaoTuKho: (id) => {
+  removeReportFromStore: (id) => {
     const i = REPORTS.findIndex((x) => x.id === id && x.tuKho);
     if (i < 0) return false;
     REPORTS.splice(i, 1);
@@ -1109,14 +1109,14 @@ cockpit.init({
   },
   /** Activate a new package for an EXISTING report: the package's heap level must apply to the running report right away,
    *  otherwise it only sits in the book and takes effect only at the next restart (08.12.2026). */
-  datHeapGoi: (id, heapMb) => {
+  setPackageHeap: (id, heapMb) => {
     const r = REPORTS.find((x) => x.id === id);
     if (!r) return;
     if (heapMb) r.heapMb = heapMb; else delete r.heapMb;
   },
   /** Heap cap currently applied to a report + the app default — for the cockpit to show. */
-  heapCua: (id) => heapCua(REPORTS.find((x) => x.id === id)),
-  HEAP_MB, HEAP_TRAN,
+  heapOf: (id) => heapOf(REPORTS.find((x) => x.id === id)),
+  HEAP_MB, HEAP_CEILING,
   addAppReport: (id, title, pkgDir, heapMb) => {
     if (state[id]) return false;
     REPORTS.push(Object.assign({ id, title, dir: pkgDir, tuKho: true }, heapMb ? { heapMb } : {}));
@@ -1126,10 +1126,10 @@ cockpit.init({
     return true;
   },
   store: {
-    getBook: (ten) => dbx.getBook(ten),  // re-read the book in the store before writing, so nobody else's changes get overwritten
+    getBook: (title) => dbx.getBook(title),  // re-read the book in the store before writing, so nobody else's changes get overwritten
     delPeriod: (id, date) => { dbx.delPeriod(id, date).catch(() => {}); },
-    putBook: (ten, obj) => { dbx.putBook(ten, obj).catch(() => {}); },
-    delBook: (ten) => dbx.delBook(ten).catch(() => false),
+    putBook: (title, obj) => { dbx.putBook(title, obj).catch(() => {}); },
+    delBook: (title) => dbx.delBook(title).catch(() => false),
     // Builds uploaded by hand must also be on the volume, otherwise a restart loses them.
     putPeriod: (id, date, file) => {
       dbx.putPeriod(id, date, file)
@@ -1140,93 +1140,93 @@ cockpit.init({
     },
   },
 });
-const isAdminUser = laAdmin;
-connectors.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, childEnv, isAdmin: laAdmin, usedBy: baoCaoDungKetNoi, reportsOf: baoCaoCuaKetNoi,
-  isGuest: laKhach, nhomList: () => cockpit.nhomList(), trongNhom: (gid, e) => cockpit.trongNhomId(gid, e),
+const isAdminUser = userIsAdmin;
+connectors.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, childEnv, isAdmin: userIsAdmin, usedBy: reportsUsingConnection, reportsOf: reportsOnConnection,
+  isGuest: isGuest, listGroups: () => cockpit.listGroups(), inGroup: (gid, e) => cockpit.inGroupId(gid, e),
   // «editors» (default of DIXI_CONNECTIONS_BY): people who can edit at least one report may add their team's connections.
-  laEditor: (u) => REPORTS.some((r) => !r.preview && cockpit.canEdit(u, r.id)) });
-explore.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, childEnv, isAdmin: laAdmin, isGuest: laKhach, connectors, models,
+  isEditor: (u) => REPORTS.some((r) => !r.preview && cockpit.canEdit(u, r.id)) });
+explore.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, childEnv, isAdmin: userIsAdmin, isGuest: isGuest, connectors, models,
   // A report's own data as a source: reports this person can edit, read from the file they may open (RLS included).
-  canEdit: (u, id) => cockpit.canEdit(u, id), fileFor: (u, id, ky) => tepChoNguoi(u, id, ky), datasets: (f) => exportx.datasets(f),
-  reports: () => REPORTS.filter((r) => !r.preview && state[r.id] && cockpit.activePath(r.id)).map((r) => ({ id: r.id, title: cockpit.tenDat(r.id) || r.title, code: cockpit.maCua(r.id) })) });
+  canEdit: (u, id) => cockpit.canEdit(u, id), fileFor: (u, id, period) => fileForUser(u, id, period), datasets: (f) => exportx.datasets(f),
+  reports: () => REPORTS.filter((r) => !r.preview && state[r.id] && cockpit.activePath(r.id)).map((r) => ({ id: r.id, title: cockpit.titleOf(r.id) || r.title, code: cockpit.codeOf(r.id) })) });
 // Models (the Explore design notes, v4): the semantic layer people explore; queries run with Explore's guards.
-models.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: laAdmin, isGuest: laKhach, connectors, explore: explore.runtime,
-  groups: () => cockpit.nhomList(), inGroup: (gid, e) => cockpit.trongNhomId(gid, e), shared: scopes.shared, scopeDims: () => scopes.dimNames().map((d) => d.name) });
-datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: laAdmin, isGuest: laKhach,
-  groups: () => cockpit.nhomList(), inGroup: (gid, email) => cockpit.trongNhomId(gid, email),
+models.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, connectors, explore: explore.runtime,
+  groups: () => cockpit.listGroups(), inGroup: (gid, e) => cockpit.inGroupId(gid, e), shared: scopes.shared, scopeDims: () => scopes.dimNames().map((d) => d.name) });
+datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest,
+  groups: () => cockpit.listGroups(), inGroup: (gid, email) => cockpit.inGroupId(gid, email),
   // Forms → «Save to Google Sheet»: which connections can add rows, and the call that adds them (connectors.js).
   sheetConnections: () => connectors.sheetConnections(), sheetAppend: connectors.sheetAppend });
-mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: laAdmin, isGuest: laKhach, isTrusted: laTinCay, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics });
-oauth.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), mcp, isGuest: laKhach });
+mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics });
+oauth.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), mcp, isGuest: isGuest });
 runlog.init({ WORK });
 reportchecks.init({ WORK, note });
 backfill.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, state, enqueue, note });
-rls.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, REPORTS, cockpit, isAdmin: laAdmin, childEnv, note,
-  reportName: (id) => { const r = REPORTS.find((y) => y.id === id); return r ? cockpit.tenDat(id) || r.title || id : id; },
-  heapOf: (id) => { const r = REPORTS.find((x) => x.id === id); return r ? heapCua(r) : undefined; },
-  postProcess: (file) => { try { vaReportHtml(file); } catch (e) { console.log(`[rls] post-process failed: ${e.message}`); } } });
-scopes.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, isAdmin: laAdmin, connectors, childEnv, datasets, xlsx: exportx.xlsx, lint: models._lintSql,
-  groups: () => cockpit.nhomList(), inGroup: (gid, e) => cockpit.trongNhomId(gid, e), domainOk: (e) => cockpit.emailOk(e),
+rls.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, REPORTS, cockpit, isAdmin: userIsAdmin, childEnv, note,
+  reportName: (id) => { const r = REPORTS.find((y) => y.id === id); return r ? cockpit.titleOf(id) || r.title || id : id; },
+  heapOf: (id) => { const r = REPORTS.find((x) => x.id === id); return r ? heapOf(r) : undefined; },
+  postProcess: (file) => { try { patchReportHtml(file); } catch (e) { console.log(`[rls] post-process failed: ${e.message}`); } } });
+scopes.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, isAdmin: userIsAdmin, connectors, childEnv, datasets, xlsx: exportx.xlsx, lint: models._lintSql,
+  groups: () => cockpit.listGroups(), inGroup: (gid, e) => cockpit.inGroupId(gid, e), domainOk: (e) => cockpit.emailOk(e),
   dims: rls.dims, dimOf: rls.dimOf, dimsOf: rls.dimsOf, changed: rls.changed, tryAll: rls.tryAll, audit: rls.audit,
-  reportOf: (x) => { const t = String(x).trim().toLowerCase(), r = REPORTS.find((y) => !y.preview && (y.id === t || cockpit.maCua(y.id).toLowerCase() === t)); return r ? r.id : ''; },
-  reportName: (id) => { const r = REPORTS.find((y) => y.id === id); return r ? cockpit.tenDat(id) || r.title || id : id; },
-  reportList: () => REPORTS.filter((r) => !r.preview && rls.dimOf(r.id)).map((r) => ({ id: r.id, name: cockpit.tenDat(r.id) || r.title || r.id, dimension: rls.dimOf(r.id), dims: rls.dimsOf(r.id) })) });
+  reportOf: (x) => { const t = String(x).trim().toLowerCase(), r = REPORTS.find((y) => !y.preview && (y.id === t || cockpit.codeOf(y.id).toLowerCase() === t)); return r ? r.id : ''; },
+  reportName: (id) => { const r = REPORTS.find((y) => y.id === id); return r ? cockpit.titleOf(id) || r.title || id : id; },
+  reportList: () => REPORTS.filter((r) => !r.preview && rls.dimOf(r.id)).map((r) => ({ id: r.id, name: cockpit.titleOf(r.id) || r.title || r.id, dimension: rls.dimOf(r.id), dims: rls.dimsOf(r.id) })) });
 live.init({ ROOT, WORK, REPORTS, cockpit, rls, datamodel, childEnv, note, vnDate, PRELOAD,
-  envFor: (id) => connectors.envFor(id), daDung: connectors.daDung,
-  isBuilding: (id, d) => dangChay.has(`${id}|${d}`),
-  heapOf: (id) => { const r = REPORTS.find((x) => x.id === id); return r ? heapCua(r) : undefined; },
-  postProcess: (file) => { try { vaReportHtml(file); } catch (e) { console.log(`[live] post-process failed: ${e.message}`); } } });
-branding.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: laAdmin });
-metrics.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: laAdmin, isGuest: laKhach, models, connectors, docBody: explore.runtime.docBody,
+  envFor: (id) => connectors.envFor(id), markUsed: connectors.markUsed,
+  isBuilding: (id, d) => running.has(`${id}|${d}`),
+  heapOf: (id) => { const r = REPORTS.find((x) => x.id === id); return r ? heapOf(r) : undefined; },
+  postProcess: (file) => { try { patchReportHtml(file); } catch (e) { console.log(`[live] post-process failed: ${e.message}`); } } });
+branding.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin });
+metrics.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models, connectors, readBody: explore.runtime.readBody,
   canEditAny: (u) => REPORTS.some((r) => !r.preview && cockpit.canEdit(u, r.id)), canSee: (u, id) => cockpit.canEdit(u, id),
-  reports: () => REPORTS.filter((r) => !r.preview && !r.external && r.dir).map((r) => ({ id: r.id, code: cockpit.maCua(r.id), title: cockpit.tenDat(r.id) || r.title || r.id })), reportView: (id) => sources.reportView(id) });
-sources.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), metrics, models, REPORTS, cockpit, connectors, runtime: explore.runtime, rls, isAdmin: laAdmin, note, vnDate,
+  reports: () => REPORTS.filter((r) => !r.preview && !r.external && r.dir).map((r) => ({ id: r.id, code: cockpit.codeOf(r.id), title: cockpit.titleOf(r.id) || r.title || r.id })), reportView: (id) => sources.reportView(id) });
+sources.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), metrics, models, REPORTS, cockpit, connectors, runtime: explore.runtime, rls, isAdmin: userIsAdmin, note, vnDate,
   pkgDir: (r) => cockpit.activePkgDir(r) || (path.isAbsolute(r.dir) ? r.dir : path.join(ROOT, r.dir)) });
-sharelinks.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, live, isAdmin: laAdmin, reports: () => REPORTS });
+sharelinks.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, live, isAdmin: userIsAdmin, reports: () => REPORTS });
 // «Make report draft» (v4, A3): a dashboard whose charts come from models → a report package → Reports › Drafts.
-dashReport.init({ models, connectors, explore: explore.runtime, rls, isAdmin: laAdmin, nhanGoi: cockpit.nhanGoi, maDangDung: cockpit.maDangDung,
-  mayPublish: (u, id) => laAdmin(u) || (process.env.DIXI_EDITOR_PACKAGES === '1' && cockpit.canEdit(u, id)) });
-dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: laAdmin, isGuest: laKhach, draftReport: dashReport.draft,
+dashReport.init({ models, connectors, explore: explore.runtime, rls, isAdmin: userIsAdmin, receivePackage: cockpit.receivePackage, codeInUse: cockpit.codeInUse,
+  mayPublish: (u, id) => userIsAdmin(u) || (process.env.DIXI_EDITOR_PACKAGES === '1' && cockpit.canEdit(u, id)) });
+dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, draftReport: dashReport.draft,
   // «Mark built»: the report a dashboard version became — found by its code (A004) or id, only if this person can open it.
   findReport: (u, key) => {
     const k = String(key || '').trim().toLowerCase();
     if (!k) return null;
-    const r = REPORTS.find((x) => !x.preview && (x.id === k || String(cockpit.maCua(x.id)).toLowerCase() === k));
-    return r && cockpit.canView(u, r.id) ? { id: r.id, code: cockpit.maCua(r.id), title: r.title || r.id } : null;
+    const r = REPORTS.find((x) => !x.preview && (x.id === k || String(cockpit.codeOf(x.id)).toLowerCase() === k));
+    return r && cockpit.canView(u, r.id) ? { id: r.id, code: cockpit.codeOf(r.id), title: r.title || r.id } : null;
   } });
 telegram.init({
-  DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: laAdmin,
+  DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin,
   reports: () => REPORTS.filter((r) => !r.preview),
   rlsOn: (id) => rls.isOn(id),
-  filePath: (id) => cockpit.activePath(id), periodOf: (id) => cockpit.activePeriod(id), codeOf: (id) => cockpit.maCua(id),
-  titleOf: (id) => cockpit.tenDat(id) || ((REPORTS.find((r) => r.id === id) || {}).title || ''),
+  filePath: (id) => cockpit.activePath(id), periodOf: (id) => cockpit.activePeriod(id), codeOf: (id) => cockpit.codeOf(id),
+  titleOf: (id) => cockpit.titleOf(id) || ((REPORTS.find((r) => r.id === id) || {}).title || ''),
 });
-usage.init({ cockpit, state, isAdmin: laAdmin, reports: () => REPORTS, shareNames: () => sharelinks.names() });
+usage.init({ cockpit, state, isAdmin: userIsAdmin, reports: () => REPORTS, shareNames: () => sharelinks.names() });
 email.init({
-  DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: laAdmin, isGuest: laKhach,
+  DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest,
   canEdit: (u, id) => cockpit.canEdit(u, id), canView: (u, id) => cockpit.canView(u, id),
-  groups: () => cockpit.nhomList(), members: (gid) => cockpit.nhomEmails(gid),
+  groups: () => cockpit.listGroups(), members: (gid) => cockpit.groupEmails(gid),
   exists: (id) => !!state[id] && !String(id).endsWith('-preview'), rlsOn: (id) => rls.isOn(id),
-  filePath: (id) => cockpit.activePath(id), periodOf: (id) => cockpit.activePeriod(id), codeOf: (id) => cockpit.maCua(id),
-  titleOf: (id) => cockpit.tenDat(id) || ((REPORTS.find((r) => r.id === id) || {}).title || ''),
+  filePath: (id) => cockpit.activePath(id), periodOf: (id) => cockpit.activePeriod(id), codeOf: (id) => cockpit.codeOf(id),
+  titleOf: (id) => cockpit.titleOf(id) || ((REPORTS.find((r) => r.id === id) || {}).title || ''),
   publicUrl: () => { const g = String(process.env.DIXI_PUBLIC_URL || (process.env.DIXI_DOMAIN ? `https://${process.env.DIXI_DOMAIN}/` : '')).trim(); return g ? g.replace(/\/?$/, '/') : ''; },
   workbook: (f) => exportx.workbookFor(f),
 });
-backup.init({ WORK, isAdmin: laAdmin });
-claudeKit.init({ isGuest: laKhach, origin: () => mcp.goc() });
-aiChat.init({ mcp, dashboards, isGuest: laKhach, isAdmin: laAdmin });
-health.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: laAdmin, cockpit, reports: () => REPORTS, state, telegram, connectors, backup, scopes, slots: (id) => lichHomNay(id), checks: (id) => sources.issues(id) });
+backup.init({ WORK, isAdmin: userIsAdmin });
+claudeKit.init({ isGuest: isGuest, origin: () => mcp.origin() });
+aiChat.init({ mcp, dashboards, isGuest: isGuest, isAdmin: userIsAdmin });
+health.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, cockpit, reports: () => REPORTS, state, telegram, connectors, backup, scopes, slots: (id) => slotsToday(id), checks: (id) => sources.issues(id) });
 // An uncaught error in the main process makes Node EXIT and the pod restart — it really
 // happened 02.12.2026 (a route threw because of a circular reference in JSON.stringify). Eight reports
 // being served must not die because of one broken request: record it, say it loudly, and keep living.
 // Write to the book in the store RIGHT AWAY, because there may be no next chance to write.
 process.on('uncaughtException', (e) => {
   console.log(`[incident] uncaughtException: ${(e && e.stack) || e}`);
-  try { cockpit.ghiKhoi('su-co', `uncaughtException: ${(e && e.message) || e}`); } catch (x) { /* ignore */ }
+  try { cockpit.logBoot('su-co', `uncaughtException: ${(e && e.message) || e}`); } catch (x) { /* ignore */ }
 });
 process.on('unhandledRejection', (/** @type {any} */ e) => {
   console.log(`[incident] unhandledRejection: ${(e && e.stack) || e}`);
-  try { cockpit.ghiKhoi('su-co', `unhandledRejection: ${(e && e.message) || e}`); } catch (x) { /* ignore */ }
+  try { cockpit.logBoot('su-co', `unhandledRejection: ${(e && e.message) || e}`); } catch (x) { /* ignore */ }
 });
 
 deck.init({ ROOT, WORK, isAdmin: isAdminUser });
@@ -1237,7 +1237,7 @@ dbx.init({ isAdmin: isAdminUser, note });   // note: so storing/fetching shows u
 // Sec-Fetch-Site = same-origin (modern browsers always send it); without it, Origin must match Host.
 // Neither present = not a browser (curl, package upload script) → no CSRF risk, let it through.
 const METHOD_DOC = new Set(['GET', 'HEAD', 'OPTIONS']);
-function cungNguon(req) {
+function sameOrigin(req) {
   const sfs = String(req.headers['sec-fetch-site'] || '').toLowerCase();
   if (sfs) return sfs === 'same-origin' || sfs === 'none';
   const o = req.headers.origin;
@@ -1249,7 +1249,7 @@ http.createServer((req, res) => {
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('referrer-policy', 'same-origin');
   res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
-  if (!METHOD_DOC.has(req.method) && !cungNguon(req)) {
+  if (!METHOD_DOC.has(req.method) && !sameOrigin(req)) {
     res.writeHead(403, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ error: 'Cross-site request blocked.' }));
   }
@@ -1289,16 +1289,16 @@ http.createServer((req, res) => {
   }
   // Setup guides (docs/customer as pages, help.js): open to everyone signed in and to the live-demo guest — they hold no data.
   if (help.serve(req, res, url)) return;
-  if (req.method === 'GET' && url.pathname === '/_manifest' && laAdmin(user)) return send(200, 'application/json', JSON.stringify(TREE));
+  if (req.method === 'GET' && url.pathname === '/_manifest' && userIsAdmin(user)) return send(200, 'application/json', JSON.stringify(TREE));
   // Only return reports the caller is allowed to view. This route used to publish the id, name and build
   // stats of EVERY report to anyone who could sign in to the app — no business numbers
   // leaked, but the catalog did, and it undermined the very word «Private» in the permission settings.
   // Uses the same canView function as the /r/<id> route, including the rule that a preview follows
   // the permissions of the original report — two places that disagree will sooner or later disagree on permissions.
   if (req.method === 'GET' && url.pathname === '/_status') {
-    const xemDuoc = REPORTS.filter((r) => cockpit.canView(user, r.id.replace(/-preview$/, '')));
+    const viewable = REPORTS.filter((r) => cockpit.canView(user, r.id.replace(/-preview$/, '')));
     return send(200, 'application/json', JSON.stringify(Object.fromEntries(
-      xemDuoc.map(r => [r.id, { ...state[r.id], log: undefined, title: r.title, preview: r.preview || undefined }]),
+      viewable.map(r => [r.id, { ...state[r.id], log: undefined, title: r.title, preview: r.preview || undefined }]),
     )));
   }
   // ── Workspaces: one view grouping several reports, with a menu on the left ───────
@@ -1315,113 +1315,113 @@ http.createServer((req, res) => {
     // The page sits one or TWO levels deep depending on the path form, and the app is served under a sub-
     // folder, so absolute paths CANNOT be used. Precompute the part that goes back to the app root and
     // paste it into every link — get this wrong and the report returns 404, which looks just like it is gone.
-    const goc = mSet[2] ? '../../' : '../';
-    const bo = cockpit.boGet(mSet[1], user);
-    if (!bo) {
+    const baseId = mSet[2] ? '../../' : '../';
+    const set = cockpit.getSet(mSet[1], user);
+    if (!set) {
       return send(404, 'text/html; charset=utf-8', page('Workspace not found',
-        `<h1>Workspace not found</h1><p class="sub">The workspace was deleted or the link is incorrect.</p><a class="btn" href="${goc}">Back to the list</a>`, 0));
+        `<h1>Workspace not found</h1><p class="sub">The workspace was deleted or the link is incorrect.</p><a class="btn" href="${baseId}">Back to the list</a>`, 0));
     }
-    // A workspace is a way of LAYING OUT, not of granting access: boGet has already filtered each group by the permissions of
+    // A workspace is a way of LAYING OUT, not of granting access: getSet has already filtered each group by the permissions of
     // the person opening it. Reports someone cannot access do not show in the menu, and
     // a group with no reports left loses its group heading too.
-    const dsBo = bo.items || [];
-    if (!dsBo.length) {
+    const sets = set.items || [];
+    if (!sets.length) {
       return send(403, 'text/html; charset=utf-8', page('No access',
-        `<h1>${esc(bo.ten || mSet[1])}</h1><p class="sub">You do not have access to any report in this workspace. Ask a report owner for access.</p><a class="btn" href="${goc}">Back to the list</a>`, 0));
+        `<h1>${esc(set.ten || mSet[1])}</h1><p class="sub">You do not have access to any report in this workspace. Ask a report owner for access.</p><a class="btn" href="${baseId}">Back to the list</a>`, 0));
     }
     // Choosing the report: prefer the path segment (display code A004, or the technical key),
     // then the old form's ?r=. A code not in the workspace falls back to the first report.
-    const maCua = cockpit.maCua || ((x) => String(x).toUpperCase());
-    const theoMa = (x) => dsBo.filter((rid) => rid === String(x).toLowerCase()
-      || maCua(rid).toUpperCase() === String(x).toUpperCase())[0] || '';
-    const xin = mSet[2] ? theoMa(mSet[2]) : String(url.searchParams.get('r') || '');
-    const chon = dsBo.indexOf(xin) >= 0 ? xin : dsBo[0];
+    const codeOf = cockpit.codeOf || ((x) => String(x).toUpperCase());
+    const byCode = (x) => sets.filter((rid) => rid === String(x).toLowerCase()
+      || codeOf(rid).toUpperCase() === String(x).toUpperCase())[0] || '';
+    const wanted = mSet[2] ? byCode(mSet[2]) : String(url.searchParams.get('r') || '');
+    const picked = sets.indexOf(wanted) >= 0 ? wanted : sets[0];
     // Data period: accept ?period= if that period REALLY EXISTS for this report, otherwise use the official
     // period. Each report has its own set of periods, so the period is NOT carried over when switching reports — carrying
     // it over would point at a non-existent period and the viewer would think the report is broken.
-    const dsBan = (cockpit.listPeriods && cockpit.listPeriods(chon)) || [], dsKy = dsBan.map((p) => p.date);
-    const kyXin = String(url.searchParams.get('period') || '');
+    const periodList = (cockpit.listPeriods && cockpit.listPeriods(picked)) || [], periodKeys = periodList.map((p) => p.date);
+    const wantedPeriod = String(url.searchParams.get('period') || '');
     // Do NOT read state[chon].activePeriod directly: the state book in the store may still point
     // to a period whose file is gone, and this page would build a link to it — the viewer gets
     // a «building» page forever while the period selector still shows the newest period, so nobody
     // notices the link is wrong (seen once with a period whose file had been removed). cockpit.activePeriod() already has
-    // the fall-back-to-newest rule; dsKy is the second fence.
-    const kyMac = (cockpit.activePeriod && cockpit.activePeriod(chon)) || '';
-    const kyDung = kyXin ? cockpit.resolveKey(chon, kyXin) : '';        // a plain date may mean the last run of that day
-    const ky = dsKy.indexOf(kyDung) >= 0 ? kyDung
-      : (dsKy.indexOf(kyMac) >= 0 ? kyMac : (dsKy[0] || ''));
-    const tenCua = (rid) => { const r = REPORTS.filter((x) => x.id === rid)[0]; return (r && r.title) || rid; };
-    const linkCua = (rid) => `${goc}a/${encodeURIComponent(mSet[1])}/${encodeURIComponent(maCua(rid))}`;
+    // the fall-back-to-newest rule; periodKeys is the second fence.
+    const defaultPeriod = (cockpit.activePeriod && cockpit.activePeriod(picked)) || '';
+    const usedPeriod = wantedPeriod ? cockpit.resolveKey(picked, wantedPeriod) : '';        // a plain date may mean the last run of that day
+    const shownPeriod = periodKeys.indexOf(usedPeriod) >= 0 ? usedPeriod
+      : (periodKeys.indexOf(defaultPeriod) >= 0 ? defaultPeriod : (periodKeys[0] || ''));
+    const titleOf = (rid) => { const r = REPORTS.filter((x) => x.id === rid)[0]; return (r && r.title) || rid; };
+    const linkOf = (rid) => `${baseId}a/${encodeURIComponent(mSet[1])}/${encodeURIComponent(codeOf(rid))}`;
     // Freshness of each report (UI review 12.12.2026, item 3): counted from the data PERIOD being served,
     // not from the build time — the same way the All reports page counts. ≤2 days green, ≤7 amber, older red.
-    const homNay = vnDate();
-    const doTuoi = (rid) => {
+    const today = vnDate();
+    const ageLabel = (rid) => {
       const k = (cockpit.activePeriod && cockpit.activePeriod(rid)) || '';
       if (!period.VER_RE.test(k)) return { lop: 'none', chu: 'No data' };
-      const tuoi = cockpit.freshOf(rid);                  // by the last day the source had, when it was measured
-      if (tuoi && tuoi.empty) return { lop: 'old', chu: 'No data found' };
-      const n = tuoi ? tuoi.behind : Math.max(0, Math.round((Date.parse(homNay) - Date.parse(period.dayPart(k))) / 86400000));
+      const freshness = cockpit.freshOf(rid);                  // by the last day the source had, when it was measured
+      if (freshness && freshness.empty) return { lop: 'old', chu: 'No data found' };
+      const n = freshness ? freshness.behind : Math.max(0, Math.round((Date.parse(today) - Date.parse(period.dayPart(k))) / 86400000));
       return { lop: n <= 2 ? 'ok' : n <= 7 ? 'warn' : 'old',
         chu: n === 0 ? 'Data as of today' : n === 1 ? 'Data as of yesterday' : `Data ${n} days old` };
     };
     // Initials for the collapsed bar (item 2): first letters of the first two words — «Weekly Sales» → WS.
-    const chuTat = (rid) => {
-      const tu = String(tenCua(rid)).split(/[^0-9A-Za-zÀ-ỹ]+/).filter(Boolean);
-      const t = (tu.length > 1 ? tu[0][0] + tu[1][0] : (tu[0] || rid).slice(0, 2));
+    const initialsOf = (rid) => {
+      const words = String(titleOf(rid)).split(/[^0-9A-Za-zÀ-ỹ]+/).filter(Boolean);
+      const t = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || rid).slice(0, 2));
       return t.toUpperCase();
     };
-    const mucMenu = (rid) => {
-      const on = rid === chon;
-      const thang = `${goc}r/${encodeURIComponent(rid)}`;
-      const tt = doTuoi(rid);
-      return `<a class="it${on ? ' on' : ''}" href="${esc(linkCua(rid))}" data-thang="${esc(thang)}"`
-        + ` title="${esc(tenCua(rid))} — ${esc(tt.chu)}"${on ? ' aria-current="page"' : ''}>`
-        + `<span class="ab" aria-hidden="true">${esc(chuTat(rid))}<i class="dot d-${tt.lop}"></i></span>`
-        + `<span class="lb"><span class="nm">${esc(tenCua(rid))}</span><span class="tu"><i class="dot d-${tt.lop}"></i>${esc(tt.chu)}</span></span></a>`;
+    const menuEntry = (rid) => {
+      const on = rid === picked;
+      const directUrl = `${baseId}r/${encodeURIComponent(rid)}`;
+      const tt = ageLabel(rid);
+      return `<a class="it${on ? ' on' : ''}" href="${esc(linkOf(rid))}" data-thang="${esc(directUrl)}"`
+        + ` title="${esc(titleOf(rid))} — ${esc(tt.chu)}"${on ? ' aria-current="page"' : ''}>`
+        + `<span class="ab" aria-hidden="true">${esc(initialsOf(rid))}<i class="dot d-${tt.lop}"></i></span>`
+        + `<span class="lb"><span class="nm">${esc(titleOf(rid))}</span><span class="tu"><i class="dot d-${tt.lop}"></i>${esc(tt.chu)}</span></span></a>`;
     };
     // Unnamed groups print NO heading: workspaces with a single group (and every workspace created before
     // 30.11.2026) must look exactly as before, without an empty heading line appearing on its own.
     // The group heading is a collapse / expand button, with a report count so you still know what is inside when collapsed.
-    const nhoms = bo.nhom || [];
+    const setGroups = set.nhom || [];
     // SINGLE-group workspaces (and every workspace created before 30.11.2026) stay as is: no heading, no button.
     // MULTI-group workspaces need a heading even for an unnamed group — otherwise collapsing the group above
     // leaves these items floating right under the heading just collapsed, looking like a broken collapse button.
-    const menu = nhoms.map((g, i) => {
-      const ds = g.items.map(mucMenu).join('');
-      if (!g.ten && nhoms.length < 2) return ds;
-      const tenNhom = g.ten || 'Other';
+    const menu = setGroups.map((g, i) => {
+      const ds = g.items.map(menuEntry).join('');
+      if (!g.ten && setGroups.length < 2) return ds;
+      const groupName = g.ten || 'Other';
       const idDs = `grds${i}`;
-      const dangMo = g.items.indexOf(chon) >= 0;   // the group containing the report being viewed
+      const isOpening = g.items.indexOf(picked) >= 0;   // the group containing the report being viewed
       return `<button class="gr" type="button" aria-controls="${idDs}" aria-expanded="true"`
-        + ` data-gr="${esc(g.ten || `#${i}`)}"${dangMo ? ' data-dangmo="1"' : ''}>`
-        + `<span class="mt" aria-hidden="true">▾</span><span class="tn">${esc(tenNhom)}</span>`
+        + ` data-gr="${esc(g.ten || `#${i}`)}"${isOpening ? ' data-dangmo="1"' : ''}>`
+        + `<span class="mt" aria-hidden="true">▾</span><span class="tn">${esc(groupName)}</span>`
         + `<span class="dem">${g.items.length}</span></button>`
         + `<div class="ds" id="${idDs}">${ds}</div>`;
     }).join('');
-    const src = `${goc}r/${encodeURIComponent(chon)}${ky ? `?period=${encodeURIComponent(ky)}` : ''}`;
+    const src = `${baseId}r/${encodeURIComponent(picked)}${shownPeriod ? `?period=${encodeURIComponent(shownPeriod)}` : ''}`;
     // Dates are shown as 30/11/2026 to match the All reports page; the VALUE is still ISO because
     // the ?period= path and the /r/ route both read ISO.
-    const ngay = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : d);
+    const day = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : d);
     // The period selector only shows when the report has 2 or more periods; with one period it is printed directly.
     // Always a select box, even with only ONE period (UI review 12.12.2026, item 1): plain text looks
     // fixed, so readers would not know to pick a new period here once there is one. Applies to the open report.
-    const hopKy = dsKy.length
+    const periodBox = periodKeys.length
       ? `<div class="kyhop"><label for="ky">Period</label>`
-        + `<select id="ky"${dsKy.length < 2 ? ' title="Only one period available"' : ''}>`
-        + dsBan.map((p) => `<option value="${esc(p.date)}"${p.date === ky ? ' selected' : ''}>${esc(ngay(p.day))}${p.ten ? ' · ' + esc(p.ten) : ''}${p.date === kyMac && !/^latest/.test(p.ten) ? ' (latest)' : ''}</option>`).join('')
+        + `<select id="ky"${periodKeys.length < 2 ? ' title="Only one period available"' : ''}>`
+        + periodList.map((p) => `<option value="${esc(p.date)}"${p.date === shownPeriod ? ' selected' : ''}>${esc(day(p.day))}${p.ten ? ' · ' + esc(p.ten) : ''}${p.date === defaultPeriod && !/^latest/.test(p.ten) ? ' (latest)' : ''}</option>`).join('')
         + `</select></div>`
       : '';
     // Menu footer (item 4): «← All reports» only for admins — a regular reader clicking it would land on the
     // admin page. Readers see the OTHER workspaces they can open, to switch without going back home.
-    const boKhac = (cockpit.boList ? cockpit.boList(user) : []).filter((b) => b.id !== mSet[1] && (b.items || []).length);
-    const chanMenu = laAdmin(user)
-      ? `<a href="${goc}">← Reports</a>`
-      : (boKhac.length
-        ? `<div class="ftt">Other workspaces</div>` + boKhac.map((b) => `<a class="bk" href="${goc}a/${encodeURIComponent(b.id)}">${esc(b.ten || b.id)}</a>`).join('')
+    const otherSets = (cockpit.listSets ? cockpit.listSets(user) : []).filter((b) => b.id !== mSet[1] && (b.items || []).length);
+    const menuFoot = userIsAdmin(user)
+      ? `<a href="${baseId}">← Reports</a>`
+      : (otherSets.length
+        ? `<div class="ftt">Other workspaces</div>` + otherSets.map((b) => `<a class="bk" href="${baseId}a/${encodeURIComponent(b.id)}">${esc(b.ten || b.id)}</a>`).join('')
         : '');
-    const coTim = dsBo.length > 6;   // item 5: search box when the list is long
+    const showSearch = sets.length > 6;   // item 5: search box when the list is long
     return send(200, 'text/html; charset=utf-8', `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(tenCua(chon))} · ${esc(bo.ten || mSet[1])}</title>${branding.faviconTag()}<script src="_i18n.js"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(titleOf(picked))} · ${esc(set.ten || mSet[1])}</title>${branding.faviconTag()}<script src="_i18n.js"></script>
 <style>*{box-sizing:border-box}html,body{height:100%;margin:0}
 body{display:flex;font-family:system-ui,'Segoe UI',sans-serif;background:#f5f7fb;color:#16233b}
 aside{width:240px;flex:0 0 240px;background:#f7f8fb;border-right:1px solid #e3e6ef;display:flex;flex-direction:column;overflow:auto;transition:width .15s ease,flex-basis .15s ease}
@@ -1525,28 +1525,28 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
 }</style></head><body>
 <div class="mobar">
   <button class="mobtn" id="nutMo" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="menuBo">&#9776;</button>
-  <b>${esc(tenCua(chon))}</b>
+  <b>${esc(titleOf(picked))}</b>
 </div>
 <div id="nenMenu"></div>
 <aside id="menuBo">
   <div class="hd">
-    <div class="tt"><b>${esc(bo.ten || mSet[1])}</b>${bo.moTa ? `<span>${esc(bo.moTa)}</span>` : ''}</div>
+    <div class="tt"><b>${esc(set.ten || mSet[1])}</b>${set.moTa ? `<span>${esc(set.moTa)}</span>` : ''}</div>
     <button class="nut" id="nutThu" type="button" aria-expanded="true">«</button>
   </div>
-  ${hopKy}
-  ${coTim ? '<div class="tim"><input id="timBc" type="search" placeholder="Find a report…" aria-label="Find a report" autocomplete="off"></div>' : ''}
+  ${periodBox}
+  ${showSearch ? '<div class="tim"><input id="timBc" type="search" placeholder="Find a report…" aria-label="Find a report" autocomplete="off"></div>' : ''}
   <nav>${menu}</nav>
-  <div class="ft">${chanMenu}</div>
+  <div class="ft">${menuFoot}</div>
 </aside>
 <main>
-  <iframe id="khung" data-src="${esc(src)}" title="${esc(tenCua(chon))}"></iframe>
+  <iframe id="khung" data-src="${esc(src)}" title="${esc(titleOf(picked))}"></iframe>
   <div id="dangTai"><div>
     <div class="sp"></div>
     <p>Loading report…</p>
     <small>The first load can take up to one minute.</small>
   </div></div>
   <div id="loiKhung" hidden><div class="hop">
-    <b>${esc(tenCua(chon))}</b>
+    <b>${esc(titleOf(picked))}</b>
     <p>This report cannot be displayed here. Open it in a new tab.</p>
     <a class="mo" href="${esc(src)}" target="_blank" rel="noopener">Open in new tab</a>
   </div></div>
@@ -1564,47 +1564,47 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
 (function () {
   // Menu collapse / expand button. Reports are very wide, so sometimes they need the full width;
   // remember the choice in localStorage so people who like it collapsed do not have to collapse it every time they open the workspace.
-  var nut = document.getElementById('nutThu');
-  var nutMo = document.getElementById('nutMo');
-  var nen = document.getElementById('nenMenu');
-  var KHOA = 'dixi-bo-thu';
-  var HEP = 900;        // below this the sidebar takes nearly 30% of the width and the report toolbar wraps
+  var button = document.getElementById('nutThu');
+  var openButton = document.getElementById('nutMo');
+  var backdrop = document.getElementById('nenMenu');
+  var STORE_KEY = 'dixi-bo-thu';
+  var NARROW = 900;        // below this the sidebar takes nearly 30% of the width and the report toolbar wraps
   var DT = 720;         // below this the sidebar is a DRAWER, not a column
-  var tuChon = null;    // null = the user has NOT chosen yet, follow the window width
-  function dienThoai() { return window.innerWidth <= DT; }
-  function dat(thu) {
-    document.body.classList.toggle('thu', thu);
-    nut.textContent = thu ? '»' : '«';
-    nut.title = thu ? 'Open menu' : 'Collapse menu';
-    nut.setAttribute('aria-label', nut.title);
-    nut.setAttribute('aria-expanded', thu ? 'false' : 'true');
-    if (nutMo) nutMo.setAttribute('aria-expanded', thu ? 'false' : 'true');
+  var ownChoice = null;    // null = the user has NOT chosen yet, follow the window width
+  function isPhone() { return window.innerWidth <= DT; }
+  function setFolded(folded) {
+    document.body.classList.toggle('thu', folded);
+    button.textContent = folded ? '»' : '«';
+    button.title = folded ? 'Open menu' : 'Collapse menu';
+    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    if (openButton) openButton.setAttribute('aria-expanded', folded ? 'false' : 'true');
   }
   // Once the user has clicked, RESPECT that choice, even when the window is resized.
   // If they never clicked, follow the width: on narrow screens the menu opens already collapsed.
-  try { var luu = localStorage.getItem(KHOA); if (luu === '0' || luu === '1') tuChon = luu === '1'; } catch (e) { /* ignore */ }
+  try { var savedFold = localStorage.getItem(STORE_KEY); if (savedFold === '0' || savedFold === '1') ownChoice = savedFold === '1'; } catch (e) { /* ignore */ }
   // On phones the drawer is ALWAYS closed when the page opens, even if the user left the menu open
   // on desktop: a choice made on a 1600px screen must not cover the report on a 375px screen.
-  function theoManHinh() { dat(dienThoai() ? true : (tuChon === null ? window.innerWidth < HEP : tuChon)); }
-  theoManHinh();
-  function doi() {
-    var thu = !document.body.classList.contains('thu');
-    dat(thu);
-    if (dienThoai()) return;   // closing / opening on a phone only applies to this view
-    tuChon = thu;
-    try { localStorage.setItem(KHOA, thu ? '1' : '0'); } catch (e) { /* storage blocked, fine */ }
+  function followScreen() { setFolded(isPhone() ? true : (ownChoice === null ? window.innerWidth < NARROW : ownChoice)); }
+  followScreen();
+  function toggle() {
+    var folded = !document.body.classList.contains('thu');
+    setFolded(folded);
+    if (isPhone()) return;   // closing / opening on a phone only applies to this view
+    ownChoice = folded;
+    try { localStorage.setItem(STORE_KEY, folded ? '1' : '0'); } catch (e) { /* storage blocked, fine */ }
   }
-  nut.addEventListener('click', doi);
-  if (nutMo) nutMo.addEventListener('click', doi);
-  if (nen) nen.addEventListener('click', function () { dat(true); });
+  button.addEventListener('click', toggle);
+  if (openButton) openButton.addEventListener('click', toggle);
+  if (backdrop) backdrop.addEventListener('click', function () { setFolded(true); });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && dienThoai() && !document.body.classList.contains('thu')) dat(true);
+    if (e.key === 'Escape' && isPhone() && !document.body.classList.contains('thu')) setFolded(true);
   });
-  var truocDT = dienThoai();
+  var wasPhone = isPhone();
   window.addEventListener('resize', function () {
-    var gioDT = dienThoai();
-    if (gioDT !== truocDT) { truocDT = gioDT; return theoManHinh(); }   // mode changed, re-layout
-    if (!gioDT && tuChon === null) theoManHinh();
+    var isPhoneNow = isPhone();
+    if (isPhoneNow !== wasPhone) { wasPhone = isPhoneNow; return followScreen(); }   // mode changed, re-layout
+    if (!isPhoneNow && ownChoice === null) followScreen();
   });
 })();
 (function () {
@@ -1622,34 +1622,34 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
     for (var j = 0; j < ns.length; j++) {
       var ds = document.getElementById(ns[j].getAttribute('aria-controls'));
       if (!ds) continue;
-      var con = ds.querySelectorAll('.it:not(.an)').length;
-      ns[j].style.display = q && !con ? 'none' : '';
-      if (q) ds.hidden = !con; else ds.hidden = ns[j].getAttribute('aria-expanded') === 'false';
+      var left = ds.querySelectorAll('.it:not(.an)').length;
+      ns[j].style.display = q && !left ? 'none' : '';
+      if (q) ds.hidden = !left; else ds.hidden = ns[j].getAttribute('aria-expanded') === 'false';
     }
   });
 })();
 (function () {
   // Collapse / expand each report group. Multi-group workspaces make the menu taller than the screen, needing a scroll to
   // see the lower groups. Remember the choice PER WORKSPACE: collapsing a group in one workspace does not affect another.
-  var KHOA = 'dixi-nhom-thu.' + ${JSON.stringify(mSet[1])};
-  var luu = {};
-  try { var t = JSON.parse(localStorage.getItem(KHOA) || '{}'); if (t && typeof t === 'object') luu = t; } catch (e) { /* ignore */ }
+  var STORE_KEY = 'dixi-nhom-thu.' + ${JSON.stringify(mSet[1])};
+  var savedFold = {};
+  try { var t = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); if (t && typeof t === 'object') savedFold = t; } catch (e) { /* ignore */ }
   var ns = document.querySelectorAll('aside nav .gr');
-  for (var i = 0; i < ns.length; i++) (function (nut) {
-    var ds = document.getElementById(nut.getAttribute('aria-controls'));
-    var ten = nut.getAttribute('data-gr');
-    function dat(thu) {
-      nut.setAttribute('aria-expanded', thu ? 'false' : 'true');
-      nut.title = thu ? 'Expand group' : 'Collapse group';
-      if (ds) ds.hidden = !!thu;
+  for (var i = 0; i < ns.length; i++) (function (button) {
+    var ds = document.getElementById(button.getAttribute('aria-controls'));
+    var groupName = button.getAttribute('data-gr');
+    function setFolded(folded) {
+      button.setAttribute('aria-expanded', folded ? 'false' : 'true');
+      button.title = folded ? 'Expand group' : 'Collapse group';
+      if (ds) ds.hidden = !!folded;
     }
     // The group containing the report BEING VIEWED is always open: collapsing it would make the viewer lose track of where they are.
-    dat(nut.getAttribute('data-dangmo') ? false : luu[ten] === 1);
-    nut.addEventListener('click', function () {
-      var thu = nut.getAttribute('aria-expanded') === 'true';   // open -> click collapses
-      dat(thu);
-      luu[ten] = thu ? 1 : 0;
-      try { localStorage.setItem(KHOA, JSON.stringify(luu)); } catch (e) { /* ignore */ }
+    setFolded(button.getAttribute('data-dangmo') ? false : savedFold[groupName] === 1);
+    button.addEventListener('click', function () {
+      var folded = button.getAttribute('aria-expanded') === 'true';   // open -> click collapses
+      setFolded(folded);
+      savedFold[groupName] = folded ? 1 : 0;
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(savedFold)); } catch (e) { /* ignore */ }
     });
   })(ns[i]);
 })();
@@ -1663,13 +1663,13 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
   var src = k.getAttribute('data-src');
   // Remove the waiting panel once the report has loaded. The report builds its own overlay while
   // decompressing, so handing over at exactly this moment is seamless, with no flash of white background.
-  function xongCho() { var d = document.getElementById('dangTai'); if (d && d.parentNode) d.parentNode.removeChild(d); }
-  function nhung() { k.addEventListener('load', xongCho); k.src = src; }
-  function thang() {
-    xongCho();
+  function endWait() { var d = document.getElementById('dangTai'); if (d && d.parentNode) d.parentNode.removeChild(d); }
+  function embed() { k.addEventListener('load', endWait); k.src = src; }
+  function openDirect() {
+    endWait();
     if (k.parentNode) k.parentNode.removeChild(k);
-    var hop = document.getElementById('loiKhung');
-    if (hop) hop.hidden = false;
+    var errorBox = document.getElementById('loiKhung');
+    if (errorBox) errorBox.hidden = false;
     var ds = document.querySelectorAll('aside .it');   // the menu becomes a launcher: open directly, in a new tab
     for (var i = 0; i < ds.length; i++) {
       var t = ds[i].getAttribute('data-thang');
@@ -1684,10 +1684,10 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
       var csp = (r.headers.get('content-security-policy') || '').toLowerCase();
       var m = /frame-ancestors([^;]*)/.exec(csp);
       // No frame-ancestors declared, or 'self' / '*' already allowed → can be framed.
-      if (!m || m[1].indexOf("'self'") >= 0 || m[1].indexOf('*') >= 0) nhung();
-      else thang();
-    }).catch(nhung);     // if detection fails, frame it anyway and let the browser sort it out
-  } catch (e) { nhung(); }
+      if (!m || m[1].indexOf("'self'") >= 0 || m[1].indexOf('*') >= 0) embed();
+      else openDirect();
+    }).catch(embed);     // if detection fails, frame it anyway and let the browser sort it out
+  } catch (e) { embed(); }
 })();
 </script>
 </body></html>`);
@@ -1706,23 +1706,23 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
   // «Download data (Excel)»: the datasets of the file this person may open (row-level security: their own rows only).
   if (req.method === 'GET' && url.pathname === '/_export/xlsx') {
     const id = String(url.searchParams.get('id') || '');
-    const ky = String(url.searchParams.get('period') || '');
+    const period = String(url.searchParams.get('period') || '');
     if (!state[id] || id.endsWith('-preview')) return send(404, 'application/json', JSON.stringify({ error: 'No such report.' }));
     if (!cockpit.canView(user, id)) return send(403, 'application/json', JSON.stringify({ error: 'No access to this report.' }));
-    return tepChoNguoi(user, id, ky).then((f) => {
+    return fileForUser(user, id, period).then((f) => {
       if (!f) return send(404, 'application/json', JSON.stringify({ error: 'No file is available to you for this period.' }));
       const wb = exportx.workbookFor(f);
       if (!wb) return send(422, 'application/json', JSON.stringify({ error: 'This report was uploaded as a file and has no data to export.' }));
-      const ten = `${cockpit.maCua(id) || id} ${(REPORTS.find((r) => r.id === id) || {}).title || ''} ${ky || cockpit.activePeriod(id) || ''}`.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
+      const title = `${cockpit.codeOf(id) || id} ${(REPORTS.find((r) => r.id === id) || {}).title || ''} ${period || cockpit.activePeriod(id) || ''}`.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120);
       res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-length': wb.buf.length,
-        'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="report.xlsx"; filename*=UTF-8''${encodeURIComponent(ten + '.xlsx')}` });
+        'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-disposition': `attachment; filename="report.xlsx"; filename*=UTF-8''${encodeURIComponent(title + '.xlsx')}` });
       res.end(wb.buf);
     }).catch((e) => send(422, 'application/json', JSON.stringify({ error: String(e.message || e).slice(0, 300) })));
   }
 
   const m = url.pathname.match(/^\/r\/([a-z0-9-]+)$/);
   // A report in Trash: say so plainly instead of a bare 404 that looks like a broken link.
-  if (req.method === 'GET' && m && !state[m[1]] && cockpit.trongRac(m[1])) {
+  if (req.method === 'GET' && m && !state[m[1]] && cockpit.inTrash(m[1])) {
     return send(410, 'text/html; charset=utf-8', page('Report deleted', '<h1>This report was deleted</h1><p class="sub">The report is in Trash. Ask the report owner or an admin to restore it.</p><a class="btn" href="../" target="_top">Back to the list</a>', 0));
   }
   if (req.method === 'GET' && m && state[m[1]]) {
@@ -1736,27 +1736,27 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
     if (canSandbox(m[1])) res.setHeader('content-security-policy', `${res.getHeader('content-security-policy')}; ${SANDBOX_CSP}`);
     // Direct queries (live.js): fetch today's numbers again when the copy is older than the ttl, then serve as usual.
     // ?refresh=1 skips the ttl (not more than once per 10 s); the live frame uses /_live/<id>?force=1 for its button.
-    const phucVu = () => {
-      const xinKy = cockpit.resolveKey(m[1], String(url.searchParams.get('period') || '')) || String(url.searchParams.get('period') || '');
-      const f = cockpit.resolvePath(m[1], xinKy);
+    const serve = () => {
+      const wantedPeriod = cockpit.resolveKey(m[1], String(url.searchParams.get('period') || '')) || String(url.searchParams.get('period') || '');
+      const f = cockpit.resolvePath(m[1], wantedPeriod);
       if (!f) {
         // Two completely different situations that used to share ONE page: (a) the report is being built
         // — wait and it will come; (b) the link points to a period the app does not have — no amount of waiting helps.
         // The old page said «building · Ready» for both: self-contradictory, and it made people sit
         // waiting for something that would never come.
-        const dsK = ((cockpit.listPeriods && cockpit.listPeriods(m[1])) || []).map((x) => x.date);
-        if (xinKy && dsK.length && dsK.indexOf(xinKy) < 0) {
+        const periodList = ((cockpit.listPeriods && cockpit.listPeriods(m[1])) || []).map((x) => x.date);
+        if (wantedPeriod && periodList.length && periodList.indexOf(wantedPeriod) < 0) {
           return send(404, 'text/html; charset=utf-8', page('Period not found',
             `<h1>This period is not available</h1>`
-            + `<p class="sub">The link points to period ${esc(xinKy)}. The latest period is ${esc(dsK[0])}.</p>`
-            + `<a class="btn" href="?period=${encodeURIComponent(dsK[0])}">Open period ${esc(dsK[0])}</a> `
+            + `<p class="sub">The link points to period ${esc(wantedPeriod)}. The latest period is ${esc(periodList[0])}.</p>`
+            + `<a class="btn" href="?period=${encodeURIComponent(periodList[0])}">Open period ${esc(periodList[0])}</a> `
             + `<a class="btn" href="../" target="_top">Back to the list</a>`, 0));
         }
         // Empty `step`: do not print a middle dot in the sentence: «Ready · .» looks like an error.
-        const buoc = String(state[m[1]].step || '');
+        const step = String(state[m[1]].step || '');
         return send(200, 'text/html; charset=utf-8', page('Refreshing',
           `<h1>The report is refreshing</h1>`
-          + `<p class="sub">${esc(PHASE[state[m[1]].phase])}${buoc ? ' · ' + esc(buoc) : ''}. This page reloads automatically.</p>`
+          + `<p class="sub">${esc(PHASE[state[m[1]].phase])}${step ? ' · ' + esc(step) : ''}. This page reloads automatically.</p>`
           + `<a class="btn" href="../" target="_top">Back to the list</a>`, 15));
       }
       // Row-level security (rls.js, the row-level security design notes): a scoped viewer gets a file holding ONLY their rows,
@@ -1764,15 +1764,15 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
       // ?as=<email> (report owner / admin only) shows exactly the file that person would receive.
       const baseId = m[1].replace(/-preview$/, '');
       const asEmail = String(url.searchParams.get('as') || '').trim().toLowerCase();
-      let pham = null;
+      let scope = null;
       if (rls.isOn(m[1])) {
         if (asEmail) {
           if (!cockpit.canOwn(user, baseId)) return send(403, 'text/html; charset=utf-8', page('No access', '<h1>Only the report owner can view the report as another user</h1><a class="btn" href="../" target="_top">Back to the list</a>', 0));
           if (!cockpit.canView({ email: asEmail }, baseId)) return send(403, 'text/html; charset=utf-8', page('No access', `<h1>${esc(asEmail)} cannot open this report</h1><p class="sub">This user does not have view access.</p><a class="btn" href="../" target="_top">Back to the list</a>`, 0));
-          pham = rls.scopeFor({ email: asEmail }, baseId);
-        } else pham = rls.scopeFor(user, baseId);
+          scope = rls.scopeFor({ email: asEmail }, baseId);
+        } else scope = rls.scopeFor(user, baseId);
       }
-      const guiTep = (f) => {
+      const sendFile = (f) => {
         // «Print / Save as PDF»: the same file plus a tiny script that opens the browser's print dialog once the report
         // has finished loading its data (the builder's loading overlay is gone). Never cached, never compressed.
         if (url.searchParams.get('print') === '1') {
@@ -1788,74 +1788,74 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
         const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${brandmark.on() ? '-b' : ''}"`;   // -b: holds the badge
         const cacheHdr = 'private, max-age=0, must-revalidate';
         const t0 = Date.now();
-        const ky = xinKy;
+        const period = wantedPeriod;
         const gz = `${f}.gz`;
-        const gzCoSan = fs.existsSync(gz);
+        const gzReady = fs.existsSync(gz);
         const wantGz = /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
         // Every serve writes one line (a ring buffer in RAM). This is the only place that can answer
         // "is opening a big report slow because it is not compressed or because of CPU" — the build log does not touch this.
         // A live page that loads itself again because its numbers changed (live.js, &v=) is not somebody opening the report.
-        const tuTai = url.searchParams.has('frame') && url.searchParams.has('v');
-        const ghi = (status, encoding, bytes, gzBatDau) => {
-          if (tuTai) return;
+        const wantsFrame = url.searchParams.has('frame') && url.searchParams.has('v');
+        const recordServe = (status, encoding, bytes, gzStarted) => {
+          if (wantsFrame) return;
           const msHeader = Date.now() - t0;
-          let daGhi = false;
-          const xong = () => { if (daGhi) return; daGhi = true; ghiPhucVu({
+          let recorded = false;
+          const done = () => { if (recorded) return; recorded = true; logServe({
             luc: new Date().toISOString(), lucVN: vnStamp(Date.now()),
-            id: m[1], ky, ai: String(user.email || ''), status, encoding, bytes,
-            msHeader, msXong: Date.now() - t0, gzCoSan, gzBatDau: !!gzBatDau,
+            id: m[1], ky: period, ai: String(user.email || ''), status, encoding, bytes,
+            msHeader, msXong: Date.now() - t0, gzCoSan: gzReady, gzBatDau: !!gzStarted,
           }); };
-          if (status === 304) return xong();
-          res.on('finish', xong);        // 'finish' = the last byte has been pushed, network time included
-          res.on('close', xong);
+          if (status === 304) return done();
+          res.on('finish', done);        // 'finish' = the last byte has been pushed, network time included
+          res.on('close', done);
       };
       if (req.headers['if-none-match'] === etag) {
         res.writeHead(304, { etag, 'cache-control': cacheHdr });
-        ghi(304, wantGz ? 'gzip' : 'plain', 0, false);
+        recordServe(304, wantGz ? 'gzip' : 'plain', 0, false);
         return res.end();
       }
-      if (wantGz && gzCoSan) {
+      if (wantGz && gzReady) {
         const gst = fs.statSync(gz);
         if (brandmark.gzOk(gz, st)) {
           res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip', 'content-length': gst.size, etag, 'cache-control': cacheHdr, vary: 'accept-encoding' });
-          ghi(200, 'gzip', gst.size, false);
+          recordServe(200, 'gzip', gst.size, false);
           return fs.createReadStream(gz).pipe(res);
         }
       }
-      const batDauNen = wantGz && !gzCoSan;
+      const startedGzip = wantGz && !gzReady;
       if (wantGz) ensureGz(f, gz);
-      const dai = st.size + brandmark.tail().length;
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': dai, etag, 'cache-control': cacheHdr, vary: 'accept-encoding' });
-      ghi(200, 'plain', dai, batDauNen);
+      const size = st.size + brandmark.tail().length;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': size, etag, 'cache-control': cacheHdr, vary: 'accept-encoding' });
+      recordServe(200, 'plain', size, startedGzip);
       return brandmark.pipeTo(f, res);
       };
-      if (!pham) return guiTep(f);
-      const kyR = xinKy || cockpit.activePeriod(m[1]) || '';
-      return rls.view(m[1], kyR, pham).then((fv) => {
+      if (!scope) return sendFile(f);
+      const periodKey = wantedPeriod || cockpit.activePeriod(m[1]) || '';
+      return rls.view(m[1], periodKey, scope).then((fv) => {
         if (!fv) {
           return send(403, 'text/html; charset=utf-8', page('Not available for your data scope',
             '<h1>This period is not available for your data scope</h1>'
             + '<p class="sub">The period was created without row-level security or uploaded as a file. Ask the report owner to review the Sharing tab of this report.</p>'
             + '<a class="btn" href="../" target="_top">Back to the list</a>', 0));
         }
-        return guiTep(fv);
+        return sendFile(fv);
       }).catch((e) => {
-        console.log(`[rls] ${m[1]} ${kyR}: could not build the filtered view: ${e.message}`);
+        console.log(`[rls] ${m[1]} ${periodKey}: could not build the filtered view: ${e.message}`);
         note(m[1], `row-level security: could not build a filtered view: ${String(e.message).slice(0, 300)}`);
         send(500, 'text/html; charset=utf-8', page('Could not prepare the report',
           '<h1>Could not prepare the report for your data scope</h1><p class="sub">The reason is recorded in the report log, available to the report owner.</p>', 0));
       });
     };
     if (live.wants(m[1], String(url.searchParams.get('period') || ''))) {
-      // phucVu runs inside a promise now: an exception there must not become an unhandled rejection (it ends the process).
-      return live.ensureFresh(m[1], { force: url.searchParams.has('refresh') }).then(phucVu).catch((e) => {
+      // serve runs inside a promise now: an exception there must not become an unhandled rejection (it ends the process).
+      return live.ensureFresh(m[1], { force: url.searchParams.has('refresh') }).then(serve).catch((e) => {
         console.log(`[live] ${m[1]}: serving failed after refresh: ${e.message}`);
         if (!res.headersSent) send(500, 'text/html; charset=utf-8', page('Could not open the report', '<h1>Could not open the report</h1><p class="sub">Try again in a few minutes.</p>', 0));
       });
     }
-    return phucVu();
+    return serve();
   }
-  const isAdmin = laAdmin(user);
+  const isAdmin = userIsAdmin(user);
   if (req.method === 'POST' && url.pathname === '/_preview') {
     if (!isAdmin) return send(403, 'application/json', JSON.stringify({ error: 'You do not have permission to upload a preview.' }));
     // Existing id → a new package for that report. Unknown id → the package of a NEW report, test-built
@@ -1880,15 +1880,15 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
       const pid = previewId(rawId);
       if (state[pid] && ['dang-dung', 'cho-dung'].includes(state[pid].phase)) return send(409, 'application/json', JSON.stringify({ error: 'The preview is still running. Upload again when it finishes.' }));
       // Same fence, same bookkeeping as the browser path.
-      const kq = cockpit.nhanGoi(rawId, body.files, {
+      const result = cockpit.receivePackage(rawId, body.files, {
         by: user.email, title: base ? base.title : '', note: String(body.note || 'uploaded via API'),
       });
-      if (kq.error) return send(422, 'application/json', JSON.stringify({ error: kq.error }));
+      if (result.error) return send(422, 'application/json', JSON.stringify({ error: result.error }));
       return send(200, 'application/json', JSON.stringify({
-        ok: true, id: rawId, report: kq.preview, preview: kq.preview, version: kq.version,
-        files: kq.files, moi: !base, renamed: Object.keys(RENAMES), path: `r/${kq.preview}`,
-        message: `Received ${kq.files} files for ${rawId.toUpperCase()}`
-          + `${base ? '' : ' (new report)'}. The preview is running at r/${kq.preview}.`
+        ok: true, id: rawId, report: result.preview, preview: result.preview, version: result.version,
+        files: result.files, moi: !base, renamed: Object.keys(RENAMES), path: `r/${result.preview}`,
+        message: `Received ${result.files} files for ${rawId.toUpperCase()}`
+          + `${base ? '' : ' (new report)'}. The preview is running at r/${result.preview}.`
           + ' Review it, then publish it in Dixi.',
       }));
     });
@@ -1909,28 +1909,28 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
   // Report serving log — the numbers for deciding "turn on compression" or "ask for more CPU".
   if (req.method === 'GET' && url.pathname === '/_reqlog') {
     if (!isAdminUser(user)) return send(403, 'application/json', JSON.stringify({ error: 'No access.' }));
-    const nk = cockpit.nhatKyLuot();
-    const phucVu = nk.dong;
-    const loc = (f) => phucVu.filter(f);
-    const tb = (f) => { const a = loc(f); return a.length ? Math.round(a.reduce((n, x) => n + x.msXong, 0) / a.length) : null; };
-    const mb = (f) => { const a = loc(f); return a.length ? Math.round(a.reduce((n, x) => n + x.bytes, 0) / a.length / 1048576 * 10) / 10 : null; };
-    const laGzip = (x) => x.status === 200 && x.encoding === 'gzip';
-    const laTho = (x) => x.status === 200 && x.encoding === 'plain';
-    const la304 = (x) => x.status === 304;
+    const openLog = cockpit.openLog();
+    const serve = openLog.dong;
+    const servedBy = (f) => serve.filter(f);
+    const avgMs = (f) => { const a = servedBy(f); return a.length ? Math.round(a.reduce((n, x) => n + x.msXong, 0) / a.length) : null; };
+    const mb = (f) => { const a = servedBy(f); return a.length ? Math.round(a.reduce((n, x) => n + x.bytes, 0) / a.length / 1048576 * 10) / 10 : null; };
+    const isGzip = (x) => x.status === 200 && x.encoding === 'gzip';
+    const isRaw = (x) => x.status === 200 && x.encoding === 'plain';
+    const notModified = (x) => x.status === 304;
     return send(200, 'application/json', JSON.stringify({
       bootLuc: vnStamp(BOOT_AT),
       uptimePhut: Math.round((Date.now() - BOOT_AT) / 60000),
-      tongLuot: nk.tong,
-      dangGiu: phucVu.length,
-      theoNgay: nk.ngay,
-      truoc: nk.truoc,                      // 24 opens before 03.12 10:55, read by hand from a screenshot
-      dung: cockpit.nhatKyDung(),           // BUILD history (builds.json book), the latest 400 builds
+      tongLuot: openLog.tong,
+      dangGiu: serve.length,
+      theoNgay: openLog.ngay,
+      truoc: openLog.truoc,                      // 24 opens before 03.12 10:55, read by hand from a screenshot
+      dung: cockpit.buildLog(),           // BUILD history (builds.json book), the latest 400 builds
       trungBinh: {
-        gzip: { soLuot: loc(laGzip).length, msXong: tb(laGzip), mbTrungBinh: mb(laGzip) },
-        tho: { soLuot: loc(laTho).length, msXong: tb(laTho), mbTrungBinh: mb(laTho) },
-        ba04: { soLuot: loc(la304).length, msXong: tb(la304) },
+        gzip: { soLuot: servedBy(isGzip).length, msXong: avgMs(isGzip), mbTrungBinh: mb(isGzip) },
+        tho: { soLuot: servedBy(isRaw).length, msXong: avgMs(isRaw), mbTrungBinh: mb(isRaw) },
+        ba04: { soLuot: servedBy(notModified).length, msXong: avgMs(notModified) },
       },
-      dong: phucVu.slice().reverse(),
+      dong: serve.slice().reverse(),
     }, null, 1));
   }
 
@@ -1940,11 +1940,11 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
     if (!isAdminUser(user)) return send(403, 'application/json', JSON.stringify({ error: 'No access.' }));
     if (!dbx.enabled()) return send(422, 'application/json', JSON.stringify({ error: 'The external store is turned off.' }));
     (async () => {
-      const them = [], capNhat = [];
+      const added = [], updated = [];
       const books = {};
-      for (const ten of cockpit.BOOKS) {
-        const b = await dbx.getBook(ten);
-        if (b) books[ten] = b;
+      for (const title of cockpit.BOOKS) {
+        const b = await dbx.getBook(title);
+        if (b) books[title] = b;
       }
       cockpit.applyBooks(books);
       for (const e of cockpit.externalList()) {
@@ -1952,15 +1952,15 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
         REPORTS.push({ id: e.id, title: e.title, external: true });
         state[e.id] = newState();
         fs.mkdirSync(path.join(WORK, e.id), { recursive: true });
-        them.push(e.id);
+        added.push(e.id);
       }
-      for (const e of cockpit.reportsBookList()) { if (await themBaoCaoTuKho(e)) them.push(e.id); }
+      for (const e of cockpit.reportsBookList()) { if (await addReportFromStore(e)) added.push(e.id); }
       for (const r of REPORTS) {
         if (r.preview) continue;
-        const truoc = cockpit.listPeriods(r.id).length;
+        const countBefore = cockpit.listPeriods(r.id).length;
         await dbx.restore(r.id, path.join(WORK, r.id, 'periods'), cockpit.MAX_PERIODS);
-        if (cockpit.listPeriods(r.id).length <= truoc) continue;
-        capNhat.push(r.id);
+        if (cockpit.listPeriods(r.id).length <= countBefore) continue;
+        updated.push(r.id);
         const st = await dbx.getState(r.id);
         if (st) {
           Object.assign(state[r.id], {
@@ -1970,11 +1970,11 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
         }
         note(r.id, `${user.email} synced from the store: new periods added`);
       }
-      const hoa = (a) => a.map((x) => String(x).toUpperCase()).join(', ');
+      const upper = (a) => a.map((x) => String(x).toUpperCase()).join(', ');
       send(200, 'application/json', JSON.stringify({
-        ok: true, them, capNhat,
-        message: (them.length || capNhat.length)
-          ? `Synced${them.length ? ' · added ' + hoa(them) : ''}${capNhat.length ? ' · fetched new builds for ' + hoa(capNhat) : ''}.`
+        ok: true, them: added, capNhat: updated,
+        message: (added.length || updated.length)
+          ? `Synced${added.length ? ' · added ' + upper(added) : ''}${updated.length ? ' · fetched new builds for ' + upper(updated) : ''}.`
           : 'No changes in the external store.',
       }));
     })().catch((e) => send(500, 'application/json', JSON.stringify({ error: String((e && e.message) || e) })));
@@ -2023,9 +2023,9 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
       const books = {};
       // The list of books lives in cockpit.BOOKS — the ONE and only place. A book missing there means every
       // redeployment wipes whatever that book holds (app-built reports, workspaces…).
-      for (const ten of cockpit.BOOKS) {
-        const b = await dbx.getBook(ten);
-        if (b) books[ten] = b;
+      for (const title of cockpit.BOOKS) {
+        const b = await dbx.getBook(title);
+        if (b) books[title] = b;
       }
       cockpit.applyBooks(books);
     } catch (e) {
@@ -2035,10 +2035,10 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
   // FROM HERE ON books may be written to the store. Placed OUTSIDE `if (dbx.enabled())` and outside try/catch:
   // whether the store is off or reading the books failed, it must still unlock, otherwise every later change only sits
   // on the temp disk and is lost silently at the next deployment.
-  cockpit.danhDauSanSang();
-  // Write a «started» line to the startup book. Placed RIGHT AFTER danhDauSanSang: before that the book
+  cockpit.markReady();
+  // Write a «started» line to the startup book. Placed RIGHT AFTER markReady: before that the book
   // may not be pushed to the store yet; writing early means this line only sits on the temp disk and is lost.
-  cockpit.ghiKhoi('khoi-dong', `build ${TREE.combined.slice(0, 8)} · ${REPORTS.length} reports`);
+  cockpit.logBoot('khoi-dong', `build ${TREE.combined.slice(0, 8)} · ${REPORTS.length} reports`);
 
   // External (uploaded) reports live in the external.json book, not in reports.json,
   // so they must be added to the list BEFORE downloading periods and before deciding to build.
@@ -2050,7 +2050,7 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
     console.log(`[app] external report: ${e.id} — ${e.title}`);
   }
   // App-BUILT reports added via the cockpit: the package is in the store, fetch it first, then register.
-  for (const e of cockpit.reportsBookList()) await themBaoCaoTuKho(e);
+  for (const e of cockpit.reportsBookList()) await addReportFromStore(e);
 
   // Previews waiting for Activate. This book used to live in RAM, so every
   // deployment lost it, even a preview that had just cost 10 minutes of queries — while both the package and the build
@@ -2079,12 +2079,12 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
   // on the first scheduled build after each deployment. It must run BEFORE the build-decision loop
   // below, otherwise the startup build itself would use the wrong package.
   try {
-    const goi = await cockpit.restoreActivePkgs();
-    for (const x of goi.lay) {
+    const restored = await cockpit.restoreActivePkgs();
+    for (const x of restored.lay) {
       console.log(`[app] restored the active package: ${x.id}/${x.v}`);
       if (state[x.id]) note(x.id, `startup: restored package ${x.v} from the store`);
     }
-    for (const x of goi.thieu) {
+    for (const x of restored.thieu) {
       console.log(`[app] selected package ${x.id}/${x.v} is NOT in the store`);
       if (state[x.id]) note(x.id, `startup: package ${x.v} is not in the store — builds will use the package in the app source code`);
     }
@@ -2095,7 +2095,7 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
   // A name the user set wins over the name in the package and in the book — once set, upgrading the package
   // or re-adding an old report does not lose the name.
   for (const r of REPORTS) {
-    const t = cockpit.tenDat(r.id.replace(/-preview$/, ''));
+    const t = cockpit.titleOf(r.id.replace(/-preview$/, ''));
     if (t) r.title = t;
   }
 
@@ -2119,19 +2119,19 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
     const ps = cockpit.listPeriods(r.id);
     // «Built today» is not the same as «period of today exists»: a report of yesterday's or last month's numbers keeps the
     // same period for a day or a month, so look at when it was read too.
-    const kyNay = kyMoi(r), banNay = ps.find((x) => x.date === kyNay);
-    const coHomNay = !!banNay && (kyNay === vnDate() || vnStamp(banNay.at).slice(0, 10) === vnDate());
+    const currentPeriod = newestPeriod(r), thisPeriod = ps.find((x) => x.date === currentPeriod);
+    const hasToday = !!thisPeriod && (currentPeriod === vnDate() || vnStamp(thisPeriod.at).slice(0, 10) === vnDate());
     if (ps.length) {
-      const moiNhat = ps.find((x) => x.date === cockpit.newestPeriod(r.id, ps)) || ps[0];   // listPeriods sorts the newest period first
+      const newest = ps.find((x) => x.date === cockpit.newestPeriod(r.id, ps)) || ps[0];   // listPeriods sorts the newest period first
       Object.assign(state[r.id], {
-        phase: 'san-sang', builtFor: moiNhat.date, builtAt: moiNhat.at, bytes: moiNhat.bytes, activePeriod: moiNhat.date,
+        phase: 'san-sang', builtFor: newest.date, builtAt: newest.at, bytes: newest.bytes, activePeriod: newest.date,
       });
-      note(r.id, `startup: found ${ps.length} ${ps.length === 1 ? "period" : "periods"} on disk, newest ${moiNhat.date}`);
+      note(r.id, `startup: found ${ps.length} ${ps.length === 1 ? "period" : "periods"} on disk, newest ${newest.date}`);
     }
     // A preview has no schedule and does not build itself: it only waits for someone to press Activate.
     // Without this line a preview that had not finished building would rerun on every startup.
     if (r.preview) continue;
-    if (coHomNay) note(r.id, `startup: period ${kyNay} already exists, not rebuilding`);
+    if (hasToday) note(r.id, `startup: period ${currentPeriod} already exists, not rebuilding`);
     else if (!ps.length) enqueue(r.id, { by: 'app startup' });
     else { const n = cockpit.nextRun(r.id); note(r.id, `startup: serving period ${ps[0].date}; ${n ? `next run ${n.date} ${n.time}` : 'no schedule'}`); }
   }
@@ -2148,9 +2148,9 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
     Object.assign(state[r.id], { activePeriod, builtAt, builtFor, bytes, buildSec, dataMb, builtPeakMb });
     // Old periods downloaded from the store have no build timestamp (a new feature) — patch it from state so
     // the "Available periods" table does not show the download time as the build time.
-    const mocKy = activePeriod && builtAt ? path.join(WORK, r.id, 'periods', `${activePeriod}.json`) : '';
-    if (mocKy && !fs.existsSync(mocKy)) {
-      try { fs.writeFileSync(mocKy, JSON.stringify({ builtAt, bytes, nguon: 'from the store' }), 'utf8'); } catch (e) { /* ignore */ }
+    const periodStamp = activePeriod && builtAt ? path.join(WORK, r.id, 'periods', `${activePeriod}.json`) : '';
+    if (periodStamp && !fs.existsSync(periodStamp)) {
+      try { fs.writeFileSync(periodStamp, JSON.stringify({ builtAt, bytes, nguon: 'from the store' }), 'utf8'); } catch (e) { /* ignore */ }
     }
   }
   setInterval(tick, Math.max(250, Number(process.env.DIXI_TICK_MS) || 60000));   // every minute; tests look more often

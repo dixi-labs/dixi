@@ -7,7 +7,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { _tach: tach, _soi: soi, _slug: slug, _ma: ma } = require('../ai-chat.js');
+const { _split: split, _inspect: inspect, _slug: slug, _codeQuote: code } = require('../ai-chat.js');
 
 const PAGE = `<!DOCTYPE html><html><head><title>t</title></head><body><span data-dixi="period"></span><div id="a"></div><script>
 var DATA = {};
@@ -16,30 +16,30 @@ async function ingestInlineGz(list) { for (const b of list) { const s = new Blob
 
 // ── reading an answer ─────────────────────────────────────────────────────────
 test('answer: the format of the brief, with Markdown around it and around each file', () => {
-  const r = tach(['Here you go!', '```text', '===== FILE: spec.json =====', '```json', '{"a":1}', '```', '**===== FILE: queries/main.sql =====**', 'SELECT 1',
+  const r = split(['Here you go!', '```text', '===== FILE: spec.json =====', '```json', '{"a":1}', '```', '**===== FILE: queries/main.sql =====**', 'SELECT 1',
     '===== FILE: `builder/report.html` =====', PAGE, '===== END =====', '```', 'Anything else?'].join('\r\n'));
   assert.deepEqual(r.files.map((f) => f.path), ['spec.json', 'queries/main.sql', 'builder/report.html']);
   assert.equal(r.files[0].content, '{"a":1}\n'); assert.equal(r.files[1].content, 'SELECT 1\n'); assert.equal(r.ended, true);
-  soi(r);
+  inspect(r);
 });
 test('answer: one fenced block per file, name above it or in the first line', () => {
-  const r = tach(['### 1. `spec.json`', '```json', '{"a":1}', '```', 'And the query:', '```sql', '-- queries/main.sql', 'SELECT 1', '```', '**builder/report.html**', '', '```html', PAGE, '```'].join('\n'));
-  assert.deepEqual(r.files.map((f) => f.path), ['spec.json', 'queries/main.sql', 'builder/report.html']); soi(r);
+  const r = split(['### 1. `spec.json`', '```json', '{"a":1}', '```', 'And the query:', '```sql', '-- queries/main.sql', 'SELECT 1', '```', '**builder/report.html**', '', '```html', PAGE, '```'].join('\n'));
+  assert.deepEqual(r.files.map((f) => f.path), ['spec.json', 'queries/main.sql', 'builder/report.html']); inspect(r);
 });
 test('answer: an answer cut off, then continued, is put together', () => {
   const half = PAGE.length >> 1, a = '===== FILE: spec.json =====\n{}\n===== FILE: builder/report.html =====\n' + PAGE.slice(0, half);
-  assert.throws(() => soi(tach(a)), /cut off/);
-  const r = tach(a + PAGE.slice(half) + '\n===== END =====');
-  soi(r); assert.match(r.files[1].content, /<\/html>\n$/);
+  assert.throws(() => inspect(split(a)), /cut off/);
+  const r = split(a + PAGE.slice(half) + '\n===== END =====');
+  inspect(r); assert.match(r.files[1].content, /<\/html>\n$/);
 });
 test('answer: nothing in it, no loader, or a library from the internet', () => {
-  assert.throws(() => soi(tach('Sure! What is your revenue column?')), /No files found/);
-  const w = (h) => tach(`===== FILE: spec.json =====\n{}\n===== FILE: builder/report.html =====\n${h}\n===== END =====`);
-  assert.throws(() => soi(w('body { margin: 0 }\nShopee failed deliveries')), /Use the Copy button/);
-  assert.throws(() => soi(w('<html></html>')), /ingestInlineGz/);
-  assert.throws(() => soi(w(PAGE.replace('<head>', '<head><script src="https://cdn.example.com/chart.js"></script>'))), /self-contained/);
-  assert.deepEqual(tach('===== FILE: ../../etc/passwd =====\nx\n===== END =====').files, []);
-  assert.equal(ma('day'), '`day`'); assert.equal(ma('`p`.`s`.`t`'), '`` `p`.`s`.`t` ``');      // BigQuery names keep their own backticks
+  assert.throws(() => inspect(split('Sure! What is your revenue column?')), /No files found/);
+  const w = (h) => split(`===== FILE: spec.json =====\n{}\n===== FILE: builder/report.html =====\n${h}\n===== END =====`);
+  assert.throws(() => inspect(w('body { margin: 0 }\nShopee failed deliveries')), /Use the Copy button/);
+  assert.throws(() => inspect(w('<html></html>')), /ingestInlineGz/);
+  assert.throws(() => inspect(w(PAGE.replace('<head>', '<head><script src="https://cdn.example.com/chart.js"></script>'))), /self-contained/);
+  assert.deepEqual(split('===== FILE: ../../etc/passwd =====\nx\n===== END =====').files, []);
+  assert.equal(code('day'), '`day`'); assert.equal(code('`p`.`s`.`t`'), '`` `p`.`s`.`t` ``');      // BigQuery names keep their own backticks
   assert.equal(slug('Doanh thu tháng — Đà Nẵng'), 'doanh-thu-thang-da-nang');
 });
 
@@ -190,13 +190,13 @@ async function check(html, page) {
 }
 test('page check: a page that does not draw, or breaks when a filter changes, says so', async () => {
   const html = (await call('/r/fix-me-preview')).text;
-  function lineChart() { return khongCo; }                                       // eslint-disable-line no-undef
+  function lineChart() { return nowhere; }                                       // eslint-disable-line no-undef
   const good = await check(html, { ingest: async () => {}, change() {} });
   assert.deepEqual([good.ok, good.errors, good.wide], [true, [], false]);
   const bad = await check(html, { ingest: async function ingest() { lineChart(); }, change() {} });
-  assert.equal(bad.ok, false); assert.match(bad.errors[0], /ReferenceError: khongCo is not defined \(in lineChart, called from /);
+  assert.equal(bad.ok, false); assert.match(bad.errors[0], /ReferenceError: nowhere is not defined \(in lineChart, called from /);
   const filter = await check(html, { ingest: async () => {}, change(i) { if (i) lineChart(); } });
-  assert.equal(filter.ok, false); assert.match(filter.errors[0], /khongCo is not defined .*when the filter «Region» changes/);
+  assert.equal(filter.ok, false); assert.match(filter.errors[0], /nowhere is not defined .*when the filter «Region» changes/);
 });
 
 test('change: the brief carries the files, the answer becomes a proposal; rights stay as they are', async () => {
