@@ -42,6 +42,7 @@ const live = require('./live.js');             // «direct» queries: refresh fr
 const reportmodel = require('./reportmodel.js');  // what the numbers of a report mean (spec.json «model»)
 const reportchecks = require('./reportchecks.js'); // are the numbers still right: repeated rows, totals that differ, closed months that moved
 const sources = require('./sources.js');       // the Data tab of a report: tables, joins, SQL, definitions (the report data model design notes)
+const alerts = require('./alerts.js');         // a message when a number crosses a limit
 const compare = require('./compare.js');       // «Move from another tool»: old numbers against new ones, before Publish
 const datasets = require('./datasets.js');
 const tz = require('./tz.js');                 // the installation's clock
@@ -472,6 +473,7 @@ dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmi
     return r && cockpit.canView(u, r.id) ? { id: r.id, code: cockpit.codeOf(r.id), title: r.title || r.id } : null;
   } });
 telegram.init({
+  alertsOf: (bot) => alerts.usesBot(bot), alertsOfHook: (id) => alerts.usesHook(id),
   DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin,
   reports: () => REPORTS.filter((r) => !r.preview),
   rlsOn: (id) => rls.isOn(id),
@@ -492,7 +494,13 @@ email.init({
 backup.init({ WORK, isAdmin: userIsAdmin });
 claudeKit.init({ isGuest: isGuest, origin: () => mcp.origin() });
 aiChat.init({ mcp, dashboards, isGuest: isGuest, isAdmin: userIsAdmin });
-health.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, cockpit, reports: () => REPORTS, state, telegram, connectors, backup, scopes, slots: (id) => slotsToday(id), checks: (id) => sources.issues(id) });
+alerts.init({
+  DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, telegram, reports: () => REPORTS.filter((r) => !r.preview),
+  specOf: (id) => cockpit.specOf(id), fileOf: (id, key) => cockpit.resolvePath(id, key), activePeriod: (id) => cockpit.activePeriod(id), rlsOn: (id) => rls.isOn(id),
+  codeOf: (id) => cockpit.codeOf(id), titleOf: (id) => cockpit.titleOf(id) || ((REPORTS.find((r) => r.id === id) || {}).title || id), link: (id) => telegram.link(id),
+  retryMs: process.env.DIXI_ALERT_RETRY_MS ? process.env.DIXI_ALERT_RETRY_MS.split(',').map(Number) : null,
+});
+health.init({ alerts, DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, cockpit, reports: () => REPORTS, state, telegram, connectors, backup, scopes, slots: (id) => slotsToday(id), checks: (id) => sources.issues(id) });
 // An uncaught error in the main process makes Node EXIT and the pod restart — it really
 // happened 02.12.2026 (a route threw because of a circular reference in JSON.stringify). Eight reports
 // being served must not die because of one broken request: record it, say it loudly, and keep living.
@@ -629,6 +637,7 @@ http.createServer((req, res) => {
   if (sources.api(req, res, url, user)) return;
   if (metrics.api(req, res, url, user)) return;
   if (telegram.api(req, res, url, user)) return;
+  if (alerts.api(req, res, url, user)) return;
   if (compare.api(req, res, url, user)) return;
   if (dashboards.api(req, res, url, user)) return;
   if (claudeKit.api(req, res, url, user)) return;

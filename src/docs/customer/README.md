@@ -12,6 +12,7 @@ administrator: English, no internal names, example addresses only (`dixi.example
 | [`metrics-catalog.md`](metrics-catalog.md) | One definition per metric: company metrics, department metrics, metric descriptions in reports, checks before Publish and after each refresh |
 | [`data-scopes.md`](data-scopes.md) | Before limiting which rows each person sees: the shared table, the Excel file, and the HR view the customer creates in their own database |
 | [`move-a-report.md`](move-a-report.md) | Rebuilding a report from Power BI, Tableau, Looker or Excel: exporting the old numbers, comparing them with the new report, publishing |
+| [`slack-teams.md`](slack-teams.md) | Before sending alerts or report links to Slack or Microsoft Teams: creating the webhook on each side, adding it to Dixi, troubleshooting |
 | [`user-guide.md`](user-guide.md) | For the people who use Dixi: page 1 reading reports (open, periods, print, Excel), page 2 managing them (new period, refresh, share, schedule, email). Intended to be forwarded to these users |
 | [`release-notes.md`](release-notes.md) | Before every upgrade: what changed, and whether a backup is required first |
 

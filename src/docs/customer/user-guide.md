@@ -111,6 +111,11 @@ runs are complete, being retried or missed. **Pause all** stops the schedule wit
 **+ Schedule email** sends the report after each refresh or on fixed days: the link only, the data as Excel, or
 the report file. Only people who have access to the report receive it. Email must first be set up by your administrator.
 
+**Alerts.** At the bottom of the **Schedule** tab, admins add a message (Telegram, Slack or Teams) for when a number crosses a limit: select the
+number, the rows it counts (for example the latest day, region North), the condition and the channel. The current value is shown
+next to the limit. **Send test** shows the message in the channel before you save. Alerts are checked after every refresh, not
+between refreshes, and not when the source delivered only part of the data.
+
 **Usage.** **Activity** shows the views in the last 30 days, the viewers, and the recent refreshes with their
 results. A report without views is a candidate for retirement.
 

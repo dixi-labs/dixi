@@ -145,6 +145,7 @@ Then connect Claude, ChatGPT or any MCP client and ask it to build a report: see
 - **One definition of every metric** – a semantic layer the AI builds on, so every report shows the same revenue.
 - **Right people, right rows** – row-level security per person or group; each reader receives only their own rows, filtered on the server.
 - **Auto-refresh** – scheduled data from BigQuery, PostgreSQL, MySQL, SQL Server, Google Sheets, CSV and more. Connections are read-only.
+- **Alerts where people already are** – a message in Slack, Microsoft Teams or Telegram when a number crosses a limit, checked after every refresh.
 - **AI-native, human-approved** – an MCP server lets agents read the model and propose reports; nothing goes live until someone reviews it.
 - **Move a report without losing trust in the numbers** – export the old report's data from Power BI, Tableau, Looker or Excel; Dixi compares it with the AI-built one, number by number, and holds Publish until every difference is corrected or accepted with a reason. [How it works](src/docs/customer/move-a-report.md)
 - **Self-hosted** – runs on your own servers with Docker Compose; your data never leaves your infrastructure.
