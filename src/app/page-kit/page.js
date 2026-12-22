@@ -1,0 +1,122 @@
+/* page-kit/page.js — the page itself: header, filters, the grid and the redraw. The blocks come from <script id="dixi-page">
+ * (reportpage.js wrote and checked them), the numbers from rows.js, the drawing from charts.js.
+ * Runs in the sandbox of a report, also in a file sent by e-mail: no network. */
+/* eslint-disable no-unused-vars -- ingestInlineGz is called by Dixi */
+var DixiPage = (function () {
+  'use strict';
+  var R = window.DixiRows, C = window.DixiChart, esc = C.esc, $ = function (s, el) { return (el || document).querySelector(s); };
+  var P = JSON.parse($('#dixi-page').textContent), F = R.formats(P), W = F.word;
+  var rows = {}, columns = {}, state = {}, sorts = {}, opened = {}, metrics = {}, palettes = {}, loaded = false;
+  (window.DIXI_MODEL ? window.DIXI_MODEL.metrics : []).forEach(function (m) { metrics[m.id] = m; });
+  var metric = function (id, rs) { return window.Dixi.metric(id, rs); };
+
+  /* ── tooltip: hover with a mouse, tap with a finger ───────────────────── */
+  var tip = $('#tip'), owner = null;
+  function hide() { tip.classList.remove('on'); if (owner && owner.off) owner.off(); owner = null; }
+  function show(x, y, html, el) {
+    tip.innerHTML = html; tip.classList.add('on'); owner = el;
+    var r = tip.getBoundingClientRect(), vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight, left = x + 14, top = y + 14;
+    if (left + r.width > vw - 8) left = x - r.width - 14;
+    if (top + r.height > vh - 8) top = y - r.height - 14;
+    tip.style.left = Math.max(8, left) + 'px'; tip.style.top = Math.max(8, top) + 'px';
+  }
+  function hover(el, fn, off) {
+    el.off = off || null;
+    var go = function (e) { var r = el.getBoundingClientRect(), html = fn(e.clientX - r.left + el.scrollLeft, e.clientY - r.top + el.scrollTop, e); if (html) show(e.clientX, e.clientY, html, el); else if (owner === el) hide(); };
+    el.onpointermove = function (e) { if (e.pointerType === 'mouse') go(e); };
+    el.onpointerdown = function (e) { if (e.pointerType !== 'mouse') { if (owner && owner !== el) hide(); e.stopPropagation(); go(e); } };
+    el.onpointerleave = function (e) { if (e.pointerType === 'mouse' && owner === el) hide(); };
+  }
+  document.addEventListener('pointerdown', function () { if (owner) hide(); });
+  window.addEventListener('scroll', function () { if (owner) hide(); }, { passive: true });
+
+  /* ── filters: values come from the data, one value alone is not a choice ─ */
+  function choices(f) {
+    var vals = [], seen = {}, grain = f.grain;
+    Object.keys(rows).forEach(function (q) { if (columns[q].indexOf(f.by) >= 0) rows[q].forEach(function (r) { if (r[f.by] !== null && r[f.by] !== undefined && r[f.by] !== '') vals.push(r[f.by]); }); });
+    if (R.isDate(vals)) { f.grain = grain = grain || R.grainOf(vals); f.date = true; vals = Array.from(R.groupBy(vals.map(function (v) { return { v: v }; }), 'v', grain).keys()); }
+    vals.forEach(function (v) { seen[String(v)] = 1; });
+    var out = Object.keys(seen).sort(function (a, b) { return a.localeCompare(b, 'en', { numeric: true }); });
+    return f.date ? out.reverse() : out;
+  }
+  function drawFilters() {
+    var html = P.filters.map(function (f, i) {
+      if (f.values.length < 2) return '';
+      var one = P.blocks.some(function (b) { return b.time === f.by && b.period === 'latest'; }), first = W(f.date && one ? 'Latest' : 'All'), name = function (v) { return f.date ? F.date(v, f.grain) : v; }, now = state[f.by];
+      if (f.values.length <= 6) return '<div class="f" role="group" aria-label="' + esc(f.label) + '"><span>' + esc(f.label) + '</span>' + [''].concat(f.values).map(function (v) { return '<button type="button" class="chip" data-f="' + i + '" data-v="' + esc(v) + '" aria-pressed="' + ((now || '') === v) + '">' + esc(v === '' ? first : name(v)) + '</button>'; }).join('') + '</div>';
+      return '<label class="f">' + esc(f.label) + ' <select id="f-' + i + '" data-f="' + i + '" aria-label="' + esc(f.label) + '"><option value="">' + esc(first) + '</option>' + f.values.map(function (v) { return '<option value="' + esc(v) + '"' + (now === v ? ' selected' : '') + '>' + esc(name(v)) + '</option>'; }).join('') + '</select></label>';
+    }).join('');
+    if (html && P.filters.some(function (f) { return state[f.by]; })) html += '<button type="button" class="chip reset" data-reset="1">' + esc(W('Reset')) + '</button>';
+    $('#filters').innerHTML = html; $('#filters').hidden = !html;
+  }
+  function choose(by, v) { if (v) state[by] = v; else delete state[by]; hide(); drawFilters(); drawAll(); }
+  $('#filters').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.reset) { state = {}; drawFilters(); drawAll(); return; }
+    var i = t.dataset.f, v = t.dataset.v; choose(P.filters[i].by, v);
+    var again = [].filter.call($('#filters').querySelectorAll('.chip'), function (b) { return b.dataset.f === i && b.dataset.v === v; })[0]; if (again) again.focus();
+  });
+  $('#filters').addEventListener('change', function (e) { if (e.target.dataset.f) { var id = e.target.id; choose(P.filters[e.target.dataset.f].by, e.target.value); if ($('#' + id)) $('#' + id).focus(); } });
+
+  /* ── the grid ──────────────────────────────────────────────────────────── */
+  var grid = $('#grid'), kinds = { kpi: 1, gauge: 1 };
+  grid.innerHTML = P.blocks.map(function (b, i) {
+    return '<section class="card' + (kinds[b.chart] ? ' kpi' : '') + '" id="b-' + esc(b.id) + '" data-id="' + esc(b.id) + '"><div class="hd"><h2>' + esc(b.title) + '<small></small></h2>' + (b.metrics.length === 1 ? '<span data-dixi-info="' + esc(b.metrics[0]) + '"></span>' : '') + '</div><div class="bd' + ({ line: 1, area: 1, bar: 1, stacked: 1, combo: 1, scatter: 1 }[b.chart] ? ' plot' : '') + '" data-i="' + i + '"></div></section>';
+  }).join('');
+  /** The colours of a column's items: one set for the whole page, from all rows, so neither a filter nor another chart changes them. */
+  function palette(col) {
+    return palettes[col] || (palettes[col] = R.palette(col, P.blocks.filter(function (b) { return b.split ? b.split === col && b.chart !== 'heatmap' : b.chart === 'donut' && b.by[0] === col; })
+      .map(function (b) { return { rows: rows[b.query] || [], value: function (rs) { return metric(b.metrics[0], rs); } }; })));
+  }
+  function drawOne(b, i) {
+    var card = grid.children[i], el = $('.bd', card), small = $('h2 small', card), w = el.clientWidth;
+    try {
+      if (b.chart === 'note') { el.innerHTML = '<div class="note">' + b.text.split(/\n+/).map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</div>'; return; }
+      var X = { rows: rows, columns: columns, metric: metric, metrics: metrics, filters: P.filters, state: state, period: window.DIXI_PERIOD || null, format: F, palette: palette };
+      var v = R.build(b, X), sub = function () { return [b.sub].concat(v.sub, v.notes, v.cut ? [W('axis does not start at zero')] : []).filter(Boolean).join(' · '); };
+      small.textContent = sub(); card.classList.toggle('small', w < 170); card.classList.toggle('can', P.filters.some(function (f) { return f.by === b.by[0]; }) && !kinds[b.chart]);
+      el.onpointermove = el.onpointerdown = el.onpointerleave = null;
+      C.draw(el, v, w, el.clientHeight, { format: F, hover: hover, axis: R.axis, block: b, metrics: metrics, labels: P.labels, title: b.title, sort: sorts[b.id], all: opened[b.id] });
+      if (v.cut) { var h = small.offsetHeight; small.textContent = sub(); if (small.offsetHeight !== h) C.draw(el, v, w, el.clientHeight, v.X); }
+    } catch (e) {
+      el.innerHTML = '<div class="empty">' + esc(W('Could not draw this chart')) + '</div>';
+      setTimeout(function () { throw e; });                                    // the other charts stay; the page check of Dixi hears about it
+    }
+  }
+  function drawAll() { if (loaded) P.blocks.forEach(drawOne); }
+  function arrange() {
+    var f = window.DixiLayout.fit(P.blocks, grid.clientWidth);
+    grid.style.gridTemplateColumns = 'repeat(' + f.cols + ',minmax(0,1fr))';
+    P.blocks.forEach(function (b, i) {
+      var s = grid.children[i].style, free = b.chart === 'note' || (b.chart === 'table' && f.cols === 2), grow = !free && b.chart === 'table' && f.blocks[i].span === f.cols;
+      s.gridColumn = 'span ' + f.blocks[i].span; s.height = free || grow ? 'auto' : f.blocks[i].h + 'px'; s.maxHeight = free ? 'none' : grow ? f.blocks[i].h + 'px' : '';
+      grid.children[i].classList.toggle('grow', grow);                         // a table with a row of its own is as high as its rows, up to h
+    });
+  }
+  grid.addEventListener('click', function (e) {
+    var bd = e.target.closest('.bd'); if (!bd) return;
+    var b = P.blocks[+bd.dataset.i], t = e.target.closest('[data-sort],[data-all],[data-pick]'); if (!t) return;
+    if (t.dataset.sort !== undefined) { var c = +t.dataset.sort, s = sorts[b.id] || { c: b.by.length, dir: -1 }; sorts[b.id] = { c: c, dir: s.c === c ? -s.dir : c < b.by.length ? 1 : -1 }; drawOne(b, +bd.dataset.i); $('[data-sort="' + c + '"]', bd).focus(); }
+    else if (t.dataset.all) { opened[b.id] = true; drawOne(b, +bd.dataset.i); }
+    else { var f = P.filters.filter(function (x) { return x.by === b.by[0] && x.values.length > 1; })[0]; if (f) choose(f.by, state[f.by] === t.dataset.pick ? '' : t.dataset.pick); }
+  });
+  var width = 0, frame = 0;
+  function resize() { if (grid.clientWidth === width) return; width = grid.clientWidth; arrange(); cancelAnimationFrame(frame); frame = requestAnimationFrame(drawAll); }
+  arrange(); new ResizeObserver(resize).observe(grid);
+  window.addEventListener('beforeprint', drawAll);
+
+  function ready() {
+    P.filters.forEach(function (f) { f.values = choices(f); });
+    P.filters.forEach(function (f) { if (f.values.length < 2) delete state[f.by]; });
+    loaded = true; grid.removeAttribute('aria-busy'); drawFilters(); width = grid.clientWidth; arrange(); drawAll();
+  }
+  return { ready: ready, add: function (name, data) { var rs = data && data.rows || (Array.isArray(data) ? data : []); rows[name] = rs; columns[name] = data && data.columns ? data.columns.map(function (c) { return c.name || c; }) : Object.keys(rs[0] || {}); palettes = {}; } };
+})();
+async function ingestInlineGz(list) {                    // called by Dixi with the data: gzip + base64, one item per query
+  for (const b64 of list) {
+    const s = new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const f = JSON.parse(await new Response(s).text());
+    DixiPage.add(f.name.replace(/\.json$/, ''), f.data);
+  }
+  DixiPage.ready();
+}

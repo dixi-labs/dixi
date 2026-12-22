@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const M = require('./query/metric.js');
+const RP = require('./reportpage.js');            // a declared page says itself which chart shows which metric
 
 const MAX_BYTES = 65536, MAX_METRICS = 100;
 const ID = /^[a-z][a-z0-9_]{0,39}$/;
@@ -140,6 +141,8 @@ calculates with it. Write it for every report:
   cannot). ⓘ: <span data-dixi-info="avg_basket"></span>. End of the page: <div data-dixi="about"></div>. Dixi fills both and puts
   Dixi.metric in the page: do not define it, and call it only after ingestInlineGz was called.
 - Tables and joins are read from the SQL: do not list them. Say only what you know; ask the person about the rest.`;
+/** The same for a report whose page is declared (reportpage.js): Dixi knows which chart shows what and calculates by itself. */
+const GUIDE_DECLARED = GUIDE.split('\n').filter((l) => !/^\s+"visuals"|^- In the page, write each formula|^\s+cannot\)\. ⓘ:|^\s+Dixi\.metric in the page/.test(l)).join('\n');
 
 // ── the part that travels inside the page ───────────────────────────────────────────────────────
 /** What any reader of the file may see: meaning, formula, what is counted. Never a table, a connection, SQL or an owner's name. */
@@ -183,7 +186,7 @@ function titles(html) {
   return out;
 }
 function visuals(spec, html) {
-  const t = titles(html), vs = (spec.model && spec.model.visuals) || {};
+  const t = titles(html), vs = RP.has(spec) ? RP.visuals(spec) : (spec.model && spec.model.visuals) || {};
   return Object.keys(vs).map((id) => {
     const v = Array.isArray(vs[id]) ? { metrics: vs[id] } : vs[id];
     return { id, title: v.title || t[id] || id, metrics: v.metrics, queries: v.query === undefined ? null : [].concat(v.query) };
@@ -241,7 +244,7 @@ function view(spec, queries, html) {
     }
     return { id: x.id, name: x.name, formula: x.formula, desc: x.desc || '', compare: x.compare || '', format: x.format || 'number', good: x.good || '', owner: x.owner || '', metric: x.metric || '', differs: x.differs || '',
       notAcross: notAcross(comp, x.id, cols).map(lab), source, queries: used, visuals: mine.map((v) => v.title),
-      calculated: shared || calls && new RegExp(`["']${x.id}["']`).test(html) };
+      calculated: RP.has(spec) || shared || calls && new RegExp(`["']${x.id}["']`).test(html) };
   });
   // what the SQL says against what the block says
   const allRead = Qs.length > 0 && Qs.every((q) => q.read), tables = Qs.flatMap((q) => (q.read ? q.read.tables : []));
@@ -300,8 +303,8 @@ function diff(a, b) {
   });
   qa.forEach((q, l) => { if (!qb.has(l)) out.push({ kind: 'query-removed', name: l }); });
   if (JSON.stringify(a.spec.period || null) !== JSON.stringify(b.spec.period || null)) out.push({ kind: 'period', name: '' });
-  if (!out.length && a.html !== undefined && a.html !== b.html) out.push({ kind: 'page', name: '' });
+  if (!out.length && ((a.html !== undefined && a.html !== b.html) || JSON.stringify(a.spec.page) !== JSON.stringify(b.spec.page))) out.push({ kind: 'page', name: '' });
   return out;
 }
 
-module.exports = { GUIDE, check, has, forPage, template, view, visuals, titles, diff, squash, FORMATS };
+module.exports = { GUIDE, GUIDE_DECLARED, check, has, forPage, template, view, visuals, titles, diff, squash, FORMATS };

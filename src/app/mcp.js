@@ -22,6 +22,7 @@ const explore = require('./explore.js');      // idem — schema browsing and gu
 const SQLQ = require('./query/sql.js');
 const TZ = require('./tz.js');
 const P = require('./period.js');
+const RP = require('./reportpage.js');                // the page declared in spec.json
 const RM = require('./reportmodel.js');               // which dates a refresh reads
 const { readBody, jsonTo } = require('./http-util.js');
 
@@ -821,13 +822,13 @@ You act as ONE person and can never do more than they can in the Dixi UI.
 ## Two kinds of report
 - Uploaded (kind "uploaded"): a finished HTML file uploaded by a person. It has no package; you can read
   its periods but cannot change how it is built.
-- Built by Dixi (kind "built by Dixi"): Dixi runs a PACKAGE on a schedule — queries pull data, a builder
-  page draws it. This is what propose_change edits.
+- Built by Dixi (kind "built by Dixi"): Dixi runs a PACKAGE on a schedule — queries pull data, the page
+  shows it. This is what propose_change edits.
 
 ## A package
-  spec.json             required
+  spec.json             required: the queries, the dates, what the numbers mean, and the page (which chart shows which metric)
   queries/<name>.sql    one SELECT/WITH statement per file (no INSERT/UPDATE/DELETE/CREATE/…)
-  builder/<name>.html   optional page that draws the data; omit it to use Dixi's default table view
+  builder/<name>.html   only for a page of your own (see below); without "page" and builder, Dixi shows a plain table per query
 
 spec.json:
   {
@@ -837,7 +838,7 @@ spec.json:
       { "label": "target", "connection": "<connection id>", "range": "Target!A:F" },
       { "label": "rates",  "connection": "<connection id>", "path": "" }
     ],
-    "builder": "builder/report.html"
+    "period": { … }, "model": { … }, "page": { … }
   }
 - label: a–z 0–9 _ - (max 20). Each query writes <label>.json.
 - connection: for a change, reuse an id that already appears in the report's current spec.json; for a new report,
@@ -871,13 +872,17 @@ PERSON, shows real dates as examples, and returns the block for spec.json. creat
 SQL: filter with '{{from}}' (included) and '{{to}}' (NOT included): col >= '{{from}}' AND col < '{{to}}'. Same moment, three
 spellings: {{from}} local date and time · {{from_date}} / {{to_date}} for DATE columns · {{from_utc}} / {{to_utc}} for columns
 with a time zone (BigQuery / Databricks TIMESTAMP, timestamptz). {{prev_from}} {{prev_to}} (same suffixes) = the compared stretch.
-Page: <span data-dixi="period"></span> in the header — Dixi writes «Data 01/12/2026 → 19/12/2026 10:00 · read …» into it;
+A page of your own: <span data-dixi="period"></span> in the header (a declared page has it) — Dixi writes «Data 01/12/2026 → 19/12/2026 10:00 · read …» into it;
 window.DIXI_PERIOD has the parts. Never new Date() for the data's date, never typed dates; a date filter in the page stays
 inside the embedded range.
 Reports without a connection (finished HTML files) need none of this.
 
+## The page: declare it, do not write it
+${RP.GUIDE}
+
 ## What the numbers mean
 ${RM.GUIDE}
+With "page", leave out "visuals" and the lines about the page: Dixi does both.
 
 ## The catalog: one definition per number
 Before you write a formula, call list_metrics and look for the number under any name. If it is there and certified, use it:
@@ -897,20 +902,15 @@ is capped at 2 million rows.
                  "rows": [ { "<column>": value, … } ] }
 Big integers beyond 2^53 arrive as strings; dates and times as strings exactly as the database printed them.
 
-## A builder page (builder/*.html)
+## Your own page (builder/*.html) — only when the charts above cannot draw what the person asks for
+Older reports have one; keep it when you change something else, and offer to move the report to "page" when the person wants the page changed.
 A self-contained HTML page (no external scripts or CSS). Dixi embeds the data and calls your
   async function ingestInlineGz(list)   // list: array of base64 strings, each gzip of {"name":"<label>.json","data":{…}}
 Decode one item: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) → DecompressionStream('gzip') → JSON.parse.
-The page then draws whatever it likes. It runs sandboxed: no cookies, no access to Dixi.
-Standard for every builder page (the Claude plugin's skill dixi-build-dashboard carries the full text and a worked
-example): header → filters → 3–6 KPI cards (each with a comparison and a definition) → trend → breakdowns → table;
-rows fill 12 columns at one height; reflow by the page's own width — ≥ 1100 px 12 columns, 640–1099 px 6 (a block
-drawn at w ≥ 6 takes the full width, KPI cards 2–3 a line, four cards 2 + 2), < 640 px 2 (charts full width, KPI cards 2 a line);
-draw every chart at its real pixel size and redraw on resize (never a stretched viewBox); tooltips on hover AND tap;
-no horizontal scroll at 390 px; light and dark. Type scale 12 · 13 · 14 · 16 · 20 · 28 px, nothing under 12; at most 4
-filters (chips ≤ 6 values, a select above), every block they touch recomputed from rows; at most 5 colours per chart.
-Compare like with like: a month with a month, both named (Sep 2023 vs Aug 2023), never a total of several months with one month. Values that differ must not print the same: more
-decimals for small rates (0.231%), or per 1,000 / 10,000. Monthly data reads Dec 2026, never 1 Dec.
+It runs sandboxed: no cookies, no access to Dixi. Every formula is Dixi.metric(id, rows), every ⓘ <span data-dixi-info="id"></span>, the
+header has <span data-dixi="period"></span>. The rules of the report standard (skill dixi-build-dashboard) hold for it too: one card per
+question, rows that fill 12 columns, 6 and 2 columns on tablet and phone, charts drawn at their real pixel size, tooltips on hover and tap,
+nothing under 12 px, no sideways scrolling at 390 px, light and dark, a month compared with a month, values that differ never printed the same.
 
 ## Row-level security (only when the person asks that viewers see only their rows)
 spec.json "rls": { "dimension": "region", "datasets": { "<label>": "<scope column>" | { "via": "<label>", "key": "<col>" } },
@@ -947,8 +947,8 @@ draft → sent (handed to AI) → built (a report was made from it).
 - Suggest a layout: list_templates (filter by group / keyword) → get_template → adapt → save_version without
   "dashboard" creates a new dashboard. search_charts says which chart type fits which data.
 - Build a report from a version: get_version with for_build: true → for each chart without a metric, ASK the
-  person (which metric, or keep it without one) → write queries/*.sql per group of metrics + spec.json + a
-  builder page drawing these charts → propose_change (a person activates it) → set_dashboard_status built with
+  person (which metric, or keep it without one) → write queries/*.sql + spec.json with "page": start from the "page" that
+  get_version returns and replace the texts in <…> by metric ids, columns and query labels → propose_change (a person activates it) → set_dashboard_status built with
   the report code.
 
 ## Models — answering questions from the data
@@ -968,7 +968,7 @@ const REPORT = { type: 'string', description: 'Report code, e.g. sales-weekly (f
 const PERIOD = { type: 'string', description: 'Data period YYYY-MM-DD (its last version that day), or one scheduled run as listed by get_report, e.g. 2026-12-19T1000. Omit for the period currently published.' };
 const TOOLS = [
   { name: 'get_authoring_guide', scope: 'read', fn: getGuide, title: 'How Dixi reports work',
-    description: 'READ THIS FIRST before reading data or proposing changes: what a Dixi report and package are, the spec.json format, SQL placeholders, the data shape queries produce, how a builder page receives data, and the propose → preview → Publish workflow.',
+    description: 'READ THIS FIRST before reading data or proposing changes: what a Dixi report and package are, the spec.json format, SQL placeholders, the data shape queries produce, how to declare the page (which chart shows which metric; Dixi draws it), and the propose → preview → Publish workflow.',
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'list_reports', scope: 'read', fn: listReports, title: 'List reports',
     description: 'Reports you can open in Dixi, with your role on each (viewer / editor / owner / admin), the latest data period and build status.',
@@ -1112,14 +1112,14 @@ const TOOLS = [
       times: { type: 'array', items: { type: 'string' }, maxItems: P.MAX_TIMES, description: 'HH:MM of each run when it refreshes several times a day.' } }, ['connection']),
     annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'create_report', scope: 'edit', fn: createReport, title: 'Create a new report (as a preview)',
-    description: 'Add a NEW report from a whole package (spec.json, queries/*.sql, builder/*.html). Dixi builds it as a preview waiting for approval — it is NOT published: nobody sees it until a person clicks Publish in Dixi. Admins only (same rule as Reports → Add report). Sending again with the same code while it waits makes a new version of it. A package that reads a connection must carry the "period" block agreed with the person through plan_refresh. Follow the report standard of the dixi-build-dashboard skill.',
+    description: 'Add a NEW report from a whole package: spec.json and queries/*.sql. The page is declared in spec.json "page" (which chart shows which metric) and drawn by Dixi; builder/*.html only for what its charts cannot draw. Dixi builds it as a preview waiting for approval — it is NOT published: nobody sees it until a person clicks Publish in Dixi. Admins only (same rule as Reports → Add report). Sending again with the same code while it waits makes a new version of it. A package that reads a connection must carry the "period" block agreed with the person through plan_refresh. Follow the report standard of the dixi-build-dashboard skill.',
     inputSchema: S({ code: { type: 'string', description: 'Permanent report code: lowercase letters, digits, hyphens (e.g. "sales-monthly"). It is the report\'s link — choose it carefully.' },
       title: { type: 'string', description: 'Name people will see.' },
       files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
       note: { type: 'string', description: 'What the report is for and what it shows — the reviewer reads it.' } }, ['code', 'title', 'files', 'note']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
   { name: 'propose_change', scope: 'edit', fn: proposeChange, title: 'Propose a report change',
-    description: 'Send the WHOLE edited package. It becomes a new version waiting for approval and a preview is built; the published report does not change until a person clicks Publish in Dixi. Only spec.json, queries/*.sql (SELECT/WITH) and builder/*.html are accepted.',
+    description: 'Send the WHOLE edited package. It becomes a new version waiting for approval and a preview is built; the published report does not change until a person clicks Publish in Dixi. Only spec.json, queries/*.sql (SELECT/WITH) and, for a page that is not declared in spec.json "page", builder/*.html are accepted.',
     inputSchema: S({ report: REPORT,
       files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
       note: { type: 'string', description: 'What changed and why — shown to the person who reviews it.' } }, ['report', 'files', 'note']),

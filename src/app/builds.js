@@ -14,6 +14,7 @@ const email = require('./email.js');
 const rls = require('./rls.js');
 const live = require('./live.js');
 const reportmodel = require('./reportmodel.js');
+const reportpage = require('./reportpage.js');
 const reportchecks = require('./reportchecks.js');
 const lineage = require('./query/lineage.js');
 const sources = require('./sources.js');
@@ -387,10 +388,9 @@ module.exports = (server) => {
       note(r.id, 'building report.html');
       // The memory-saving embedder (inject-lean.mjs) replaces the package's generate-report.mjs: same template, same payload
       // format, but it does not keep every JSON file in memory at once (the original needs ~1 GB, over the sandbox cap).
-      const tplDir = spec.builder ? path.join(pkg, path.dirname(spec.builder)) : path.join(ROOT, 'dixi-builder');
-      const tpl = fs.readdirSync(tplDir).filter(f => f.toLowerCase().endsWith('.html'));
-      if (tpl.length !== 1) throw new Error(`Exactly one .html template is required in ${tplDir}. Found: ${tpl.length}.`);
-      const templatePage = reportmodel.template(spec, path.join(tplDir, tpl[0]), path.join(dir, 'tpl'));   // with the definitions behind each ⓘ
+      const mismatch = reportpage.columnsError(spec, json);
+      if (mismatch) throw new Error(mismatch);
+      const templatePage = reportmodel.template(spec, reportpage.builderFile(spec, pkg, path.join(dir, 'page')), path.join(dir, 'tpl'));   // with the definitions behind each ⓘ
       const jsonMb = Math.round(fs.readdirSync(json).filter(f => f.endsWith('.json')).reduce((n, f) => n + fs.statSync(path.join(json, f)).size, 0) / 1048576);
       // This period's data model, read from the VERY JSON files the queries just produced — this is the ONLY
       // place where dataset names, row counts, columns and the `meta` block (Databricks source,

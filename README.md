@@ -113,9 +113,9 @@ Every report is a small package of text files, so it can be reviewed, versioned 
 
 ```
 sales-monthly/
-├── spec.json            queries, dates, data model, metrics, access
+├── spec.json            queries, dates, metrics, access, and the page: which chart shows which metric
 ├── queries/*.sql        read-only SQL
-└── builder/report.html  the page: any HTML the AI can write
+└── builder/report.html  optional: a page of your own, any HTML the AI can write
 ```
 
 **Skills for the AI** come with it: a [Claude plugin](src/integrations/claude-plugin) with a report standard (charts, layout, phone screens,

@@ -53,7 +53,7 @@ export default [
   // Run on both sides, or hold functions that the server sends to the browser as text.
   { files: ['query/*.js', 'live.js'], languageOptions: { globals: { ...globals.browser, ...FROM_SERVER } } },
   {
-    files: ['**/*.client.js', 'cockpit-ui/*.js', 'builder/*.js', 'viz/*.js'],
+    files: ['**/*.client.js', 'cockpit-ui/*.js', 'builder/*.js', 'viz/*.js', 'page-kit/*.js'],
     ignores: ['cockpit-ui/index.js'],
     languageOptions: { sourceType: 'script', globals: { ...Object.fromEntries(Object.keys(globals.node).map((n) => [n, 'off'])), ...globals.browser, ...FROM_SERVER, module: 'readonly', require: 'readonly' } },
   },

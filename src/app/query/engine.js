@@ -165,7 +165,15 @@
     if (level === 'year') return d.slice(0, 4) + '-01-01';
     if (level === 'quarter') { var q = Math.floor((Number(d.slice(5, 7)) - 1) / 3) * 3 + 1; return d.slice(0, 4) + '-' + (q < 10 ? '0' : '') + q + '-01'; }
     if (level === 'month') return d.slice(0, 7) + '-01';
+    if (level === 'week') { var t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 6) % 7); return t.toISOString().slice(0, 10); }      // its Monday
     return d;
+  }
+  /** The period n steps later (or earlier) at a level: ('2026-01-01', 'month', -1) → 2025-12-01. */
+  function shiftLevel(v, level, n) {
+    var d = levelOf(v, level); if (d === null) return null;
+    var y = Number(d.slice(0, 4)), m = Number(d.slice(5, 7)) - 1, day = Number(d.slice(8, 10));
+    if (level === 'year') y += n; else if (level === 'quarter') m += 3 * n; else if (level === 'month') m += n; else day += level === 'week' ? 7 * n : n;
+    return new Date(Date.UTC(y, m, day)).toISOString().slice(0, 10);
   }
   /** Human label of a period value: 2026 · 2026 Q3 · Jul 2026 · 2026-07-14. */
   function levelLabel(v, level) {
@@ -266,6 +274,6 @@
 
   return { VERSION: 1, AGG: AGG, LEVELS: LEVELS, RELATIVE: RELATIVE, CALCS: CALCS, MON: MON,
     parse: parse, columnsOf: columnsOf, toSql: toSql, evalAst: evalAst, agg: agg,
-    isoDay: isoDay, levelOf: levelOf, levelLabel: levelLabel, relRange: relRange, placeholders: placeholders, fillPlaceholders: fillPlaceholders,
+    isoDay: isoDay, levelOf: levelOf, shiftLevel: shiftLevel, levelLabel: levelLabel, relRange: relRange, placeholders: placeholders, fillPlaceholders: fillPlaceholders,
     run: run, compare: compare, tableCalc: tableCalc };
 });
