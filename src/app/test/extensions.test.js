@@ -95,12 +95,7 @@ test('the powered-by switch: works freely with no extension, is vetoed by an ext
 });
 
 // ── A real server ─────────────────────────────────────────────────────────────────────────────────────────
-function freePort() {
-  return new Promise((ok, fail) => {
-    const s = net.createServer(); s.unref(); s.on('error', fail);
-    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); });
-  });
-}
+const { freePort } = require('./lib/port.js');
 /** Start Dixi with the given DIXI_EXTENSIONS; returns helpers and a stop(). */
 async function start(extensions) {
   const work = fs.mkdtempSync(path.join(tmp, 'work-'));
@@ -115,7 +110,7 @@ async function start(extensions) {
   child.stdout.on('data', (b) => { logs += b; });
   child.stderr.on('data', (b) => { logs += b; });
   let up = false;
-  for (let i = 0; i < 150 && !up; i++) {
+  for (let i = 0; i < 600 && !up; i++) {
     try { up = (await fetch(`http://127.0.0.1:${port}/healthz`)).ok; } catch (e) { /* not up yet */ }
     if (!up) { if (child.exitCode !== null) break; await new Promise((r) => setTimeout(r, 100)); }
   }

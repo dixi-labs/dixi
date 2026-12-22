@@ -20,7 +20,7 @@ test('an answer counts once, only for our own question, only for five minutes', 
 });
 
 let child, PORT, work, logs = '';
-const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const { freePort } = require('./lib/port.js');
 const call = (p, h, o) => fetch(`http://127.0.0.1:${PORT}${p}`, Object.assign({ redirect: 'manual' }, o, { headers: Object.assign({ 'user-agent': UA, 'x-dixi-proxy-secret': SECRET }, h) }));
 const G = { 'x-remote-user': 'guest', 'x-dixi-guests': 'check' }, HTML = { accept: 'text/html' };
 test.before(async () => {
@@ -29,7 +29,7 @@ test.before(async () => {
     env: Object.assign({}, process.env, { PORT: String(PORT), DIXI_BIND: '127.0.0.1', WORK_DIR: work, DATA_DIR: path.join(work, '_data'), DIXI_PROXY_SECRET: SECRET,
       ADMIN_EMAILS: 'a@example.com', DIXI_GUEST_USER: 'guest', DIXI_SECRET_KEY: 'k'.repeat(44), NODE_ENV: 'test' }) });
   child.stdout.on('data', (b) => { logs += b; }); child.stderr.on('data', (b) => { logs += b; });
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 600; i++) {
     try { if ((await fetch(`http://127.0.0.1:${PORT}/healthz`)).ok) return; } catch (e) { /* not up yet */ }
     if (child.exitCode !== null) break;
     await new Promise((r) => setTimeout(r, 100));

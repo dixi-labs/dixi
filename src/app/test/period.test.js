@@ -179,7 +179,7 @@ test('a query for the compared stretch does not decide which dates the page cove
 const APP = path.join(__dirname, '..');
 const SECRET = 'test-proxy-secret-period-' + process.pid, ADMIN = 'admin@example.com', ED = 'editor@example.com';
 let PORT = 0, child = null, work = '', logs = '', TOKEN = '';
-const freePort = () => new Promise((ok, fail) => { const s = net.createServer(); s.unref(); s.on('error', fail); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const { freePort } = require('./lib/port.js');
 async function call(pathname, { as = ADMIN, method = 'GET', body } = {}) {
   const headers = { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': as };
   if (body !== undefined) headers['content-type'] = 'application/json';

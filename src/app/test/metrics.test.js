@@ -18,7 +18,7 @@ const SECRET = 'test-proxy-secret-metrics-' + process.pid;
 const ADMIN = 'admin@example.com', EDITOR = 'editor@example.com', MKT = 'mkt@example.com', VIEWER = 'viewer@example.com';
 let PORT = 0, child = null, work = '', logs = '', model = null;
 
-function freePort() { return new Promise((ok, no) => { const s = net.createServer(); s.unref(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); }); }
+const { freePort } = require('./lib/port.js');
 async function call(pathname, { as = ADMIN, method = 'GET', body, raw, headers = {} } = {}) {
   const h = Object.assign({ 'x-dixi-proxy-secret': SECRET, 'x-remote-user': as }, headers);
   if (body !== undefined) h['content-type'] = 'application/json';
