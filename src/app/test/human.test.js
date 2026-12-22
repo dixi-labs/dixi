@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
-const fs = require('fs'), net = require('net'), os = require('os'), path = require('path'), vm = require('vm');
+const fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm');
 const human = require('../human.js');
 const SECRET = 's'.repeat(40), UA = 'Mozilla/5.0 (test)';
 const solve = (q) => { for (let n = 0; ; n++) if (!(crypto.createHash('sha256').update(`${q}:${n}`).digest().readUInt32BE(0) >>> (32 - human.BITS))) return `${q}:${n}`; };

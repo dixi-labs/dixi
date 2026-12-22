@@ -1,0 +1,10 @@
+{
+  // Type check of the browser code: cockpit-ui/ is one program made of several files, so they are checked together.
+  "compilerOptions": {
+    "allowJs": true, "checkJs": true, "noEmit": true, "strict": false,
+    "target": "es2022", "lib": ["es2024", "dom", "dom.iterable"], "module": "esnext", "moduleResolution": "bundler", "moduleDetection": "legacy",
+    "types": [], "skipLibCheck": true
+  },
+  "include": ["types/browser.d.ts", "cockpit-ui/*.js", "*.client.js"],
+  "exclude": ["cockpit-ui/index.js", "node_modules"]
+}

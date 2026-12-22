@@ -219,7 +219,7 @@ async function queryGSheetPublic(id, range, req) {
   }
   if (res.status === 404) throw new Error('Google Sheets (public link): spreadsheet not found. Check the link.');
   if (!res.ok) throw new Error(`Google Sheets (public link): HTTP ${res.status}${res.status === 400 ? '. Check the sheet name and range.' : ''}`);
-  const text = (await res.text()).replace(/^﻿/, '');
+  const text = (await res.text()).replace(/^\uFEFF/, '');
   const mang = tachCsv(text, ',').map((row) => row.map((x) => (x !== '' && /^-?\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x)));
   return { ...bangTuMang(mang, req.header !== false), meta: { spreadsheetId: id, range: r, mode: 'public' } };
 }
@@ -279,7 +279,7 @@ async function queryHttp(c, req) {
     const ten = [...new Set(j.flatMap((o) => (o && typeof o === 'object' ? Object.keys(o) : [])))];
     return { columns: ten.map((t) => ({ name: t, type: j.every((o) => o[t] == null || typeof o[t] === 'number') ? 'number' : 'string' })), rows: j, meta: { url } };
   }
-  const text = (await res.text()).replace(/^﻿/, '');
+  const text = (await res.text()).replace(/^\uFEFF/, '');
   const sep = c.config.delimiter || (text.split('\n')[0].split(';').length > text.split('\n')[0].split(',').length ? ';' : ',');
   const mang = tachCsv(text, sep).map((r) => r.map((x) => (x !== '' && /^-?\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x)));
   return { ...bangTuMang(mang, true), meta: { url } };
@@ -326,7 +326,7 @@ async function queryPostgres(c, req) {
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
     // queryMode extended: the server accepts only ONE statement, so «SELECT …; COMMIT; DELETE …» cannot escape the read-only transaction.
-    const r = await client.query({ text: bo1Cau(req.sql), rowMode: 'array', queryMode: 'extended' });
+    const r = /** @type {any} */ (await client.query(/** @type {any} */ ({ text: bo1Cau(req.sql), rowMode: 'array', queryMode: 'extended' })));
     if (r.rows.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows. Aggregate in SQL first.`);
     const cols = r.fields.map((f) => ({ name: f.name, type: PG_SO.has(f.dataTypeID) ? 'number' : f.dataTypeID === 16 ? 'boolean' : 'string' }));
     const rows = r.rows.map((a) => Object.fromEntries(cols.map((col, i) => {
@@ -407,7 +407,7 @@ async function querySqlServer(c, req) {
     if (req.limit) await new sql.Request(tx).batch(`SET ROWCOUNT ${Math.max(1, Math.floor(Number(req.limit)) || 20)}`);
     const rq = new sql.Request(tx);
     rq.arrayRowMode = true;
-    const r = await rq.query(chiCauDoc(req.sql, 'SQL Server'));
+    const r = /** @type {any} */ (await rq.query(chiCauDoc(req.sql, 'SQL Server')));
     const meta = (r.columns && r.columns[0]) || [];
     const rowsRaw = (r.recordsets && r.recordsets[0]) || [];
     if (rowsRaw.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows. Aggregate in SQL first.`);

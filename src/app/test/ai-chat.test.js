@@ -7,7 +7,6 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const net = require('node:net');
 const { _tach: tach, _soi: soi, _slug: slug, _ma: ma } = require('../ai-chat.js');
 
 const PAGE = `<!DOCTYPE html><html><head><title>t</title></head><body><span data-dixi="period"></span><div id="a"></div><script>

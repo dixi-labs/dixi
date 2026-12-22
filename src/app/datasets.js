@@ -459,7 +459,7 @@ function trangThaiSheet(code) {
 
 // ── file parsing: CSV and XLSX, no npm package ─────────────────────────────────
 function tachCsv(text) {
-  text = text.replace(/^﻿/, '');
+  text = text.replace(/^\uFEFF/, '');
   const dong1 = text.split(/\r?\n/, 1)[0] || '';
   const dem = (ch) => { let n = 0, q = false; for (const x of dong1) { if (x === '"') q = !q; else if (!q && x === ch) n++; } return n; };
   const sep = [',', ';', '\t'].sort((a, b) => dem(b) - dem(a))[0];
@@ -535,7 +535,7 @@ function docXlsx(buf) {
       const ref = (/\br="([A-Z]+)\d+"/.exec(at) || [])[1];
       const t = (/\bt="([^"]+)"/.exec(at) || [])[1] || 'n';
       const vv = (/<v>([\s\S]*?)<\/v>/.exec(body) || [])[1];
-      let val = '';
+      let val = /** @type {any} */ ('');
       if (t === 's') val = ss[Number(vv)] ?? '';
       else if (t === 'inlineStr') val = xmlText((body.match(/<t\b[^>]*>[\s\S]*?<\/t>/g) || []).join(''));
       else if (t === 'b') val = vv === '1';

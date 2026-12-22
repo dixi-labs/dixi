@@ -96,7 +96,7 @@ export function writeJsonStream(file, value) {
   } finally { _closeSync(fd); }
 }
 
-JSON.stringify = function patchedStringify(value, replacer, space) {
+JSON.stringify = /** @returns {any} */ function patchedStringify(/** @type {any} */ value, /** @type {any} */ replacer, /** @type {any} */ space) {
   if (space && value && typeof value === 'object') {
     let p = null;
     try { p = profile(value); } catch { /* measuring is secondary; it must never break package code */ }

@@ -46,6 +46,7 @@ function cauHinh() {
 }
 const diaChi = (s) => { const m = /<([^>]+)>/.exec(String(s)); return (m ? m[1] : String(s)).trim(); };
 /** Send one raw message. Resolves when the server accepted it; rejects with the server's answer otherwise. */
+/** @returns {Promise<void>} */
 function smtp(c, to, raw) {
   return new Promise((resolve, reject) => {
     let sock = null, buf = '', cho = null, xong = false;

@@ -15,7 +15,7 @@
  * Browser only: needs window.DixiQuery, DixiViz, DixiView. */
 (function () {
   'use strict';
-  var Q = window.DixiQuery, V = window.DixiViz, W = window.DixiView;
+  var V = window.DixiViz, W = window.DixiView;
   function esc(s) { return V.esc(s); }
 
   function create(o) {

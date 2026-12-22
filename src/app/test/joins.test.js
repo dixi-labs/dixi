@@ -150,7 +150,6 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const net = require('node:net');
 const APP = path.join(__dirname, '..');
 const SECRET = 'test-proxy-secret-joins-' + process.pid;
 const ADMIN = 'admin@example.com', MATE = 'mate@example.com';

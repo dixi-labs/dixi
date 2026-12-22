@@ -126,7 +126,7 @@ function cong(user) {
   };
 }
 function luu(b, user) {
-  const moi = Object.assign({}, saved);
+  const moi = /** @type {any} */ (Object.assign({}, saved));
   for (const [k, n] of [['name', 40], ['sub', 24], ['org', 60]]) if (b[k] !== undefined) moi[k] = clean(b[k], n);
   if (b.color !== undefined) {
     const c = String(b.color || '').trim().toLowerCase();

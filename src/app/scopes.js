@@ -252,14 +252,6 @@ function hadRow(dimension, who) {
 }
 const missing = (dimension) => (((meta('dims') || {})[key(dimension)] || {}).missing === 'all' ? 'all' : 'none');
 const origin = (r) => (r.source === 'sync' ? 'sync' : r.batch ? 'file' : 'manual');
-/** For the Sharing tab of a report: how much the shared table says about its dimension, and whom of these it reaches. */
-function summary(dimension, principals) {
-  const d = key(dimension);
-  if (!DatabaseSync || !d) return { rows: 0, people: 0, covered: [] };
-  const n = q('sum', `SELECT COUNT(*) AS n, COUNT(DISTINCT principal) AS p FROM scope WHERE report = '' AND dkey = ? AND ${LIVE}`).get(d, today());
-  const has = (p) => !!q('has', `SELECT 1 AS x FROM scope WHERE report = '' AND dkey = ? AND principal = ? AND ${LIVE} LIMIT 1`).get(d, p, today());
-  return { rows: n.n, people: n.p, covered: (principals || []).filter((g) => (g.kieu === 'nguoi' ? shared(dimension, g.id).length > 0 : g.kieu === 'nhom' && has(`group:${g.id}`))).map(principalOf) };
-}
 /** Every dimension Dixi has heard of: used by a report, by a row, or as a level above or below another. */
 const dimNames = () => {
   const m = new Map(ctx.dims().map((d) => [d.key, { key: d.key, name: d.name, reports: d.reports.length, rows: 0, people: 0, values: d.values, partial: d.partial }]));
@@ -480,13 +472,13 @@ async function ask(connection, sql) {
   try {
     fs.chmodSync(out, 0o700);
     const env = Object.assign(ctx.childEnv({}, 700), await ctx.connectors.envFor(connection), { OUT_DIR: out, DIXI_QUERY: JSON.stringify({ label: 'scope', sql }) });
-    await new Promise((ok, fail) => {
+    await /** @type {Promise<void>} */ (new Promise((ok, fail) => {
       const p = spawn(process.execPath, ['--import', require('url').pathToFileURL(path.join(ctx.ROOT, 'preload.mjs')).href, path.join(ctx.ROOT, 'dixi-query.mjs')], { cwd: ctx.ROOT, env, stdio: ['ignore', 'ignore', 'pipe'] });
       let err = ''; const t = setTimeout(() => { p.kill('SIGKILL'); fail(bad('The database did not answer within 5 minutes.')); }, 300000);
       p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
       p.on('error', (e) => { clearTimeout(t); fail(e); });
       p.on('close', (c) => { clearTimeout(t); if (c === 0) ok(); else fail(bad((/ERROR: ([\s\S]*)/.exec(err) || [0, err || 'The query ended without a result.'])[1].trim().slice(0, 400))); });
-    });
+    }));
     const rows = JSON.parse(fs.readFileSync(path.join(out, 'scope.json'), 'utf8')).rows || [];
     if (rows.length > MAX_SYNC_ROWS) throw bad(`The query returns ${rows.length.toLocaleString('en-US')} rows; at most ${MAX_SYNC_ROWS.toLocaleString('en-US')} are allowed.`);
     return rows;

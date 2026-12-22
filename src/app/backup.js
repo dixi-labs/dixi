@@ -27,7 +27,7 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
-const ctx = { WORK: '', isAdmin: () => false };
+const ctx = /** @type {any} */ ({ WORK: '', isAdmin: () => false });
 const TEN = /^dixi-data-\d{4}-\d{2}-\d{2}-\d{4}\.tar\.gz$/;
 let dangChay = false;
 let lanCuoi = null;          // { at, ok, file, bytes, ms, error }

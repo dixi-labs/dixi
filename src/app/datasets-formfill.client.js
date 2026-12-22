@@ -88,7 +88,7 @@
         cb(c.toDataURL('image/jpeg', 0.82));
       };
       img.onerror = function () { cb(null); };
-      img.src = r.result;
+      img.src = String(r.result);
     };
     r.readAsDataURL(file);
   }
@@ -119,7 +119,7 @@
       });
       if (opts.onChange) opts.onChange(val);
     }
-    function boLoi(k) { var e = root.querySelector('.err[data-for="' + (window.CSS && CSS.escape ? CSS.escape(k) : k) + '"]'); if (e) { e.textContent = ''; e.parentNode.classList.remove('bad'); } }
+    function boLoi(k) { var e = root.querySelector('.err[data-for="' + (window.CSS && window.CSS.escape ? window.CSS.escape(k) : k) + '"]'); if (e) { e.textContent = ''; e.parentNode.classList.remove('bad'); } }
     function onIn(e) {
       var t = e.target, k = t.dataset && t.dataset.k; if (!k) return;
       if (t.dataset.c === 'multi') val[k] = Array.prototype.map.call(root.querySelectorAll('input[data-k="' + t.dataset.k + '"]:checked'), function (x) { return x.value; });
@@ -200,7 +200,7 @@
       errors: function (list) {
         var dau = null;
         (list || []).forEach(function (e) {
-          var box = root.querySelector('.err[data-for="' + (window.CSS && CSS.escape ? CSS.escape(e.column) : e.column) + '"]');
+          var box = root.querySelector('.err[data-for="' + (window.CSS && window.CSS.escape ? window.CSS.escape(e.column) : e.column) + '"]');
           if (box) { box.textContent = e.message; box.parentNode.classList.add('bad'); var i = box.parentNode.querySelector('input,select,textarea'); if (i && i.type !== 'radio' && i.type !== 'checkbox' && i.type !== 'file') i.classList.add('bad-in'); dau = dau || box.parentNode; }
         });
         if (dau && dau.scrollIntoView) dau.scrollIntoView({ block: 'center', behavior: 'smooth' });

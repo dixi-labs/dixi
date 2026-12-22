@@ -51,7 +51,7 @@ function rowsOf(doc, name) {
 function readDoc(file) {
   let buf = fs.readFileSync(file);
   if (file.endsWith('.gz')) buf = zlib.gunzipSync(buf);
-  return JSON.parse(buf.toString('utf8').replace(/^﻿/, ''));
+  return JSON.parse(buf.toString('utf8').replace(/^\uFEFF/, ''));
 }
 const scopeKey = (v) => (v === null || v === undefined || v === '' ? '' : String(v));   // '' = belongs to no scope
 

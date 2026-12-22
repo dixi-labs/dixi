@@ -8,14 +8,13 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 
 const APP = path.join(__dirname, '..');
 const SECRET = 'test-proxy-secret-metrics-' + process.pid;
-const ADMIN = 'admin@example.com', EDITOR = 'editor@example.com', MKT = 'mkt@example.com', VIEWER = 'viewer@example.com';
+const ADMIN = 'admin@example.com', MKT = 'mkt@example.com', VIEWER = 'viewer@example.com';
 let PORT = 0, child = null, work = '', logs = '', model = null;
 
 const { freePort } = require('./lib/port.js');

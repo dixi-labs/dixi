@@ -100,7 +100,7 @@
     var g = $('#grid');
     $('#empty').hidden = S.blocks.length > 0;
     g.innerHTML = S.blocks.map(function (b, i) {
-      var t = C.byId[b.chart], m = b.meta || {}, need = b.chart !== 'note';
+      var t = C.byId[b.chart], need = b.chart !== 'note';
       var info = C.describe(b);
       var infoCls = info ? 'has' : (need ? 'miss' : '');
       var infoTip = info || (need ? 'No metric. Click to add one.' : 'Metric notes');

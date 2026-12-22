@@ -21,6 +21,7 @@ To run the tests you only need Node.js 22, no Docker:
 ```bash
 cd dixi/src/app
 npm ci
+npm run check     # looks for mistakes: ESLint, and TypeScript reading the plain JavaScript (nothing is compiled)
 npm test
 ```
 
@@ -60,7 +61,7 @@ Look for issues labelled `good first issue` or `help wanted`.
 ## Pull requests
 
 1. Fork and create a branch: `feat/postgres-ssl`, `fix/rls-preview`.
-2. Add or update tests; run `npm test` in `src/app/`.
+2. Add or update tests; run `npm run check` and `npm test` in `src/app/`.
 3. Keep PRs focused – one change per PR.
 4. Describe *what* and *why*; add screenshots for UI changes.
 5. Sign the Contributor License Agreement when the bot asks (once). See [CLA.md](CLA.md).

@@ -154,7 +154,7 @@
   /** «2026-07-14», «2026-07-14T08:00:00Z», «2026-07», a Date → «2026-07-14» (or null). */
   function isoDay(v) {
     if (v === null || v === undefined || v === '') return null;
-    if (v instanceof Date) return isNaN(v) ? null : v.toISOString().slice(0, 10);
+    if (v instanceof Date) return isNaN(v.getTime()) ? null : v.toISOString().slice(0, 10);
     var s = String(v), m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(s);
     if (!m) return null;
     return m[1] + '-' + m[2] + '-' + (m[3] || '01');

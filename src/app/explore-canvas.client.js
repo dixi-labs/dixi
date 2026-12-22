@@ -128,6 +128,7 @@
   // Dragging between panels is impossible when only one shows, so on a phone a tap on a field opens its menu (Add to
   // view / Columns / Rows / Filters), a tap on an Analytics line adds it, and a chart type in Show Me goes back to Chart.
   var MPANELS = [['work', 'Chart'], ['left', 'Fields'], ['cards', 'Filters'], ['right', 'Show Me']];
+  /** @type {any} */
   var PHONE = window.matchMedia ? window.matchMedia('(max-width:760px)') : { matches: false };
   function phone() { return !!PHONE.matches; }
   function mtabs() {
@@ -416,7 +417,8 @@
     if (onMount) onMount(ov);
     return ov;
   }
-  function toast(s) { var t = $('#xcToast'); if (!t) { t = document.createElement('div'); t.id = 'xcToast'; t.className = 'xc-toast'; document.body.appendChild(t); } t.textContent = s; t.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(function () { t.style.opacity = 0; }, 3200); }
+  var toastTimer;
+  function toast(s) { var t = $('#xcToast'); if (!t) { t = document.createElement('div'); t.id = 'xcToast'; t.className = 'xc-toast'; document.body.appendChild(t); } t.textContent = s; t.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.opacity = 0; }, 3200); }
 
   function pillMenu(id, x, y) {
     var r = findPill(id), p = r[0], shelf = r[1]; if (!p) return;
@@ -439,6 +441,7 @@
   }
   function fieldMenu(f, x, y) {
     var F = C.F[f]; if (!F) return;
+    /** @type {any[]} */
     var it = [{ label: 'Add to view', act: function () { commit(function () { autoAdd(f); }); } }, { label: 'Add to Columns', act: function () { commit(function () { C.S.sh.cols.push(mk(f)); }); } },
       { label: 'Add to Rows', act: function () { commit(function () { C.S.sh.rows.push(mk(f)); }); } },
       { label: 'Add to Filters…', act: function () { var n = mk(f); commit(function () { C.S.sh.filters.push(n); }); openFilter(n.id); } }];

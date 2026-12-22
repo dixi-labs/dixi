@@ -397,7 +397,7 @@ function quetHtml(html) {
   }
   const sc = /<script[^>]+type\s*=\s*["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
   while ((m = sc.exec(t))) {
-    const ten = (/id\s*=\s*["']([^"']+)["']/i.exec(m[0]) || [, 'script json'])[1];
+    const ten = (/id\s*=\s*["']([^"']+)["']/i.exec(m[0]) || [null, 'script json'])[1];
     khoi.push(doMotKhoi(ten, m[1].trim()));
   }
   khoi.sort((a, b) => b.co - a.co);
