@@ -56,6 +56,7 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | Side panel, *Data* tab | `cockpit-ui/data-tab.js`, `sources.client.js` | `sources.js`, `reportmodel.js`, `datamodel.js` |
 | Side panel, *Activity* tab | `cockpit-ui/activity.js` | `runtimes.js`, `runlog.js` |
 | Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.js`, `ai.client.js` | `cockpit-api/periods.js`, `packages.js`, `period.js`, `ai-chat.js`, `claude-kit.js` |
+| *Move from another tool* (old numbers against new ones) | `compare.client.js` | `compare.js` (storage, rights, holding Publish), `query/reconcile.js` (matching and judging) |
 | *Add report*, uploads | `cockpit-ui/upload.js` | `cockpit-api/periods.js` (a finished file), `packages.js` (a package) |
 | Workspaces | `cockpit-ui/workspaces.js` | `cockpit-api/workspaces.js`, the `/a/…` page in `server-routes/workspace.js` |
 | Schedules | `cockpit-ui/schedules.js` | `scheduleOf()` in `cockpit.js`, `period.js` |

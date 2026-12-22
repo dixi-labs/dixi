@@ -42,6 +42,7 @@ const live = require('./live.js');             // «direct» queries: refresh fr
 const reportmodel = require('./reportmodel.js');  // what the numbers of a report mean (spec.json «model»)
 const reportchecks = require('./reportchecks.js'); // are the numbers still right: repeated rows, totals that differ, closed months that moved
 const sources = require('./sources.js');       // the Data tab of a report: tables, joins, SQL, definitions (the report data model design notes)
+const compare = require('./compare.js');       // «Move from another tool»: old numbers against new ones, before Publish
 const datasets = require('./datasets.js');
 const tz = require('./tz.js');                 // the installation's clock
 const period = require('./period.js');         // which dates a refresh reads, and what the page says about them
@@ -309,7 +310,7 @@ cockpit.init({
     healthSeen = { at: Date.now(), n };
     return n;
   },
-  enqueue, stopBuild, runsNow, note, newState, findReport, rls, sources, metrics, checks: reportchecks,
+  enqueue, stopBuild, runsNow, note, newState, findReport, rls, sources, metrics, compare, checks: reportchecks,
   addFromStore: (e) => addReportFromStore(e),   // Trash → Restore of an app-built report
   // External reports added/removed at runtime, not via reports.json and without redeploying.
   addExternal: (id, title) => {
@@ -431,7 +432,8 @@ datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin:
   groups: () => cockpit.listGroups(), inGroup: (gid, email) => cockpit.inGroupId(gid, email),
   // Forms → «Save to Google Sheet»: which connections can add rows, and the call that adds them (connectors.js).
   sheetConnections: () => connectors.sheetConnections(), sheetAppend: connectors.sheetAppend });
-mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics });
+mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics, compare });
+compare.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, REPORTS, rls, note, parseFile: datasets.readFile });
 oauth.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), mcp, isGuest: isGuest });
 runlog.init({ WORK });
 reportchecks.init({ WORK, note });
@@ -627,6 +629,7 @@ http.createServer((req, res) => {
   if (sources.api(req, res, url, user)) return;
   if (metrics.api(req, res, url, user)) return;
   if (telegram.api(req, res, url, user)) return;
+  if (compare.api(req, res, url, user)) return;
   if (dashboards.api(req, res, url, user)) return;
   if (claudeKit.api(req, res, url, user)) return;
   if (aiChat.api(req, res, url, user)) return;

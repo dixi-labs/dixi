@@ -89,7 +89,8 @@
         + '<div id="upBox">' + upBoxHtml() + '</div>' + uploadDetails + '</div>'
       : '<div class="card"><h3>Update report package</h3>'
         + '<p class="note" style="margin-top:0">Upload a new package to change calculations or columns. Review the preview, then click Publish.</p>'
-        + '<div class="actions" style="margin-bottom:0"><button class="btn primary" data-newpkg="' + esc(r.id) + '">Upload new package</button></div></div>';
+        + '<div class="actions" style="margin-bottom:0"><button class="btn primary" data-newpkg="' + esc(r.id) + '">Upload new package</button>'
+        + '<button class="btn" data-move="' + esc(r.id) + '" title="Compare its numbers with the report it replaces">Compare with the old report</button></div></div>';
 
     var liveVersion = '';
     if (r.versions) {
