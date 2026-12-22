@@ -30,6 +30,25 @@
 
 ---
 
+## Our vision: BI after drag-and-drop
+
+We believe the next generation of BI is **written by AI and published as HTML**. You describe the report, AI writes the queries and
+the page, a person approves it. Nobody drags charts onto a canvas, and nobody is held back by the visuals a tool happens to ship.
+
+What does not change is why companies have BI at all: numbers that people can rely on. That part still needs a data model, one
+definition per metric, access rules, refresh and history. **AI is the author. Dixi is the publisher.**
+
+| Part of BI | Before | With Dixi |
+|---|---|---|
+| Building the report | Drag and drop, one visual at a time | AI writes it as HTML, from your definitions |
+| Data model | Inside the BI file | Read from the SQL and checked: tables, joins, keys |
+| Metric catalog | Often a wiki page | Certified definitions; a report that differs needs a written reason |
+| Access | Usually per workspace or role | Per person and per row, cut on the server |
+| Refresh and history | Usually the latest numbers | Each refresh is a period you can open again |
+| Publishing | Often a licence per reader | One link, no fee per reader |
+
+Our goal is to make Dixi **the fastest way from a question to a published report that people can trust**.
+
 ## Why Dixi exists
 
 More and more people ask AI to build their reports as HTML — and the reports are good.
@@ -77,7 +96,7 @@ Works with **Claude** (Dixi skill/plugin + MCP), **ChatGPT** and any MCP client.
 
 ## What Dixi is
 
-Dixi is the **last mile** between your AI and your readers. It is not another BI tool and not another text-to-SQL engine —
+Dixi is the **last mile** between your AI and your readers. It is not another drag-and-drop tool and not another text-to-SQL engine —
 it is the place where an AI-built report gets a permanent link, a trusted metric layer, per-reader access and a refresh schedule.
 
 ```
@@ -87,6 +106,23 @@ Your data ──read-only──► Semantic layer ──► AI drafts the report
                                                    │
                      One link · auto-refresh · row-level access ──► Web · mobile · email · Telegram
 ```
+
+## What is inside a report
+
+Every report is a small package of text files, so it can be reviewed, versioned and moved:
+
+```
+sales-monthly/
+├── spec.json            queries, dates, data model, metrics, access
+├── queries/*.sql        read-only SQL
+└── builder/report.html  the page: any HTML the AI can write
+```
+
+**Skills for the AI** come with it: a [Claude plugin](src/integrations/claude-plugin) with a report standard (charts, layout, phone screens,
+number formats), a worked example and a checklist. Through MCP the AI looks up certified metrics, agrees the dates with you and has its
+numbers compared with the SQL and the catalog **before** it submits. Dixi checks again before Publish and after every refresh.
+
+Details, with a full `spec.json`: [docs/report-structure.md](docs/report-structure.md).
 
 ## Quick start
 
@@ -151,7 +187,7 @@ version exists; it sends nothing about your installation. Turn it off with `DIXI
 
 ## Documentation
 
-- [Install](docs/install.md) · [Connect your AI (MCP)](docs/mcp.md) · [Architecture](docs/architecture.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md)
+- [Install](docs/install.md) · [Connect your AI (MCP)](docs/mcp.md) · [What is inside a report](docs/report-structure.md) · [Architecture](docs/architecture.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md)
 
 ## Community & contributing
 
