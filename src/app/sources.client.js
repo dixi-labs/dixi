@@ -79,9 +79,9 @@
   function draw(el, o, d, tab) {
     // What wires() needs of each join: kept on the element so a resize can redraw the lines by itself.
     el.dataset.dsj = JSON.stringify(d.joins.map(function (j) { return { s: j.state, t: (j.oneCols.length > 1 ? nn(j.oneCols.length, 'column') : j.manyCols[0]) + ' · ' + mark(j), a: j.one, b: j.many, ka: j.oneCols[0].toLowerCase(), kb: j.manyCols[0].toLowerCase(), w: j.keeps.length > 0 && j.drops.length > 0 }; }));
-    var toi = want && want.id === o.id ? want : null; want = null;
-    tab = toi ? 'num' : tab || tabOf[o.id] || (d.model.described || d.defs.length ? 'num' : 'src');
-    var nb = d.model.breakdowns.length, T = [['num', 'Metrics', numbers(d, o), d.model.metrics.length || d.defs.length], ['flt', 'Filters', filters(d), d.model.breakdowns.filter(function (b) { return b.use === 'filter'; }).length], ['src', 'Sources', sources(d), d.queries.length]].filter(function (t) { return t[0] !== 'flt' || nb; });
+    var target = want && want.id === o.id ? want : null; want = null;
+    tab = target ? 'num' : tab || tabOf[o.id] || (d.model.described || d.defs.length ? 'num' : 'src');
+    var numB = d.model.breakdowns.length, T = [['num', 'Metrics', numbers(d, o), d.model.metrics.length || d.defs.length], ['flt', 'Filters', filters(d), d.model.breakdowns.filter(function (b) { return b.use === 'filter'; }).length], ['src', 'Sources', sources(d), d.queries.length]].filter(function (t) { return t[0] !== 'flt' || numB; });
     if (!T.some(function (t) { return t[0] === tab; })) tab = T[0][0];
     el.innerHTML = issues(d)
       + '<div class="ds-t" role="tablist" aria-label="Data">' + T.map(function (t) { return '<button type="button" role="tab" id="ds-tab-' + t[0] + '" aria-controls="ds-' + t[0] + '" data-dstab="' + t[0] + '"><span>' + t[1] + '</span>' + (t[3] ? ' <span class="tab-n">' + t[3] + '</span>' : '') + '</button>'; }).join('') + '</div>'
@@ -100,7 +100,7 @@
     go(el, o, tab); wires(el);
     el.onmouseover = function (e) { var c = e.target.closest && e.target.closest('.ds-rel .ds-tb'); glow(el, c ? c.dataset.dst : ''); };
     el.onfocusin = el.onmouseover;
-    if (toi) { var so = document.getElementById('dsm-' + toi.metric); if (so) reveal(el, so); }
+    if (target) { var metricEl = document.getElementById('dsm-' + target.metric); if (metricEl) reveal(el, metricEl); }
     if (window.ResizeObserver) { if (el._dsRo) el._dsRo.disconnect(); el._dsRo = new ResizeObserver(function () { wires(el); }); el._dsRo.observe(el); }
     // Keys are asked about while a preview is being looked at: come back for the answer.
     if (d.checking) { var key = el.dataset.ds; setTimeout(function () { if (el.dataset.ds !== key || !document.body.contains(el)) return; get('_reportsources?id=' + encodeURIComponent(o.id) + '&period=' + encodeURIComponent(o.period || '')).then(function (x) { if (el.dataset.ds === key) redraw(el, o, x); }).catch(function () {}); }, 4000); }
@@ -147,8 +147,8 @@
   function simple(d, f) { return /^[^()]*$|^\([^()]*\)[^()]*$/.test(plain(d, f).replace(/\s/g, '')) && plain(d, f).length < 90; }
   /** The charts of a metric; each opens the report at that chart (page-model.client.js, reports refreshed since 20.12.2026). */
   function chips(d, o, list) {
-    var ky = o.period ? '?period=' + encodeURIComponent(o.period) : '';
-    return '<div class="ds-chips">' + list.map(function (v) { return '<a class="ds-chip" target="_blank" rel="noopener" title="Open the report at this chart" href="r/' + encodeURIComponent(o.id) + ky + '#dixi-chart=' + encodeURIComponent(v.id) + '">' + esc(v.title) + '</a>'; }).join('') + '</div>';
+    var periodQuery = o.period ? '?period=' + encodeURIComponent(o.period) : '';
+    return '<div class="ds-chips">' + list.map(function (v) { return '<a class="ds-chip" target="_blank" rel="noopener" title="Open the report at this chart" href="r/' + encodeURIComponent(o.id) + periodQuery + '#dixi-chart=' + encodeURIComponent(v.id) + '">' + esc(v.title) + '</a>'; }).join('') + '</div>';
   }
   function cp(t) { return ' <button type="button" class="ds-cp" data-dscp="' + esc(t) + '">Copy</button>'; }
   function declared(d, o) {
@@ -159,8 +159,8 @@
     var h = '<div class="ds-sec">' + (M.metrics.length > 8 ? '<div class="ds-h"><span></span><input class="ds-find" type="search" placeholder="Search metrics and charts" aria-label="Search metrics and charts"></div>' : '')
       + '<div class="ds-rows ds-mt" id="dsNums"><div class="ds-hd" aria-hidden="true"><span></span><span>Metric</span><span>Meaning</span><span>Compared with</span><span style="text-align:right">Used in</span></div>'
       + M.metrics.map(function (m) {
-        var w = warn[m.id] || [], c = cat[m.id], xau = w.length || (c && ['differs', 'name', 'unknown'].indexOf(c.state) >= 0), used = M.visuals.filter(function (v) { return (v.metrics || []).indexOf(m.id) >= 0; }), calc = simple(d, m.formula) ? plain(d, m.formula) : '';
-        return '<details id="dsm-' + esc(m.id) + '" data-f="' + esc((m.name + ' ' + m.desc + ' ' + m.visuals.join(' ')).toLowerCase()) + '"><summary><b>' + esc(m.name) + (xau ? ' <span class="badge b-warn">Check</span>' : '') + '</b><span class="c m">' + (m.desc ? esc(m.desc) : calc ? esc(calc) : '<span class="note">No description</span>') + '</span><span class="c v">' + (esc(m.compare) || '—') + '</span><span class="r">' + nn(used.length, 'chart') + '</span></summary><div class="ds-in">'
+        var w = warn[m.id] || [], c = cat[m.id], hasProblem = w.length || (c && ['differs', 'name', 'unknown'].indexOf(c.state) >= 0), used = M.visuals.filter(function (v) { return (v.metrics || []).indexOf(m.id) >= 0; }), calc = simple(d, m.formula) ? plain(d, m.formula) : '';
+        return '<details id="dsm-' + esc(m.id) + '" data-f="' + esc((m.name + ' ' + m.desc + ' ' + m.visuals.join(' ')).toLowerCase()) + '"><summary><b>' + esc(m.name) + (hasProblem ? ' <span class="badge b-warn">Check</span>' : '') + '</b><span class="c m">' + (m.desc ? esc(m.desc) : calc ? esc(calc) : '<span class="note">No description</span>') + '</span><span class="c v">' + (esc(m.compare) || '—') + '</span><span class="r">' + nn(used.length, 'chart') + '</span></summary><div class="ds-in">'
           + w.map(function (t) { return '<div class="ds-b warn">' + esc(t) + '</div>'; }).join('')
           + (m.calculated ? '' : '<div class="ds-b">The author wrote this formula. Dixi did not check that the page uses it; charts may differ.</div>')
           + '<div class="ds-two"><section><h4>For readers</h4><dl class="ds-dl">' + row('Calculation', calc && calc !== m.name ? esc(calc) : '') + row('Scope', M.scope.map(esc).join('<br>')) + (m.compare ? '<dt class="nar">Compared with</dt><dd class="nar">' + esc(m.compare) + '</dd>' : '') + row('Favorable when', m.good ? (m.good === 'up' ? 'Higher' : 'Lower') : '')
@@ -333,9 +333,9 @@
     var on = {}; P.forEach(function (p) { if (!sel || p.indexOf(sel) >= 0) p.forEach(function (x) { on[x] = 1; }); });
     var col = function (t, ids, lab) { return '<div><h4>' + t + '</h4>' + ids.map(function (id) { return '<button type="button" class="ds-nd' + (on[id] ? '' : ' lo') + '" data-dsm="' + esc(id) + '" aria-pressed="' + (sel === id) + '" translate="no">' + esc(lab(id)) + '</button>'; }).join('') + '</div>'; };
     var dl = document.getElementById('dsMap') || document.body.appendChild(document.createElement('dialog')); dl.id = 'dsMap'; dl.className = 'ds-map'; dl.setAttribute('aria-label', 'Data map');
-    var n = Object.keys(on).filter(function (x) { return x.charAt(0) === 'c'; }).length, ten = function (id) { return id.charAt(0) === 't' ? short(d, id.slice(2)) : nm[id] || id.slice(2); };
-    dl.innerHTML = '<div class="ds-h"><div><h3>Data map</h3><span class="note">' + (sel ? '<b translate="no">' + esc(ten(sel)) + '</b> is linked to ' + nn(n, 'chart') + '. <button type="button" class="ds-lnk" data-dsm="' + esc(sel) + '">Show all</button>' : 'Select an item to view its upstream and downstream dependencies.') + '</span></div><button type="button" class="btn sm" data-dsclose>Close</button></div>'
-      + '<div class="ds-scroll"><div class="ds-cols"><svg aria-hidden="true"></svg>' + col('Table', d.tables.map(function (t) { return 't:' + t.key; }), ten) + col('Query', d.queries.map(function (q) { return 'q:' + q.label; }), ten) + col('Metric', M.metrics.map(function (m) { return 'm:' + m.id; }), ten) + col('Chart', M.visuals.map(function (v, i) { return 'c:' + i; }), ten) + '</div></div>';
+    var n = Object.keys(on).filter(function (x) { return x.charAt(0) === 'c'; }).length, nameOf = function (id) { return id.charAt(0) === 't' ? short(d, id.slice(2)) : nm[id] || id.slice(2); };
+    dl.innerHTML = '<div class="ds-h"><div><h3>Data map</h3><span class="note">' + (sel ? '<b translate="no">' + esc(nameOf(sel)) + '</b> is linked to ' + nn(n, 'chart') + '. <button type="button" class="ds-lnk" data-dsm="' + esc(sel) + '">Show all</button>' : 'Select an item to view its upstream and downstream dependencies.') + '</span></div><button type="button" class="btn sm" data-dsclose>Close</button></div>'
+      + '<div class="ds-scroll"><div class="ds-cols"><svg aria-hidden="true"></svg>' + col('Table', d.tables.map(function (t) { return 't:' + t.key; }), nameOf) + col('Query', d.queries.map(function (q) { return 'q:' + q.label; }), nameOf) + col('Metric', M.metrics.map(function (m) { return 'm:' + m.id; }), nameOf) + col('Chart', M.visuals.map(function (v, i) { return 'c:' + i; }), nameOf) + '</div></div>';
     dl.onclick = function (e) {
       if (e.target === dl || e.target.closest('[data-dsclose]')) { dl.close(); return; }
       var b = e.target.closest('[data-dsm]'); if (!b) return;
@@ -395,9 +395,9 @@
       x.open = true; var sq = document.getElementById('dsx-' + t.dsq); if (sq) sq.open = true; x.classList.add('hit'); x.scrollIntoView({ block: 'nearest' }); $('summary', x).focus({ preventScroll: true }); return;
     }
     if (t.dst !== undefined) {
-      var was = b.getAttribute('aria-pressed') === 'true', tb = d.tables.filter(function (y) { return y.key === t.dst; })[0];
+      var was = b.getAttribute('aria-pressed') === 'true', rankB = d.tables.filter(function (y) { return y.key === t.dst; })[0];
       $$('[data-dst]', el).forEach(function (y) { y.setAttribute('aria-pressed', String(!was && y.dataset.dst === t.dst)); });
-      $('#dsInfo', el).innerHTML = was ? '' : '<div class="ds-b">' + name(tb.name) + ' is read by ' + qs(tb.queries) + '.' + (tb.cols.length ? ' Columns used: ' + tb.cols.map(code).join(' ') + '.' : '') + charts(d, tb.queries) + (tb.also ? ' <button type="button" class="ds-lnk" data-dstable="' + esc(tb.name) + '">Also used by ' + nn(tb.also, 'other report') + '</button>' : '') + '</div>'; return;
+      $('#dsInfo', el).innerHTML = was ? '' : '<div class="ds-b">' + name(rankB.name) + ' is read by ' + qs(rankB.queries) + '.' + (rankB.cols.length ? ' Columns used: ' + rankB.cols.map(code).join(' ') + '.' : '') + charts(d, rankB.queries) + (rankB.also ? ' <button type="button" class="ds-lnk" data-dstable="' + esc(rankB.name) + '">Also used by ' + nn(rankB.also, 'other report') + '</button>' : '') + '</div>'; return;
     }
     if (t.dscheck !== undefined) {
       b.disabled = true; b.textContent = 'Verifying…';

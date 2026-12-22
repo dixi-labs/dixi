@@ -16,23 +16,23 @@
   }
   var flashT;
   function flash(msg, bad) { var f = $('#flash'); f.className = 'on ' + (bad ? 'bad' : 'ok'); f.textContent = msg; clearTimeout(flashT); flashT = setTimeout(function () { f.className = ''; }, bad ? 7000 : 3500); }
-  function gio(iso) { if (!iso) return ''; return new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+  function timeText(iso) { if (!iso) return ''; return new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
   function cell(v) { return v === null || v === undefined ? '<span class="note">—</span>' : esc(v); }
   var TYPES = [['text', 'Short answer'], ['paragraph', 'Paragraph'], ['single', 'Choose one'], ['multi', 'Choose several'], ['dropdown', 'Dropdown'],
     ['rating', 'Rating 1–5'], ['yesno', 'Yes / No'], ['number', 'Number'], ['date', 'Date'], ['email', 'Email'], ['photo', 'Photo'], ['signature', 'Signature']];
   var CHOICE = ['single', 'dropdown', 'multi'];
   function item(code) { return S.items.filter(function (x) { return x.code === code; })[0]; }
-  function coForm(t) { return !!(t.form && (t.form.built || t.form.enabled)); }
-  function tenDay(t) { return t.canUpload ? t.name : (t.form && t.form.title) || t.name; }
+  function hasForm(t) { return !!(t.form && (t.form.built || t.form.enabled)); }
+  function nameOf(t) { return t.canUpload ? t.name : (t.form && t.form.title) || t.name; }
   /** Made from questions, not from an uploaded table (the server decides). */
-  function laTuForm(t) { return coForm(t) && !!t.form.first; }
+  function isFormFirst(t) { return hasForm(t) && !!t.form.first; }
   /** Entries go to a Google Sheet only: nothing is stored in Dixi, so there is no data to show and no file to upload. */
-  function chiSheet(t) { return laTuForm(t) && t.form.destination === 'sheet' && !t.rowCount; }
+  function sheetOnly(t) { return isFormFirst(t) && t.form.destination === 'sheet' && !t.rowCount; }
 
   // ── moving around ──
   function setHash(h) { try { history.replaceState(null, '', h ? '#' + h : location.pathname); } catch (e) { /* ignore */ } }
   /** Leaving a form or settings with unsaved changes asks first. */
-  function roiDi() { if (S.dirty && !confirm('Discard unsaved changes?')) return false; S.dirty = false; return true; }
+  function leaveOk() { if (S.dirty && !confirm('Discard unsaved changes?')) return false; S.dirty = false; return true; }
   function view(v) {
     $('#vList').hidden = v !== 'list'; $('#vHist').hidden = v !== 'hist'; $('#vItem').hidden = v !== 'item';
     $('#fH').classList.toggle('notranslate', v === 'item' && !!S.cur);      // names people chose are never translated
@@ -40,7 +40,7 @@
     $('#timKiem').hidden = v !== 'list' || S.items.length < 6;
     $('#fNew').hidden = v !== 'list' || !S.admin;
     $('#crumb').hidden = v === 'list' || (v === 'item' && S.items.length < 2 && !S.admin && !(S.cur && S.cur.canUpload));
-    dongMenu();
+    closeMenu();
   }
   function load() {
     return fetch('_datasets').then(function (r) { return r.json(); }).then(function (d) {
@@ -59,13 +59,13 @@
   }
   function route() {
     var h = decodeURIComponent((location.hash || '').slice(1)), i = h.indexOf('='), k = i < 0 ? h : h.slice(0, i), code = i < 0 ? '' : h.slice(i + 1);
-    if (S.admin && (h === 'new' || h === 'new=form')) return moMoi('form');
-    if (S.admin && h === 'new=file') return moMoi('file');
-    if (h === 'history') return lichSuChung();
+    if (S.admin && (h === 'new' || h === 'new=form')) return openNew('form');
+    if (S.admin && h === 'new=file') return openNew('file');
+    if (h === 'history') return allHistory();
     if (i < 0 && h) { code = h; k = 'fill'; }        // the old Forms page: #<code>
     if (k === 'edit') k = 'form';                    // the old Forms page: #edit=<code>
     var t = item(code);
-    if (t && moItem(t, k)) return;
+    if (t && openTab(t, k)) return;
     list();
     if (code) flash('Not available. It is closed, deleted or not shared with you.', true);      // a link that leads nowhere says so
   }
@@ -73,15 +73,15 @@
   // ── list ──
   function list() {
     // Someone who has one form and nothing else: the list would be one card with one button. Open the form.
-    if (!S.admin && S.items.length === 1 && !S.items[0].canUpload && moItem(S.items[0], 'fill')) return;
+    if (!S.admin && S.items.length === 1 && !S.items[0].canUpload && openTab(S.items[0], 'fill')) return;
     S.cur = null; view('list'); setHash('');
     $('#fH').textContent = 'Data entry'; $('#fSub').textContent = 'Upload a file or fill in a form';
     render();
   }
   /** «Updated today», «Updated 4 days ago»… One sentence per text node, so the translation layer can translate it whole. */
-  function bao(dau, iso) {
+  function openNote(lead, iso) {
     var d = new Date(iso), n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
-    return dau + (n <= 0 ? ' today' : n === 1 ? ' yesterday' : n <= 60 ? ' ' + n + ' days ago' : ' ' + d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }));
+    return lead + (n <= 0 ? ' today' : n === 1 ? ' yesterday' : n <= 60 ? ' ' + n + ' days ago' : ' ' + d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }));
   }
   var ICON = {
     file: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/></svg>',
@@ -91,58 +91,58 @@
   // A list, like Reports: this is a page for finding the right item and starting to work. One row = the kind (icon), the
   // name, a badge only when something needs attention, how fresh it is, ONE button (the main way in), the rest under ⋯.
   // The description is the tooltip of the name; it is shown in full once the item is open.
-  function hang(t) {
-    var f = t.form || {}, c = esc(t.code), mota = t.canUpload ? t.description || f.intro : f.intro || t.description, pills = '', note = '', laForm = coForm(t) || !t.canUpload;
+  function rowHtml(t) {
+    var f = t.form || {}, c = esc(t.code), mota = t.canUpload ? t.description || f.intro : f.intro || t.description, pills = '', note = '', isForm = hasForm(t) || !t.canUpload;
     if (t.canUpload) {
       if ((t.tags || []).some(function (g) { return g.toLowerCase() === 'sample'; })) pills += '<span class="pill tag">Sample</span>';
       if (!t.active) pills += '<span class="pill">inactive</span>';
-      if (coForm(t) && !f.enabled) pills += '<span class="pill amb">Form closed</span>';
+      if (hasForm(t) && !f.enabled) pills += '<span class="pill amb">Form closed</span>';
       if (f.sheetStatus && f.sheetStatus.waiting) pills += '<span class="pill red" title="' + esc(f.sheetStatus.error) + '">' + f.sheetStatus.waiting + ' pending for Google Sheet</span>';
-      if (!chiSheet(t)) note = '<span>' + (t.rowCount || 0).toLocaleString('en-US') + (t.rowCount === 1 ? ' row' : ' rows') + '</span>' + (t.last ? ' · <span title="' + esc(gio(t.last.at) + ' · ' + t.last.by) + '">' + bao('Updated', t.last.at) + '</span>' : '');
-    } else if (t.myLast) note = '<span title="' + esc(gio(t.myLast)) + '">' + bao('Your last entry:', t.myLast) + '</span>';
-    var nut = t.canFill ? '<button class="pri" data-mo="fill" data-code="' + c + '">Fill in form</button>'      // an open form comes first
-      : t.canUpload && !chiSheet(t) ? '<button class="pri" data-mo="upload" data-code="' + c + '">Upload file</button>' : '';
-    var mo_ = ' data-mo="' + (!t.canUpload ? 'fill' : chiSheet(t) ? 'form' : 'data') + '" data-code="' + c + '"';
-    return '<div class="lrow"' + mo_ + '><span title="' + (laForm ? 'Form' : 'File') + '">' + (laForm ? ICON.form : ICON.file) + '</span>'
-      + '<div class="l-n"><button class="lnk notranslate"' + mo_ + (mota ? ' title="' + esc(mota.slice(0, 300)) + '"' : '') + '>' + esc(tenDay(t)) + '</button>' + pills + '</div>'
-      + '<div class="l-m">' + note + '</div><div class="l-b">' + nut + '</div>'
+      if (!sheetOnly(t)) note = '<span>' + (t.rowCount || 0).toLocaleString('en-US') + (t.rowCount === 1 ? ' row' : ' rows') + '</span>' + (t.last ? ' · <span title="' + esc(timeText(t.last.at) + ' · ' + t.last.by) + '">' + openNote('Updated', t.last.at) + '</span>' : '');
+    } else if (t.myLast) note = '<span title="' + esc(timeText(t.myLast)) + '">' + openNote('Your last entry:', t.myLast) + '</span>';
+    var buttons = t.canFill ? '<button class="pri" data-mo="fill" data-code="' + c + '">Fill in form</button>'      // an open form comes first
+      : t.canUpload && !sheetOnly(t) ? '<button class="pri" data-mo="upload" data-code="' + c + '">Upload file</button>' : '';
+    var openAttr = ' data-mo="' + (!t.canUpload ? 'fill' : sheetOnly(t) ? 'form' : 'data') + '" data-code="' + c + '"';
+    return '<div class="lrow"' + openAttr + '><span title="' + (isForm ? 'Form' : 'File') + '">' + (isForm ? ICON.form : ICON.file) + '</span>'
+      + '<div class="l-n"><button class="lnk notranslate"' + openAttr + (mota ? ' title="' + esc(mota.slice(0, 300)) + '"' : '') + '>' + esc(nameOf(t)) + '</button>' + pills + '</div>'
+      + '<div class="l-m">' + note + '</div><div class="l-b">' + buttons + '</div>'
       + (t.canUpload ? '<button class="l-x" data-menu="' + c + '" title="More actions" aria-label="More actions" aria-haspopup="menu">' + ICON.more + '</button>' : '<span class="l-x0"></span>') + '</div>';
   }
   function render() {
-    var q = $('#q').value.trim().toLowerCase(), loc = $('#tag').value, tag = loc.slice(0, 2) === 't:' ? loc.slice(2) : '';
+    var q = $('#q').value.trim().toLowerCase(), filter = $('#tag').value, tag = filter.slice(0, 2) === 't:' ? filter.slice(2) : '';
     var ds = S.items.filter(function (t) {
-      return (!q || (tenDay(t) + ' ' + (t.canUpload ? t.code + ' ' + (t.tags || []).join(' ') : '') + ' ' + t.description + ' ' + ((t.form && t.form.title) || '')).toLowerCase().indexOf(q) >= 0)
-        && (!tag || (t.tags || []).indexOf(tag) >= 0) && (loc.slice(0, 2) !== 'k:' || (loc === 'k:form') === (coForm(t) || !t.canUpload));
-    }).sort(function (a, b) { return tenDay(a).localeCompare(tenDay(b), undefined, { sensitivity: 'base', numeric: true }); });
+      return (!q || (nameOf(t) + ' ' + (t.canUpload ? t.code + ' ' + (t.tags || []).join(' ') : '') + ' ' + t.description + ' ' + ((t.form && t.form.title) || '')).toLowerCase().indexOf(q) >= 0)
+        && (!tag || (t.tags || []).indexOf(tag) >= 0) && (filter.slice(0, 2) !== 'k:' || (filter === 'k:form') === (hasForm(t) || !t.canUpload));
+    }).sort(function (a, b) { return nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: 'base', numeric: true }); });
     if (!ds.length) {
       $('#cards').innerHTML = '<div class="empty">' + (S.items.length ? 'No matches.'
         : S.admin ? 'Nothing here yet. Click "+ New" to collect data through file uploads or a form.' : 'Nothing to upload or fill in.') + '</div>';
       return;
     }
     // A long list starts with the (up to 3) items this person used last; a short one needs no groups.
-    var gan = S.items.length < 6 || q || loc ? [] : ds.filter(function (t) { return t.myLast && Date.now() - new Date(t.myLast).getTime() < 30 * 86400000; })
+    var recentOnes = S.items.length < 6 || q || filter ? [] : ds.filter(function (t) { return t.myLast && Date.now() - new Date(t.myLast).getTime() < 30 * 86400000; })
       .sort(function (a, b) { return a.myLast < b.myLast ? 1 : -1; }).slice(0, 3);
-    var con = ds.filter(function (t) { return gan.indexOf(t) < 0; });
-    $('#cards').innerHTML = '<div class="lst' + (ds.some(function (t) { return t.canUpload; }) ? '' : ' nomenu') + '">' + (gan.length ? '<div class="lgrp">Recent</div>' + gan.map(hang).join('') + (con.length ? '<div class="lgrp">Others</div>' : '') : '') + con.map(hang).join('') + '</div>';
+    var rest = ds.filter(function (t) { return recentOnes.indexOf(t) < 0; });
+    $('#cards').innerHTML = '<div class="lst' + (ds.some(function (t) { return t.canUpload; }) ? '' : ' nomenu') + '">' + (recentOnes.length ? '<div class="lgrp">Recent</div>' + recentOnes.map(rowHtml).join('') + (rest.length ? '<div class="lgrp">Others</div>' : '') : '') + rest.map(rowHtml).join('') + '</div>';
   }
   // ⋯ of a row: everything that is not the main way in. Deleting stays in Settings, where the code must be typed.
-  function moMenu(nut) {
-    var t = item(nut.dataset.menu), m = $('#mnu'), c = esc(t.code), f = t.form || {}, h = '', tep = !chiSheet(t);
-    if (!m.hidden && m.dataset.cho === t.code) return dongMenu();
-    var muc = function (k, chu) { return '<button role="menuitem" data-mo="' + k + '" data-code="' + c + '">' + chu + '</button>'; };
-    if (tep) h += muc('data', 'View data');
-    if (tep && t.canFill) h += muc('upload', 'Upload file');
-    if (tep) h += '<a role="menuitem" href="_datasets/template?code=' + encodeURIComponent(t.code) + '">Download template</a>';
-    if (coForm(t) && f.enabled) h += '<button role="menuitem" data-chep="' + c + '">Copy form link</button>';
-    if (S.admin && t.mode === 'append') h += muc('form', coForm(t) ? 'Edit form' : 'Create form');
-    if (S.admin) h += muc('settings', 'Settings');
-    m.innerHTML = h; m.hidden = false; m.dataset.cho = t.code; nut.setAttribute('aria-expanded', 'true');
-    var r = nut.getBoundingClientRect(), cao = m.offsetHeight;
+  function openMenu(buttons) {
+    var t = item(buttons.dataset.menu), m = $('#mnu'), c = esc(t.code), f = t.form || {}, h = '', fromFile = !sheetOnly(t);
+    if (!m.hidden && m.dataset.cho === t.code) return closeMenu();
+    var menuItem = function (k, label) { return '<button role="menuitem" data-mo="' + k + '" data-code="' + c + '">' + label + '</button>'; };
+    if (fromFile) h += menuItem('data', 'View data');
+    if (fromFile && t.canFill) h += menuItem('upload', 'Upload file');
+    if (fromFile) h += '<a role="menuitem" href="_datasets/template?code=' + encodeURIComponent(t.code) + '">Download template</a>';
+    if (hasForm(t) && f.enabled) h += '<button role="menuitem" data-chep="' + c + '">Copy form link</button>';
+    if (S.admin && t.mode === 'append') h += menuItem('form', hasForm(t) ? 'Edit form' : 'Create form');
+    if (S.admin) h += menuItem('settings', 'Settings');
+    m.innerHTML = h; m.hidden = false; m.dataset.cho = t.code; buttons.setAttribute('aria-expanded', 'true');
+    var r = buttons.getBoundingClientRect(), menuHeight = m.offsetHeight;
     m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
-    m.style.top = (r.bottom + 4 + cao > window.innerHeight && r.top - 4 - cao > 0 ? r.top - 4 - cao : r.bottom + 4) + 'px';
+    m.style.top = (r.bottom + 4 + menuHeight > window.innerHeight && r.top - 4 - menuHeight > 0 ? r.top - 4 - menuHeight : r.bottom + 4) + 'px';
     m.querySelector('button,a').focus();
   }
-  function dongMenu() {
+  function closeMenu() {
     var m = $('#mnu'); if (m.hidden) return;
     m.hidden = true; var b = document.querySelector('[data-menu][aria-expanded="true"]'); if (b) b.removeAttribute('aria-expanded');
   }
@@ -150,47 +150,47 @@
 
   // ── one item and its tabs ──
   /** Opens an item on a tab: data · upload / fill (tab «Add data») · form · history · settings. False = not for this person. */
-  function moItem(t, k) {
+  function openTab(t, k) {
     if (k === 'add') k = t.canFill ? 'fill' : 'upload';
     if (!t.canUpload && k !== 'fill') return false;
-    if (k === 'fill' && !t.canFill) { if (!t.canUpload) return false; k = chiSheet(t) ? 'form' : 'data'; }
-    if ((k === 'settings' && !S.admin) || ((k === 'data' || k === 'upload') && chiSheet(t))) k = 'form';
-    if (k === 'form' && !S.admin && !coForm(t)) k = 'data';
+    if (k === 'fill' && !t.canFill) { if (!t.canUpload) return false; k = sheetOnly(t) ? 'form' : 'data'; }
+    if ((k === 'settings' && !S.admin) || ((k === 'data' || k === 'upload') && sheetOnly(t))) k = 'form';
+    if (k === 'form' && !S.admin && !hasForm(t)) k = 'data';
     if (['data', 'upload', 'fill', 'form', 'history', 'settings'].indexOf(k) < 0) k = 'data';
     S.cur = t; S.tab = k; S.dirty = false;
     view('item'); setHash(k + '=' + t.code);
-    $('#fH').textContent = tenDay(t); $('#fSub').textContent = k === 'data' || k === 'upload' ? t.description : '';
-    veTab();
-    if (k === 'data') veData(); if (k === 'upload') moUp(t); if (k === 'fill') mo(t);
-    if (k === 'form') moForm(t); if (k === 'history') loadHist(t.code); if (k === 'settings') moEdit(t);
+    $('#fH').textContent = nameOf(t); $('#fSub').textContent = k === 'data' || k === 'upload' ? t.description : '';
+    drawTab();
+    if (k === 'data') drawData(); if (k === 'upload') openUpload(t); if (k === 'fill') openItem(t);
+    if (k === 'form') openForm(t); if (k === 'history') loadHist(t.code); if (k === 'settings') openEdit(t);
     window.scrollTo(0, 0);
     return true;
   }
-  function moMoi(kieu) {
-    S.cur = null; S.tab = kieu === 'form' ? 'form' : 'settings'; S.dirty = false;
-    view('item'); setHash('new=' + kieu);
-    $('#fH').textContent = kieu === 'form' ? 'New form' : 'New file upload'; $('#fSub').textContent = '';
-    veTab();
-    if (kieu === 'form') moBuild(null); else moEdit(null);
+  function openNew(kind) {
+    S.cur = null; S.tab = kind === 'form' ? 'form' : 'settings'; S.dirty = false;
+    view('item'); setHash('new=' + kind);
+    $('#fH').textContent = kind === 'form' ? 'New form' : 'New file upload'; $('#fSub').textContent = '';
+    drawTab();
+    if (kind === 'form') openBuilder(null); else openEdit(null);
   }
-  function veTab() {
+  function drawTab() {
     var t = S.cur, k = S.tab, add = k === 'upload' || k === 'fill';
     $('#pData').hidden = k !== 'data'; $('#pUp').hidden = k !== 'upload'; $('#pFill').hidden = k !== 'fill';
     $('#pForm').hidden = k !== 'form'; $('#pHist').hidden = k !== 'history'; $('#pSet').hidden = k !== 'settings';
-    var L = !t || !t.canUpload ? [] : [].concat(chiSheet(t) ? [] : [['data', 'Data']],
-      !chiSheet(t) || t.canFill ? [['add', 'Add data']] : [], S.admin || coForm(t) ? [['form', 'Form']] : [], chiSheet(t) ? [['history', 'History']] : [], S.admin ? [['settings', 'Settings']] : []);
+    var L = !t || !t.canUpload ? [] : [].concat(sheetOnly(t) ? [] : [['data', 'Data']],
+      !sheetOnly(t) || t.canFill ? [['add', 'Add data']] : [], S.admin || hasForm(t) ? [['form', 'Form']] : [], sheetOnly(t) ? [['history', 'History']] : [], S.admin ? [['settings', 'Settings']] : []);
     $('#itTabs').hidden = !L.length;
     $('#itTabs').innerHTML = L.map(function (x) {
-      return '<button role="tab" data-tab="' + x[0] + '" aria-selected="' + (x[0] === (add ? 'add' : k === 'history' && !chiSheet(t) ? 'data' : k)) + '">' + x[1] + '</button>';
+      return '<button role="tab" data-tab="' + x[0] + '" aria-selected="' + (x[0] === (add ? 'add' : k === 'history' && !sheetOnly(t) ? 'data' : k)) + '">' + x[1] + '</button>';
     }).join('');
     // Data: the rows, or the history of uploads and entries that brought them.
-    $('#dataMode').hidden = !((k === 'data' || k === 'history') && t && !chiSheet(t));
+    $('#dataMode').hidden = !((k === 'data' || k === 'history') && t && !sheetOnly(t));
     $('#dmRows').setAttribute('aria-pressed', k === 'data'); $('#dmHist').setAttribute('aria-pressed', k === 'history');
     // Both ways in: a switch. Only one: no switch to think about.
-    $('#addMode').hidden = !(add && t && t.canUpload && t.canFill && !chiSheet(t));
+    $('#addMode').hidden = !(add && t && t.canUpload && t.canFill && !sheetOnly(t));
     $('#amUp').setAttribute('aria-pressed', k === 'upload'); $('#amFill').setAttribute('aria-pressed', k === 'fill');
   }
-  function lichSuChung() {
+  function allHistory() {
     if (!S.items.some(function (t) { return t.canUpload; })) return list();
     S.cur = null; view('hist'); setHash('history');
     $('#fH').textContent = 'History'; $('#fSub').textContent = '';
@@ -198,32 +198,32 @@
   }
   /** The history of everything (code '') or of one item. */
   function loadHist(code) {
-    var chung = !code, box = $(chung ? '#hist' : '#histItem'), cot = chung ? 7 : 6, c = code || $('#hTable').value;
-    box.innerHTML = '<tr><td colspan="' + cot + '" class="note">Loading…</td></tr>';
+    var forAll = !code, box = $(forAll ? '#hist' : '#histItem'), span = forAll ? 7 : 6, c = code || $('#hTable').value;
+    box.innerHTML = '<tr><td colspan="' + span + '" class="note">Loading…</td></tr>';
     fetch('_datasets/history' + (c ? '?code=' + encodeURIComponent(c) : '')).then(function (r) { return r.json(); }).then(function (d) {
-      var ten = {}; S.items.forEach(function (t) { ten[t.code] = t.name; });
-      var mau = { SUCCESS: 'ok', REJECTED: 'bad', FAILED: 'bad', UNDONE: 'note', CLEANUP: 'note', DELETED: 'bad' };
+      var names = {}; S.items.forEach(function (t) { names[t.code] = t.name; });
+      var badgeOf = { SUCCESS: 'ok', REJECTED: 'bad', FAILED: 'bad', UNDONE: 'note', CLEANUP: 'note', DELETED: 'bad' };
       box.innerHTML = (d.items || []).length ? d.items.map(function (r) {
-        var cach = r.source === 'form' ? '<span class="note">Form entry</span>' : r.source === 'link' ? '<span class="note">Form link</span>'
+        var origin = r.source === 'form' ? '<span class="note">Form entry</span>' : r.source === 'link' ? '<span class="note">Form link</span>'
           : r.hasFile ? '<a href="_datasets/file?code=' + encodeURIComponent(r.code) + '&batch=' + encodeURIComponent(r.batch_id) + '">' + esc(r.file_name) + '</a>' : esc(r.file_name);
-        return '<tr><td>' + esc(gio(r.at)) + '</td>' + (chung ? '<td class="notranslate">' + esc(ten[r.code] || r.code) + '</td>' : '')
-          + '<td class="' + (chung ? 'c2' : '') + '">' + esc(String(r.by).split('@')[0]) + '</td><td class="c3">' + cach + '</td>'
+        return '<tr><td>' + esc(timeText(r.at)) + '</td>' + (forAll ? '<td class="notranslate">' + esc(names[r.code] || r.code) + '</td>' : '')
+          + '<td class="' + (forAll ? 'c2' : '') + '">' + esc(String(r.by).split('@')[0]) + '</td><td class="c3">' + origin + '</td>'
           + '<td class="c2">' + (r.rows || 0).toLocaleString('en-US') + '</td>'
-          + '<td><span class="' + (mau[r.status] || '') + '">' + esc(r.status) + '</span><div class="note">' + esc(r.message) + '</div></td>'
+          + '<td><span class="' + (badgeOf[r.status] || '') + '">' + esc(r.status) + '</span><div class="note">' + esc(r.message) + '</div></td>'
           + '<td class="act">' + (r.undoable ? '<button data-undo="' + esc(r.batch_id) + '">Undo</button>' : '') + '</td></tr>';
-      }).join('') : '<tr><td colspan="' + cot + '" class="note">No history.</td></tr>';
+      }).join('') : '<tr><td colspan="' + span + '" class="note">No history.</td></tr>';
     });
   }
 
   // ── upload ──
-  function moUp(t) {
+  function openUpload(t) {
     S.up = t; S.token = null;
     $('#upInfo').innerHTML = (t.mode === 'replace' ? '<b>Replace:</b> a successful upload replaces all existing rows.' : '<b>Append:</b> the rows are added to the existing ones.')
       + ' Columns: ' + t.columns.map(function (c) { return '<code>' + esc(c.name) + '</code>' + (c.required ? '*' : ''); }).join(' ') + ' — * required.';
     $('#upTpl').href = '_datasets/template?code=' + encodeURIComponent(t.code);
     $('#upOut').innerHTML = ''; $('#upGo').hidden = true; $('#upFile').value = '';
   }
-  function chonTep(file) {
+  function pickFile(file) {
     if (!file) return;
     if (file.size > 12 * 1048576) { $('#upOut').innerHTML = '<div class="warn">File too large. The limit is 12 MB.</div>'; return; }
     $('#upOut').innerHTML = '<p class="note">Checking ' + esc(file.name) + '…</p>'; $('#upGo').hidden = true; S.token = null;
@@ -251,18 +251,18 @@
     };
     rd.readAsDataURL(file);
   }
-  function guiTep() {
+  function uploadFile() {
     if (!S.token) return;
     $('#upGo').disabled = true; $('#upGo').textContent = 'Saving…';
     post('_datasets/commit', { token: S.token }).then(function (r) {
       flash((r.mode === 'replace' ? 'All rows replaced: ' : 'Added ') + r.rowCount.toLocaleString('en-US') + ' rows.');
-      return load().then(function () { var t = item(S.up.code); if (t) moItem(t, 'data'); else list(); });
+      return load().then(function () { var t = item(S.up.code); if (t) openTab(t, 'data'); else list(); });
     }).catch(function (e) { $('#upOut').insertAdjacentHTML('beforeend', '<div class="warn">' + esc(e.message) + '</div>'); })
       .then(function () { $('#upGo').disabled = false; S.token = null; $('#upGo').hidden = true; });
   }
 
   // ── data ──
-  function veData() {
+  function drawData() {
     var t = S.cur;
     $('#dataCsv').href = '_datasets/export?code=' + encodeURIComponent(t.code);
     $('#dataOut').innerHTML = '<p class="note">Loading…</p>'; $('#dataNote').textContent = '';
@@ -272,21 +272,21 @@
       $('#dataNote').textContent = d.total.toLocaleString('en-US') + ' rows in total' + (d.total > d.rows.length ? ' · newest ' + d.rows.length + ' shown' : '');
       $('#dataOut').innerHTML = d.rows.length ? '<table class="mini"><thead><tr>' + d.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>'
         + d.rows.map(function (r) { return '<tr>' + d.columns.map(function (c) { return '<td>' + oMine(t, c, r[c]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>'
-        : '<div class="empty">' + (t.form && t.form.destination === 'sheet' && coForm(t) ? 'No data. Form entries are saved in the Google Sheet.' : 'No data yet.') + '</div>';
+        : '<div class="empty">' + (t.form && t.form.destination === 'sheet' && hasForm(t) ? 'No data. Form entries are saved in the Google Sheet.' : 'No data yet.') + '</div>';
     });
   }
 
   // ── settings: columns, rules, who may upload (admins) ──
   // One block per column: name · type · required on the first line; the other rules fold under «Rules».
-  function soLuat(c) {
+  function ruleCount(c) {
     return ['key', 'maxLength', 'min', 'max', 'regex', 'note'].filter(function (k) { return c[k] !== null && c[k] !== undefined && c[k] !== '' && c[k] !== false; }).length
       + ((c.allowed || []).length ? 1 : 0);
   }
-  function dongCot(c) {
+  function columnRow(c) {
     c = c || { name: '', type: 'STRING' };
     var o = S.types.map(function (t) { return '<option' + (t === c.type ? ' selected' : '') + '>' + t + '</option>'; }).join('');
     var v = function (x) { return x === null || x === undefined ? '' : esc(x); };
-    var n = soLuat(c);
+    var n = ruleCount(c);
     return '<div class="colr" data-col="1"><div class="colm"><input data-f="name" value="' + v(c.name) + '" placeholder="Column_name" aria-label="Column name">'
       + '<select data-f="type" aria-label="Type">' + o + '</select>'
       + '<label><input type="checkbox" data-f="required"' + (c.required ? ' checked' : '') + '> Required</label>'
@@ -302,7 +302,7 @@
       + '<label>Note<input data-f="note" value="' + v(c.note) + '" placeholder="Shown in the upload template"></label></div></div>';
   }
   // «Use in a report»: the SQL and the spec.json line to read this table, with its real column names.
-  function moSql() {
+  function openSql() {
     var t = S.cur, code = t.code;
     var cols = t.columns.map(function (c) { return /^[A-Za-z_][A-Za-z0-9_]*$/.test(c.name) ? c.name : '"' + c.name + '"'; });
     $('#sqlTitle').textContent = 'Use "' + t.name + '" in a report';
@@ -313,13 +313,13 @@
     $('#dSql').showModal();
   }
   function slug(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 't_$1').slice(0, 40); }
-  function moEdit(t) {
+  function openEdit(t) {
     S.edit = t || null;
     $$('#pSet .err').forEach(function (e) { e.textContent = ''; });
     $('#eName').value = t ? t.name : ''; $('#eCode').value = t ? t.code : ''; $('#eCode').disabled = !!t; $('#eCode').dataset.tay = t ? '1' : '';
     $('#eDesc').value = t ? t.description : ''; $('#eTags').value = t ? (t.tags || []).join(', ') : '';
     $('#eMode').value = t ? t.mode : 'append'; $('#eRet').value = t ? t.retentionDays : 0; $('#eActive').checked = t ? t.active : true;
-    $('#eCols').innerHTML = (t ? t.columns : [null]).map(dongCot).join('');
+    $('#eCols').innerHTML = (t ? t.columns : [null]).map(columnRow).join('');
     var up = (t && t.uploaders) || [];
     $('#eEmails').value = up.filter(function (g) { return g.kieu === 'email'; }).map(function (g) { return g.id; }).join('\n');
     $('#eGroups').innerHTML = S.groups.length ? S.groups.map(function (g) {
@@ -329,19 +329,19 @@
     $('#eDanger').hidden = !t; $('#eDelCode').value = ''; $('#edMsg').textContent = '';
     if (!t) $('#eName').focus();
   }
-  function docCot() {
+  function readColumns() {
     return $$('#eCols [data-col]').map(function (tr) {
       var g = function (f) { var el = tr.querySelector('[data-f="' + f + '"]'); return el.type === 'checkbox' ? el.checked : el.value.trim(); };
       return { name: g('name'), type: g('type'), required: g('required'), key: g('key'), maxLength: g('maxLength'), min: g('min'), max: g('max'), regex: g('regex'), allowed: g('allowed'), note: g('note') };
     }).filter(function (c) { return c.name; });
   }
-  function luuEdit() {
-    var cols = docCot(), code = $('#eCode').value.trim();
+  function saveEdit() {
+    var cols = readColumns(), code = $('#eCode').value.trim();
     var ok = true;
-    var loi = function (id, m) { var e = document.querySelector('.err[data-for="' + id + '"]'); if (e) e.textContent = m || ''; if (m) ok = false; };
-    loi('eName', $('#eName').value.trim() ? '' : 'Required.');
-    loi('eCode', !S.edit && !/^[a-z][a-z0-9_]{1,39}$/.test(code) ? '2–40 characters: lowercase a–z, 0–9, _, starting with a letter.' : '');
-    loi('eCols', cols.length ? '' : 'Add at least one column.');
+    var showError = function (id, m) { var e = document.querySelector('.err[data-for="' + id + '"]'); if (e) e.textContent = m || ''; if (m) ok = false; };
+    showError('eName', $('#eName').value.trim() ? '' : 'Required.');
+    showError('eCode', !S.edit && !/^[a-z][a-z0-9_]{1,39}$/.test(code) ? '2–40 characters: lowercase a–z, 0–9, _, starting with a letter.' : '');
+    showError('eCols', cols.length ? '' : 'Add at least one column.');
     if (!ok) return;
     var up = $('#eEmails').value.split(/[\s,;]+/).filter(Boolean).map(function (e) { return { kieu: 'email', id: e }; })
       .concat($$('#eGroups [data-g]:checked').map(function (x) { return { kieu: 'nhom', id: x.dataset.g }; }));
@@ -353,13 +353,13 @@
     $('#edMsg').textContent = 'Saving…'; $('#edSave').disabled = true;
     post('_datasets/save', b).then(function () {
       S.dirty = false; flash('Saved.');
-      return load().then(function () { var t = item(code); if (t) moItem(t, S.edit ? 'settings' : 'upload'); else list(); });
+      return load().then(function () { var t = item(code); if (t) openTab(t, S.edit ? 'settings' : 'upload'); else list(); });
     })
       .catch(function (e) { $('#edMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; })
       .then(function () { $('#edSave').disabled = false; });
   }
   // A sample file fills the column list from its header row, guessing a type from the first values.
-  function tuMau(file) {
+  function fromTemplate(file) {
     if (!file) return;
     if (/\.csv$/i.test(file.name)) {
       var r2 = new FileReader();
@@ -367,11 +367,11 @@
         var lines = String(r2.result).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
         var sep = [',', ';', '\t'].sort(function (a, b) { return lines[0].split(b).length - lines[0].split(a).length; })[0];
         var head = lines[0].split(sep).map(function (h) { return h.replace(/^"|"$/g, '').trim(); });
-        var mau = (lines[1] || '').split(sep).map(function (h) { return h.replace(/^"|"$/g, '').trim(); });
+        var heads = (lines[1] || '').split(sep).map(function (h) { return h.replace(/^"|"$/g, '').trim(); });
         $('#eCols').innerHTML = head.filter(Boolean).map(function (h, i) {
-          var v = mau[i] || '';
+          var v = heads[i] || '';
           var type = /^-?\d+$/.test(v) ? 'INTEGER' : /^-?\d+([.,]\d+)?$/.test(v) ? 'NUMBER' : /^\d{4}-\d{1,2}-\d{1,2}|^\d{1,2}\/\d{1,2}\/\d{4}/.test(v) ? 'DATE' : /@/.test(v) ? 'EMAIL' : 'STRING';
-          return dongCot({ name: h.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^([^A-Za-z])/, 'C_$1'), type: type });
+          return columnRow({ name: h.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^([^A-Za-z])/, 'C_$1'), type: type });
         }).join('');
         flash('Columns filled from the file header. Check the types.');
       };
@@ -380,7 +380,7 @@
   }
 
   // ── fill ──
-  function mo(t) {
+  function openItem(t) {
     var f = t.form;
     $('#fIntro').textContent = f.intro || t.description || ''; $('#fIntro').hidden = !(f.intro || t.description);
     S.F = DixiForm.render($('#fQs'), f);
@@ -388,16 +388,16 @@
     mine();
   }
   // Sharing is for the people who run the form, not for everyone who fills it in.
-  function veShare() {
-    var t = S.cur, mo = !!(t && t.form && t.form.enabled && t.mode === 'append');
-    $('#fShareOn').hidden = !mo; $('#fShareOff').hidden = mo;
-    if (!mo) return;
+  function drawShare() {
+    var t = S.cur, openItem = !!(t && t.form && t.form.enabled && t.mode === 'append');
+    $('#fShareOn').hidden = !openItem; $('#fShareOff').hidden = openItem;
+    if (!openItem) return;
     $('#fInLink').value = linkForm(t);
     links();
   }
   var TEN = { active: 'Active', expired: 'Expired', revoked: 'Revoked', full: 'Full', off: 'Form off' };
-  function ngay(ms) { return ms ? new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'; }
-  function chep(text) {
+  function dayText(ms) { return ms ? new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'; }
+  function copyText(text) {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { flash('Link copied.'); },
       function () { window.prompt('Copy the link:', text); });
   }
@@ -408,30 +408,30 @@
       S.links = d.items;
       $('#fLinkWarn').innerHTML = d.base ? '' : '<div class="warn amber">DIXI_SHARE_URL or DIXI_PUBLIC_URL is not set. Links are relative paths.</div>';
       $('#fLinks').innerHTML = d.items.length ? d.items.map(function (l) {
-        var song = l.status === 'active';
-        return '<tr' + (song ? '' : ' class="off"') + '><td>' + esc(l.note || '—') + '<div class="note">' + esc(String(l.by).split('@')[0]) + '</div></td>'
-          + '<td>' + ngay(l.at) + '</td><td>' + ngay(l.exp) + '</td>'
+        var live = l.status === 'active';
+        return '<tr' + (live ? '' : ' class="off"') + '><td>' + esc(l.note || '—') + '<div class="note">' + esc(String(l.by).split('@')[0]) + '</div></td>'
+          + '<td>' + dayText(l.at) + '</td><td>' + dayText(l.exp) + '</td>'
           + '<td>' + l.entries + (l.maxEntries ? ' / ' + l.maxEntries : '') + '</td><td>' + l.opens + '</td>'
-          + '<td><span class="' + (song ? 'ok' : 'note') + '">' + (TEN[l.status] || l.status) + '</span></td>'
-          + '<td class="act">' + (song ? '<button data-copy="' + esc(l.lid) + '">Copy link</button> <button class="del" data-revoke="' + esc(l.lid) + '">Revoke</button>' : '') + '</td></tr>';
+          + '<td><span class="' + (live ? 'ok' : 'note') + '">' + (TEN[l.status] || l.status) + '</span></td>'
+          + '<td class="act">' + (live ? '<button data-copy="' + esc(l.lid) + '">Copy link</button> <button class="del" data-revoke="' + esc(l.lid) + '">Revoke</button>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="7" class="note">No public links.</td></tr>';
     });
   }
-  function taoLink() {
+  function createLink() {
     var t = S.cur; if (!t) return;
     $('#fNewLink').disabled = true;
     post('_datasets/links', { code: t.code, days: Number($('#fDays').value), note: $('#fNote').value.trim(), maxEntries: Number($('#fMax').value) || 0 })
-      .then(function (r) { $('#fNote').value = ''; $('#fMax').value = ''; chep(r.item.url || new URL(r.item.path, location.href).href); links(); })
+      .then(function (r) { $('#fNote').value = ''; $('#fMax').value = ''; copyText(r.item.url || new URL(r.item.path, location.href).href); links(); })
       .catch(function (e) { flash(e.message, true); }).then(function () { $('#fNewLink').disabled = false; });
   }
-  function gui() {
+  function send() {
     var t = S.cur; if (!t) return;
     S.F.clearErrors();
     $('#fSend').disabled = true; $('#fMsg').textContent = 'Saving…';
     post('_datasets/row', { code: t.code, values: S.F.values() }).then(function (r) {
       if (!r.ok) {
-        var co = S.F.errors(r.errors || []);
-        $('#fMsg').innerHTML = '<span class="bad">' + (co ? 'Correct the highlighted answers.' : esc((r.errors || []).map(function (e) { return e.message; }).join(' '))) + '</span>';
+        var grouped = S.F.errors(r.errors || []);
+        $('#fMsg').innerHTML = '<span class="bad">' + (grouped ? 'Correct the highlighted answers.' : esc((r.errors || []).map(function (e) { return e.message; }).join(' '))) + '</span>';
         return;
       }
       S.F = S.F.reset(); $('#fMsg').innerHTML = '<span class="ok">✓ Saved.</span>'; flash('Entry saved.'); mine();
@@ -455,12 +455,12 @@
       $('#fMineBox').hidden = !d.error && !d.toSheet && !d.rows.length;
       if (d.error) { $('#fMine').innerHTML = '<p class="note">' + esc(d.error) + '</p>'; return; }
       if (d.toSheet) { $('#fMine').innerHTML = '<p class="note">Entries of this form are saved in a Google Sheet and are not listed here.</p>'; return; }
-      var hoi = {}; t.form.questions.forEach(function (q) { hoi[q.column] = 1; });
-      var cols = d.columns.filter(function (c) { return hoi[c]; });      // only what the form asks today
-      var nhan = function (c) { var q = t.form.questions.filter(function (x) { return x.column === c; })[0]; return q ? q.label : c.replace(/_/g, ' '); };
-      $('#fMine').innerHTML = d.rows.length ? '<table class="mini"><thead><tr><th>Saved</th>' + cols.map(function (c) { return '<th>' + esc(nhan(c)) + '</th>'; }).join('') + '<th></th></tr></thead><tbody>'
+      var asked = {}; t.form.questions.forEach(function (q) { asked[q.column] = 1; });
+      var cols = d.columns.filter(function (c) { return asked[c]; });      // only what the form asks today
+      var labelOf = function (c) { var q = t.form.questions.filter(function (x) { return x.column === c; })[0]; return q ? q.label : c.replace(/_/g, ' '); };
+      $('#fMine').innerHTML = d.rows.length ? '<table class="mini"><thead><tr><th>Saved</th>' + cols.map(function (c) { return '<th>' + esc(labelOf(c)) + '</th>'; }).join('') + '<th></th></tr></thead><tbody>'
         + d.rows.map(function (r) {
-          return '<tr><td>' + esc(gio(r._uploaded_at)) + '</td>' + cols.map(function (c) { return '<td>' + oMine(t, c, r[c]) + '</td>'; }).join('')
+          return '<tr><td>' + esc(timeText(r._uploaded_at)) + '</td>' + cols.map(function (c) { return '<td>' + oMine(t, c, r[c]) + '</td>'; }).join('')
             + '<td class="act"><button class="del" data-del="' + r._rowid + '">Delete</button></td></tr>';
         }).join('') + '</tbody></table>' : '';
     });
@@ -472,35 +472,35 @@
   // its type and * when required. Saving sends sections + questions; the server creates or updates the table behind.
   var uid = function (p) { return p + Math.random().toString(36).slice(2, 8); };
   /** The Form tab: the builder for admins, sharing for the other people who run this item. */
-  function moForm(t) {
-    var thay = t.mode !== 'append', chua = !coForm(t);
-    $('#foNone').hidden = !(thay || chua); $('#fBuild').hidden = thay || chua;
-    $('#foText').textContent = thay ? 'Each upload replaces all rows, so a form cannot be used. Change the write mode to Append in Settings.'
+  function openForm(t) {
+    var replaces = t.mode !== 'append', noForm = !hasForm(t);
+    $('#foNone').hidden = !(replaces || noForm); $('#fBuild').hidden = replaces || noForm;
+    $('#foText').textContent = replaces ? 'Each upload replaces all rows, so a form cannot be used. Change the write mode to Append in Settings.'
       : 'No form yet. A form lets people send one entry at a time, without a file.';
-    $('#foNew').hidden = thay || !S.admin;
-    if (!thay && !chua) moBuild(t);
+    $('#foNew').hidden = replaces || !S.admin;
+    if (!replaces && !noForm) openBuilder(t);
   }
-  function moBuild(t) {
+  function openBuilder(t) {
     $('#foNone').hidden = true; $('#fBuild').hidden = false;
     var f = t ? t.form : null;
     var items = [];
     if (f) {
-      var daCo = {};
+      var haveCols = {};
       f.questions.forEach(function (q) {
-        if (q.section && !daCo[q.section]) {
+        if (q.section && !haveCols[q.section]) {
           var s = (f.sections || []).filter(function (x) { return x.id === q.section; })[0];
           if (s) items.push({ kind: 'section', id: s.id, title: s.title, description: s.description });
-          daCo[q.section] = 1;
+          haveCols[q.section] = 1;
         }
         items.push(Object.assign({ kind: 'q' }, JSON.parse(JSON.stringify(q))));
       });
-      (f.sections || []).forEach(function (s) { if (!daCo[s.id]) items.push({ kind: 'section', id: s.id, title: s.title, description: s.description }); });
+      (f.sections || []).forEach(function (s) { if (!haveCols[s.id]) items.push({ kind: 'section', id: s.id, title: s.title, description: s.description }); });
     } else {
       items.push({ kind: 'q', id: uid('q'), column: '', label: '', help: '', type: 'text', required: true, options: [], scale: null, showIf: null });
     }
     S.B = { code: t ? t.code : '', name: t ? t.name : '', items: items, open: t ? '' : items[0].id, unused: (f && f.unused) || [], mode: t ? t.mode : 'append' };
     $('#bTitle').value = f ? f.title || t.name : ''; $('#bIntro').value = f ? f.intro : '';
-    $('#bOn').checked = t && coForm(t) ? !!f.enabled : true; $('#bAud').value = f ? f.audience : 'all';
+    $('#bOn').checked = t && hasForm(t) ? !!f.enabled : true; $('#bAud').value = f ? f.audience : 'all';
     var dest = f ? f.destination : 'portal';
     $$('input[name="bDest"]').forEach(function (r) { r.checked = r.value === dest; });
     $('#bSheetUrl').value = f && f.sheet ? 'https://docs.google.com/spreadsheets/d/' + f.sheet.spreadsheet + '/edit' : '';
@@ -512,30 +512,30 @@
     $('#bTable').textContent = t ? 'Each question is a column. Reports read the answers from the table ' + t.code + ' through the connection dixi.'
       : 'Each question becomes a column that reports can read.';
     $('#bMsg').textContent = '';
-    $('#bTabShare').hidden = !t || !coForm(t); $('#bTabEdit').hidden = $('#bTabSet').hidden = $('#bTabPv').hidden = !S.admin;
-    veB(); dest_(); tabB(S.admin ? 'edit' : 'share');
+    $('#bTabShare').hidden = !t || !hasForm(t); $('#bTabEdit').hidden = $('#bTabSet').hidden = $('#bTabPv').hidden = !S.admin;
+    drawBuilder(); dest_(); tabB(S.admin ? 'edit' : 'share');
   }
   // Wide screens: the preview stands beside the questions and follows every change. Narrow ones: it is a tab.
-  var RONG = window.matchMedia('(min-width:1000px)');
+  var WIDE = window.matchMedia('(min-width:1000px)');
   function tabB(v) {
-    if (v === 'pv' && RONG.matches) v = 'edit';
+    if (v === 'pv' && WIDE.matches) v = 'edit';
     S.B.tab = v;
     $('#bTabEdit').setAttribute('aria-pressed', v === 'edit'); $('#bTabSet').setAttribute('aria-pressed', v === 'set'); $('#bTabPv').setAttribute('aria-pressed', v === 'pv'); $('#bTabShare').setAttribute('aria-pressed', v === 'share');
-    var doi = v === 'edit' && RONG.matches;
-    $('#b2').classList.toggle('two', doi); $('#b2').hidden = v !== 'edit' && v !== 'pv'; $('#bTabPv').hidden = RONG.matches || !S.admin;
-    $('#bEdit').hidden = v !== 'edit'; $('#bSet').hidden = v !== 'set'; $('#bPv').hidden = !(v === 'pv' || doi); $('#fShare').hidden = v !== 'share'; $('#bActs').hidden = v === 'share';
-    if (v === 'share') veShare();
-    if (v === 'pv' || doi) xemTruoc();
+    var beside = v === 'edit' && WIDE.matches;
+    $('#b2').classList.toggle('two', beside); $('#b2').hidden = v !== 'edit' && v !== 'pv'; $('#bTabPv').hidden = WIDE.matches || !S.admin;
+    $('#bEdit').hidden = v !== 'edit'; $('#bSet').hidden = v !== 'set'; $('#bPv').hidden = !(v === 'pv' || beside); $('#fShare').hidden = v !== 'share'; $('#bActs').hidden = v === 'share';
+    if (v === 'share') drawShare();
+    if (v === 'pv' || beside) preview();
   }
-  RONG.addEventListener('change', function () { if (S.B && !$('#fBuild').hidden) tabB(S.B.tab || 'edit'); });
+  WIDE.addEventListener('change', function () { if (S.B && !$('#fBuild').hidden) tabB(S.B.tab || 'edit'); });
   var pvT;
-  function pvSau() { clearTimeout(pvT); pvT = setTimeout(function () { if (!$('#bPv').hidden) xemTruoc(); }, 200); }
+  function previewLater() { clearTimeout(pvT); pvT = setTimeout(function () { if (!$('#bPv').hidden) preview(); }, 200); }
   /** Questions above item i (for «show only if»), excluding photos and signatures. */
-  function truoc(i) { return S.B.items.slice(0, i).filter(function (x) { return x.kind === 'q' && x.type !== 'photo' && x.type !== 'signature' && x.label; }); }
-  function oSi(it, i) {
-    var nguon = truoc(i);
-    var si = it.showIf || {}, src = nguon.filter(function (x) { return x.id === si.q; })[0];
-    var h = '<div class="fb-si"><select data-f="si_q"><option value="">Always show</option>' + nguon.map(function (x) {
+  function earlierItems(i) { return S.B.items.slice(0, i).filter(function (x) { return x.kind === 'q' && x.type !== 'photo' && x.type !== 'signature' && x.label; }); }
+  function questionBox(it, i) {
+    var source = earlierItems(i);
+    var si = it.showIf || {}, src = source.filter(function (x) { return x.id === si.q; })[0];
+    var h = '<div class="fb-si"><select data-f="si_q"><option value="">Always show</option>' + source.map(function (x) {
       return '<option value="' + esc(x.id) + '"' + (x.id === si.q ? ' selected' : '') + '>Only if "' + esc(x.label.slice(0, 50)) + '"</option>';
     }).join('') + '</select>';
     if (src) {
@@ -549,7 +549,7 @@
     return h + '</div>';
   }
   /** The one-line summary under a closed question: its choices, its scale, its condition. */
-  function tomTat(it) {
+  function summaryOf(it) {
     var p = [], o = it.options || [], s = it.scale;
     if (CHOICE.indexOf(it.type) >= 0) p.push(o.slice(0, 4).join(' · ') + (o.length > 4 ? ' · +' + (o.length - 4) : ''));
     if (it.type === 'rating' && s) p.push(s.min + '–' + s.max + (s.minLabel || s.maxLabel ? ' · ' + (s.minLabel || '…') + ' → ' + (s.maxLabel || '…') : ''));
@@ -558,15 +558,15 @@
     return (p.length ? '<span class="note notranslate">' + esc(p[0]) + '</span>' : '') + (src ? '<span class="note"><span>Only if "' + esc(src.label.slice(0, 50)) + '"</span> <span>' + (op === 'answered' ? 'is answered' : op === 'neq' ? 'is not' : 'is') + '</span>'
       + (op === 'answered' ? '' : ' <span>' + esc(src.type === 'yesno' ? (it.showIf.value === 'FALSE' ? 'No' : 'Yes') : it.showIf.value || '…') + '</span>') + '</span>' : '');
   }
-  function veB() {
+  function drawBuilder() {
     var n = 0;
     $('#bItems').innerHTML = S.B.items.map(function (it, i) {
-      var mo_ = S.B.open === it.id, q = it.kind === 'q'; if (q) n++;
-      if (!mo_) {
-        var loai = (TYPES.filter(function (t) { return t[0] === it.type; })[0] || ['', 'Section'])[1];
+      var isOpen = S.B.open === it.id, q = it.kind === 'q'; if (q) n++;
+      if (!isOpen) {
+        var typeName = (TYPES.filter(function (t) { return t[0] === it.type; })[0] || ['', 'Section'])[1];
         return '<button type="button" class="fb-row' + (q ? '' : ' sec') + '" data-open="' + esc(it.id) + '" aria-expanded="false">' + (q ? '<span class="note">' + n + '.</span>' : '')
-          + '<span class="m"><b>' + (q ? (it.label ? '<span class="notranslate">' + esc(it.label) + '</span>' : '<span class="bad">No question text</span>') : esc(it.title || 'Section')) + '</b>' + (q && it.required ? ' <span class="req" title="Required">*</span>' : '') + (q ? tomTat(it) : '') + '</span>'
-          + '<span class="loai">' + esc(loai) + '</span></button>';
+          + '<span class="m"><b>' + (q ? (it.label ? '<span class="notranslate">' + esc(it.label) + '</span>' : '<span class="bad">No question text</span>') : esc(it.title || 'Section')) + '</b>' + (q && it.required ? ' <span class="req" title="Required">*</span>' : '') + (q ? summaryOf(it) : '') + '</span>'
+          + '<span class="loai">' + esc(typeName) + '</span></button>';
       }
       var tools = '<span class="spacer"></span><span class="fb-tools"><button type="button" data-mv="-1" title="Move up">↑</button><button type="button" data-mv="1" title="Move down">↓</button>'
         + (q ? '<button type="button" data-dup="1">Duplicate</button>' : '') + '<button type="button" class="del" data-rm="1">Remove</button><button type="button" data-open="">Done</button></span>';
@@ -583,76 +583,76 @@
           + '<label>Labels</label><div class="fb-si"><input data-f="sc_lo" value="' + esc(s.minLabel || '') + '" placeholder="lowest, e.g. Poor"><input data-f="sc_hi" value="' + esc(s.maxLabel || '') + '" placeholder="highest, e.g. Excellent"></div>';
       }
       more += '<label>Help text</label><input data-f="help" value="' + esc(it.help) + '" placeholder="optional, shown under the question">';
-      if (it.showIf || it.dk) more += '<label>Show</label>' + oSi(it, i);
-      var sw = function (k, v, chu) { return '<label class="sw"><input type="checkbox" role="switch" data-f="' + k + '"' + (v ? ' checked' : '') + '><span>' + chu + '</span></label>'; };
+      if (it.showIf || it.dk) more += '<label>Show</label>' + questionBox(it, i);
+      var sw = function (k, v, label) { return '<label class="sw"><input type="checkbox" role="switch" data-f="' + k + '"' + (v ? ' checked' : '') + '><span>' + label + '</span></label>'; };
       return '<div class="fb-item" data-i="' + i + '"><div class="top"><span class="note">' + n + '.</span><input data-f="label" value="' + esc(it.label) + '" placeholder="Question">'
         + '<select data-f="type" aria-label="Type">' + TYPES.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === it.type ? ' selected' : '') + '>' + esc(t[1]) + '</option>'; }).join('') + '</select></div>'
         + '<div class="more">' + more + '</div><div class="fb-foot">' + sw('required', it.required, 'Required')
         + (it.type !== 'photo' && it.type !== 'signature' ? sw('keep', it.keep, 'Keep the answer for the next entry') : '')
-        + (!it.showIf && !it.dk && truoc(i).length ? '<button type="button" class="lnk" data-dk="1">+ Add condition</button>' : '') + tools + '</div></div>';
+        + (!it.showIf && !it.dk && earlierItems(i).length ? '<button type="button" class="lnk" data-dk="1">+ Add condition</button>' : '') + tools + '</div></div>';
     }).join('') || '<div class="empty">No questions. Add one below.</div>';
     $('#bUnused').hidden = !S.B.unused.length;
     $('#bUnused').innerHTML = '<span class="note" style="align-self:center">Not in the form:</span>' + S.B.unused.map(function (q, i) { return '<button type="button" data-unused="' + i + '" title="Add this column back to the form">+ <span class="notranslate">' + esc(q.label) + '</span></button>'; }).join('');
-    pvSau();
+    previewLater();
   }
   /** Opens one item of the list (id '' = close all) and puts the cursor in its name. */
-  function moCau(id) {
-    S.B.open = id; veB();
+  function openQuestion(id) {
+    S.B.open = id; drawBuilder();
     var el = $('#bItems .fb-item'); if (!el) return;
     var r = el.getBoundingClientRect(); if (r.top < 0 || r.bottom > window.innerHeight) el.scrollIntoView({ block: 'center' });
     var inp = el.querySelector('.top input'); if (inp) inp.focus();
   }
-  function itemCua(el) { var b = el.closest('[data-i]'); return b ? S.B.items[Number(b.dataset.i)] : null; }
+  function itemOf(el) { var b = el.closest('[data-i]'); return b ? S.B.items[Number(b.dataset.i)] : null; }
   $('#bItems').addEventListener('input', function (e) {
-    var t = e.target, it = itemCua(t), f = t.dataset.f; if (!it || !f) return;
+    var t = e.target, it = itemOf(t), f = t.dataset.f; if (!it || !f) return;
     if (f === 'label' || f === 'help' || f === 'title' || f === 'description') it[f] = t.value;
     else if (f === 'options') it.options = t.value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
     else if (f === 'si_v') it.showIf.value = t.value;
     else if (f === 'sc_lo' || f === 'sc_hi') { it.scale = it.scale || { min: 1, max: 5 }; it.scale[f === 'sc_lo' ? 'minLabel' : 'maxLabel'] = t.value; }
-    pvSau();
+    previewLater();
   });
   $('#bItems').addEventListener('change', function (e) {
-    var t = e.target, it = itemCua(t), f = t.dataset.f; if (!it || !f) return;
-    pvSau();
+    var t = e.target, it = itemOf(t), f = t.dataset.f; if (!it || !f) return;
+    previewLater();
     if (f === 'type') {
       // A question that already has answers keeps its column; the server refuses a change of kind that would clash.
       it.type = t.value;
       if (CHOICE.indexOf(it.type) >= 0 && !(it.options || []).length) it.options = ['Option 1', 'Option 2'];
       if (it.type === 'rating' && !it.scale) it.scale = { min: 1, max: 5, minLabel: '', maxLabel: '' };
-      veB();
+      drawBuilder();
     } else if (f === 'required' || f === 'keep') it[f] = t.checked;
-    else if (f === 'si_q') { it.showIf = t.value ? { q: t.value, op: 'eq', value: '' } : null; it.dk = !!it.showIf; if (it.showIf) { var src = S.B.items.filter(function (x) { return x.id === t.value; })[0]; it.showIf.value = src && CHOICE.indexOf(src.type) >= 0 ? src.options[0] || '' : src && src.type === 'yesno' ? 'TRUE' : ''; } veB(); }
-    else if (f === 'si_op') { it.showIf.op = t.value; veB(); }
+    else if (f === 'si_q') { it.showIf = t.value ? { q: t.value, op: 'eq', value: '' } : null; it.dk = !!it.showIf; if (it.showIf) { var src = S.B.items.filter(function (x) { return x.id === t.value; })[0]; it.showIf.value = src && CHOICE.indexOf(src.type) >= 0 ? src.options[0] || '' : src && src.type === 'yesno' ? 'TRUE' : ''; } drawBuilder(); }
+    else if (f === 'si_op') { it.showIf.op = t.value; drawBuilder(); }
     else if (f === 'si_v') it.showIf.value = t.value;
     else if (f === 'sc_min' || f === 'sc_max') { it.scale = it.scale || { min: 1, max: 5 }; it.scale[f === 'sc_min' ? 'min' : 'max'] = Number(t.value); }
   });
   $('#bItems').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.open !== undefined) return moCau(b.dataset.open);
+    if (b.dataset.open !== undefined) return openQuestion(b.dataset.open);
     var box = b.closest('[data-i]'); if (!box) return;
     var i = Number(box.dataset.i), L = S.B.items;
-    if (b.dataset.dk) { L[i].dk = true; return veB(); }
+    if (b.dataset.dk) { L[i].dk = true; return drawBuilder(); }
     if (b.dataset.mv) { var j = i + Number(b.dataset.mv); if (j < 0 || j >= L.length) return; var x = L[i]; L[i] = L[j]; L[j] = x; }
     if (b.dataset.dup) { var c = JSON.parse(JSON.stringify(L[i])); c.id = uid('q'); c.column = ''; S.B.open = c.id; c.label = c.label ? c.label + ' (copy)' : ''; L.splice(i + 1, 0, c); }
     if (b.dataset.rm) {
       if (L[i].kind === 'q' && L[i].column && !confirm('Remove this question? Existing answers remain in the table.')) return;
-      var bo = L[i].id; if (L[i].column) S.B.unused.push(L[i]); L.splice(i, 1); S.B.open = '';
-      L.forEach(function (q) { if (q.showIf && q.showIf.q === bo) { q.showIf = null; q.dk = false; } });
+      var droppedId = L[i].id; if (L[i].column) S.B.unused.push(L[i]); L.splice(i, 1); S.B.open = '';
+      L.forEach(function (q) { if (q.showIf && q.showIf.q === droppedId) { q.showIf = null; q.dk = false; } });
     }
     // A rule may only look at questions ABOVE: moving can break that, so drop the rules that now point down.
     L.forEach(function (q, k) { if (q.showIf && !L.slice(0, k).some(function (x) { return x.id === q.showIf.q; })) q.showIf = null; });
-    S.dirty = true; veB();
+    S.dirty = true; drawBuilder();
   });
   $('#bEdit').addEventListener('click', function (e) {
-    var b = e.target.closest('button'), moi; if (!b) return;
-    if (b.dataset.add === 'sec') moi = { kind: 'section', id: uid('s'), title: '', description: '' };
-    else if (b.dataset.add) moi = { kind: 'q', id: uid('q'), column: '', label: '', help: '', type: 'text', required: true, options: [], scale: null, showIf: null };
+    var b = e.target.closest('button'), next; if (!b) return;
+    if (b.dataset.add === 'sec') next = { kind: 'section', id: uid('s'), title: '', description: '' };
+    else if (b.dataset.add) next = { kind: 'q', id: uid('q'), column: '', label: '', help: '', type: 'text', required: true, options: [], scale: null, showIf: null };
     // A column whose question was removed: ask it again, with its old answers.
-    else if (b.dataset.unused) moi = Object.assign({ kind: 'q' }, S.B.unused.splice(Number(b.dataset.unused), 1)[0], { showIf: null });
+    else if (b.dataset.unused) next = Object.assign({ kind: 'q' }, S.B.unused.splice(Number(b.dataset.unused), 1)[0], { showIf: null });
     else return;
-    S.B.items.push(moi); S.dirty = true; moCau(moi.id);
+    S.B.items.push(next); S.dirty = true; openQuestion(next.id);
   });
-  function dongGoi() {
+  function packForm() {
     var sec = '', sections = [], questions = [];
     S.B.items.forEach(function (it) {
       if (it.kind === 'section') { sec = it.id; sections.push({ id: it.id, title: it.title, description: it.description }); return; }
@@ -664,8 +664,8 @@
       audience: $('#bAud').value, destination: dest, sheet: dest === 'portal' ? null : { connection: $('#bConn').value, spreadsheet: $('#bSheetUrl').value.trim(), tab: $('#bTab').value.trim() },
       sections: sections, questions: questions };
   }
-  function xemTruoc() {
-    var b = dongGoi();
+  function preview() {
+    var b = packForm();
     $('#pvT').textContent = b.title || 'Untitled form'; $('#pvI').textContent = b.intro; $('#pvI').hidden = !b.intro;
     // Unsaved questions have no column yet: the preview keys their answers by question id, which is all it needs.
     DixiForm.render($('#pvQs'), { sections: b.sections, questions: b.questions.filter(function (q) { return q.label; }).map(function (q) { return Object.assign({}, q, { column: q.column || q.id }); }) });
@@ -678,10 +678,10 @@
         : 'Answers are stored in Dixi and in the Google Sheet.';
     if (d !== 'portal' && !S.sheets) {
       $('#bConn').innerHTML = '<option value="">Loading…</option>';
-      fetch('_datasets/sheets').then(function (r) { return r.json(); }).then(function (j) { S.sheets = j.items || []; veConn(); }).catch(function () { S.sheets = []; veConn(); });
-    } else if (d !== 'portal') veConn();
+      fetch('_datasets/sheets').then(function (r) { return r.json(); }).then(function (j) { S.sheets = j.items || []; drawConn(); }).catch(function () { S.sheets = []; drawConn(); });
+    } else if (d !== 'portal') drawConn();
   }
-  function veConn() {
+  function drawConn() {
     var ds = S.sheets || [];
     $('#bConn').innerHTML = ds.length ? '<option value="">Choose…</option>' + ds.map(function (c) {
       return '<option value="' + esc(c.id) + '"' + (c.writable ? '' : ' disabled') + (c.id === S.B.conn ? ' selected' : '') + '>' + esc(c.name) + (c.authMode === 'oauth' ? ' (signed in)' : ' (service account)') + (c.writable ? '' : ' — read-only') + '</option>';
@@ -690,27 +690,27 @@
     $('#bConnHint').innerHTML = !ds.length ? 'An admin must add a Google Sheets connection with "Allow Forms to add rows" set to yes.'
       : c ? esc(c.how.charAt(0).toUpperCase() + c.how.slice(1)) + '.' : 'Read-only connections cannot add rows. Edit them on the Connections page.';
   }
-  function luuB() {
-    var b = dongGoi();
+  function saveBuilder() {
+    var b = packForm();
     if (!b.title) { tabB('edit'); $('#bTitle').focus(); $('#bMsg').innerHTML = '<span class="bad">A form title is required.</span>'; return; }
     if (!b.questions.length) { $('#bMsg').innerHTML = '<span class="bad">Add at least one question.</span>'; return; }
     $('#bSave').disabled = true; $('#bMsg').textContent = 'Saving…';
     post('_datasets/form/save', b).then(function (r) {
-      var moi = !S.cur || !coForm(S.cur); flash('Form saved.'); S.dirty = false;
+      var next = !S.cur || !hasForm(S.cur); flash('Form saved.'); S.dirty = false;
       return load().then(function () {
         var t = item(r.code); if (!t) return list();
-        moItem(t, 'form'); $('#bMsg').innerHTML = '<span class="ok">✓ Saved.</span>';
-        if (moi && t.form.enabled) tabB('share');          // a new form: the next step is sending it
+        openTab(t, 'form'); $('#bMsg').innerHTML = '<span class="ok">✓ Saved.</span>';
+        if (next && t.form.enabled) tabB('share');          // a new form: the next step is sending it
       });
     }).catch(function (e) {
       $('#bMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>';
       var m = /^Question (\d+)\b/.exec(e.message), q = m && S.B.items.filter(function (x) { return x.kind === 'q'; })[Number(m[1]) - 1];
-      if (q) { tabB('edit'); moCau(q.id); }          // the message names a question: open it
+      if (q) { tabB('edit'); openQuestion(q.id); }          // the message names a question: open it
     }).then(function () { $('#bSave').disabled = false; });
   }
-  $('#bTitle').addEventListener('input', pvSau); $('#bIntro').addEventListener('input', pvSau);
+  $('#bTitle').addEventListener('input', previewLater); $('#bIntro').addEventListener('input', previewLater);
   $$('input[name="bDest"]').forEach(function (r) { r.addEventListener('change', dest_); });
-  $('#bConn').addEventListener('change', function () { S.B.conn = this.value; veConn(); });
+  $('#bConn').addEventListener('change', function () { S.B.conn = this.value; drawConn(); });
 
   // ── events ──
   // Any edit in the form builder or the settings counts as unsaved; sharing a form saves by itself.
@@ -720,26 +720,26 @@
   });
   document.addEventListener('click', function (e) {
     var t = e.target.closest('button,a,.drop,.lrow[data-mo]');
-    if (t && t.dataset.menu) return moMenu(t);
-    dongMenu();                                        // any other click closes the ⋯ menu
+    if (t && t.dataset.menu) return openMenu(t);
+    closeMenu();                                        // any other click closes the ⋯ menu
     if (!t) return;
     var d = t.dataset;
-    if (d.chep) return chep(linkForm(item(d.chep)));
+    if (d.chep) return copyText(linkForm(item(d.chep)));
     // where to go
-    if (d.mo) return moItem(item(d.code), d.mo);
-    if (d.tab) { if (roiDi()) moItem(S.cur, d.tab); return; }
-    if (t.id === 'amUp' || t.id === 'amFill') return moItem(S.cur, t.id === 'amUp' ? 'upload' : 'fill');
-    if (t.id === 'dmRows' || t.id === 'dmHist') return moItem(S.cur, t.id === 'dmRows' ? 'data' : 'history');
-    if (t.id === 'fBack') { if (roiDi()) list(); return; }
-    if (t.id === 'tHist') return lichSuChung();
+    if (d.mo) return openTab(item(d.code), d.mo);
+    if (d.tab) { if (leaveOk()) openTab(S.cur, d.tab); return; }
+    if (t.id === 'amUp' || t.id === 'amFill') return openTab(S.cur, t.id === 'amUp' ? 'upload' : 'fill');
+    if (t.id === 'dmRows' || t.id === 'dmHist') return openTab(S.cur, t.id === 'dmRows' ? 'data' : 'history');
+    if (t.id === 'fBack') { if (leaveOk()) list(); return; }
+    if (t.id === 'tHist') return allHistory();
     if (t.id === 'fNew') return $('#dNew').showModal();
     if (t.id === 'nwClose') return $('#dNew').close();
-    if (d.moi) { $('#dNew').close(); return moMoi(d.moi); }
+    if (d.moi) { $('#dNew').close(); return openNew(d.moi); }
     if (t.id === 'hReload') return loadHist('');
     // upload + data
     if (t.id === 'drop') return $('#upFile').click();
-    if (t.id === 'upGo') return guiTep();
-    if (t.id === 'dataSql') return moSql();
+    if (t.id === 'upGo') return uploadFile();
+    if (t.id === 'dataSql') return openSql();
     if (t.id === 'sqlClose') return $('#dSql').close();
     if (d.copyq) {
       var txt = $('#' + d.copyq).textContent;
@@ -757,13 +757,13 @@
       var x = t.closest('[data-col]').querySelector('.colx');
       x.hidden = !x.hidden; t.setAttribute('aria-expanded', String(!x.hidden));
     }
-    if (t.id === 'edSave') return luuEdit();
+    if (t.id === 'edSave') return saveEdit();
     if (t.id === 'edCancel' || t.id === 'bCancel') {
-      if (!roiDi()) return;
-      if (S.cur) moItem(S.cur, chiSheet(S.cur) ? 'form' : 'data'); else list();
+      if (!leaveOk()) return;
+      if (S.cur) openTab(S.cur, sheetOnly(S.cur) ? 'form' : 'data'); else list();
       return;
     }
-    if (t.id === 'eAddCol') { S.dirty = true; $('#eCols').insertAdjacentHTML('beforeend', dongCot(null)); }
+    if (t.id === 'eAddCol') { S.dirty = true; $('#eCols').insertAdjacentHTML('beforeend', columnRow(null)); }
     if (t.id === 'eFromFile') $('#eSample').click();
     if (d.cx) { S.dirty = true; t.closest('[data-col]').remove(); }
     if (d.cu) { var tr = t.closest('[data-col]'); if (tr.previousElementSibling) { S.dirty = true; tr.parentNode.insertBefore(tr, tr.previousElementSibling); } }
@@ -774,19 +774,19 @@
       post('_datasets/delete', { code: code, confirm: code }).then(function () { S.dirty = false; flash('Deleted.'); return load().then(list); }).catch(function (er) { flash(er.message, true); });
     }
     // form: builder, sharing, filling in
-    if (t.id === 'foNew') return moBuild(S.cur);
+    if (t.id === 'foNew') return openBuilder(S.cur);
     if (t.id === 'bTabEdit') tabB('edit');
     if (t.id === 'bTabSet') tabB('set');
     if (t.id === 'bTabPv') tabB('pv');
     if (t.id === 'bTabShare') tabB('share');
-    if (t.id === 'bSave') luuB();
-    if (t.id === 'fInCopy') chep($('#fInLink').value);
-    if (t.id === 'fNewLink') taoLink();
-    if (d.copy) { var l = (S.links || []).filter(function (y) { return y.lid === d.copy; })[0]; if (l) chep(l.url || new URL(l.path, location.href).href); }
+    if (t.id === 'bSave') saveBuilder();
+    if (t.id === 'fInCopy') copyText($('#fInLink').value);
+    if (t.id === 'fNewLink') createLink();
+    if (d.copy) { var l = (S.links || []).filter(function (y) { return y.lid === d.copy; })[0]; if (l) copyText(l.url || new URL(l.path, location.href).href); }
     if (d.revoke && confirm('Revoke this link? It stops working and cannot be restored.')) {
       post('_datasets/links/revoke', { lid: d.revoke }).then(function () { flash('Link revoked.'); links(); }).catch(function (y) { flash(y.message, true); });
     }
-    if (t.id === 'fSend') { e.preventDefault(); gui(); }
+    if (t.id === 'fSend') { e.preventDefault(); send(); }
     if (d.del && confirm('Delete this entry?')) {
       post('_datasets/row/delete', { code: S.cur.code, rowid: Number(d.del) }).then(function () { flash('Entry deleted.'); mine(); }).catch(function (y) { flash(y.message, true); });
     }
@@ -794,27 +794,27 @@
   document.addEventListener('keydown', function (e) {
     if ($('#mnu').hidden) return;
     var b = document.querySelector('[data-menu][aria-expanded="true"]');
-    if (e.key === 'Escape') { dongMenu(); if (b) b.focus(); }
+    if (e.key === 'Escape') { closeMenu(); if (b) b.focus(); }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       var L = $$('#mnu button, #mnu a'), i = L.indexOf(document.activeElement);
       e.preventDefault(); L[(i + (e.key === 'ArrowDown' ? 1 : L.length - 1) + (i < 0 && e.key === 'ArrowUp' ? 1 : 0)) % L.length].focus();
     }
   });
-  window.addEventListener('scroll', dongMenu, true); window.addEventListener('resize', dongMenu); window.addEventListener('blur', dongMenu);
-  $('#fForm').addEventListener('submit', function (e) { e.preventDefault(); gui(); });
-  $('#upFile').addEventListener('change', function () { chonTep(this.files[0]); });
-  $('#eSample').addEventListener('change', function () { S.dirty = true; tuMau(this.files[0]); this.value = ''; });
+  window.addEventListener('scroll', closeMenu, true); window.addEventListener('resize', closeMenu); window.addEventListener('blur', closeMenu);
+  $('#fForm').addEventListener('submit', function (e) { e.preventDefault(); send(); });
+  $('#upFile').addEventListener('change', function () { pickFile(this.files[0]); });
+  $('#eSample').addEventListener('change', function () { S.dirty = true; fromTemplate(this.files[0]); this.value = ''; });
   var dz = $('#drop');
   dz.addEventListener('dragover', function (e) { e.preventDefault(); dz.classList.add('on'); });
   dz.addEventListener('dragleave', function () { dz.classList.remove('on'); });
-  dz.addEventListener('drop', function (e) { e.preventDefault(); dz.classList.remove('on'); chonTep(e.dataTransfer.files[0]); });
+  dz.addEventListener('drop', function (e) { e.preventDefault(); dz.classList.remove('on'); pickFile(e.dataTransfer.files[0]); });
   $('#q').addEventListener('input', render);
   $('#tag').addEventListener('change', render);
   $('#hTable').addEventListener('change', function () { loadHist(''); });
   $('#eName').addEventListener('input', function () { if (!S.edit && !$('#eCode').dataset.tay) $('#eCode').value = slug(this.value); });
   $('#eCode').addEventListener('input', function () { this.dataset.tay = '1'; });
   // The cockpit opens a given item (a #form= link, for example) by changing this frame's #hash.
-  window.addEventListener('hashchange', function () { if (roiDi()) route(); });
+  window.addEventListener('hashchange', function () { if (leaveOk()) route(); });
   window.addEventListener('beforeunload', function (e) { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   load().then(function () { if (S.types.length) route(); }).catch(function (e) { $('#vList').hidden = false; $('#cards').innerHTML = '<div class="warn">' + esc(e.message) + '</div>'; });
 })();

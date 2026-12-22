@@ -405,7 +405,7 @@
     [].forEach.call(document.querySelectorAll('#dlgAdd .tab'), function (b) { b.classList.toggle('on', b.dataset.tab === tab); });
     $('#addList').hidden = tab !== 'charts'; $('#tplList').hidden = tab !== 'templates'; $('#mineList').hidden = tab !== 'mine';
     $('#addSearch').value = ''; filterAdd();
-    if (tab === 'mine') veMine();
+    if (tab === 'mine') drawMine();
     if (tab === 'templates') {
       loadTemplates().then(function () {
         if (!$('#tplList').innerHTML) {
@@ -505,7 +505,7 @@
   };
   $('#saveNote').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#saveOk').click(); });
 
-  var TRANG_THAI = { draft: 'Draft', sent: 'Sent to AI', built: 'Built' };
+  var STATUS_LABELS = { draft: 'Draft', sent: 'Sent to AI', built: 'Built' };
   function openVersions() {
     if (!S.id) return;
     $('#verList').innerHTML = '<div class="row note">Loading…</div>';
@@ -515,7 +515,7 @@
       $('#verCode').textContent = j.dashboard.code || '';
       $('#verList').innerHTML = j.versions.slice().reverse().map(function (v) {
         var dl = function (as, label) { return '<a class="btn sm" href="' + API + 'download?id=' + encodeURIComponent(S.id) + '&n=' + v.n + '&as=' + as + '">' + label + '</a>'; };
-        var st = '<span class="badge st-' + v.status + '">' + TRANG_THAI[v.status] + '</span>';
+        var st = '<span class="badge st-' + v.status + '">' + STATUS_LABELS[v.status] + '</span>';
         var rep = v.status === 'built' && v.report ? ' · report <a href="../r/' + encodeURIComponent(v.reportId || v.report) + '" target="_blank" rel="noopener"><b>' + esc(v.report) + '</b></a>' : '';
         if (v.draft) rep += ' · report draft <a href="../r/' + encodeURIComponent(v.draft.preview || (v.draft.report + '-preview')) + '" target="_blank" rel="noopener"><b>' + esc(String(v.draft.report).toUpperCase()) + ' ' + esc(v.draft.pkg || '') + '</b></a> ' + when(v.draft.at);
         return '<div class="row"><div class="t"><b>' + esc(v.label) + st + (v.n === j.dashboard.current ? '<span class="badge">current</span>' : '') + (v.n === S.n ? '<span class="badge">open</span>' : '') + '</b>'
@@ -533,7 +533,7 @@
   $('#btnVersions').onclick = openVersions;
   function vLabel(n) { return (S.code || S.id) + '-v' + n; }
   // «Build with AI»: the prompt for Claude with the Dixi connector (skill «dixi-build-dashboard»), or the .md brief.
-  function moAI(n) {
+  function openAi(n) {
     $('#aiLabel').textContent = vLabel(n);
     $('#aiPrompt').value = 'Build a Dixi report from dashboard ' + vLabel(n) + ' (' + (S.name || 'dashboard') + '). '
       + 'Ask me about charts without a metric, the data to use and the dates it covers. Send it to Dixi as a draft for me to review.';
@@ -542,7 +542,7 @@
     S.aiN = n;
     $('#dlgAI').showModal();
   }
-  function datTT(n, status, report) {
+  function setStatus(n, status, report) {
     return api('status', { id: S.id, n: n, status: status, report: report }).then(function () { openVersions(); });
   }
   $('#aiCopy').onclick = function () {
@@ -551,7 +551,7 @@
       function () { $('#aiPrompt').select(); });
     // Handing the version over is what «sent» means: mark it (only moves draft forward, never undoes «built»).
     var v = (S.versions || []).filter(function (x) { return x.n === S.aiN; })[0];
-    if (v && v.status === 'draft') datTT(S.aiN, 'sent').catch(function () { /* the list stays as it was */ });
+    if (v && v.status === 'draft') setStatus(S.aiN, 'sent').catch(function () { /* the list stays as it was */ });
   };
   $('#aiMd').addEventListener('click', function () { setTimeout(openVersions, 800); });
   $('#draftOk').onclick = function () {
@@ -568,15 +568,15 @@
   $('#builtOk').onclick = function () {
     var r = $('#builtReport').value.trim();
     if (!r) { $('#builtReport').focus(); return toast('Enter the report code, e.g. A004.', true); }
-    datTT(S.builtN, 'built', r).then(function () { $('#dlgBuilt').close(); toast(vLabel(S.builtN) + ' is marked built.'); })
+    setStatus(S.builtN, 'built', r).then(function () { $('#dlgBuilt').close(); toast(vLabel(S.builtN) + ' is marked built.'); })
       .catch(function (er) { toast(er.message, true); });
   };
   $('#verList').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.ai) return moAI(+b.dataset.ai);
+    if (b.dataset.ai) return openAi(+b.dataset.ai);
     if (b.dataset.mkdraft) { S.draftN = +b.dataset.mkdraft; $('#draftLabel').textContent = vLabel(S.draftN); $('#draftOut').innerHTML = ''; $('#draftOk').disabled = false; $('#dlgDraft').showModal(); return; }
     if (b.dataset.built) { S.builtN = +b.dataset.built; $('#builtLabel').textContent = vLabel(S.builtN); $('#builtReport').value = ''; $('#dlgBuilt').showModal(); $('#builtReport').focus(); return; }
-    if (b.dataset.draft) { datTT(+b.dataset.draft, 'draft').catch(function (er) { toast(er.message, true); }); return; }
+    if (b.dataset.draft) { setStatus(+b.dataset.draft, 'draft').catch(function (er) { toast(er.message, true); }); return; }
     if (b.dataset.openv) {
       if (S.dirty && !confirm('Open version ' + b.dataset.openv + '? Unsaved changes will be lost.')) return;
       openDash(S.id, +b.dataset.openv).then(function () { $('#dlgVersions').close(); });
@@ -652,7 +652,7 @@
   }
   /** «My dashboards» tab of the library (the old Open dialog). */
   function openList() { openAdd('mine'); }
-  function veMine() {
+  function drawMine() {
     $('#mineList').innerHTML = '<div class="row note">Loading…</div>';
     api('list').then(function (j) {
       $('#mineList').innerHTML = (j.dashboards.length ? j.dashboards.map(function (d) {
@@ -667,7 +667,7 @@
     }).catch(function (e) { $('#mineList').innerHTML = '<div class="row note">' + esc(e.message) + '</div>'; });
   }
   /** Deleted dashboards (owner or admin): restore puts them back in the list with their code and every version. */
-  function veDeleted() {
+  function drawDeleted() {
     $('#mineList').innerHTML = '<div class="row note">Loading…</div>';
     api('deleted').then(function (j) {
       $('#mineList').innerHTML = '<div class="row note"><span class="t"><b>Deleted dashboards</b><span>Deleted dashboards retain all versions and can be restored.</span></span><button class="btn sm" data-showmine="1">Back</button></div>'
@@ -680,17 +680,17 @@
   }
   $('#btnOpen').onclick = openList;
   $('#mineList').addEventListener('click', function (e) {
-    if (e.target.closest('[data-showdeleted]')) return veDeleted();
-    if (e.target.closest('[data-showmine]')) return veMine();
+    if (e.target.closest('[data-showdeleted]')) return drawDeleted();
+    if (e.target.closest('[data-showmine]')) return drawMine();
     var del = e.target.closest('[data-delete]'), res = e.target.closest('[data-restore]');
     if (del) {
       if (!confirm('Delete ' + del.dataset.name + '?\n\nThe dashboard moves to Deleted with all its versions. You or an admin can restore it.')) return;
       return api('delete', { id: del.dataset.delete }).then(function () {
         if (S.id === del.dataset.delete) { clearDraft(); newDash(); }
-        toast(del.dataset.name + ' deleted. It can be restored under "Show deleted".'); veMine();
+        toast(del.dataset.name + ' deleted. It can be restored under "Show deleted".'); drawMine();
       }).catch(function (x) { toast(x.message, true); });
     }
-    if (res) return api('restore', { id: res.dataset.restore }).then(function (j) { toast((j.code || 'Dashboard') + ' restored.'); veMine(); }).catch(function (x) { toast(x.message, true); });
+    if (res) return api('restore', { id: res.dataset.restore }).then(function (j) { toast((j.code || 'Dashboard') + ' restored.'); drawMine(); }).catch(function (x) { toast(x.message, true); });
     var b = e.target.closest('[data-open]'); if (!b) return;
     if (S.dirty && !confirm('Open another dashboard? Unsaved changes are retained in this browser.')) return;
     openDash(b.dataset.open).then(function () { $('#dlgAdd').close(); });

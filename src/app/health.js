@@ -13,37 +13,37 @@ const fs = require('fs');
 const path = require('path');
 const TZ = require('./tz.js');
 const RT = require('./runtimes.js');
-const { CSS: CSS_KHUNG, TIP_JS } = require('./dixi-ui.js');
+const { CSS: FRAME_CSS, TIP_JS } = require('./dixi-ui.js');
 
 let ctx = null;   // { DATA, isAdmin, cockpit, reports(), state, telegram, connectors, publicUrl }
-let so = { alert: { enabled: false, bot: '', chatId: '', topicId: '' }, sent: {} };
-const tep = () => path.join(ctx.DATA, 'health.json');
-const NGAY = 86400000;
+let book = { alert: { enabled: false, bot: '', chatId: '', topicId: '' }, sent: {} };
+const bookFile = () => path.join(ctx.DATA, 'health.json');
+const DAY_MS = 86400000;
 const CHAT_RE = /^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
 
-function doc() {
+function loadBook() {
   try {
-    const d = JSON.parse(fs.readFileSync(tep(), 'utf8'));
-    so = { alert: Object.assign({ enabled: false, bot: '', chatId: '', topicId: '' }, d.alert || {}), sent: d.sent && typeof d.sent === 'object' ? d.sent : {} };
+    const d = JSON.parse(fs.readFileSync(bookFile(), 'utf8'));
+    book = { alert: Object.assign({ enabled: false, bot: '', chatId: '', topicId: '' }, d.alert || {}), sent: d.sent && typeof d.sent === 'object' ? d.sent : {} };
   } catch { /* first run */ }
 }
-function ghi() {
-  fs.mkdirSync(path.dirname(tep()), { recursive: true });
-  fs.writeFileSync(tep() + '.tmp', JSON.stringify(so, null, 1));
-  fs.renameSync(tep() + '.tmp', tep());
+function saveBook() {
+  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
+  fs.writeFileSync(bookFile() + '.tmp', JSON.stringify(book, null, 1));
+  fs.renameSync(bookFile() + '.tmp', bookFile());
 }
 
 /* ── the board ─────────────────────────────────────────────────────────── */
-const tuoiNgay = (ky, homNay) => (/^\d{4}-\d{2}-\d{2}(T\d{4})?$/.test(String(ky || '')) ? Math.max(0, Math.round((Date.parse(homNay) - Date.parse(String(ky).slice(0, 10))) / NGAY)) : null);
+const ageInDays = (period, today) => (/^\d{4}-\d{2}-\d{2}(T\d{4})?$/.test(String(period || '')) ? Math.max(0, Math.round((Date.parse(today) - Date.parse(String(period).slice(0, 10))) / DAY_MS)) : null);
 /** How old the data may get before it counts as late, given the schedule. null = no expectation (manual). */
-function hanTuoi(sch) {
+function maxAgeOf(sch) {
   if (!sch || !sch.enabled) return null;
   if (sch.daily && sch.daily.enabled) return 2;
   if (sch.weekly && sch.weekly.enabled) return 8;
   if (sch.monthly && sch.monthly.enabled) return 33;
   return null;
 }
-function lichChu(sch) {
+function scheduleText(sch) {
   // Same wording as the chips in the report list.
   if (!sch || !sch.enabled) return 'Manual';
   if (sch.daily && sch.daily.enabled) return `Scheduled ${sch.daily.time} · daily`;
@@ -70,12 +70,12 @@ function storageIssue(st, help) {
 const MONITOR_LATE = 30 * 60000;
 function monitorIssues(m, now) {
   if (!m || !Array.isArray(m.issues)) return [];
-  const chu = (v, n) => String(v == null ? '' : v).slice(0, n);
-  const ra = m.issues.slice(0, 50).filter((i) => i && i.key && i.title).map((i) => ({ key: 'monitor:' + chu(i.key, 120), sev: i.sev === 'error' ? 'error' : 'warn',
-    kind: 'monitor', title: chu(i.title, 200), detail: chu(i.detail, 400), at: Number(i.at) || undefined, action: 'none' }));
-  if (!(now - Number(m.at) < MONITOR_LATE)) ra.push({ key: 'monitor:late', sev: 'error', kind: 'monitor', title: 'The server check has stopped',
+  const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const out = m.issues.slice(0, 50).filter((i) => i && i.key && i.title).map((i) => ({ key: 'monitor:' + clip(i.key, 120), sev: i.sev === 'error' ? 'error' : 'warn',
+    kind: 'monitor', title: clip(i.title, 200), detail: clip(i.detail, 400), at: Number(i.at) || undefined, action: 'none' }));
+  if (!(now - Number(m.at) < MONITOR_LATE)) out.push({ key: 'monitor:late', sev: 'error', kind: 'monitor', title: 'The server check has stopped',
     detail: 'Problems on this server are no longer detected.', action: 'none' });
-  return ra;
+  return out;
 }
 
 // Requests that add data stop while there is still a little room, so settings can be saved and reports deleted (that is how
@@ -88,8 +88,8 @@ function refuseWhenFull(method, pathname, st) {
 }
 
 function board() {
-  const c = ctx.cockpit, homNay = TZ.day(Date.now());
-  const runs = (c.nhatKyDung ? c.nhatKyDung() : []) || [];
+  const c = ctx.cockpit, today = TZ.day(Date.now());
+  const runs = (c.buildLog ? c.buildLog() : []) || [];
   const issues = [];
 
   // reports
@@ -97,39 +97,39 @@ function board() {
     const s = ctx.state[r.id] || {};
     const mine = runs.filter((x) => x.id === r.id);
     const last = mine.length ? mine[mine.length - 1] : null;
-    const tuDung = !r.external;
-    const sch = tuDung && c.scheduleOf ? c.scheduleOf(r.id) : null;
-    const ky = c.activePeriod ? c.activePeriod(r.id) : '';
-    const that = c.freshOf ? c.freshOf(r.id) : null;      // days behind, measured from the data itself
-    const tuoi = that ? that.behind : tuoiNgay(ky, homNay), han = hanTuoi(sch);
-    const code = c.maCua ? c.maCua(r.id) : r.id.toUpperCase();
-    const title = (c.tenDat && c.tenDat(r.id)) || r.title || r.id;
-    // Today's scheduled runs (server.js lichHomNay). A run that failed and will be tried again by itself is shown, not reported:
+    const isBuilt = !r.external;
+    const sch = isBuilt && c.scheduleOf ? c.scheduleOf(r.id) : null;
+    const period = c.activePeriod ? c.activePeriod(r.id) : '';
+    const real = c.freshOf ? c.freshOf(r.id) : null;      // days behind, measured from the data itself
+    const age = real ? real.behind : ageInDays(period, today), maxAge = maxAgeOf(sch);
+    const code = c.codeOf ? c.codeOf(r.id) : r.id.toUpperCase();
+    const title = (c.titleOf && c.titleOf(r.id)) || r.title || r.id;
+    // Today's scheduled runs (server.js slotsToday). A run that failed and will be tried again by itself is shown, not reported:
     // an alert five minutes before it heals teaches people to ignore alerts.
-    const luot = tuDung && ctx.slots ? ctx.slots(r.id) : [], thu = luot.find((x) => x.st === 'retry');
-    const gio = (st) => luot.filter((x) => x.st === st).map((x) => x.time).join(', ');
+    const slots = isBuilt && ctx.slots ? ctx.slots(r.id) : [], retry = slots.find((x) => x.st === 'retry');
+    const timesOf = (st) => slots.filter((x) => x.st === st).map((x) => x.time).join(', ');
     let status = 'ok', why = '';
     if (s.phase === 'dang-dung') status = 'running';
-    else if (thu) { status = 'retry'; why = `The ${thu.time} run failed. Next retry at ${TZ.text(thu.next).slice(11, 16)}.`; }
+    else if (retry) { status = 'retry'; why = `The ${retry.time} run failed. Next retry at ${TZ.text(retry.next).slice(11, 16)}.`; }
     else if ((last && last.ket !== 'ok') || s.phase === 'loi') { status = 'error'; why = (last && last.loi) || s.error || 'The last run failed.'; }
-    else if (han !== null && tuoi !== null && tuoi > han) { status = 'late'; why = `Data is ${tuoi} days old. The schedule allows at most ${han}.`; }
-    else if (!tuDung) status = 'manual';
-    const row = { id: r.id, code, title, status, why, schedule: lichChu(sch), canRun: tuDung, period: ky, ageDays: tuoi,
+    else if (maxAge !== null && age !== null && age > maxAge) { status = 'late'; why = `Data is ${age} days old. The schedule allows at most ${maxAge}.`; }
+    else if (!isBuilt) status = 'manual';
+    const row = { id: r.id, code, title, status, why, schedule: scheduleText(sch), canRun: isBuilt, period: period, ageDays: age,
       time: null, lastRun: last ? { at: last.xong || last.batDau, ok: last.ket === 'ok', ms: RT.ms(last), by: last.by, error: last.loi } : null };
     const time = RT.stats(mine, Date.now(), s.phase === 'dang-dung' ? s.startedAt : 0);
     row.time = { median: time.median, slow: time.slow ? RT.slowText(time.slow) : '', rising: time.rising };
     // Told once, and gone with the next run of a normal length: a lasting slowdown does not send a message every day.
     if (time.slow) issues.push({ key: `report:${r.id}:slow`, sev: 'warn', kind: 'report', id: r.id, title: `${code} · ${title} — ${time.slow.running ? 'refresh is taking longer than usual' : 'last refresh was slow'}`, detail: row.time.slow, at: time.slow.at, action: 'activity' });
-    if (status === 'error') issues.push({ key: `report:${r.id}:error`, sev: 'error', kind: 'report', id: r.id, title: `${code} · ${title} — last run failed`, detail: why, at: row.lastRun && row.lastRun.at, action: tuDung ? 'run' : 'open' });
+    if (status === 'error') issues.push({ key: `report:${r.id}:error`, sev: 'error', kind: 'report', id: r.id, title: `${code} · ${title} — last run failed`, detail: why, at: row.lastRun && row.lastRun.at, action: isBuilt ? 'run' : 'open' });
     if (status === 'late') issues.push({ key: `report:${r.id}:late`, sev: 'warn', kind: 'report', id: r.id, title: `${code} · ${title} — data is late`, detail: why, action: 'run' });
-    const bao = (loai, viec, detail) => issues.push({ key: `report:${r.id}:${loai}`, sev: 'warn', kind: 'report', id: r.id, title: `${code} · ${title} — ${viec}`, detail, action: 'run' });
+    const addIssue = (kind, day, detail) => issues.push({ key: `report:${r.id}:${kind}`, sev: 'warn', kind: 'report', id: r.id, title: `${code} · ${title} — ${day}`, detail, action: 'run' });
     // «once:» = something that happened and stays so: told one time, never announced as resolved when the day ends.
-    if (gio('missed')) bao(`once:missed:${homNay}:${gio('missed')}`, `${gio('missed')} run missed`, 'Dixi was not running at the scheduled time. The source keeps no history, so no version was created.');
-    if (gio('failed') && status !== 'error') bao(`once:failed:${homNay}:${gio('failed')}`, `no version for ${gio('failed')}`, 'All attempts of this run failed. Later runs succeeded.');
-    const muon = luot.filter((x) => x.st === 'due' && x.late > 15).map((x) => x.time).join(', ');
-    if (muon && status !== 'error') bao('waiting', `${muon} run not started`, 'The run is due and waiting. Other refreshes may be using the available memory.');
-    const bn = !thu && c.listPeriods ? c.listPeriods(r.id).find((p) => p.date === ky) : null;
-    if (bn && bn.partial) bao('partial', 'data is partial', `The source was not fully loaded at read time. ${bn.text}`);
+    if (timesOf('missed')) addIssue(`once:missed:${today}:${timesOf('missed')}`, `${timesOf('missed')} run missed`, 'Dixi was not running at the scheduled time. The source keeps no history, so no version was created.');
+    if (timesOf('failed') && status !== 'error') addIssue(`once:failed:${today}:${timesOf('failed')}`, `no version for ${timesOf('failed')}`, 'All attempts of this run failed. Later runs succeeded.');
+    const late = slots.filter((x) => x.st === 'due' && x.late > 15).map((x) => x.time).join(', ');
+    if (late && status !== 'error') addIssue('waiting', `${late} run not started`, 'The run is due and waiting. Other refreshes may be using the available memory.');
+    const bn = !retry && c.listPeriods ? c.listPeriods(r.id).find((p) => p.date === period) : null;
+    if (bn && bn.partial) addIssue('partial', 'data is partial', `The source was not fully loaded at read time. ${bn.text}`);
     // Differences found after a refresh (reportchecks.js). Told once each; the row of the report shows them to its owner too.
     if (ctx.checks) ctx.checks(r.id).slice(0, 5).forEach((i) => issues.push({ key: `report:${r.id}:check:${i.code}`, sev: 'warn', kind: 'report', id: r.id, title: `${code} · ${title} — ${i.title}`, detail: i.detail, action: 'data' }));
     return row;
@@ -139,13 +139,13 @@ function board() {
   const conns = ((ctx.connectors && ctx.connectors.statusList) ? ctx.connectors.statusList() : []).map((k) => {
     const t = k.lastTest, u = k.lastUse, o = k.oauth || {};
     // Same rule as the Connections page: a report that really refreshed within a day of a failed test is the better evidence.
-    const moiNhat = u && u.ok && (!t || t.ok || u.at > t.at - 86400000) ? u : [t, u].filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null;
-    let status = moiNhat ? (moiNhat.ok ? 'ok' : 'error') : 'unknown', why = moiNhat && !moiNhat.ok ? (moiNhat.error || 'The last use or test failed.') : '';
+    const newest = u && u.ok && (!t || t.ok || u.at > t.at - 86400000) ? u : [t, u].filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null;
+    let status = newest ? (newest.ok ? 'ok' : 'error') : 'unknown', why = newest && !newest.ok ? (newest.error || 'The last use or test failed.') : '';
     // connectors.js calls these «expired» and «none» (until 20.12.2026 this line waited for «error», so Health said «failed»).
     if (o.status === 'expired') { status = 'signin'; why = o.error || 'Sign-in must be renewed.'; } else if (o.status === 'none') status = 'signin';
-    if (status === 'error') issues.push({ key: `conn:${k.id}:error`, sev: 'warn', kind: 'connection', id: k.id, title: `Connection "${k.name || k.id}" failed`, detail: why, at: moiNhat && moiNhat.at, action: 'connections' });
+    if (status === 'error') issues.push({ key: `conn:${k.id}:error`, sev: 'warn', kind: 'connection', id: k.id, title: `Connection "${k.name || k.id}" failed`, detail: why, at: newest && newest.at, action: 'connections' });
     if (status === 'signin' && (o.status === 'expired' || (k.reports || []).length)) issues.push({ key: `conn:${k.id}:signin`, sev: 'warn', kind: 'connection', id: k.id, title: `Connection "${k.name || k.id}" requires a new sign-in`, detail: why, action: 'connections' });
-    return { id: k.id, name: k.name || k.id, type: k.typeName || k.type, status, why, lastAt: moiNhat ? moiNhat.at : 0, usedBy: (k.reports || k.usedBy || []).length };
+    return { id: k.id, name: k.name || k.id, type: k.typeName || k.type, status, why, lastAt: newest ? newest.at : 0, usedBy: (k.reports || k.usedBy || []).length };
   });
 
   // telegram
@@ -153,12 +153,12 @@ function board() {
   const jobs = tg.jobs.map((j) => {
     const st = !j.enabled ? 'off' : !j.last ? 'pending' : j.last.ok ? 'ok' : 'error';
     if (st === 'error') issues.push({ key: `tg:${j.id}:error`, sev: 'warn', kind: 'telegram', id: j.id, title: `Telegram delivery "${j.id}" failed`, detail: j.last.error, at: j.last.at, action: 'telegram' });
-    return { id: j.id, report: j.report, code: ctx.cockpit.maCua ? ctx.cockpit.maCua(j.report) : j.report, status: st, last: j.last };
+    return { id: j.id, report: j.report, code: ctx.cockpit.codeOf ? ctx.cockpit.codeOf(j.report) : j.report, status: st, last: j.last };
   });
 
   // incidents: restarts after an uncaught error, last 7 days
-  const boots = (c.nhatKyKhoi ? c.nhatKyKhoi() : []) || [];
-  const incidents = boots.filter((b) => b.ket === 'su-co' && Date.now() - b.at < 7 * NGAY).map((b) => ({ at: b.at, text: b.ghi }));
+  const boots = (c.bootLog ? c.bootLog() : []) || [];
+  const incidents = boots.filter((b) => b.ket === 'su-co' && Date.now() - b.at < 7 * DAY_MS).map((b) => ({ at: b.at, text: b.ghi }));
   incidents.slice(-3).forEach((x) => issues.push({ key: `incident:${x.at}`, sev: 'warn', kind: 'incident', title: 'The app restarted after an error', detail: x.text, at: x.at, action: 'none' }));
   // Backups (backup.js): last run failed, or none for more than 2 days while switched on.
   if (ctx.backup) {
@@ -171,74 +171,74 @@ function board() {
   // Storage: the disk (or, on Dixi Managed, the storage of the plan) is filling up.
   try { const x = storageIssue(fs.statfsSync(ctx.DATA), process.env.DIXI_STORAGE_HELP); if (x) issues.push(x); } catch (e) { /* not readable here */ }
 
-  let mon = null;
-  try { mon = JSON.parse(fs.readFileSync(path.join(ctx.DATA, 'monitor.json'), 'utf8')); } catch (e) { mon = e.code === 'ENOENT' ? null : { issues: [] }; }
-  issues.push(...monitorIssues(mon, Date.now()));
+  let monitor = null;
+  try { monitor = JSON.parse(fs.readFileSync(path.join(ctx.DATA, 'monitor.json'), 'utf8')); } catch (e) { monitor = e.code === 'ENOENT' ? null : { issues: [] }; }
+  issues.push(...monitorIssues(monitor, Date.now()));
 
   if (ctx.scopes) issues.push(...ctx.scopes.issues());          // the sync of «Data scopes»
 
   issues.sort((a, b) => (a.sev === b.sev ? (b.at || 0) - (a.at || 0) : a.sev === 'error' ? -1 : 1));
   // Run history (moved here from Usage): the latest 40 runs of every report, newest first.
-  const cham = new Map(), theo = new Map();
-  runs.forEach((x) => { if (!theo.has(x.id)) theo.set(x.id, []); theo.get(x.id).push(x); });
-  theo.forEach((ds) => { const m = RT.marks(ds); ds.forEach((x, i) => { if (m[i].slow) cham.set(x, m[i]); }); });
-  const lich = runs.slice(-40).reverse().map((x) => ({ at: x.xong || x.batDau, id: x.id, code: c.maCua ? c.maCua(x.id) : x.id,
-    period: x.ky, ms: RT.ms(x), slow: cham.has(x) ? RT.slowText(cham.get(x)) : '', by: x.by, ok: x.ket === 'ok', result: x.ket, error: x.loi }));
-  return { issues, reports, connections: conns, telegram: jobs, incidents, bots: tg.bots, runs: lich,
-    alert: { enabled: !!so.alert.enabled, bot: so.alert.bot, chatId: so.alert.chatId, topicId: so.alert.topicId } };
+  const slow = new Map(), byHour = new Map();
+  runs.forEach((x) => { if (!byHour.has(x.id)) byHour.set(x.id, []); byHour.get(x.id).push(x); });
+  byHour.forEach((ds) => { const m = RT.marks(ds); ds.forEach((x, i) => { if (m[i].slow) slow.set(x, m[i]); }); });
+  const history = runs.slice(-40).reverse().map((x) => ({ at: x.xong || x.batDau, id: x.id, code: c.codeOf ? c.codeOf(x.id) : x.id,
+    period: x.ky, ms: RT.ms(x), slow: slow.has(x) ? RT.slowText(slow.get(x)) : '', by: x.by, ok: x.ket === 'ok', result: x.ket, error: x.loi }));
+  return { issues, reports, connections: conns, telegram: jobs, incidents, bots: tg.bots, runs: history,
+    alert: { enabled: !!book.alert.enabled, bot: book.alert.bot, chatId: book.alert.chatId, topicId: book.alert.topicId } };
 }
 
 /* ── alerts ─────────────────────────────────────────────────────────────── */
 const tgEsc = (v) => String(v == null ? '' : v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 function linkHealth() {
-  const goc = String(process.env.DIXI_PUBLIC_URL || '').trim();
-  return goc ? goc.replace(/\/?$/, '/') + '#health' : '';
+  const publicBase = String(process.env.DIXI_PUBLIC_URL || '').trim();
+  return publicBase ? publicBase.replace(/\/?$/, '/') + '#health' : '';
 }
-async function guiTg(text) {
-  const a = so.alert;
+async function sendTelegram(text) {
+  const a = book.alert;
   if (!ctx.telegram || !ctx.telegram.sendText) throw new Error('Telegram is not available.');
   return ctx.telegram.sendText(a.bot, a.chatId, a.topicId, text);
 }
-let dangXet = false;
+let checking = false;
 /** Compare current problems with what was already sent: send the new ones, then the resolved ones. */
-async function xetCanhBao() {
-  if (dangXet || !so.alert.enabled || !so.alert.bot || !so.alert.chatId) return;
-  dangXet = true;
+async function checkAlerts() {
+  if (checking || !book.alert.enabled || !book.alert.bot || !book.alert.chatId) return;
+  checking = true;
   try {
     const b = board(), now = Date.now();
-    const hien = new Map(b.issues.filter((i) => i.kind !== 'incident' || now - (i.at || 0) < NGAY).map((i) => [i.key, i]));
-    const moi = [...hien.values()].filter((i) => !so.sent[i.key]);
-    const het = Object.keys(so.sent).filter((k) => !hien.has(k)), xong = het.filter((k) => !/:once:/.test(k));
+    const current = new Map(b.issues.filter((i) => i.kind !== 'incident' || now - (i.at || 0) < DAY_MS).map((i) => [i.key, i]));
+    const fresh = [...current.values()].filter((i) => !book.sent[i.key]);
+    const cleared = Object.keys(book.sent).filter((k) => !current.has(k)), recovered = cleared.filter((k) => !/:once:/.test(k));
     const link = linkHealth();
-    if (moi.length) {
-      const dong = [`<b>⚠ Dixi — ${moi.length} ${moi.length > 1 ? 'problems need' : 'problem needs'} attention</b>`]
-        .concat(moi.slice(0, 10).map((i) => `${i.sev === 'error' ? '✕' : '•'} ${tgEsc(i.title)}${i.detail ? '\n   ' + tgEsc(String(i.detail).slice(0, 160)) : ''}`));
-      if (moi.length > 10) dong.push(`…and ${moi.length - 10} more`);
-      if (link) dong.push(`<a href="${tgEsc(link)}">Open Health</a>`);
-      await guiTg(dong.join('\n'));
-      moi.forEach((i) => { so.sent[i.key] = { at: now, title: i.title }; });
+    if (fresh.length) {
+      const lines = [`<b>⚠ Dixi — ${fresh.length} ${fresh.length > 1 ? 'problems need' : 'problem needs'} attention</b>`]
+        .concat(fresh.slice(0, 10).map((i) => `${i.sev === 'error' ? '✕' : '•'} ${tgEsc(i.title)}${i.detail ? '\n   ' + tgEsc(String(i.detail).slice(0, 160)) : ''}`));
+      if (fresh.length > 10) lines.push(`…and ${fresh.length - 10} more`);
+      if (link) lines.push(`<a href="${tgEsc(link)}">Open Health</a>`);
+      await sendTelegram(lines.join('\n'));
+      fresh.forEach((i) => { book.sent[i.key] = { at: now, title: i.title }; });
     }
-    if (xong.length) {
-      const dong = [`<b>✓ Dixi — resolved</b>`].concat(xong.slice(0, 10).map((k) => `• ${tgEsc((so.sent[k] && so.sent[k].title) || k)}`));
-      await guiTg(dong.join('\n'));
-      xong.forEach((k) => { delete so.sent[k]; });
+    if (recovered.length) {
+      const lines = [`<b>✓ Dixi — resolved</b>`].concat(recovered.slice(0, 10).map((k) => `• ${tgEsc((book.sent[k] && book.sent[k].title) || k)}`));
+      await sendTelegram(lines.join('\n'));
+      recovered.forEach((k) => { delete book.sent[k]; });
     }
-    het.forEach((k) => { delete so.sent[k]; });
-    if (moi.length || het.length) ghi();
+    cleared.forEach((k) => { delete book.sent[k]; });
+    if (fresh.length || cleared.length) saveBook();
   } catch (e) {
     console.log(`[health] alert not sent: ${e.message}`);
-  } finally { dangXet = false; }
+  } finally { checking = false; }
 }
 
 function init(c) {
   ctx = c;
-  doc();
+  loadBook();
   // First check a few minutes after start (builds and schedules settle first), then every 5 minutes.
-  setTimeout(() => { xetCanhBao(); setInterval(xetCanhBao, 5 * 60000).unref(); }, 3 * 60000).unref();
+  setTimeout(() => { checkAlerts(); setInterval(checkAlerts, 5 * 60000).unref(); }, 3 * 60000).unref();
 }
 
 /* ── HTTP ──────────────────────────────────────────────────────────────── */
-function docBody(req) {
+function readBody(req) {
   return new Promise((ok) => {
     const parts = []; let n = 0;
     req.on('data', (d) => { n += d.length; if (n > 8192) { req.destroy(); ok(null); } else parts.push(d); });
@@ -257,12 +257,12 @@ function api(req, res, url, user) {
   }
   if (req.method === 'GET' && p === '/health') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(trang());
+    res.end(page());
     return true;
   }
   if (req.method === 'GET' && p === '/_health/board') { json(200, board()); return true; }
   if (req.method === 'POST' && (p === '/_health/alert' || p === '/_health/alert/test')) {
-    docBody(req).then(async (b) => {
+    readBody(req).then(async (b) => {
       if (!b) return json(400, { error: 'Invalid request.' });
       if (p === '/_health/alert') {
         const bot = String(b.bot || ''), chatId = String(b.chatId || '').trim(), topicId = String(b.topicId || '').trim();
@@ -273,16 +273,16 @@ function api(req, res, url, user) {
           if (!CHAT_RE.test(chatId)) return json(400, { error: 'Chat ID must be a number such as -1001234567890, or @channelname.' });
           if (topicId && !/^\d{1,12}$/.test(topicId)) return json(400, { error: 'Topic ID must be a number.' });
         }
-        const batLan = enabled && !so.alert.enabled;
-        so.alert = { enabled, bot, chatId, topicId };
-        if (batLan) so.sent = {};           // turned on: report what is wrong right now, once
-        ghi();
-        if (enabled) setTimeout(xetCanhBao, 2000);
+        const turnedOn = enabled && !book.alert.enabled;
+        book.alert = { enabled, bot, chatId, topicId };
+        if (turnedOn) book.sent = {};           // turned on: report what is wrong right now, once
+        saveBook();
+        if (enabled) setTimeout(checkAlerts, 2000);
         return json(200, { ok: true, message: enabled ? 'Alerts are on. Current problems will be sent once.' : 'Alerts are off.' });
       }
       try {
-        if (!so.alert.bot || !so.alert.chatId) return json(400, { error: 'Save a bot and a chat ID before sending a test.' });
-        await guiTg('<b>Dixi test alert</b>\nDixi alerts will be sent to this chat.');
+        if (!book.alert.bot || !book.alert.chatId) return json(400, { error: 'Save a bot and a chat ID before sending a test.' });
+        await sendTelegram('<b>Dixi test alert</b>\nDixi alerts will be sent to this chat.');
         json(200, { ok: true, message: 'Test message sent.' });
       } catch (e) { json(502, { error: e.message }); }
     });
@@ -293,12 +293,12 @@ function api(req, res, url, user) {
 }
 
 /* ── page (runs INSIDE the cockpit frame, view «health») ───────────────── */
-function trang() {
+function page() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Health</title>
 <script src="_i18n.js"></script>
 <script>if (window.top === window) location.replace('./#health');</script>
-<style>${CSS_KHUNG()}
+<style>${FRAME_CSS()}
 .tong{display:flex;align-items:center;gap:12px;padding:16px 18px;border-radius:12px;background:var(--ok-soft);color:var(--ok);font-weight:700;font-size:16px;margin-bottom:6px}
 .tong.bad{background:var(--err-soft);color:var(--err)}.tong.warn{background:var(--warn-soft);color:var(--warn)}
 .tong .dot{width:12px;height:12px;border-radius:50%;background:currentColor}
@@ -352,14 +352,14 @@ function flash(msg, bad){ var f = $('#flash'); f.className = 'on ' + (bad ? 'bad
 function ago(ms){ if (!ms) return '—'; var s = Math.round((Date.now() - ms) / 1000); if (s < 60) return s + ' s ago'; var m = Math.round(s / 60); if (m < 60) return m + ' min ago'; var h = Math.round(m / 60); if (h < 24) return h + ' h ago'; var d = Math.round(h / 24); return d === 1 ? 'yesterday' : d + ' days ago'; }
 function post(p, b){ return fetch(p, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(b || {})}).then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }); }
 // Same words as the report list (Ready · Refreshing · Error), same date format (dd/mm/yyyy) — UI review 14.12.2026.
-var NHAN = { ok:'Ready', running:'Refreshing', error:'Error', late:'Late', retry:'Retrying', manual:'Manual', signin:'Sign-in required', unknown:'Not used', off:'Off', pending:'Not sent', done:'Done', stopped:'Stopped', working:'Working', sent:'Sent' };
+var LABELS = { ok:'Ready', running:'Refreshing', error:'Error', late:'Late', retry:'Retrying', manual:'Manual', signin:'Sign-in required', unknown:'Not used', off:'Off', pending:'Not sent', done:'Done', stopped:'Stopped', working:'Working', sent:'Sent' };
 function fmtD(d){ return /^\\d{4}-\\d{2}-\\d{2}(T\\d{4})?$/.test(String(d || '')) ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) + (d.length > 10 ? ' ' + d.slice(11, 13) + ':' + d.slice(13) : '') : (d || '—'); }
 // Times in tables read like the rest of the cockpit: «09:30» today, «14/12 09:30» otherwise (the installation's time zone).
 ${TZ.CLIENT}
-function gio(ms){ if (!ms) return '—'; var x = new Date(Number(ms) + dixiOff(ms)).toISOString(), h = new Date(Date.now() + dixiOff(Date.now())).toISOString().slice(0, 10);
+function timeText(ms){ if (!ms) return '—'; var x = new Date(Number(ms) + dixiOff(ms)).toISOString(), h = new Date(Date.now() + dixiOff(Date.now())).toISOString().slice(0, 10);
   return x.slice(0, 10) === h ? x.slice(11, 16) : x.slice(8, 10) + '/' + x.slice(5, 7) + ' ' + x.slice(11, 16); }
-function tuoi(n){ return n === null || n === undefined ? '' : n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n + ' days'; }
-function st(s){ return '<span class="st ' + s + '"><i></i>' + (NHAN[s] || s) + '</span>'; }
+function ageText(n){ return n === null || n === undefined ? '' : n === 0 ? 'Today' : n === 1 ? 'Yesterday' : n + ' days'; }
+function st(s){ return '<span class="st ' + s + '"><i></i>' + (LABELS[s] || s) + '</span>'; }
 function openTop(hash){ try { window.top.location.hash = hash; window.top.location.reload(); } catch (e) { location.href = './' + hash; } }
 ${TIP_JS}
 ${RT.CLIENT}
@@ -380,20 +380,20 @@ function render(d){
   $('#reps').innerHTML = d.reports.map(function(r){
     var lr = r.lastRun;
     return '<tr><td class="nm"><b>' + esc(r.title) + '</b><div class="hint">' + esc(r.code) + '</div></td><td>' + st(r.status) + (r.why ? '<div class="hint">' + esc(r.why) + '</div>' : '') + '</td>'
-      + '<td>' + (r.period ? esc(tuoi(r.ageDays)) + '<div class="hint">' + esc(fmtD(r.period)) + '</div>' : '—') + '</td>'
-      + '<td class="c2">' + (lr ? gio(lr.at) + '<div class="hint">' + esc(lr.by || '') + '</div>' : '—') + '</td>'
+      + '<td>' + (r.period ? esc(ageText(r.ageDays)) + '<div class="hint">' + esc(fmtD(r.period)) + '</div>' : '—') + '</td>'
+      + '<td class="c2">' + (lr ? timeText(lr.at) + '<div class="hint">' + esc(lr.by || '') + '</div>' : '—') + '</td>'
       + '<td' + (lr ? '' : ' class="c2"') + '>' + (lr ? dixiDur(lr.ms) + (r.time.slow ? ' <span class="cham" title="' + esc(r.time.slow) + '">⚠</span>' : '')
         + (r.time.median === null ? '' : '<div class="hint"' + (r.time.rising ? ' title="Median of the last 5 runs: ' + dixiDur(r.time.rising.to) + '. Before: ' + dixiDur(r.time.rising.from) + '."' : '') + '><span>median ' + dixiDur(r.time.median) + '</span>' + (r.time.rising ? ' <span class="cham">▲</span>' : '') + '</div>') : '—') + '</td><td class="c3">' + esc(r.schedule) + '</td>'
       + '<td class="act">' + (r.canRun && r.status !== 'running' ? '<button data-run="' + esc(r.id) + '">Run now</button>' : '') + '</td></tr>';
   }).join('') || '<tr><td colspan="7" class="note">No reports.</td></tr>';
   $('#cons').innerHTML = d.connections.map(function(k){
-    return '<tr><td class="nm"><b>' + esc(k.name) + '</b></td><td class="c3">' + esc(k.type) + '</td><td>' + st(k.status === 'ok' ? 'working' : k.status) + (k.why ? '<div class="hint">' + esc(k.why) + '</div>' : '') + '</td><td class="c2">' + gio(k.lastAt) + '</td><td class="c2">' + k.usedBy + '</td></tr>';
+    return '<tr><td class="nm"><b>' + esc(k.name) + '</b></td><td class="c3">' + esc(k.type) + '</td><td>' + st(k.status === 'ok' ? 'working' : k.status) + (k.why ? '<div class="hint">' + esc(k.why) + '</div>' : '') + '</td><td class="c2">' + timeText(k.lastAt) + '</td><td class="c2">' + k.usedBy + '</td></tr>';
   }).join('') || '<tr><td colspan="5" class="note">No connections.</td></tr>';
   $('#tgs').innerHTML = d.telegram.map(function(j){
-    return '<tr><td class="nm"><b>' + esc(j.id) + '</b></td><td>' + esc(j.code) + '</td><td>' + st(j.status === 'ok' ? 'sent' : j.status) + (j.last && !j.last.ok && j.last.error ? '<div class="hint">' + esc(j.last.error) + '</div>' : '') + '</td><td>' + gio(j.last && j.last.at) + '</td></tr>';
+    return '<tr><td class="nm"><b>' + esc(j.id) + '</b></td><td>' + esc(j.code) + '</td><td>' + st(j.status === 'ok' ? 'sent' : j.status) + (j.last && !j.last.ok && j.last.error ? '<div class="hint">' + esc(j.last.error) + '</div>' : '') + '</td><td>' + timeText(j.last && j.last.at) + '</td></tr>';
   }).join('') || '<tr><td colspan="4" class="note">No Telegram schedules.</td></tr>';
   $('#runs').innerHTML = (d.runs || []).map(function(x){
-    return '<tr><td>' + gio(x.at) + '</td><td>' + esc(x.code) + '</td><td class="c2">' + esc(fmtD(x.period)) + '</td><td>' + dixiDur(x.ms) + (x.slow ? ' <span class="cham" title="' + esc(x.slow) + '">⚠</span>' : '') + '</td><td class="c3">' + esc(x.by || '—') + '</td>'
+    return '<tr><td>' + timeText(x.at) + '</td><td>' + esc(x.code) + '</td><td class="c2">' + esc(fmtD(x.period)) + '</td><td>' + dixiDur(x.ms) + (x.slow ? ' <span class="cham" title="' + esc(x.slow) + '">⚠</span>' : '') + '</td><td class="c3">' + esc(x.by || '—') + '</td>'
       + '<td>' + st(x.ok ? 'done' : x.result === 'dung' ? 'stopped' : 'error') + (x.error ? '<div class="hint">' + esc(x.error) + '</div>' : '') + '</td></tr>';
   }).join('') || '<tr><td colspan="6" class="note">No runs recorded.</td></tr>';
   var a = d.alert;
@@ -406,12 +406,12 @@ function load(){
   fetch('_health/board').then(function(r){ return r.json(); }).then(render).catch(function(e){ flash('Could not load: ' + e.message, true); });
   fetch('_health').then(function(r){ return r.json(); }).then(function(h){
     var ram = h.ram || {}, cpu = ram.cpu || {}, b = h.build || {};
-    var van = (ram.chamTran || 0) + (ram.biGiet || 0) + (cpu.soLanBiBop || 0);
+    var alarms = (ram.chamTran || 0) + (ram.biGiet || 0) + (cpu.soLanBiBop || 0);
     $('#resBody').innerHTML = '<div><b>' + (ram.dungMb || 0) + ' / ' + (ram.tranMb || '—') + ' MB</b>Memory in use</div>'
       + '<div><b>' + (b.so || 0) + ' / ' + (b.tranSo || 0) + '</b>Refreshes running</div>'
       + '<div><b>' + (h.uptimePhut || 0) + ' min</b>Time since restart</div>'
-      + '<div><b>' + (van ? van : 'None') + '</b>Memory limit hits / kills / CPU throttling</div>';
-    if (van) $('#res').open = true;
+      + '<div><b>' + (alarms ? alarms : 'None') + '</b>Memory limit hits / kills / CPU throttling</div>';
+    if (alarms) $('#res').open = true;
   }).catch(function(){});
 }
 document.addEventListener('click', function(e){

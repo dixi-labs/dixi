@@ -31,107 +31,107 @@ process.env.DIXI_IDENTITY_KEY = KEY;
 delete process.env.DIXI_DEV;
 
 const HEADER = String(process.env.DIXI_USER_HEADER || 'x-remote-user').toLowerCase().trim();
-const DUOI = String(process.env.DIXI_BASIC_DOMAIN || 'local').toLowerCase().replace(/^@/, '');
+const NAME_DOMAIN = String(process.env.DIXI_BASIC_DOMAIN || 'local').toLowerCase().replace(/^@/, '');
 const HOST = process.env.DIXI_BIND || '127.0.0.1';
-const TIN = String(process.env.DIXI_TRUSTED_PROXIES || 'private').trim().toLowerCase();
-const TEN_HOP_LE = /^[A-Za-z0-9._%+@-]{1,128}$/;
+const TRUSTED = String(process.env.DIXI_TRUSTED_PROXIES || 'private').trim().toLowerCase();
+const VALID_NAME = /^[A-Za-z0-9._%+@-]{1,128}$/;
 
-function boV4(ip) { return String(ip || '').replace(/^::ffff:/, ''); }
-function laLoopback(ip) { const v = boV4(ip); return v === '::1' || /^127\./.test(v); }
-function laNoiBo(ip) {
-  const v = boV4(ip);
-  if (laLoopback(v)) return true;
+function plainIp(ip) { return String(ip || '').replace(/^::ffff:/, ''); }
+function isLoopback(ip) { const v = plainIp(ip); return v === '::1' || /^127\./.test(v); }
+function isInternal(ip) {
+  const v = plainIp(ip);
+  if (isLoopback(v)) return true;
   if (/^10\./.test(v) || /^192\.168\./.test(v)) return true;
   const m = /^172\.(\d+)\./.exec(v); if (m && +m[1] >= 16 && +m[1] <= 31) return true;
   return /^f[cd][0-9a-f]{2}:/i.test(v);                       // IPv6 ULA fc00::/7
 }
-const DS = TIN === 'private' || TIN === 'loopback' ? null : new Set(TIN.split(',').map((s) => s.trim()).filter(Boolean));
-function tinDuoc(ip) {
-  if (TIN === 'private') return laNoiBo(ip);
-  if (TIN === 'loopback') return laLoopback(ip);
-  return DS.has(boV4(ip)) || DS.has(String(ip));
+const DS = TRUSTED === 'private' || TRUSTED === 'loopback' ? null : new Set(TRUSTED.split(',').map((s) => s.trim()).filter(Boolean));
+function isTrustedProxy(ip) {
+  if (TRUSTED === 'private') return isInternal(ip);
+  if (TRUSTED === 'loopback') return isLoopback(ip);
+  return DS.has(plainIp(ip)) || DS.has(String(ip));
 }
 
-const BI_MAT = Buffer.from(String(process.env.DIXI_PROXY_SECRET || '').trim());
+const PROXY_SECRET = Buffer.from(String(process.env.DIXI_PROXY_SECRET || '').trim());
 delete process.env.DIXI_PROXY_SECRET;                         // child processes (report package code) must not see it
-if (!BI_MAT.length) console.log('[dixi-auth] DIXI_PROXY_SECRET is empty: the user header is trusted by proxy IP only');
-function biMatKhop(v) {
-  if (!BI_MAT.length) return true;
+if (!PROXY_SECRET.length) console.log('[dixi-auth] DIXI_PROXY_SECRET is empty: the user header is trusted by proxy IP only');
+function secretMatches(v) {
+  if (!PROXY_SECRET.length) return true;
   const b = Buffer.from(String(v || ''));
-  return b.length === BI_MAT.length && crypto.timingSafeEqual(b, BI_MAT);
+  return b.length === PROXY_SECRET.length && crypto.timingSafeEqual(b, PROXY_SECRET);
 }
 
 const ext = require('./extensions.js');
 ext.load();                                                   // DIXI_EXTENSIONS: optional modules (docs/extensions.md); never fatal
 const signin = require('./signin.js');
-signin.init(BI_MAT);
+signin.init(PROXY_SECRET);
 const human = require('./human.js');
-human.init(BI_MAT);
-const KHACH = String(process.env.DIXI_GUEST_USER || '').trim().toLowerCase().split('@')[0];
+human.init(PROXY_SECRET);
+const GUEST_NAME = String(process.env.DIXI_GUEST_USER || '').trim().toLowerCase().split('@')[0];
 /** The proxy wants this visitor checked: it says so, we trust it, and the visitor is the guest account. */
-function canKiem(req) {
+function needsCheck(req) {
   const v = String(req.headers['x-dixi-guests'] || '').trim().toLowerCase();
   delete req.headers['x-dixi-guests'];
-  return v === 'check' && !!KHACH && String(req.headers[HEADER] || '').trim().toLowerCase().split('@')[0] === KHACH
-    && BI_MAT.length > 0 && biMatKhop(req.headers['x-dixi-proxy-secret']) && tinDuoc(req.socket && req.socket.remoteAddress);
+  return v === 'check' && !!GUEST_NAME && String(req.headers[HEADER] || '').trim().toLowerCase().split('@')[0] === GUEST_NAME
+    && PROXY_SECRET.length > 0 && secretMatches(req.headers['x-dixi-proxy-secret']) && isTrustedProxy(req.socket && req.socket.remoteAddress);
 }
 /** The sign-in mode the proxy asked for, or ''. Never trusted without the proxy secret from a trusted address. */
-function cheDo(req) {
+function authMode(req) {
   const v = String(req.headers['x-dixi-signin'] || '').trim().toLowerCase();
   delete req.headers['x-dixi-signin'];
   if (v !== 'form' && v !== 'sso') return '';
-  if (!BI_MAT.length || !biMatKhop(req.headers['x-dixi-proxy-secret'])) return '';
-  return tinDuoc(req.socket && req.socket.remoteAddress) ? v : '';
+  if (!PROXY_SECRET.length || !secretMatches(req.headers['x-dixi-proxy-secret'])) return '';
+  return isTrustedProxy(req.socket && req.socket.remoteAddress) ? v : '';
 }
 
-function kyDanhTinh(req, via) {
+function signIdentity(req, via) {
   delete req.headers['x-dixi-user'];
   delete req.headers['x-dixi-sig'];
   const bm = req.headers['x-dixi-proxy-secret'];
   delete req.headers['x-dixi-proxy-secret'];
-  if (!biMatKhop(bm)) return;
-  if (!tinDuoc(req.socket && req.socket.remoteAddress)) return;
-  const ten = String(req.headers[HEADER] || '').trim();
-  if (!ten || !TEN_HOP_LE.test(ten)) return;
-  const email = ten.includes('@') ? ten.toLowerCase() : `${ten.toLowerCase()}@${DUOI}`;
-  const payload = Buffer.from(JSON.stringify({ email, name: ten.split('@')[0], sub: email, ts: Date.now(), via: via || undefined })).toString('base64url');
+  if (!secretMatches(bm)) return;
+  if (!isTrustedProxy(req.socket && req.socket.remoteAddress)) return;
+  const name = String(req.headers[HEADER] || '').trim();
+  if (!name || !VALID_NAME.test(name)) return;
+  const email = name.includes('@') ? name.toLowerCase() : `${name.toLowerCase()}@${NAME_DOMAIN}`;
+  const payload = Buffer.from(JSON.stringify({ email, name: name.split('@')[0], sub: email, ts: Date.now(), via: via || undefined })).toString('base64url');
   req.headers['x-dixi-user'] = payload;
   req.headers['x-dixi-sig'] = crypto.createHmac('sha256', KEY).update(payload).digest('base64url');
 }
 
-const goc = http.createServer;
+const createServer = http.createServer;
 http.createServer = function (...args) {
   const i = args.findIndex((a) => typeof a === 'function');
   if (i >= 0) {
-    const xuLy = args[i];
+    const handler = args[i];
     args[i] = function (req, res) {
-      const che = cheDo(req);
-      if (che === 'sso' && req.url !== '/healthz') {
+      const mode = authMode(req);
+      if (mode === 'sso' && req.url !== '/healthz') {
         const no = ext.ssoRefusal(req);                      // an extension may withhold single sign-on; open default: allowed
         if (no) { res.writeHead(402, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end(no); return undefined; }
       }
-      if (che) {
-        if (signin.handle(req, res, che)) return undefined;
-        if (che === 'form') {
+      if (mode) {
+        if (signin.handle(req, res, mode)) return undefined;
+        if (mode === 'form') {
           delete req.headers[HEADER];                        // only the session cookie says who this is
-          const ten = signin.user(req);
-          if (ten) req.headers[HEADER] = ten;
-          else if (!signin.MO(String(req.url || '').split('?')[0])) return signin.moiDangNhap(req, res);
+          const name = signin.user(req);
+          if (name) req.headers[HEADER] = name;
+          else if (!signin.MO(String(req.url || '').split('?')[0])) return signin.askSignIn(req, res);
         }
       }
-      if (canKiem(req) && human.handle(req, res)) return undefined;
-      kyDanhTinh(req, che);
-      return xuLy.call(this, req, res);
+      if (needsCheck(req) && human.handle(req, res)) return undefined;
+      signIdentity(req, mode);
+      return handler.call(this, req, res);
     };
   }
-  const srv = goc.apply(this, args);
-  const nghe = srv.listen;
+  const srv = createServer.apply(this, args);
+  const listen = srv.listen;
   srv.listen = function (port, ...rest) {
     if (typeof port === 'number' || /^\d+$/.test(String(port))) {
-      const cb = rest.find((a) => typeof a === 'function');
-      return nghe.call(this, Number(port), HOST, cb);
+      const colsB = rest.find((a) => typeof a === 'function');
+      return listen.call(this, Number(port), HOST, colsB);
     }
-    return nghe.call(this, port, ...rest);
+    return listen.call(this, port, ...rest);
   };
   return srv;
 };

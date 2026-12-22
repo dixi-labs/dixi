@@ -37,7 +37,7 @@ function check(spec) {
 }
 /** The numbers one query contributes. Rows are objects; numbers may arrive as text from some sources. */
 function compute(rows, defs) {
-  const ra = {};
+  const out = {};
   for (const d of defs || []) {
     let rs = rows || [];
     for (const k of Object.keys(d.where || {})) {
@@ -45,15 +45,15 @@ function compute(rows, defs) {
       if (v === '@latest') v = rs.reduce((a, r) => (r[k] != null && String(r[k]) > a ? String(r[k]) : a), '');
       rs = rs.filter((r) => String(r[k]) === v);
     }
-    if (d.fn === 'count') { ra[d.id] = rs.length; continue; }
+    if (d.fn === 'count') { out[d.id] = rs.length; continue; }
     const vs = rs.map((r) => r[d.column]).filter((v) => v !== null && v !== undefined && v !== '');
-    if (d.fn === 'distinct') { ra[d.id] = new Set(vs.map(String)).size; continue; }
+    if (d.fn === 'distinct') { out[d.id] = new Set(vs.map(String)).size; continue; }
     const ns = vs.map(Number).filter(Number.isFinite);
-    if (!ns.length) { ra[d.id] = null; continue; }
-    const tong = ns.reduce((a, b) => a + b, 0);
-    ra[d.id] = d.fn === 'sum' ? tong : d.fn === 'avg' ? tong / ns.length : ns.reduce((a, b) => (d.fn === 'min' ? Math.min(a, b) : Math.max(a, b)));
+    if (!ns.length) { out[d.id] = null; continue; }
+    const total = ns.reduce((a, b) => a + b, 0);
+    out[d.id] = d.fn === 'sum' ? total : d.fn === 'avg' ? total / ns.length : ns.reduce((a, b) => (d.fn === 'min' ? Math.min(a, b) : Math.max(a, b)));
   }
-  return ra;
+  return out;
 }
 function read(id) {
   let t; try { t = fs.readFileSync(file(id), 'utf8'); } catch { return []; }
@@ -77,8 +77,8 @@ function embed(id, extra) {
 }
 function csv(id, defs) {
   const q = (v) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rs = read(id), ks = [...new Set((defs || []).map((d) => d.id).concat(...rs.map((r) => Object.keys(r.v))))], ten = (k) => ((defs || []).find((d) => d.id === k) || {}).name || k;
-  return '\ufeff' + [['version', 'kind', 'read_at', 'partial'].concat(ks.map(ten)).map(q).join(',')]
+  const rs = read(id), ks = [...new Set((defs || []).map((d) => d.id).concat(...rs.map((r) => Object.keys(r.v))))], labelOf = (k) => ((defs || []).find((d) => d.id === k) || {}).name || k;
+  return '\ufeff' + [['version', 'kind', 'read_at', 'partial'].concat(ks.map(labelOf)).map(q).join(',')]
     .concat(rs.map((r) => [r.key, r.kind, r.readAt, r.partial ? 'yes' : ''].concat(ks.map((k) => r.v[k])).map(q).join(','))).join('\n') + '\n';
 }
 module.exports = { init, check, compute, append, read, embed, csv, FNS, MAX_DEFS };

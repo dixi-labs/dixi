@@ -27,38 +27,38 @@ const MAX_CLIENTS = 500;
 let ctx = null;          // { DATA, mcp (module), isGuest }
 let clients = { items: [] };
 const codes = new Map(); // code hash → { clientId, redirectUri, challenge, email, scope, days, exp }
-const KHOA_FORM = crypto.randomBytes(32);  // signs consent forms; a restart just invalidates open forms
+const FORM_KEY = crypto.randomBytes(32);  // signs consent forms; a restart just invalidates open forms
 
-const goc = () => ctx.mcp.goc();
-const resourceUrl = () => `${goc()}/mcp`;
-const bam = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const origin = () => ctx.mcp.origin();
+const resourceUrl = () => `${origin()}/mcp`;
+const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ── client book ───────────────────────────────────────────────────────────────
-const tepClients = () => path.join(ctx.DATA, 'oauth-clients.json');
-function docClients() {
-  try { clients = JSON.parse(fs.readFileSync(tepClients(), 'utf8')); if (!Array.isArray(clients.items)) clients = { items: [] }; }
+const clientsFile = () => path.join(ctx.DATA, 'oauth-clients.json');
+function loadClients() {
+  try { clients = JSON.parse(fs.readFileSync(clientsFile(), 'utf8')); if (!Array.isArray(clients.items)) clients = { items: [] }; }
   catch (e) { clients = { items: [] }; }
 }
-function ghiClients() {
-  const tmp = tepClients() + '.tmp';
+function saveClients() {
+  const tmp = clientsFile() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(clients, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, tepClients());
+  fs.renameSync(tmp, clientsFile());
 }
-const timClient = (id) => clients.items.find((c) => c.client_id === id) || null;
+const findClient = (id) => clients.items.find((c) => c.client_id === id) || null;
 
-function init(c) { ctx = c; docClients(); }
+function init(c) { ctx = c; loadClients(); }
 
-const hostDuoc = () => String(process.env.DIXI_OAUTH_REDIRECT_HOSTS || 'claude.ai,claude.com,chatgpt.com').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-function redirectHopLe(u) {
+const allowedHosts = () => String(process.env.DIXI_OAUTH_REDIRECT_HOSTS || 'claude.ai,claude.com,chatgpt.com').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+function redirectAllowed(u) {
   let x;
   try { x = new URL(String(u)); } catch (e) { return false; }
   if (x.hash) return false;
   if (x.protocol === 'http:') return ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname);
-  return x.protocol === 'https:' && hostDuoc().includes(x.hostname.toLowerCase());
+  return x.protocol === 'https:' && allowedHosts().includes(x.hostname.toLowerCase());
 }
 /** Loopback redirect URIs match ignoring the port (Claude Code picks an ephemeral one), everything else exactly. */
-function khopRedirect(registered, given) {
+function redirectMatches(registered, given) {
   if (registered.includes(given)) return true;
   let g; try { g = new URL(given); } catch (e) { return false; }
   if (g.protocol !== 'http:') return false;
@@ -74,8 +74,8 @@ function json(res, code, o, extra) {
   res.writeHead(code, Object.assign({ 'content-type': 'application/json', 'cache-control': 'no-store', pragma: 'no-cache' }, extra || {}));
   res.end(JSON.stringify(o));
 }
-const loiOAuth = (res, code, error, desc) => json(res, code, { error, error_description: desc });
-function docThan(req, limit) {
+const oauthError = (res, code, error, desc) => json(res, code, { error, error_description: desc });
+function readRaw(req, limit) {
   return new Promise((resolve) => {
     const ch = []; let n = 0;
     req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else ch.push(c); });
@@ -83,20 +83,20 @@ function docThan(req, limit) {
     req.on('error', () => resolve(null));
   });
 }
-function docForm(raw, ct) {
+function readForm(raw, ct) {
   if (raw == null) return null;
   if (/application\/json/i.test(ct || '')) { try { return JSON.parse(raw || '{}'); } catch (e) { return null; } }
   return Object.fromEntries(new URLSearchParams(raw));
 }
-const kyForm = (o) => crypto.createHmac('sha256', KHOA_FORM).update(JSON.stringify(o)).digest('base64url');
+const signForm = (o) => crypto.createHmac('sha256', FORM_KEY).update(JSON.stringify(o)).digest('base64url');
 
 // ── public endpoints (no sign-in): discovery, registration, token ─────────────
 function metaResource() {
-  return { resource: resourceUrl(), authorization_servers: [goc()], scopes_supported: ['read', 'edit'],
+  return { resource: resourceUrl(), authorization_servers: [origin()], scopes_supported: ['read', 'edit'],
     bearer_methods_supported: ['header'], resource_name: 'Dixi' };
 }
 function metaServer() {
-  const o = goc();
+  const o = origin();
   return { issuer: o, authorization_endpoint: `${o}/oauth/authorize`, token_endpoint: `${o}/oauth/token`,
     registration_endpoint: `${o}/oauth/register`, revocation_endpoint: `${o}/oauth/revoke`,
     response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -120,20 +120,20 @@ function handlePublic(req, res, url) {
     json(res, 200, metaServer(), { 'access-control-allow-origin': '*' }); return true;
   }
   if (p === '/oauth/register') {
-    if (req.method !== 'POST') { loiOAuth(res, 405, 'invalid_request', 'Use POST.'); return true; }
-    docThan(req, 20000).then((raw) => {
-      const b = docForm(raw, 'application/json');
-      if (!b || typeof b !== 'object') return loiOAuth(res, 400, 'invalid_client_metadata', 'Body must be JSON.');
+    if (req.method !== 'POST') { oauthError(res, 405, 'invalid_request', 'Use POST.'); return true; }
+    readRaw(req, 20000).then((raw) => {
+      const b = readForm(raw, 'application/json');
+      if (!b || typeof b !== 'object') return oauthError(res, 400, 'invalid_client_metadata', 'Body must be JSON.');
       const uris = Array.isArray(b.redirect_uris) ? b.redirect_uris.map(String).slice(0, 10) : [];
-      if (!uris.length) return loiOAuth(res, 400, 'invalid_redirect_uri', 'redirect_uris is required.');
-      const bad = uris.find((u) => !redirectHopLe(u));
+      if (!uris.length) return oauthError(res, 400, 'invalid_redirect_uri', 'redirect_uris is required.');
+      const bad = uris.find((u) => !redirectAllowed(u));
       // Logged so a new AI client (e.g. Gemini on the web) can be allowed quickly: its callback host shows up here.
       if (bad) ctx.mcp.book.audit({ event: 'oauth_register_refused', name: String(b.client_name || '').slice(0, 80), redirect: uris.map((u) => String(u).slice(0, 200)) });
-      if (bad) return loiOAuth(res, 400, 'invalid_redirect_uri', `Redirect URI not allowed: ${bad.slice(0, 120)} (https on ${hostDuoc().join(', ')}, or a loopback address).`);
+      if (bad) return oauthError(res, 400, 'invalid_redirect_uri', `Redirect URI not allowed: ${bad.slice(0, 120)} (https on ${allowedHosts().join(', ')}, or a loopback address).`);
       if (b.token_endpoint_auth_method && b.token_endpoint_auth_method !== 'none') {
-        return loiOAuth(res, 400, 'invalid_client_metadata', 'Only public clients are supported (token_endpoint_auth_method "none").');
+        return oauthError(res, 400, 'invalid_client_metadata', 'Only public clients are supported (token_endpoint_auth_method "none").');
       }
-      docClients();
+      loadClients();
       if (clients.items.length >= MAX_CLIENTS) {
         // Make room by dropping the clients unused for longest (DCR registers one per fresh connection).
         clients.items.sort((a, c) => (c.lastUsed || c.created) - (a.lastUsed || a.created));
@@ -142,7 +142,7 @@ function handlePublic(req, res, url) {
       const c = { client_id: 'dc_' + crypto.randomBytes(12).toString('base64url'), client_name: String(b.client_name || 'MCP client').replace(/[\u0000-\u001f<>]/g, '').slice(0, 80),
         redirect_uris: uris, created: Date.now(), lastUsed: 0 };
       clients.items.push(c);
-      ghiClients();
+      saveClients();
       ctx.mcp.book.audit({ event: 'oauth_client_registered', client: c.client_id, name: c.client_name, redirect: uris });
       json(res, 201, { client_id: c.client_id, client_id_issued_at: Math.floor(c.created / 1000), client_name: c.client_name,
         redirect_uris: uris, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' });
@@ -150,14 +150,14 @@ function handlePublic(req, res, url) {
     return true;
   }
   if (p === '/oauth/token') {
-    if (req.method !== 'POST') { loiOAuth(res, 405, 'invalid_request', 'Use POST.'); return true; }
-    docThan(req, 20000).then((raw) => token(req, res, docForm(raw, req.headers['content-type'])));
+    if (req.method !== 'POST') { oauthError(res, 405, 'invalid_request', 'Use POST.'); return true; }
+    readRaw(req, 20000).then((raw) => token(req, res, readForm(raw, req.headers['content-type'])));
     return true;
   }
   if (p === '/oauth/revoke') {
-    if (req.method !== 'POST') { loiOAuth(res, 405, 'invalid_request', 'Use POST.'); return true; }
-    docThan(req, 20000).then((raw) => {
-      const b = docForm(raw, req.headers['content-type']) || {};
+    if (req.method !== 'POST') { oauthError(res, 405, 'invalid_request', 'Use POST.'); return true; }
+    readRaw(req, 20000).then((raw) => {
+      const b = readForm(raw, req.headers['content-type']) || {};
       const book = ctx.mcp.book;
       const t = book.find(b.token, 'refresh') || book.find(b.token, 'access');
       if (t && t.family) { book.revokeFamily(t.family, 'client'); book.save(); }
@@ -180,23 +180,23 @@ function capToken(c, email, scope, days, family, refreshExpires) {
 }
 
 function token(req, res, b) {
-  if (!b) return loiOAuth(res, 400, 'invalid_request', 'Send the parameters as application/x-www-form-urlencoded.');
-  docClients();
-  const c = timClient(String(b.client_id || ''));
-  if (!c) return loiOAuth(res, 401, 'invalid_client', 'Unknown client_id — register again.');
-  if (b.resource && String(b.resource).replace(/\/+$/, '') !== resourceUrl()) return loiOAuth(res, 400, 'invalid_target', `resource must be ${resourceUrl()}`);
+  if (!b) return oauthError(res, 400, 'invalid_request', 'Send the parameters as application/x-www-form-urlencoded.');
+  loadClients();
+  const c = findClient(String(b.client_id || ''));
+  if (!c) return oauthError(res, 401, 'invalid_client', 'Unknown client_id — register again.');
+  if (b.resource && String(b.resource).replace(/\/+$/, '') !== resourceUrl()) return oauthError(res, 400, 'invalid_target', `resource must be ${resourceUrl()}`);
   c.lastUsed = Date.now();
   if (b.grant_type === 'authorization_code') {
-    const k = bam(String(b.code || ''));
+    const k = hash(String(b.code || ''));
     const m = codes.get(k);
     codes.delete(k);                                          // single use, even when the exchange fails
-    if (!m || Date.now() > m.exp || m.clientId !== c.client_id) return loiOAuth(res, 400, 'invalid_grant', 'Authorization code is invalid, used or expired.');
-    if (String(b.redirect_uri || '') !== m.redirectUri) return loiOAuth(res, 400, 'invalid_grant', 'redirect_uri does not match the authorization request.');
+    if (!m || Date.now() > m.exp || m.clientId !== c.client_id) return oauthError(res, 400, 'invalid_grant', 'Authorization code is invalid, used or expired.');
+    if (String(b.redirect_uri || '') !== m.redirectUri) return oauthError(res, 400, 'invalid_grant', 'redirect_uri does not match the authorization request.');
     const v = String(b.code_verifier || '');
     if (!/^[A-Za-z0-9._~-]{43,128}$/.test(v) || crypto.createHash('sha256').update(v).digest('base64url') !== m.challenge) {
-      return loiOAuth(res, 400, 'invalid_grant', 'PKCE verification failed.');
+      return oauthError(res, 400, 'invalid_grant', 'PKCE verification failed.');
     }
-    try { ghiClients(); } catch (e) { /* lastUsed is best effort */ }
+    try { saveClients(); } catch (e) { /* lastUsed is best effort */ }
     const out = capToken(c, m.email, m.scope, m.days);
     ctx.mcp.book.audit({ email: m.email, event: 'oauth_authorized', client: c.client_id, name: c.client_name, scope: m.scope, days: m.days });
     return json(res, 200, out);
@@ -210,30 +210,30 @@ function token(req, res, b) {
       const n = book.revokeFamily(t.family, 'refresh-replay');
       book.save();
       book.audit({ email: t.email, event: 'oauth_refresh_replay', client: c.client_id, family: t.family, revoked: n });
-      return loiOAuth(res, 400, 'invalid_grant', 'Refresh token was already used. The connection has been closed; connect again.');
+      return oauthError(res, 400, 'invalid_grant', 'Refresh token was already used. The connection has been closed; connect again.');
     }
-    if (!t || t.revoked || Date.now() > t.expires || t.clientId !== c.client_id) return loiOAuth(res, 400, 'invalid_grant', 'Refresh token is invalid, revoked or expired.');
+    if (!t || t.revoked || Date.now() > t.expires || t.clientId !== c.client_id) return oauthError(res, 400, 'invalid_grant', 'Refresh token is invalid, revoked or expired.');
     // Rotate: the old refresh token dies in the same response that hands out the new one.
     t.revoked = Date.now(); t.revokedBy = 'rotated';
     book.save();                       // persist the revocation BEFORE anything re-reads the book from disk
     const out = capToken(c, t.email, t.scope, t.days, t.family, t.expires);
-    try { ghiClients(); } catch (e) { /* best effort */ }
+    try { saveClients(); } catch (e) { /* best effort */ }
     return json(res, 200, out);
   }
-  return loiOAuth(res, 400, 'unsupported_grant_type', 'Use authorization_code or refresh_token.');
+  return oauthError(res, 400, 'unsupported_grant_type', 'Use authorization_code or refresh_token.');
 }
 
 // ── /oauth/authorize (needs the signed-in user) ───────────────────────────────
-function loiTrang(res, code, title, msg) {
+function errorPage(res, code, title, msg) {
   res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>`
     + '<style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{font:15px/1.5 system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;color:#1f2937}h1{font-size:20px}</style></head>'
     + `<body><h1>${esc(title)}</h1><p>${esc(msg)}</p></body></html>`);
 }
-function veDongY(res, user, c, q, sig) {
+function consentPage(res, user, c, q, sig) {
   const host = new URL(q.redirect_uri).host;
-  const xinSua = /\bedit\b/.test(String(q.scope || ''));
-  const an = Object.entries(q).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('');
+  const wantsEdit = /\bedit\b/.test(String(q.scope || ''));
+  const hiddenInputs = Object.entries(q).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('');
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'" });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to Dixi</title>
@@ -245,9 +245,9 @@ select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6
 <body><header>dixi</header><main><div class="card">
 <h1>Connect ${esc(c.client_name)} to Dixi?</h1>
 <p>${esc(c.client_name)} will act on behalf of <b>${esc(user.email)}</b> and return to <code>${esc(host)}</code>.</p>
-<form method="post" action="authorize">${an}<input type="hidden" name="_sig" value="${esc(sig)}">
-<label><input type="radio" name="_scope" value="read"${xinSua ? '' : ' checked'}> Read only: list reports and read their data</label>
-<label><input type="radio" name="_scope" value="edit"${xinSua ? ' checked' : ''}> Read and propose changes: each change remains a preview until it is published</label>
+<form method="post" action="authorize">${hiddenInputs}<input type="hidden" name="_sig" value="${esc(sig)}">
+<label><input type="radio" name="_scope" value="read"${wantsEdit ? '' : ' checked'}> Read only: list reports and read their data</label>
+<label><input type="radio" name="_scope" value="edit"${wantsEdit ? ' checked' : ''}> Read and propose changes: each change remains a preview until it is published</label>
 <label>Stay connected for <select name="_days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option><option value="365">365 days</option></select></label>
 <ul class="note"><li>Access is limited to the reports you can view.</li>
 <li>It cannot change access, connections, schedules or admins, or delete anything.</li>
@@ -255,7 +255,7 @@ select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6
 <div class="row"><button class="ok" name="_action" value="allow">Allow</button><button class="no" name="_action" value="deny">Cancel</button></div>
 </form></div></main></body></html>`);
 }
-function veLai(res, redirectUri, params) {
+function redirectBack(res, redirectUri, params) {
   const u = new URL(redirectUri);
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') u.searchParams.set(k, v);
   res.writeHead(302, { location: u.href, 'cache-control': 'no-store' });
@@ -265,57 +265,57 @@ function veLai(res, redirectUri, params) {
 /** /oauth/authorize — GET shows consent, POST records the decision. user = the signed-in person. */
 function handleAuthorize(req, res, url, user) {
   if (url.pathname !== '/oauth/authorize') return false;
-  if (process.env.DIXI_MCP === '0') { loiTrang(res, 404, 'Not available', 'AI access is turned off.'); return true; }
-  if (ctx.isGuest(user)) { loiTrang(res, 403, 'Sign-in required', 'Guest accounts cannot connect apps.'); return true; }
-  const chay = (q) => {
-    docClients();
-    const c = timClient(String(q.client_id || ''));
-    if (!c) return loiTrang(res, 400, 'Unknown app', 'This app is not registered with Dixi. Connect again from the app.');
-    const ru = String(q.redirect_uri || '');
+  if (process.env.DIXI_MCP === '0') { errorPage(res, 404, 'Not available', 'AI access is turned off.'); return true; }
+  if (ctx.isGuest(user)) { errorPage(res, 403, 'Sign-in required', 'Guest accounts cannot connect apps.'); return true; }
+  const runQuery = (q) => {
+    loadClients();
+    const c = findClient(String(q.client_id || ''));
+    if (!c) return errorPage(res, 400, 'Unknown app', 'This app is not registered with Dixi. Connect again from the app.');
+    const redirectUri = String(q.redirect_uri || '');
     // Without a matching redirect URI nothing may be redirected anywhere — show the error here instead.
-    if (!ru || !khopRedirect(c.redirect_uris, ru)) return loiTrang(res, 400, 'Invalid return address', 'The return address does not match the address registered by the app.');
-    if (q.response_type !== 'code') return veLai(res, ru, { error: 'unsupported_response_type', state: q.state, iss: goc() });
+    if (!redirectUri || !redirectMatches(c.redirect_uris, redirectUri)) return errorPage(res, 400, 'Invalid return address', 'The return address does not match the address registered by the app.');
+    if (q.response_type !== 'code') return redirectBack(res, redirectUri, { error: 'unsupported_response_type', state: q.state, iss: origin() });
     if (!q.code_challenge || q.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(String(q.code_challenge))) {
-      return veLai(res, ru, { error: 'invalid_request', error_description: 'PKCE with code_challenge_method=S256 is required.', state: q.state, iss: goc() });
+      return redirectBack(res, redirectUri, { error: 'invalid_request', error_description: 'PKCE with code_challenge_method=S256 is required.', state: q.state, iss: origin() });
     }
-    if (q.resource && String(q.resource).replace(/\/+$/, '') !== resourceUrl()) return veLai(res, ru, { error: 'invalid_target', state: q.state, iss: goc() });
-    return { c, ru };
+    if (q.resource && String(q.resource).replace(/\/+$/, '') !== resourceUrl()) return redirectBack(res, redirectUri, { error: 'invalid_target', state: q.state, iss: origin() });
+    return { c, ru: redirectUri };
   };
   if (req.method === 'GET') {
     const q = Object.fromEntries(url.searchParams);
-    const ok = chay(q);
+    const ok = runQuery(q);
     if (!ok || !ok.c) return true;
-    const giu = { response_type: 'code', client_id: q.client_id, redirect_uri: q.redirect_uri, code_challenge: q.code_challenge,
+    const params = { response_type: 'code', client_id: q.client_id, redirect_uri: q.redirect_uri, code_challenge: q.code_challenge,
       code_challenge_method: 'S256', state: q.state || '', scope: q.scope || '', resource: q.resource || '', _t: String(Date.now()) };
-    veDongY(res, user, ok.c, giu, kyForm(Object.assign({ who: user.email }, giu)));
+    consentPage(res, user, ok.c, params, signForm(Object.assign({ who: user.email }, params)));
     return true;
   }
   if (req.method === 'POST') {
-    docThan(req, 20000).then((raw) => {
-      const b = docForm(raw, req.headers['content-type']);
-      if (!b) return loiTrang(res, 400, 'Bad request', 'Could not read the form.');
-      const giu = { response_type: b.response_type, client_id: b.client_id, redirect_uri: b.redirect_uri, code_challenge: b.code_challenge,
+    readRaw(req, 20000).then((raw) => {
+      const b = readForm(raw, req.headers['content-type']);
+      if (!b) return errorPage(res, 400, 'Bad request', 'Could not read the form.');
+      const params = { response_type: b.response_type, client_id: b.client_id, redirect_uri: b.redirect_uri, code_challenge: b.code_challenge,
         code_challenge_method: b.code_challenge_method, state: b.state || '', scope: b.scope || '', resource: b.resource || '', _t: b._t };
       // The form is bound to THIS signed-in person and to these exact parameters, and expires after 10 minutes.
       const sig = Buffer.from(String(b._sig || ''));
-      const dung = Buffer.from(kyForm(Object.assign({ who: user.email }, giu)));
-      if (sig.length !== dung.length || !crypto.timingSafeEqual(sig, dung) || Date.now() - Number(b._t) > CONSENT_TTL) {
-        return loiTrang(res, 400, 'Form expired', 'Connect again from the app.');
+      const expected = Buffer.from(signForm(Object.assign({ who: user.email }, params)));
+      if (sig.length !== expected.length || !crypto.timingSafeEqual(sig, expected) || Date.now() - Number(b._t) > CONSENT_TTL) {
+        return errorPage(res, 400, 'Form expired', 'Connect again from the app.');
       }
-      const ok = chay(giu);
+      const ok = runQuery(params);
       if (!ok || !ok.c) return;
-      if (b._action !== 'allow') return veLai(res, ok.ru, { error: 'access_denied', state: giu.state, iss: goc() });
+      if (b._action !== 'allow') return redirectBack(res, ok.ru, { error: 'access_denied', state: params.state, iss: origin() });
       const scope = b._scope === 'edit' ? 'edit' : 'read';
       const days = [30, 90, 180, 365].includes(Number(b._days)) ? Number(b._days) : 90;
       const code = crypto.randomBytes(32).toString('base64url');
-      codes.set(bam(code), { clientId: ok.c.client_id, redirectUri: giu.redirect_uri, challenge: giu.code_challenge, email: String(user.email).toLowerCase(),
+      codes.set(hash(code), { clientId: ok.c.client_id, redirectUri: params.redirect_uri, challenge: params.code_challenge, email: String(user.email).toLowerCase(),
         scope, days, exp: Date.now() + CODE_TTL });
       for (const [k, v] of codes) if (Date.now() > v.exp) codes.delete(k);
-      veLai(res, ok.ru, { code, state: giu.state, iss: goc() });
+      redirectBack(res, ok.ru, { code, state: params.state, iss: origin() });
     });
     return true;
   }
-  loiTrang(res, 405, 'Not allowed', 'Use the link from the app.');
+  errorPage(res, 405, 'Not allowed', 'Use the link from the app.');
   return true;
 }
 

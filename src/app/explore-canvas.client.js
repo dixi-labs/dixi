@@ -259,9 +259,9 @@
   function drawShelves() {
     SHELVES.forEach(function (s) { var e = $('#xcsh-' + s, C.el); if (e) e.innerHTML = C.S.sh[s].map(function (p) { return pillHtml(p, s); }).join('') || ({ cols: '<span class="ph">' + (phone() ? 'Tap a field in Fields' : 'Drop fields here') + '</span>', rows: '<span class="ph">' + (phone() ? 'Tap a field in Fields' : 'Drop fields here') + '</span>', filters: '<span class="ph">' + (phone() ? 'Tap a field in Fields → Add to Filters' : 'Drop a field to filter') + '</span>' }[s] || ''); });
     $('#xcMark', C.el).value = C.S.mark; $('#xcFit', C.el).value = C.S.fit;
-    var tb = $('#xcTb', C.el);
-    tb.querySelector('[data-act=labels]').classList.toggle('on', C.S.labels); tb.querySelector('[data-act=totals]').classList.toggle('on', C.S.totals);
-    tb.querySelector('[data-act=undo]').disabled = !C.undo.length; tb.querySelector('[data-act=redo]').disabled = !C.redo.length;
+    var rankB = $('#xcTb', C.el);
+    rankB.querySelector('[data-act=labels]').classList.toggle('on', C.S.labels); rankB.querySelector('[data-act=totals]').classList.toggle('on', C.S.totals);
+    rankB.querySelector('[data-act=undo]').disabled = !C.undo.length; rankB.querySelector('[data-act=redo]').disabled = !C.redo.length;
   }
 
   /* Show Me: the same rules as the chart registry (in the product's dashboards and MCP recommend_chart). */
@@ -717,10 +717,10 @@
   var drag = null, press = null, ghost = null, dragEnd = 0;
   function dragOf(t) {
     if (!t || !t.closest || t.closest('[data-pmenu]')) return null;
-    var pe = t.closest('.xc-pill[data-pid]'), fe = t.closest('[data-field]'), an = t.closest('[data-an]');
+    var pe = t.closest('.xc-pill[data-pid]'), fe = t.closest('[data-field]'), anBtn = t.closest('[data-an]');
     if (pe) return { kind: 'pill', pid: pe.getAttribute('data-pid'), from: pe.getAttribute('data-shelf'), label: pe.textContent.replace('▾', '').trim() };
     if (fe) return { kind: 'field', f: fe.getAttribute('data-field'), label: (C.F[fe.getAttribute('data-field')] || {}).label || fe.textContent.trim() };
-    if (an) return { kind: 'an', t: an.getAttribute('data-an'), label: an.textContent.trim() };
+    if (anBtn) return { kind: 'an', t: anBtn.getAttribute('data-an'), label: anBtn.textContent.trim() };
     return null;
   }
   function zoneAt(x, y) { var t = document.elementFromPoint(x, y); return t && C.el && C.el.contains(t) ? t.closest('[data-drop]') : null; }
@@ -801,7 +801,7 @@
     });
     el.addEventListener('dblclick', function (e) {
       var fd = e.target.closest('[data-field]'); if (fd) return commit(function () { autoAdd(fd.getAttribute('data-field')); });
-      var an = e.target.closest('[data-an]'); if (an) return addAn(an.getAttribute('data-an'));
+      var anBtn = e.target.closest('[data-an]'); if (anBtn) return addAn(anBtn.getAttribute('data-an'));
       var vt = e.target.closest('[data-xview]'); if (vt) { var i = +vt.getAttribute('data-xview'), n = prompt('View name', C.views[i].name); if (n) { C.views[i].name = n.slice(0, 60); save(); drawTabs(); } }
     });
     el.addEventListener('contextmenu', function (e) {

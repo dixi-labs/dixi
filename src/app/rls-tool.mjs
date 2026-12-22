@@ -209,8 +209,8 @@ function scanMulti(outDir, names) {
       const m = new Map();
       for (const r of rows) {
         const kv = scopeKey(r[key]); if (!kv) continue;
-        const t = tupleOf(r), cu = m.get(kv);
-        if (cu && JSON.stringify(cu) !== JSON.stringify(t)) fail(`Row-level security: in "${name}", ${key} "${kv}" belongs to both "${cu.join(' / ')}" and "${t.join(' / ')}". A lookup key must map to one combination of ${dims.join(', ')}.`);
+        const t = tupleOf(r), prev = m.get(kv);
+        if (prev && JSON.stringify(prev) !== JSON.stringify(t)) fail(`Row-level security: in "${name}", ${key} "${kv}" belongs to both "${prev.join(' / ')}" and "${t.join(' / ')}". A lookup key must map to one combination of ${dims.join(', ')}.`);
         m.set(kv, t);
       }
       lookups[`${name}|${key}`] = m;

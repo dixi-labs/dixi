@@ -73,7 +73,7 @@ const NORTH_ONLY = { rules: [{ kieu: 'nguoi', id: NORTH, values: ['North'] }] };
 const publish = (b, as) => post('/_pkg_activate', Object.assign({ id: ID }, b), as);
 async function share(id) {
   const c = (await call('/_cockpit')).json.reports.find((x) => x.id === id);
-  const g = (e, vai) => ({ kieu: 'nguoi', id: e, vai, den: '' });
+  const g = (e, role) => ({ kieu: 'nguoi', id: e, vai: role, den: '' });
   const r = await post('/_grants', { id, ds: c.quyen.concat([g(NORTH, 'xem'), g(NOBODY, 'xem'), g(EDITOR, 'sua')]), v: c.quyenV });
   assert.equal(r.status, 200, r.text);
 }

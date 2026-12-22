@@ -20,9 +20,9 @@ function unzip(buf, name) {
   const n = buf.readUInt16LE(end + 10);
   for (let i = 0; i < n; i++) {
     const nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32);
-    const ten = buf.slice(p + 46, p + 46 + nl).toString('utf8');
+    const entryName = buf.slice(p + 46, p + 46 + nl).toString('utf8');
     const off = buf.readUInt32LE(p + 42), size = buf.readUInt32LE(p + 20), crc = buf.readUInt32LE(p + 16);
-    if (ten === name) {
+    if (entryName === name) {
       const lnl = buf.readUInt16LE(off + 26), lel = buf.readUInt16LE(off + 28);
       const data = zlib.inflateRawSync(buf.slice(off + 30 + lnl + lel, off + 30 + lnl + lel + size));
       assert.equal(exportx.crc32(data), crc, `bad CRC for ${name}`);
@@ -60,7 +60,7 @@ test('export: a finished HTML file without embedded data gives no workbook', () 
 });
 
 test('email: SMTP conversation, authentication, one recipient, attachment', async () => {
-  const nhan = [];
+  const received = [];
   const srv = net.createServer((s) => {
     let data = false, buf = '', msg = '';
     s.write('220 fake ESMTP\r\n');
@@ -69,7 +69,7 @@ test('email: SMTP conversation, authentication, one recipient, attachment', asyn
       let i;
       while ((i = buf.indexOf('\r\n')) >= 0) {
         const l = buf.slice(0, i); buf = buf.slice(i + 2);
-        if (data) { if (l === '.') { data = false; nhan.push(msg); s.write('250 queued\r\n'); } else msg += l + '\n'; continue; }
+        if (data) { if (l === '.') { data = false; received.push(msg); s.write('250 queued\r\n'); } else msg += l + '\n'; continue; }
         if (/^EHLO/i.test(l)) s.write('250-fake\r\n250 AUTH PLAIN LOGIN\r\n');
         else if (/^AUTH PLAIN /i.test(l)) s.write(Buffer.from(l.slice(11), 'base64').toString() === '\0u\0p' ? '235 ok\r\n' : '535 no\r\n');
         else if (/^MAIL FROM:<dixi@example.com>/i.test(l)) s.write('250 ok\r\n');
@@ -83,13 +83,13 @@ test('email: SMTP conversation, authentication, one recipient, attachment', asyn
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const c = { host: '127.0.0.1', port: srv.address().port, user: 'u', pass: 'p', from: 'Dixi <dixi@example.com>', secure: false, rejectUnauthorized: true };
-  const raw = email._thu({ from: c.from, to: 'a@example.com', subject: 'Báo cáo · tuần', text: 'hi', html: '<p>hi</p>',
+  const raw = email._mailText({ from: c.from, to: 'a@example.com', subject: 'Báo cáo · tuần', text: 'hi', html: '<p>hi</p>',
     attachments: [{ name: 'Số liệu.xlsx', ascii: 'So lieu.xlsx', type: 'application/octet-stream', data: Buffer.from('xlsx-bytes') }] });
   await email._smtp(c, 'a@example.com', raw);
-  assert.equal(nhan.length, 1);
-  assert.match(nhan[0], /^Subject: =\?UTF-8\?B\?/m, 'non-ASCII subject not encoded');
-  assert.match(nhan[0], /filename\*=UTF-8''S%E1%BB%91%20li%E1%BB%87u\.xlsx/);
-  assert.ok(nhan[0].includes(Buffer.from('xlsx-bytes').toString('base64')));
+  assert.equal(received.length, 1);
+  assert.match(received[0], /^Subject: =\?UTF-8\?B\?/m, 'non-ASCII subject not encoded');
+  assert.match(received[0], /filename\*=UTF-8''S%E1%BB%91%20li%E1%BB%87u\.xlsx/);
+  assert.ok(received[0].includes(Buffer.from('xlsx-bytes').toString('base64')));
   await assert.rejects(email._smtp(c, 'b@example.com', raw), /unknown user/);
   await assert.rejects(email._smtp(Object.assign({}, c, { pass: 'wrong' }), 'a@example.com', raw), /Mail server/);
   srv.close();

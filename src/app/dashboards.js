@@ -78,15 +78,15 @@ function clean(sp) {
 }
 // Template library: one JSON file per template in app/builder/templates/ — adding a template = dropping a
 // file there (the Dashboard Builder design notes §13). Blocks whose chart type is not in the registry are dropped.
-const NHOM_TPL = ['Executive', 'Sales', 'Finance', 'Marketing', 'Operations', 'People'];
+const TEMPLATE_GROUPS = ['Executive', 'Sales', 'Finance', 'Marketing', 'Operations', 'People'];
 function templates() {
   const dir = path.join(__dirname, 'builder', 'templates');
   let fs_ = [];
   try { fs_ = fs.readdirSync(dir).filter((f) => /^[a-z0-9-]+\.json$/.test(f)); } catch { return []; }
   const ds = fs_.map((f) => readJson(path.join(dir, f), null)).filter((t) => t && Array.isArray(t.blocks))
     .map((t) => Object.assign({}, t, { blocks: t.blocks.filter((b) => charts.byId[b.chart]) }));
-  const hang = (g) => { const i = NHOM_TPL.indexOf(g); return i < 0 ? 99 : i; };
-  return ds.sort((a, b) => hang(a.group) - hang(b.group) || String(a.label).localeCompare(String(b.label)));
+  const rankOf = (g) => { const i = TEMPLATE_GROUPS.indexOf(g); return i < 0 ? 99 : i; };
+  return ds.sort((a, b) => rankOf(a.group) - rankOf(b.group) || String(a.label).localeCompare(String(b.label)));
 }
 const missing = (sp) => sp.blocks.filter((b) => b.chart !== 'note' && !b.meta.metric).length;
 
@@ -100,33 +100,33 @@ const missing = (sp) => sp.blocks.filter((b) => b.chart !== 'note' && !b.meta.me
 const STATUS = ['draft', 'sent', 'built'];
 const CODE_RE = /^DB-\d{4,}$/i;
 const codeFile = () => path.join(DIR(), '_codes.json');
-function capMa(d) {
+function assignCode(d) {
   if (d.code) return d.code;
-  const so = readJson(codeFile(), { last: 0 });
+  const counter = readJson(codeFile(), { last: 0 });
   // Older dashboards may already hold codes: never hand out one in use.
-  const max = allIncl().reduce((m, x) => Math.max(m, x.code ? +String(x.code).slice(3) || 0 : 0), so.last || 0);
+  const max = allIncl().reduce((m, x) => Math.max(m, x.code ? +String(x.code).slice(3) || 0 : 0), counter.last || 0);
   d.code = 'DB-' + String(max + 1).padStart(4, '0');
   writeJson(codeFile(), { last: max + 1 });
   return d.code;
 }
 /** Dashboards saved before codes existed get one the first time they are listed, oldest first. */
-function duMa() {
-  const thieu = all().filter((d) => !d.code).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-  for (const d of thieu) { capMa(d); writeJson(idxFile(d.id), d); }
+function needsCodes() {
+  const missing = all().filter((d) => !d.code).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  for (const d of missing) { assignCode(d); writeJson(idxFile(d.id), d); }
 }
 /** Find a dashboard by its id (d1a2b3c4d) or its code (DB-0012). */
-function tim(key) {
+function findDashboard(key) {
   const k = String(key || '').trim();
   if (okId(k)) { const d = index(k); return d && !d.archived ? d : null; }
-  if (CODE_RE.test(k)) { duMa(); return all().find((d) => String(d.code).toUpperCase() === k.toUpperCase()) || null; }
+  if (CODE_RE.test(k)) { needsCodes(); return all().find((d) => String(d.code).toUpperCase() === k.toUpperCase()) || null; }
   return null;
 }
-const nhanPB = (d, n) => `${d.code || d.id}-v${n}`;
-function congPB(d, v) {
-  return Object.assign({}, v, { label: nhanPB(d, v.n), status: STATUS.includes(v.status) ? v.status : 'draft' });
+const versionLabel = (d, n) => `${d.code || d.id}-v${n}`;
+function publicVersion(d, v) {
+  return Object.assign({}, v, { label: versionLabel(d, v.n), status: STATUS.includes(v.status) ? v.status : 'draft' });
 }
 /** Set a version's status. `report` (a report code) is required for «built». Returns an error string or null. */
-function datTrangThai(user, d, n, status, report) {
+function setStatus(user, d, n, status, report) {
   const v = d.versions.find((x) => x.n === n);
   if (!v) return `No version ${n}.`;
   if (!STATUS.includes(status)) return 'Status must be draft, sent or built.';
@@ -141,12 +141,12 @@ function datTrangThai(user, d, n, status, report) {
   return null;
 }
 /** draft → sent, automatically, when a version is handed to AI. Never moves a «built» version back. */
-function daGuiAI(user, d, n) {
+function markSentToAi(user, d, n) {
   const v = d.versions.find((x) => x.n === n);
-  if (v && (!v.status || v.status === 'draft')) datTrangThai(user, d, n, 'sent');
+  if (v && (!v.status || v.status === 'draft')) setStatus(user, d, n, 'sent');
 }
 /** Save a new version (UI and MCP). Returns { error } or { d, n }. */
-function luuPB(user, key, spec, note) {
+function saveVersion(user, key, spec, note) {
   note = String(note || '').trim().slice(0, 200);
   if (!note) return { error: 'Enter a change note.' };
   const c = clean(spec);
@@ -155,15 +155,15 @@ function luuPB(user, key, spec, note) {
   const who = mail(user), now = Date.now();
   let d;
   if (key) {
-    d = tim(key);
+    d = findDashboard(key);
     if (!canSee(user, d)) return { error: 'Dashboard not found, or you cannot edit it.' };
     if (d.versions.length >= MAX_VERSIONS) return { error: `This dashboard already has ${MAX_VERSIONS} versions.` };
   } else {
     if (all().filter((x) => x.owner === who).length >= MAX_PER_OWNER) return { error: `You already own ${MAX_PER_OWNER} dashboards.` };
-    duMa();                   // older dashboards without a code get theirs first, so codes follow creation order
+    needsCodes();                   // older dashboards without a code get theirs first, so codes follow creation order
     let id; do { id = 'd' + crypto.randomBytes(4).toString('hex'); } while (fs.existsSync(path.join(DIR(), id)));
     d = { id, name: '', owner: who, editors: [], createdAt: now, current: 0, versions: [] };
-    capMa(d);
+    assignCode(d);
   }
   const n = (d.versions.length ? d.versions[d.versions.length - 1].n : 0) + 1;
   writeJson(verFile(d.id, n), c.spec);
@@ -171,7 +171,7 @@ function luuPB(user, key, spec, note) {
   d.versions.push({ n, at: now, by: who, note, blocks: c.spec.blocks.length, missing: missing(c.spec), status: 'draft' });
   d.current = n;            // a new version becomes current; «Make current» can roll back
   d.updatedAt = now;
-  if (!d.code) { duMa(); capMa(d); }
+  if (!d.code) { needsCodes(); assignCode(d); }
   writeJson(idxFile(d.id), d);
   console.log(`[dash] ${who} saved ${d.code} v${n} (${c.spec.blocks.length} charts)`);
   return { d, n };
@@ -180,10 +180,10 @@ function luuPB(user, key, spec, note) {
 /* ── «For AI» brief: one Markdown file any AI can build the report from ─────────────── */
 function aiMd(d, v, sp) {
   const cat = charts.catalog();
-  const dung = [...new Set(sp.blocks.map((b) => b.chart))];
-  const thieu = sp.blocks.filter((b) => b.chart !== 'note' && b.chart !== 'header' && b.chart !== 'filter' && !b.meta.metric);
+  const chartIds = [...new Set(sp.blocks.map((b) => b.chart))];
+  const missing = sp.blocks.filter((b) => b.chart !== 'note' && b.chart !== 'header' && b.chart !== 'filter' && !b.meta.metric);
   const L = [];
-  L.push(`# ${nhanPB(d, v.n)} — ${sp.name || d.name || 'Dashboard'}`, '');
+  L.push(`# ${versionLabel(d, v.n)} — ${sp.name || d.name || 'Dashboard'}`, '');
   L.push(`Dashboard **${d.code}**, version **${v.n}** (saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}: “${v.note}”).`);
   L.push('Build a Dixi report from this layout: one SQL query per group of metrics, a spec.json, and a builder page that draws these charts.', '');
   L.push('## Charts', '');
@@ -198,13 +198,13 @@ function aiMd(d, v, sp) {
     if (m.note) L.push(`   - note: ${m.note}`);
   });
   L.push('');
-  if (thieu.length) {
+  if (missing.length) {
     L.push('## Ask the user first', '', 'These charts have no metric yet. Ask which metric each one shows, or whether to keep it without one — do not guess:', '');
-    thieu.forEach((b) => L.push(`- «${b.title || b.chart}» (${charts.byId[b.chart] ? charts.byId[b.chart].label : b.chart})`));
+    missing.forEach((b) => L.push(`- «${b.title || b.chart}» (${charts.byId[b.chart] ? charts.byId[b.chart].label : b.chart})`));
     L.push('');
   }
   L.push('## Chart types used', '');
-  cat.filter((c) => dung.includes(c.id)).forEach((c) => L.push(`- \`${c.id}\` ${c.label}: use when ${c.useWhen}${c.avoidWhen ? ` Alternative: ${c.avoidWhen}` : ''}`));
+  cat.filter((c) => chartIds.includes(c.id)).forEach((c) => L.push(`- \`${c.id}\` ${c.label}: use when ${c.useWhen}${c.avoidWhen ? ` Alternative: ${c.avoidWhen}` : ''}`));
   L.push('', '## Dixi report package', '',
     '- `spec.json`: `{ "title", "queries": [ { "label", "connection", "file": "queries/<label>.sql" } ], "builder": "builder/report.html" }`',
     '- `queries/*.sql`: one SELECT / WITH statement each. Placeholders: {{run_date}} {{month_start}} {{prev_month_start}} {{year_start}}.',
@@ -273,15 +273,15 @@ function api(req, res, url, user) {
     if (f === 'templates.json') return json(200, { templates: templates() }), true;
     if (!STATIC[f]) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); return true; }
     res.writeHead(200, { 'content-type': STATIC[f], 'cache-control': 'no-cache' });
-    const tep = fs.readFileSync(path.join(__dirname, 'builder', f), f === 'index.html' ? 'utf8' : undefined);
-    const thay = { LOGO: branding.logoHtml, NAME: branding.name, ICON: branding.faviconTag, BAR: branding.builderCss };
-    res.end(f === 'index.html' ? tep.replace(/<!--(LOGO|NAME|ICON|BAR)-->|\/\*(BAR)\*\//g, (m, a, b) => thay[a || b]()) : tep);
+    const pageFile = fs.readFileSync(path.join(__dirname, 'builder', f), f === 'index.html' ? 'utf8' : undefined);
+    const values = { LOGO: branding.logoHtml, NAME: branding.name, ICON: branding.faviconTag, BAR: branding.builderCss };
+    res.end(f === 'index.html' ? pageFile.replace(/<!--(LOGO|NAME|ICON|BAR)-->|\/\*(BAR)\*\//g, (m, a, b) => values[a || b]()) : pageFile);
     return true;
   }
 
   // ── read ──
   if (req.method === 'GET' && p === '/_dash/list') {
-    duMa();
+    needsCodes();
     const ds = all().filter((d) => canSee(user, d)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     json(200, { dashboards: ds.map((d) => {
       const v = d.versions.find((x) => x.n === d.current) || {};
@@ -298,30 +298,30 @@ function api(req, res, url, user) {
     return true;
   }
   if (req.method === 'GET' && p === '/_dash/get') {
-    const d = tim(url.searchParams.get('id'));
+    const d = findDashboard(url.searchParams.get('id'));
     if (!canSee(user, d)) return json(404, { error: 'Dashboard not found, or you do not have access.' }), true;
-    if (!d.code) { capMa(d); writeJson(idxFile(d.id), d); }
+    if (!d.code) { assignCode(d); writeJson(idxFile(d.id), d); }
     const n = +url.searchParams.get('n') || d.current;
     const sp = readJson(verFile(d.id, n), null);
     if (!sp) return json(404, { error: `This dashboard has no version ${n}.` }), true;
     json(200, { dashboard: { id: d.id, code: d.code, name: d.name, owner: d.owner, current: d.current }, n, spec: sp,
-      versions: d.versions.map((v) => congPB(d, v)), canEdit: canSee(user, d), canPin: canPin(user, d) });
+      versions: d.versions.map((v) => publicVersion(d, v)), canEdit: canSee(user, d), canPin: canPin(user, d) });
     return true;
   }
   if (req.method === 'GET' && p === '/_dash/download') {
-    const d = tim(url.searchParams.get('id'));
+    const d = findDashboard(url.searchParams.get('id'));
     if (!canSee(user, d)) return json(404, { error: 'Dashboard not found, or you do not have access.' }), true;
     const n = +url.searchParams.get('n') || d.current;
     const sp = readJson(verFile(d.id, n), null);
     const v = d.versions.find((x) => x.n === n);
     if (!sp || !v) return json(404, { error: `This dashboard has no version ${n}.` }), true;
     if (url.searchParams.get('as') === 'ai') {
-      daGuiAI(user, d, n);
-      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'content-disposition': `attachment; filename="${nhanPB(d, n)}-${slug(d.name)}-for-ai.md"` });
+      markSentToAi(user, d, n);
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'content-disposition': `attachment; filename="${versionLabel(d, n)}-${slug(d.name)}-for-ai.md"` });
       res.end(aiMd(d, v, sp));
       return true;
     }
-    sendFile(res, url.searchParams.get('as'), sp, `${d.code || ''} ${d.name || 'Dashboard'} · version ${n} · saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}`.trim(), `${nhanPB(d, n)}-${slug(d.name)}`);
+    sendFile(res, url.searchParams.get('as'), sp, `${d.code || ''} ${d.name || 'Dashboard'} · version ${n} · saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}`.trim(), `${versionLabel(d, n)}-${slug(d.name)}`);
     return true;
   }
 
@@ -337,7 +337,7 @@ function api(req, res, url, user) {
   if (req.method === 'POST' && p === '/_dash/save') {
     readBody(req).then((b) => {
       if (!b) return json(400, { error: 'Invalid request (too large or not JSON).' });
-      const r = luuPB(user, b.id, b.spec, b.note);
+      const r = saveVersion(user, b.id, b.spec, b.note);
       if (r.error) return json(/already/.test(r.error) ? 409 : /not found/.test(r.error) ? 404 : 400, { error: r.error });
       json(200, { ok: true, id: r.d.id, code: r.d.code, n: r.n, current: r.d.current });
     });
@@ -346,11 +346,11 @@ function api(req, res, url, user) {
   // Version status: draft / sent (to AI) / built (+ the report built from it).
   if (req.method === 'POST' && p === '/_dash/status') {
     readBody(req).then((b) => {
-      const d = tim(b && b.id);
+      const d = findDashboard(b && b.id);
       if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
-      const loi = datTrangThai(user, d, +b.n, String(b.status || ''), b.report);
-      if (loi) return json(400, { error: loi });
-      json(200, { ok: true, version: congPB(d, d.versions.find((x) => x.n === +b.n)) });
+      const problem = setStatus(user, d, +b.n, String(b.status || ''), b.report);
+      if (problem) return json(400, { error: problem });
+      json(200, { ok: true, version: publicVersion(d, d.versions.find((x) => x.n === +b.n)) });
     });
     return true;
   }
@@ -360,13 +360,13 @@ function api(req, res, url, user) {
     readBody(req).then((b) => {
       const k = String((b && b.id) || '');
       const d = okId(k) ? index(k) : CODE_RE.test(k) ? allIncl().find((x) => String(x.code).toUpperCase() === k.toUpperCase()) : null;
-      const xoa = p === '/_dash/delete';
-      if (!d || (xoa ? d.archived : !d.archived) || !(canSee(user, d) || canPin(user, d))) return json(404, { error: 'Dashboard not found.' });
-      if (!canPin(user, d)) return json(403, { error: xoa ? 'Only the owner or an admin can delete this dashboard.' : 'Only the owner or an admin can restore this dashboard.' });
-      if (xoa) { d.archived = true; d.deletedAt = Date.now(); d.deletedBy = mail(user); }
+      const isDelete = p === '/_dash/delete';
+      if (!d || (isDelete ? d.archived : !d.archived) || !(canSee(user, d) || canPin(user, d))) return json(404, { error: 'Dashboard not found.' });
+      if (!canPin(user, d)) return json(403, { error: isDelete ? 'Only the owner or an admin can delete this dashboard.' : 'Only the owner or an admin can restore this dashboard.' });
+      if (isDelete) { d.archived = true; d.deletedAt = Date.now(); d.deletedBy = mail(user); }
       else { delete d.archived; delete d.deletedAt; delete d.deletedBy; d.updatedAt = Date.now(); }
       writeJson(idxFile(d.id), d);
-      console.log(`[dashboards] ${mail(user)} ${xoa ? 'deleted' : 'restored'} ${d.code || d.id} «${d.name || ''}»`);
+      console.log(`[dashboards] ${mail(user)} ${isDelete ? 'deleted' : 'restored'} ${d.code || d.id} «${d.name || ''}»`);
       json(200, { ok: true, id: d.id, code: d.code });
     });
     return true;
@@ -375,7 +375,7 @@ function api(req, res, url, user) {
   // The version remembers the draft; «Mark built» stays for reports made another way.
   if (req.method === 'POST' && p === '/_dash/draft') {
     readBody(req).then(async (b) => {
-      const d = tim(b && b.id);
+      const d = findDashboard(b && b.id);
       if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
       const n = +b.n || d.current;
       const sp = readJson(verFile(d.id, n), null), v = d.versions.find((x) => x.n === n);
@@ -400,7 +400,7 @@ function api(req, res, url, user) {
   }
   if (req.method === 'POST' && p === '/_dash/pin') {
     readBody(req).then((b) => {
-      const d = tim(b && b.id);
+      const d = findDashboard(b && b.id);
       if (!canSee(user, d)) return json(404, { error: 'Dashboard not found.' });
       if (!canPin(user, d)) return json(403, { error: 'Only the owner can change the current version.' });
       const n = +b.n;
@@ -438,57 +438,57 @@ function stats(u) {
 /* ── for MCP (mcp.js): AI picks templates and charts, reads and saves versions ──────────────
  * Same permissions as the builder page: a person reaches only dashboards they own or edit (admins: all).
  * Errors are thrown with .tool = true so mcp.js returns the message to the AI as is. */
-const sai = (m) => { const e = new Error(m); e.tool = true; return e; };
-const tu = (s) => String(s || '').toLowerCase();
+const fail = (m) => { const e = new Error(m); e.tool = true; return e; };
+const lower = (s) => String(s || '').toLowerCase();
 function mcpTemplates(a) {
-  const q = tu(a && a.query), g = tu(a && a.group);
-  return { templates: templates().filter((t) => (!g || tu(t.group) === g)
-    && (!q || [t.id, t.label, t.group, t.description, t.useWhen, (t.keywords || []).join(' '), (t.questions || []).join(' ')].some((x) => tu(x).includes(q))))
+  const q = lower(a && a.query), g = lower(a && a.group);
+  return { templates: templates().filter((t) => (!g || lower(t.group) === g)
+    && (!q || [t.id, t.label, t.group, t.description, t.useWhen, (t.keywords || []).join(' '), (t.questions || []).join(' ')].some((x) => lower(x).includes(q))))
     .map((t) => ({ id: t.id, label: t.label, group: t.group, audience: t.audience, description: t.description, useWhen: t.useWhen,
-      questions: t.questions || [], charts: t.blocks.length })), groups: NHOM_TPL };
+      questions: t.questions || [], charts: t.blocks.length })), groups: TEMPLATE_GROUPS };
 }
 function mcpTemplate(a) {
   const t = templates().find((x) => x.id === String(a && a.id || ''));
-  if (!t) throw sai(`No template «${String(a && a.id || '').slice(0, 40)}». Call list_templates for the ids.`);
+  if (!t) throw fail(`No template «${String(a && a.id || '').slice(0, 40)}». Call list_templates for the ids.`);
   return { template: t, howTo: 'Adapt name, titles and metric notes to the user, then save_version without "dashboard" to create a new dashboard from it.' };
 }
 function mcpCharts(a) {
-  const q = tu(a && a.query);
-  const ds = charts.catalog().filter((c) => !q || [c.id, c.label, c.group, c.useWhen, c.avoidWhen].some((x) => tu(x).includes(q)));
+  const q = lower(a && a.query);
+  const ds = charts.catalog().filter((c) => !q || [c.id, c.label, c.group, c.useWhen, c.avoidWhen].some((x) => lower(x).includes(q)));
   return { charts: ds, total: charts.catalog().length,
     rules: 'Pick by the data shape: a trend over 6+ periods → line; more than ~8 categories or long names → bar (horizontal); parts of a whole (2–6) → donut; '
       + 'actual vs target → combo or actual-vs-target bars; exact lookup values → table. Every chart except header / filter / note needs meta.metric.' };
 }
 function mcpList(user) {
-  duMa();
+  needsCodes();
   return { dashboards: all().filter((d) => canSee(user, d)).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map((d) => ({
     code: d.code, name: d.name, owner: d.owner, current: d.current, versions: d.versions.length, updatedAt: new Date(d.updatedAt || d.createdAt).toISOString(),
-    latest: d.versions.length ? congPB(d, d.versions[d.versions.length - 1]) : null })) };
+    latest: d.versions.length ? publicVersion(d, d.versions[d.versions.length - 1]) : null })) };
 }
 function mcpGet(user, a) {
-  const d = tim(a && a.dashboard);
-  if (!canSee(user, d)) throw sai('Dashboard not found, or this person cannot open it. Use list_dashboards for codes (DB-0001…).');
+  const d = findDashboard(a && a.dashboard);
+  if (!canSee(user, d)) throw fail('Dashboard not found, or this person cannot open it. Use list_dashboards for codes (DB-0001…).');
   const n = Number(a.version) || d.current;
   const sp = readJson(verFile(d.id, n), null);
   const v = d.versions.find((x) => x.n === n);
-  if (!sp || !v) throw sai(`${d.code} has no version ${n}.`);
-  if (a.for_build) daGuiAI(user, d, n);
-  return { dashboard: d.code, name: d.name, version: congPB(d, d.versions.find((x) => x.n === n)), current: d.current,
-    versions: d.versions.map((x) => congPB(d, x)), spec: sp,
+  if (!sp || !v) throw fail(`${d.code} has no version ${n}.`);
+  if (a.for_build) markSentToAi(user, d, n);
+  return { dashboard: d.code, name: d.name, version: publicVersion(d, d.versions.find((x) => x.n === n)), current: d.current,
+    versions: d.versions.map((x) => publicVersion(d, x)), spec: sp,
     missingMetric: sp.blocks.filter((b) => !['note', 'header', 'filter'].includes(b.chart) && !b.meta.metric).map((b) => b.title || b.chart) };
 }
 function mcpSave(user, a) {
-  const r = luuPB(user, a && a.dashboard, a && a.spec, a && a.note);
-  if (r.error) throw sai(r.error);
-  return { ok: true, dashboard: r.d.code, version: nhanPB(r.d, r.n), status: 'draft',
+  const r = saveVersion(user, a && a.dashboard, a && a.spec, a && a.note);
+  if (r.error) throw fail(r.error);
+  return { ok: true, dashboard: r.d.code, version: versionLabel(r.d, r.n), status: 'draft',
     open: 'builder/?id=' + r.d.id, note: 'Saved as a new version. The person can open it in Tools → Dashboard Builder.' };
 }
 function mcpStatus(user, a) {
-  const d = tim(a && a.dashboard);
-  if (!canSee(user, d)) throw sai('Dashboard not found, or this person cannot open it.');
-  const loi = datTrangThai(user, d, Number(a.version) || d.current, String(a.status || ''), a.report);
-  if (loi) throw sai(loi);
-  return { ok: true, version: congPB(d, d.versions.find((x) => x.n === (Number(a.version) || d.current))) };
+  const d = findDashboard(a && a.dashboard);
+  if (!canSee(user, d)) throw fail('Dashboard not found, or this person cannot open it.');
+  const problem = setStatus(user, d, Number(a.version) || d.current, String(a.status || ''), a.report);
+  if (problem) throw fail(problem);
+  return { ok: true, version: publicVersion(d, d.versions.find((x) => x.n === (Number(a.version) || d.current))) };
 }
 
 module.exports = { init, api, stats, catalog: charts.catalog, templates,

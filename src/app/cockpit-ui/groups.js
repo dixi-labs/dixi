@@ -1,7 +1,7 @@
 /* Sharing → Groups. Part of the cockpit page: see index.js. */
   // ── «Your access just changed» banner ────────────────────────────────────
   // ── User groups page ────────────────────────────────────────────────────
-  function renderNhom() {
+  function renderGroups() {
     var box = $('#nhomWrap'); if (!box) return;
     var ds = S.data.nhoms || [];
     box.innerHTML = '<div class="card">'
@@ -16,7 +16,7 @@
                 : '<button class="lk" data-nxem="' + esc(g.id) + '"><b>' + g.so + '</b> people</button>'
                   + ((g.chuaVao || []).length ? ' <span class="badge b-warn">' + g.chuaVao.length + ' never signed in</span>' : '')) + '</td>'
               + '<td class="c2">' + (g.dungO.length
-                ? '<button class="lk" data-ndung="' + esc(g.id) + '" title="' + esc(g.dungO.map(function (x) { return ma(x); }).join(', ')) + '">' + (g.dungO.length === 1 ? '1 report' : g.dungO.length + ' reports') + '</button>'
+                ? '<button class="lk" data-ndung="' + esc(g.id) + '" title="' + esc(g.dungO.map(function (x) { return codeOf(x); }).join(', ')) + '">' + (g.dungO.length === 1 ? '1 report' : g.dungO.length + ' reports') + '</button>'
                 : '<span class="note">—</span>') + '</td>'
               + '<td class="act"><div class="actions" style="justify-content:flex-end;flex-wrap:nowrap">'
               + '<button class="btn sm" data-nsua="' + esc(g.id) + '">Edit</button>'
@@ -25,12 +25,12 @@
         : '<div class="empty">No groups.</div>')
       + '</div>';
   }
-  function hopNhom(g) {
+  function groupDialog(g) {
     g = g || { id: '', ten: '', moTa: '', loai: 'tay', duoi: '', emails: [] };
-    var moi = !g.id;
-    return confirmBox('<h3>' + (moi ? 'New group' : 'Edit group') + '</h3>'
+    var isNew = !g.id;
+    return confirmBox('<h3>' + (isNew ? 'New group' : 'Edit group') + '</h3>'
       + '<div class="grid2">'
-      + '<div class="field"><label>Group code</label><input id="nId" value="' + esc(g.id) + '"' + (moi ? '' : ' disabled')
+      + '<div class="field"><label>Group code</label><input id="nId" value="' + esc(g.id) + '"' + (isNew ? '' : ' disabled')
       + ' placeholder="e.g. rsm-north"><span class="note">Lowercase letters, digits, hyphens. Cannot be changed after creation.</span></div>'
       + '<div class="field"><label>Display name</label><input id="nTen" value="' + esc(g.ten) + '" placeholder="e.g. RSM North"></div></div>'
       + '<div class="field"><label>Description <span class="note">optional</span></label><input id="nMoTa" value="' + esc(g.moTa || '') + '"></div>'
@@ -47,32 +47,32 @@
       + '<div class="field" id="nFQuyTac"><label>Email domain</label><input id="nDuoi" value="' + esc(g.duoi || '') + '" placeholder="' + window.DIXI_CFG.viDu + '">'
       + '<span class="note">Everyone with an email at this domain.</span>'
       + '<div id="nKhop"></div></div>', function () {
-      var loai = $('#nLoai').value;
+      var kind = $('#nLoai').value;
       post('_groups', {
-        id: moi ? $('#nId').value : g.id,
-        ten: $('#nTen').value, moTa: $('#nMoTa').value, loai: loai,
+        id: isNew ? $('#nId').value : g.id,
+        ten: $('#nTen').value, moTa: $('#nMoTa').value, loai: kind,
         duoi: $('#nDuoi').value, emails: $('#nEmails').value,
       }).then(function (j) { toast(j.message || 'Group saved.'); return load(); })
         .catch(function (err) { toast(err.message, true); });
     }, 'Save group');
   }
   /** The two member fields are mutually exclusive — show the one that matches the selected type. */
-  function nhomDoiLoai() {
+  function onGroupKind() {
     if (!$('#nLoai')) return;
-    var tay = $('#nLoai').value === 'tay';
-    $('#nFTay').style.display = tay ? '' : 'none';
-    $('#nFQuyTac').style.display = tay ? 'none' : '';
+    var manual = $('#nLoai').value === 'tay';
+    $('#nFTay').style.display = manual ? '' : 'none';
+    $('#nFQuyTac').style.display = manual ? 'none' : '';
     // Switching to «by rule» means the email list is no longer used — say so up front, because
     // the input gets hidden and the user would not see what they are dropping.
-    var ta = $('#nEmails');
-    var canh = $('#nCanh');
-    var so = ta ? demEmail(ta.value).ok.length : 0;
-    if (canh) {
-      canh.innerHTML = (!tay && so)
+    var area = $('#nEmails');
+    var sideNote = $('#nCanh');
+    var emailCount = area ? countEmails(area.value).ok.length : 0;
+    if (sideNote) {
+      sideNote.innerHTML = (!manual && emailCount)
         ? '<div class="callout" style="background:var(--warn-soft);color:var(--warn);margin:0 0 10px">'
-          + '<b>' + so + ' email(s) in the list will be removed.</b> A domain group has no email list.</div>'
+          + '<b>' + emailCount + ' email(s) in the list will be removed.</b> A domain group has no email list.</div>'
         : '';
     }
-    if (tay) veDemEmail(); else veKhopQuyTac();
+    if (manual) drawEmailCount(); else drawRuleMatches();
   }
 

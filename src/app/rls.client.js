@@ -76,8 +76,8 @@
   /** People with view access who would open an empty report, as the server sees them (rules of the report and Data scopes
    *  together). Asked again after every save and after every change of the access list. */
   function uncovered(id, c) {
-    var co = {}; grants(id).forEach(function (x) { if (x.vai !== 'chu') co[x.kieu + ':' + mail(x.id)] = 1; });
-    return (c.d.without || []).filter(function (x) { return co[x.kieu + ':' + mail(x.id)]; });
+    var opens = {}; grants(id).forEach(function (x) { if (x.vai !== 'chu') opens[x.kieu + ':' + mail(x.id)] = 1; });
+    return (c.d.without || []).filter(function (x) { return opens[x.kieu + ':' + mail(x.id)]; });
   }
   function grantLabel(c, x) { return x.kieu === 'all' ? 'Everyone' : x.kieu === 'nhom' ? groupName(c, x.id) : x.id; }
   function suggestions(id, c) {
@@ -106,18 +106,18 @@
   function chips(c, vals, key) {
     if (!vals.length) return '<span class="ph">' + (multi(c) ? 'Nothing from this rule' : 'Select values') + '</span>';
     if (vals.indexOf(ALL) >= 0) return '<span class="rls-chip all">All data<button type="button" data-rls-unchip="' + key + '" data-v="' + ALL + '" aria-label="Remove">×</button></span>';
-    var co = known(c, key);
+    var isKnown = known(c, key);
     return vals.map(function (v) {
-      var nw = co.length && co.indexOf(v) < 0;
+      var nw = isKnown.length && isKnown.indexOf(v) < 0;
       return '<span class="rls-chip' + (nw ? ' new' : '') + '"' + (nw ? ' title="Not in the current data"' : '') + ' translate="no">' + esc(v)
         + '<button type="button" data-rls-unchip="' + key + '" data-v="' + esc(v) + '" aria-label="Remove">×</button></span>';
     }).join('');
   }
   function pop(c, vals, key) {
     var q = mail(c.q);
-    var co = known(c, key);
-    var list = co.filter(function (v) { return !q || mail(v).indexOf(q) >= 0; }).slice(0, 200);
-    var exact = q && co.some(function (v) { return mail(v) === q; });
+    var isKnown = known(c, key);
+    var list = isKnown.filter(function (v) { return !q || mail(v).indexOf(q) >= 0; }).slice(0, 200);
+    var exact = q && isKnown.some(function (v) { return mail(v) === q; });
     var isAll = vals.indexOf(ALL) >= 0;
     return '<div class="rls-pop" data-rls-pop="' + key + '">'
       + '<input class="btn q" data-rls-q="' + key + '" placeholder="Search values…" value="' + esc(c.q || '') + '" autocomplete="off">'
@@ -219,15 +219,15 @@
     var fw = document.activeElement && document.activeElement.id === 'rlsAi';
 
     // A dataset that a dimension does not limit is said out loud: its totals can be larger than those of the others.
-    var loc = filtered(c).map(function (k) { var x = d.datasets[k], mo = multi(c) && x && !x.via ? dims(c).filter(function (y) { return x[y] === false; }) : []; return '<code>' + esc(k) + '</code>' + (mo.length ? ' <span style="color:var(--warn)">(not limited by <span translate="no">' + esc(mo.join(', ')) + '</span>)</span>' : ''); }).join(', ');
-    var cong = (d.public || []).map(function (k) { return '<code>' + esc(k) + '</code>'; }).join(', ');
+    var filters = filtered(c).map(function (k) { var x = d.datasets[k], openDims = multi(c) && x && !x.via ? dims(c).filter(function (y) { return x[y] === false; }) : []; return '<code>' + esc(k) + '</code>' + (openDims.length ? ' <span style="color:var(--warn)">(not limited by <span translate="no">' + esc(openDims.join(', ')) + '</span>)</span>' : ''); }).join(', ');
+    var publicKeys = (d.public || []).map(function (k) { return '<code>' + esc(k) + '</code>'; }).join(', ');
     var tip = 'Each viewer receives a copy of the report that contains only their rows. The file does not include any other rows. '
       + 'A user matched by several rules (their own, a group, Everyone) receives the values of all these rules. '
       + 'Datasets: ' + filtered(c).map(function (k) { var x = d.datasets[k]; return k + (typeof x === 'string' ? ' (' + x + ')' : x.via ? ' (via ' + x.via + ' on ' + x.key + ')' : ' (' + dims(c).map(function (y) { return x[y] === false ? 'not limited by ' + y : x[y]; }).join(', ') + ')'); }).join(', ') + '.';
-    var chuaSan = (d.periods || []).filter(function (p) { return !p.ready; }).map(function (p) { return p.date; });
-    var thieu = uncovered(id, c);
+    var notReady = (d.periods || []).filter(function (p) { return !p.ready; }).map(function (p) { return p.date; });
+    var missing = uncovered(id, c);
 
-    var hang = c.rules.map(function (g, i) {
+    var rows = c.rules.map(function (g, i) {
       return '<tr><td style="width:38%">' + whoHtml(c, g) + peekHtml(id, c, i) + '</td>'
         + '<td>' + pickers(c, String(i)) + '</td>'
         + '<td class="rls-act"><button type="button" class="rls-eye' + (c.peek && c.peek.i === i ? ' on' : '') + '" data-rls-peek="' + i + '" title="View as…" aria-label="View as">👁</button>'
@@ -240,17 +240,17 @@
         : '<p class="rls-sum">Viewers see only rows whose <b translate="no">' + esc(d.dimension) + '</b> matches their rule. No rule means no data. Owners and admins always see all rows.</p>')
       + (d.shared ? '<p class="rls-sum">' + (d.shared.rows ? 'Also from <b>Data scopes</b>: ' + fmt(d.shared.rows) + (d.shared.rows === 1 ? ' row for ' : ' rows for ') + fmt(d.shared.people) + (d.shared.people === 1 ? ' user or group' : ' people and groups') + ', shared by all reports that use <b translate="no">' + esc(dims(c).join(', ')) + '</b>' + ((d.shared.above || []).length ? ', given through <b translate="no">' + esc(d.shared.above.join(', ')) + '</b> too' : '') + '. The rules below apply to this report only.'
         : 'The rules below apply to this report only.' + (d.admin ? ' To set rules for all reports, use <b>Data scopes</b>.' : '')) + (d.admin ? ' <button type="button" class="lk" data-go="scopes">Open Data scopes</button>' : '') + '</p>' : '')
-      + '<p class="rls-sum">Applies to: ' + (loc || '—') + (cong ? ' · Not filtered: ' + cong : '') + '</p>'
+      + '<p class="rls-sum">Applies to: ' + (filters || '—') + (publicKeys ? ' · Not filtered: ' + publicKeys : '') + '</p>'
       + ((d.beyond || []).length ? '<p class="rls-sum">' + d.beyond.map(function (b) { return (b.rows === 1 ? '1 more row' : fmt(b.rows) + ' more rows') + ' by <b translate="no">' + esc(b.name) + '</b>' + (b.used ? '' : ', which this report no longer uses'); }).join('; ') + '. Managed in Data scopes.</p>' : '')
-      + (chuaSan.length ? '<div class="rls-warn">Viewers with a limited scope cannot open ' + esc(chuaSan.slice(0, 6).join(', ')) + (chuaSan.length > 6 ? ' …' : '')
+      + (notReady.length ? '<div class="rls-warn">Viewers with a limited scope cannot open ' + esc(notReady.slice(0, 6).join(', ')) + (notReady.length > 6 ? ' …' : '')
         + ' until these periods are refreshed.</div>' : '')
       + '<div style="overflow-x:auto"><table class="rls-t"><thead><tr><th>User or group</th><th>Allowed values' + (multi(c) ? '' : ' (<span class="rls-col" translate="no">' + esc(d.dimension) + '</span>)') + '</th><th></th></tr></thead><tbody>'
-      + (hang || '<tr><td colspan="3" class="note">' + (d.shared && d.shared.rows ? 'No rules for this report. Data scopes apply.' : 'No rules. Only owners and admins see any rows.') + '</td></tr>')
+      + (rows || '<tr><td colspan="3" class="note">' + (d.shared && d.shared.rows ? 'No rules for this report. Data scopes apply.' : 'No rules. Only owners and admins see any rows.') + '</td></tr>')
       + '</tbody></table></div>'
-      + (thieu.length ? '<div class="rls-warn" title="' + esc(thieu.map(function (x) { return grantLabel(c, x); }).join(', ')) + '">⚠ <span>'
-        + esc(thieu.length === 1 ? '1 viewer has no rule and will see no data' : thieu.length + ' viewers have no rule and will see no data')
-        + ':</span> <b translate="no">' + esc(thieu.slice(0, 3).map(function (x) { return grantLabel(c, x); }).join(', ')) + (thieu.length > 3 ? ' …' : '') + '</b>'
-        + '<button type="button" class="btn sm" id="rlsQuick" data-who="' + esc(grantLabel(c, thieu[0])) + '">Add rule</button></div>' : '')
+      + (missing.length ? '<div class="rls-warn" title="' + esc(missing.map(function (x) { return grantLabel(c, x); }).join(', ')) + '">⚠ <span>'
+        + esc(missing.length === 1 ? '1 viewer has no rule and will see no data' : missing.length + ' viewers have no rule and will see no data')
+        + ':</span> <b translate="no">' + esc(missing.slice(0, 3).map(function (x) { return grantLabel(c, x); }).join(', ')) + (missing.length > 3 ? ' …' : '') + '</b>'
+        + '<button type="button" class="btn sm" id="rlsQuick" data-who="' + esc(grantLabel(c, missing[0])) + '">Add rule</button></div>' : '')
       + '<div class="rls-add">'
       + '<input class="btn who" id="rlsAi" list="rlsWho" placeholder="Search people or groups…" autocomplete="off" value="' + esc(c.newWho || '') + '">'
       + '<datalist id="rlsWho">' + suggestions(id, c).map(function (s) { return '<option value="' + esc(s.v) + '">' + esc(s.label) + '</option>'; }).join('') + '</datalist>'
@@ -329,9 +329,9 @@
       var t = e.target;
       var off = t.closest('[data-rls-off]');
       if (off) {
-        var lam = off.getAttribute('data-rls-off');
-        c.askOff = lam === 'ask'; c.msg = '';
-        if (lam !== 'yes') return paint(id);
+        var offId = off.getAttribute('data-rls-off');
+        c.askOff = offId === 'ask'; c.msg = '';
+        if (offId !== 'yes') return paint(id);
         fetch('_rls', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: id, off: true }) }).then(getJson)
           .then(function () { delete cache[id]; render(id, el); }).catch(function (err) { c.msg = err.message; paint(id); });
         return;
@@ -360,8 +360,8 @@
       if (t.id === 'rlsThem') {
         var w = parseWho(c, document.getElementById('rlsAi').value);
         if (w.err) { c.msg = w.err; c.bad = true; return paint(id); }
-        var co = multi(c) ? dims(c).some(function (d) { return (c.newScope[dk(d)] || []).length; }) : c.newVals.length;
-        if (!co) { c.msg = 'Select the allowed values.'; c.bad = true; return paint(id); }
+        var hasValues = multi(c) ? dims(c).some(function (d) { return (c.newScope[dk(d)] || []).length; }) : c.newVals.length;
+        if (!hasValues) { c.msg = 'Select the allowed values.'; c.bad = true; return paint(id); }
         var same = c.rules.filter(function (g) { return g.kieu === w.kieu && mail(g.id) === mail(w.id); })[0];
         if (same) {
           // Same person or group again: merge the values into their rule instead of refusing.

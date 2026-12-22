@@ -123,13 +123,13 @@ function api(req, res, url, user) {
   //
   // GET is open to every report viewer: loadSlideMap runs on EVERY report open; restricting
   // it to admins would switch off PPTX export for viewers.
-  const docMap = (ten) => {
-    const raw = fs.readFileSync(path.join(ctx.ROOT, 'deck', ten), 'utf8');
+  const readMapping = (name) => {
+    const raw = fs.readFileSync(path.join(ctx.ROOT, 'deck', name), 'utf8');
     return JSON.parse(raw.charAt(0) === '\uFEFF' ? raw.slice(1) : raw);
   };
 
   if (req.method === 'GET' && p === '/api/slide-map') {
-    try { json(200, docMap('slide-map.json')); }
+    try { json(200, readMapping('slide-map.json')); }
     catch (e) { json(500, { error: `Cannot read deck/slide-map.json: ${e.message}` }); }
     return true;
   }
@@ -139,7 +139,7 @@ function api(req, res, url, user) {
   //   · PUT    → `detail.errors` is an ARRAY (saveDeckMap → dkFail reads e.errors)
   // With the wrong shape the user sees a bare «HTTP 500» instead of an explanation.
   if (req.method === 'POST' && p === '/api/slide-map/reset') {
-    try { json(200, docMap('slide-map.default.json')); }
+    try { json(200, readMapping('slide-map.default.json')); }
     catch (e) { json(500, { detail: `Cannot read deck/slide-map.default.json: ${e.message}` }); }
     return true;
   }

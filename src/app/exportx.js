@@ -22,13 +22,13 @@ function datasets(file) {
   const html = fs.readFileSync(file, 'latin1');            // base64 + ASCII markers: latin1 keeps offsets 1:1 and is cheap
   const i = html.indexOf('var __INLINE_FILES_GZ__ = [');
   if (i < 0) return [];
-  const ra = [];
+  const out = [];
   let p = html.indexOf('[', i) + 1;
   for (;;) {
     const a = html.indexOf('"', p);
     if (a < 0) break;
-    const truoc = html.slice(p, a).trim();
-    if (truoc && truoc !== ',') break;                      // end of the array
+    const beforeTable = html.slice(p, a).trim();
+    if (beforeTable && beforeTable !== ',') break;                      // end of the array
     const b = html.indexOf('"', a + 1);
     if (b < 0) break;
     let doc;
@@ -39,10 +39,10 @@ function datasets(file) {
     if (!rows) continue;
     let cols = d && Array.isArray(d.columns) ? d.columns.map((c) => (c && typeof c === 'object' ? c.name : String(c))) : [];
     if (!cols.length) { const s = new Set(); rows.slice(0, 200).forEach((r) => r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).forEach((k) => s.add(k))); cols = [...s]; }
-    ra.push({ name: String(doc.name || 'data').replace(/\.json$/i, ''), columns: cols,
+    out.push({ name: String(doc.name || 'data').replace(/\.json$/i, ''), columns: cols,
       rows: rows.map((r) => (Array.isArray(r) ? r : cols.map((c) => (r == null ? null : r[c])))) });
   }
-  return ra;
+  return out;
 }
 
 // ── minimal .xlsx writer ─────────────────────────────────────────────────────────────────────────
@@ -75,8 +75,8 @@ function zip(files) {
   return Buffer.concat(parts.concat([cd, e]));
 }
 const xml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
-function cotChu(i) { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
-function oTinh(v, ref) {
+function colLetters(i) { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+function cellXml(v, ref) {
   if (v === null || v === undefined || v === '') return '';
   if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;
   if (typeof v === 'boolean') return `<c r="${ref}" t="b"><v>${v ? 1 : 0}</v></c>`;
@@ -85,24 +85,24 @@ function oTinh(v, ref) {
 }
 function sheetXml(ds) {
   const out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetData>'];
-  const hang = (r, vals) => `<row r="${r}">${vals.map((v, j) => oTinh(v, cotChu(j) + r)).join('')}</row>`;
-  out.push(hang(1, ds.columns));
-  ds.rows.forEach((row, i) => out.push(hang(i + 2, row)));
-  if (ds.cut) out.push(hang(ds.rows.length + 2, [`Truncated: ${ds.rows.length} of ${ds.cut} rows exported. Use Explore to filter the data.`]));
+  const rowXml = (r, vals) => `<row r="${r}">${vals.map((v, j) => cellXml(v, colLetters(j) + r)).join('')}</row>`;
+  out.push(rowXml(1, ds.columns));
+  ds.rows.forEach((row, i) => out.push(rowXml(i + 2, row)));
+  if (ds.cut) out.push(rowXml(ds.rows.length + 2, [`Truncated: ${ds.rows.length} of ${ds.cut} rows exported. Use Explore to filter the data.`]));
   out.push('</sheetData></worksheet>');
   return out.join('');
 }
 /** sheets: [{ name, columns, rows }] → .xlsx Buffer. */
 function xlsx(sheets) {
   let o = 0;
-  const ten = new Set();
+  const sheetNames = new Set();
   const ds = sheets.map((s) => {
     let n = String(s.name || 'data').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31).trim() || 'data';
-    let k = 2; while (ten.has(n.toLowerCase())) n = n.slice(0, 28) + ' ' + k++;
-    ten.add(n.toLowerCase());
-    const conLai = Math.max(0, Math.floor((MAX_CELLS - o) / Math.max(1, s.columns.length)));
-    const toi = Math.min(MAX_ROWS, conLai);
-    const rows = s.rows.length > toi ? s.rows.slice(0, toi) : s.rows;
+    let k = 2; while (sheetNames.has(n.toLowerCase())) n = n.slice(0, 28) + ' ' + k++;
+    sheetNames.add(n.toLowerCase());
+    const remaining = Math.max(0, Math.floor((MAX_CELLS - o) / Math.max(1, s.columns.length)));
+    const maxRows = Math.min(MAX_ROWS, remaining);
+    const rows = s.rows.length > maxRows ? s.rows.slice(0, maxRows) : s.rows;
     o += rows.length * s.columns.length;
     return { name: n, columns: s.columns, rows, cut: s.rows.length > rows.length ? s.rows.length : 0 };
   });

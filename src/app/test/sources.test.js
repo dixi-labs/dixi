@@ -131,8 +131,8 @@ test('publishing with a key that repeats on both sides needs a person to say so'
 
 test('who may look: editors, not viewers, not people without access', async () => {
   const c = (await call('/_cockpit')).json.reports.find((x) => x.id === 'salesrep');
-  const quyen = c.quyen.concat([{ kieu: 'nguoi', id: EDITOR, vai: 'sua', den: '' }, { kieu: 'nguoi', id: VIEWER, vai: 'xem', den: '' }]);
-  const g = await post('/_grants', { id: 'salesrep', ds: quyen, v: c.quyenV });
+  const grants = c.quyen.concat([{ kieu: 'nguoi', id: EDITOR, vai: 'sua', den: '' }, { kieu: 'nguoi', id: VIEWER, vai: 'xem', den: '' }]);
+  const g = await post('/_grants', { id: 'salesrep', ds: grants, v: c.quyenV });
   assert.equal(g.status, 200, g.text);
   assert.equal((await call('/_reportsources?id=salesrep', { as: EDITOR })).status, 200);
   assert.equal((await call('/_datamodel?id=salesrep', { as: EDITOR })).status, 200);

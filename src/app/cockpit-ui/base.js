@@ -16,12 +16,12 @@
   window.DIXI_TOAST = toast;
   window.DIXI_GO = function (v) { closeDrawer(); go(v); };
   window.DIXI_OPEN = function (id, tab) { openDrawer(id, tab); };
-  function toastHoanTac(msg, nhan, lam) {
+  function toastUndo(msg, label, undoFn) {
     var e = document.createElement('div');
     e.className = 'toast undo';
     var sp = document.createElement('span'); sp.textContent = msg;
-    var bt = document.createElement('button'); bt.type = 'button'; bt.textContent = nhan;
-    bt.onclick = function () { e.remove(); lam(); };
+    var bt = document.createElement('button'); bt.type = 'button'; bt.textContent = label;
+    bt.onclick = function () { e.remove(); undoFn(); };
     e.appendChild(sp); e.appendChild(bt);
     $('#toast').appendChild(e);
     setTimeout(function () { e.remove(); }, 10000);
@@ -40,23 +40,23 @@
   // (never let the browser produce "09:30 AM"), report codes always uppercase.
   function fmtD(iso) {
     if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || '';
-    var gio = iso.length === 15 && iso.charAt(10) === 'T' ? ' ' + iso.slice(11, 13) + ':' + iso.slice(13) : '';   // a run kept on its own
-    return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) + gio;
+    var time = iso.length === 15 && iso.charAt(10) === 'T' ? ' ' + iso.slice(11, 13) + ':' + iso.slice(13) : '';   // a run kept on its own
+    return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) + time;
   }
   /** Name of one version in a list: the day, plus the time when the day has several. */
-  function tenKy(p) { return fmtD(p.day || p.date) + (p.ten ? ' · ' + p.ten : ''); }
+  function periodName(p) { return fmtD(p.day || p.date) + (p.ten ? ' · ' + p.ten : ''); }
   function fmtDM(iso) { return !iso ? '' : iso.slice(8, 10) + '/' + iso.slice(5, 7); }
   function clock(ms) { return ms ? vnISO(ms).slice(11, 16) : ''; }
   /** Machine timestamp (epoch ms) → Vietnam time. Same day needs only the time; another day must
    *  include the date, otherwise 09:30 yesterday looks exactly like today. */
-  function gioMs(ms) {
+  function clockText(ms) {
     if (!ms) return '';
     var x = vnISO(ms);
     var d = x.slice(0, 10), t = x.slice(11, 16);
     return d === (S.data.env || {}).today ? t : d.slice(8, 10) + '/' + d.slice(5, 7) + ' ' + t;
   }
   // The ONLY place that prints a report code on screen — change it here and all 13 callers change.
-  function ma(id) {
+  function codeOf(id) {
     var g = String(id || '').replace(/-preview$/, '');
     var r = S.data ? rep(g) : null;
     if (r && r.ma) return r.ma;
@@ -64,7 +64,7 @@
     return m[g] || g.toUpperCase();
   }
   /** "Today" / "Yesterday" / "5 days ago" — easier to read than "Period 2026-11-18 · 0 days". */
-  function tuoiKy(period) {
+  function periodAge(period) {
     var n = ageDays(period);
     if (n === null) return '';
     if (n === 0) return 'Today';

@@ -61,19 +61,19 @@ function provider(type, config) {
 }
 const configured = (pv) => !!(pv && pv.clientId && (pv.clientSecret || pv.publicOk) && pv.authUrl);
 /** For the Connections page: which providers this install has set up. */
-const trangThai = () => ({
+const statusOf = () => ({
   microsoft: configured(provider('excel365', {})),
   google: configured(provider('gsheet', {})),
   databricks: !!env('DIXI_DBX_OAUTH_CLIENT_ID'),
 });
 
 // ── authorization: begin → provider → callback ─────────────────────────────────────────────────────
-const dangCho = new Map();          // state → { id, email, verifier, redirectUri, type, config, exp }
-function donDep() { const now = Date.now(); for (const [k, v] of dangCho) if (v.exp < now) dangCho.delete(k); }
+const pending = new Map();          // state → { id, email, verifier, redirectUri, type, config, exp }
+function cleanUp() { const now = Date.now(); for (const [k, v] of pending) if (v.exp < now) pending.delete(k); }
 
 /** Returns { url } to open in a pop-up, or { error }. `base` = the page's own folder (…/admin/), which decides
  *  the redirect URI the admin registered with the provider: <base>_connections/oauth/callback. */
-function batDau({ id, type, config, email, base }) {
+function startSignIn({ id, type, config, email, base }) {
   const pv = provider(type, config);
   if (!pv) return { error: 'This connection type does not support sign-in.' };
   if (!configured(pv)) return { error: `${pv.name} sign-in is not configured on this server. An administrator must register an OAuth app and set ${pv.id === 'microsoft' ? 'DIXI_MS_CLIENT_ID / DIXI_MS_CLIENT_SECRET' : pv.id === 'google' ? 'DIXI_GOOGLE_CLIENT_ID / DIXI_GOOGLE_CLIENT_SECRET' : 'DIXI_DBX_OAUTH_CLIENT_ID'} (see docs/customer/sign-in-connections.md).` };
@@ -82,17 +82,17 @@ function batDau({ id, type, config, email, base }) {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(b.hostname);
   if (b.protocol !== 'https:' && !(b.protocol === 'http:' && local)) return { error: 'Sign-in requires Dixi to use https.' };
   const redirectUri = b.origin + b.pathname.replace(/[^/]*$/, '') + '_connections/oauth/callback';
-  donDep();
+  cleanUp();
   const state = crypto.randomBytes(24).toString('base64url');
   const verifier = crypto.randomBytes(48).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  dangCho.set(state, { id, email, verifier, redirectUri, type, config, exp: Date.now() + 10 * 60_000 });
+  pending.set(state, { id, email, verifier, redirectUri, type, config, exp: Date.now() + 10 * 60_000 });
   const q = new URLSearchParams(Object.assign({ client_id: pv.clientId, response_type: 'code', redirect_uri: redirectUri,
     scope: pv.scope, state, code_challenge: challenge, code_challenge_method: 'S256' }, pv.extra || {}));
   return { url: `${pv.authUrl}?${q}`, redirectUri };
 }
 
-async function goiToken(pv, form) {
+async function callToken(pv, form) {
   const headers = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' };
   const body = new URLSearchParams(form);
   if (pv.clientSecret && pv.basicAuth) headers.authorization = 'Basic ' + Buffer.from(`${pv.clientId}:${pv.clientSecret}`).toString('base64');
@@ -110,7 +110,7 @@ async function goiToken(pv, form) {
   return j;
 }
 /** Who signed in: e-mail from the id_token (received straight from the token endpoint over TLS), else ask the provider. */
-async function taiKhoan(pv, tok) {
+async function accountOf(pv, tok) {
   if (tok.id_token) {
     try {
       const c = JSON.parse(Buffer.from(String(tok.id_token).split('.')[1], 'base64url').toString());
@@ -132,44 +132,44 @@ async function taiKhoan(pv, tok) {
 }
 
 /** Callback: returns { id, email (of the admin who began), oauth: { provider, refreshToken, account, scope, at } }. */
-async function hoanTat(params, email) {
-  donDep();
-  const st = dangCho.get(String(params.get('state') || ''));
+async function finishSignIn(params, email) {
+  cleanUp();
+  const st = pending.get(String(params.get('state') || ''));
   if (!st) throw new Error('This sign-in link has expired or was already used. Sign in again from the Connections page.');
-  dangCho.delete(String(params.get('state')));
+  pending.delete(String(params.get('state')));
   if (st.email !== email) throw new Error('This sign-in was started by another account.');
   if (params.get('error')) throw new Error(`Sign-in cancelled: ${params.get('error_description') || params.get('error')}`.slice(0, 300));
   const code = String(params.get('code') || '');
   if (!code) throw new Error('The provider returned no code.');
   const pv = provider(st.type, st.config);
-  const tok = await goiToken(pv, { grant_type: 'authorization_code', code, redirect_uri: st.redirectUri, code_verifier: st.verifier });
+  const tok = await callToken(pv, { grant_type: 'authorization_code', code, redirect_uri: st.redirectUri, code_verifier: st.verifier });
   if (!tok.refresh_token) {
     throw new Error(`${pv.name} returned no refresh token. Scheduled refreshes are not possible.`
       + (pv.id === 'microsoft' ? ' The app requires the "offline_access" permission.' : ''));
   }
-  const account = await taiKhoan(pv, tok);
+  const account = await accountOf(pv, tok);
   return { id: st.id, oauth: { provider: pv.id, refreshToken: tok.refresh_token, account, scope: tok.scope || pv.scope, at: Date.now(), host: pv.host || undefined },
     access: { token: tok.access_token, exp: Date.now() + (Number(tok.expires_in) || 3600) * 1000 } };
 }
 
 // ── access tokens for builds ─────────────────────────────────────────────────────────────────────
-const boNho = new Map();            // connection id → { token, exp, rt }  (rt = refresh token it was made from)
+const accessCache = new Map();            // connection id → { token, exp, rt }  (rt = refresh token it was made from)
 /** Access token for a connection. `oauth` = the decrypted { provider, refreshToken, … }.
  *  Returns { token, refreshToken? } — refreshToken is set when the provider ROTATED it and the caller must save it. */
-async function layAccess(id, type, config, oauth) {
-  const c = boNho.get(id);
+async function getAccess(id, type, config, oauth) {
+  const c = accessCache.get(id);
   if (c && c.rt === oauth.refreshToken && c.exp > Date.now() + 120_000) return { token: c.token };
   const pv = provider(type, config);
   if (!configured(pv)) throw new Error(`${PROVIDER_NAME[PROVIDER_OF[type]] || 'OAuth'} sign-in is no longer configured on this server (client ID or secret missing).`);
   const form = { grant_type: 'refresh_token', refresh_token: oauth.refreshToken };
   if (pv.scopeOnRefresh) form.scope = pv.scope;
-  const j = await goiToken(pv, form);
-  const moi = j.refresh_token && j.refresh_token !== oauth.refreshToken ? j.refresh_token : '';
-  boNho.set(id, { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000, rt: moi || oauth.refreshToken });
-  return { token: j.access_token, refreshToken: moi || undefined };
+  const j = await callToken(pv, form);
+  const renewed = j.refresh_token && j.refresh_token !== oauth.refreshToken ? j.refresh_token : '';
+  accessCache.set(id, { token: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000, rt: renewed || oauth.refreshToken });
+  return { token: j.access_token, refreshToken: renewed || undefined };
 }
-const quen = (id) => boNho.delete(id);
+const forget = (id) => accessCache.delete(id);
 /** Remember the access token obtained at sign-in, so the first Test right after does not refresh again. */
-const ghiNho = (id, access, rt) => boNho.set(id, { token: access.token, exp: access.exp, rt });
+const rememberAccess = (id, access, rt) => accessCache.set(id, { token: access.token, exp: access.exp, rt });
 
-module.exports = { PROVIDER_OF, PROVIDER_NAME, provider, trangThai, batDau, hoanTat, layAccess, quen, ghiNho, graphUrl, msAuthority };
+module.exports = { PROVIDER_OF, PROVIDER_NAME, provider, statusOf, startSignIn, finishSignIn, getAccess, forget, rememberAccess, graphUrl, msAuthority };

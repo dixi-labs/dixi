@@ -212,31 +212,31 @@ function clearOwn(report, by) { const n = q('clr', 'DELETE FROM scope WHERE repo
 /** Rows for one dimension and one principal (an e-mail also gets the rows of its groups; on a report, those for Everyone). */
 function hits(report, d, who, alone) {
   const t = today(), one = q('hit', `SELECT id, value, principal, dimension, dkey, source, until, batch, report FROM scope WHERE report = ? AND dkey = ? AND principal = ? AND ${LIVE}`);
-  const ra = who ? one.all(report, d, who, t) : [];
-  if (report && !alone && who !== '*') ra.push(...one.all(report, d, '*', t));
+  const out = who ? one.all(report, d, who, t) : [];
+  if (report && !alone && who !== '*') out.push(...one.all(report, d, '*', t));
   if (who && !alone) for (const g of q('hitG', `SELECT DISTINCT principal FROM scope WHERE report = ? AND dkey = ? AND principal LIKE 'group:%' AND ${LIVE}`).all(report, d, t)) {
-    if (ctx.inGroup(g.principal.slice(6), who)) ra.push(...one.all(report, d, g.principal, t));
+    if (ctx.inGroup(g.principal.slice(6), who)) out.push(...one.all(report, d, g.principal, t));
   }
-  return ra;
+  return out;
 }
 /** Everything that gives a person values of one dimension, with the reason: rows on it, and rows on the dimensions above it,
  *  turned into the values below. `report` = also the rows for that report only. `o.any` = a report with ONE dimension: its own
  *  rows from before Dixi kept the name with them count too (they have none). `o.alone` = this principal only, without its groups.
  *  → [{ value ('*' = all; null = a row above with nothing below it), via, source, until, report, from: null | { dimension, value } }] */
 function grants(dimension, who, report, o) {
-  const d = key(dimension), e = mail(who), ra = [], alone = !!(o && o.alone);
-  if (!DatabaseSync || !d) return ra;
+  const d = key(dimension), e = mail(who), out = [], alone = !!(o && o.alone);
+  if (!DatabaseSync || !d) return out;
   const put = (rows, lift) => { for (const r of rows) {
     const b = { via: r.principal === e ? '' : label(r.principal), source: origin(r), until: r.until, report: r.report, from: lift ? { dimension: r.dimension, value: r.value } : null };
-    if (!lift || r.value === '*') { ra.push(Object.assign({ value: r.value }, b)); continue; }
+    if (!lift || r.value === '*') { out.push(Object.assign({ value: r.value }, b)); continue; }
     const below = LV.under(d, r.dkey, r.value);
-    if (!below.length) ra.push(Object.assign({ value: null }, b));
-    for (const v of below) ra.push(Object.assign({ value: v }, b));
+    if (!below.length) out.push(Object.assign({ value: null }, b));
+    for (const v of below) out.push(Object.assign({ value: v }, b));
   } };
   const chain = [d, ...LV.up(d)];
   for (const rep of report ? ['', report] : ['']) if (rep || e) chain.forEach((k, i) => put(hits(rep, k, e, alone), i > 0));
   if (report && o && o.any) put(hits(report, '', e, alone), false);
-  return ra;
+  return out;
 }
 /** null = every value, otherwise a sorted list (empty = nothing). */
 function valuesOf(gs) { const m = new Set(); for (const g of gs) { if (g.value === '*') return null; if (g.value !== null) m.add(g.value); } return [...m].sort(); }
@@ -291,8 +291,8 @@ function add(b, by) {
     let k = 0;
     for (const { dimension, values } of want) {
       for (const value of values) {
-        const cu = q('twin', "SELECT id, until, note FROM scope WHERE principal = ? AND dkey = ? AND value = ? AND report = ? AND source = 'manual'").get(p, key(dimension), value, report);
-        if (cu) { q('upd', "UPDATE scope SET until = ?, note = ?, by = ?, at = ?, batch = '' WHERE id = ?").run(until, note || cu.note, mail(by), Date.now(), cu.id); k++; }
+        const existing = q('twin', "SELECT id, until, note FROM scope WHERE principal = ? AND dkey = ? AND value = ? AND report = ? AND source = 'manual'").get(p, key(dimension), value, report);
+        if (existing) { q('upd', "UPDATE scope SET until = ?, note = ?, by = ?, at = ?, batch = '' WHERE id = ?").run(until, note || existing.note, mail(by), Date.now(), existing.id); k++; }
         else k += insert({ principal: p, dimension, value, report, source: 'manual', until, note, by: mail(by) });
       }
       log(mail(by), 'add', `${label(p)} may see ${dimension} = ${values.map((v) => (v === '*' ? 'all data' : v)).slice(0, 8).join(', ')}${values.length > 8 ? ' …' : ''}${report ? ` on report ${report}` : ''}${until ? ` until ${until}` : ''}`);
@@ -417,11 +417,11 @@ function checkFile(b, by) {
       ok.push({ principal, dimension, value, report, until, note: String(o('note') == null ? '' : o('note')).trim().slice(0, MAX_NOTE) });
     } catch (e) { if (!e.user) throw e; nErr++; if (errors.length < 50) errors.push({ row: r.n, message: e.message }); }
   }
-  const ra = { name, rows: body.length, add: ok.length, same, errors, errorCount: nErr, newDims: [...newDims].slice(0, 20), unknown: [...unknown].slice(0, 20), unknownCount: unknown.size,
+  const out = { name, rows: body.length, add: ok.length, same, errors, errorCount: nErr, newDims: [...newDims].slice(0, 20), unknown: [...unknown].slice(0, 20), unknownCount: unknown.size,
     people: new Set(ok.map((x) => x.principal)).size, sample: ok.slice(0, 8).map((x) => ({ who: label(x.principal), dimension: x.dimension, value: x.value, until: x.until, report: x.report })) };
   for (const [k, v] of pending) if (Date.now() - v.at > 30 * 60000 || pending.size > 20) pending.delete(k);
-  if (!nErr && ok.length) { ra.token = crypto.randomBytes(16).toString('hex'); pending.set(ra.token, { rows: ok, name, by: mail(by), at: Date.now() }); }
-  return ra;
+  if (!nErr && ok.length) { out.token = crypto.randomBytes(16).toString('hex'); pending.set(out.token, { rows: ok, name, by: mail(by), at: Date.now() }); }
+  return out;
 }
 function commitFile(token, by) {
   const p = pending.get(String(token || ''));
@@ -460,9 +460,9 @@ const syncState = () => Object.assign({ enabled: false, connection: '', sql: '',
 function readSync(b) {
   const connection = String(b.connection || ''), sql = String(b.sql || '').trim().replace(/;\s*$/, ''), time = String(b.time || '').trim();
   if (!connection || !ctx.connectors.has(connection)) throw bad('Select a connection.');
-  if (!ctx.connectors.laSql(connection)) throw bad('This connection does not support SQL. Use a database connection or upload a file.');
+  if (!ctx.connectors.isSql(connection)) throw bad('This connection does not support SQL. Use a database connection or upload a file.');
   if (!/^(select|with)\b/i.test(sql.replace(/^(\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, ''))) throw bad('Enter one SELECT statement that returns the columns email, dimension and value.');
-  try { ctx.lint(sql, ctx.connectors.loai(connection)); } catch (e) { throw bad(e.message.replace(/^("\w+" is not allowed)[\s\S]*/, '$1. Only read queries are supported.')); }
+  try { ctx.lint(sql, ctx.connectors.typeOf(connection)); } catch (e) { throw bad(e.message.replace(/^("\w+" is not allowed)[\s\S]*/, '$1. Only read queries are supported.')); }
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw bad('The time must use the format HH:MM, e.g. 06:00.');
   return { enabled: b.enabled !== false, connection, sql, time };
 }
@@ -505,9 +505,9 @@ function clean(raw) {
   return { rows: [...rows.values()], skipped, why: [...why].map(([m, n]) => `${n} × ${m}`), blank: [...blank] };
 }
 function diff(rows) {
-  const cu = new Map(q('syncAll', "SELECT id, principal, dkey, value FROM scope WHERE source = 'sync'").all().map((r) => [[r.principal, r.dkey, r.value].join('\n'), r]));
-  const add = rows.filter((r) => !cu.delete([r.principal, key(r.dimension), r.value].join('\n')));
-  return { add, del: [...cu.values()] };
+  const existing = new Map(q('syncAll', "SELECT id, principal, dkey, value FROM scope WHERE source = 'sync'").all().map((r) => [[r.principal, r.dkey, r.value].join('\n'), r]));
+  const add = rows.filter((r) => !existing.delete([r.principal, key(r.dimension), r.value].join('\n')));
+  return { add, del: [...existing.values()] };
 }
 /** Why this answer should not be applied without a look, or ''. */
 function suspicious(now, before) {
@@ -566,14 +566,14 @@ async function tick(now) {
 /** For the Health page (and its Telegram alerts). */
 function issues() {
   if (!DatabaseSync || !ctx) return [];
-  const s = syncState(), ra = [];
-  const push = (k, title, detail, at) => ra.push({ key: `scopes:${k}`, sev: 'warn', kind: 'scopes', title, detail, at, action: 'none' });
+  const s = syncState(), out = [];
+  const push = (k, title, detail, at) => out.push({ key: `scopes:${k}`, sev: 'warn', kind: 'scopes', title, detail, at, action: 'none' });
   for (const i of LV.issues()) push(i.k, i.title, i.detail, i.at);
-  if (!s.enabled) return ra;
+  if (!s.enabled) return out;
   if (s.error) push('error', 'Data scopes: sync failed', `${s.error.message} Access from the last successful sync remains in force.`, s.error.at);
   else if (s.held) push('held', 'Data scopes: sync requires review', `${s.held.why} No changes were applied.`, s.held.at);
   else if (s.last && Date.now() - s.last.at > 3 * 86400000) push('old', 'Data scopes: no sync for more than 3 days', 'Users who changed position or left retain their previous access.', s.last.at);
-  return ra;
+  return out;
 }
 
 // ── HTTP (admins) ─────────────────────────────────────────────────────────────
@@ -631,17 +631,17 @@ function api(req, res, url, user) {
     try {
       const g = (k) => url.searchParams.get(k) || '';
       if (part === '') {
-        const ra = list({ q: g('q'), dimension: g('dimension'), source: g('source'), where: g('where'), state: g('state'), page: g('page') });
-        if (g('full')) Object.assign(ra, { dims: dimsForPage(), groups: (ctx.groups() || []).map((x) => x.ten || x.id), sync: Object.assign(syncState(), { running }),
+        const out = list({ q: g('q'), dimension: g('dimension'), source: g('source'), where: g('where'), state: g('state'), page: g('page') });
+        if (g('full')) Object.assign(out, { dims: dimsForPage(), groups: (ctx.groups() || []).map((x) => x.ten || x.id), sync: Object.assign(syncState(), { running }),
           files: q('files', 'SELECT * FROM batch ORDER BY at DESC LIMIT 30').all(), all: open().prepare('SELECT COUNT(*) AS n FROM scope').get().n,
-          reports: ctx.reportList(), connections: ctx.connectors.danhSach(user).filter((c) => ctx.connectors.laSql(c.id)).map((c) => ({ id: c.id, name: c.name || c.id })) });
-        json(200, ra);
+          reports: ctx.reportList(), connections: ctx.connectors.listFor(user).filter((c) => ctx.connectors.isSql(c.id)).map((c) => ({ id: c.id, name: c.name || c.id })) });
+        json(200, out);
       } else if (part === '/people') {
-        const ra = people({ q: g('q'), dimension: g('dimension'), source: g('source'), where: g('where'), state: g('state'), page: g('page') });
-        if (g('full')) Object.assign(ra, { dims: dimsForPage(), groups: (ctx.groups() || []).map((x) => x.ten || x.id), sync: Object.assign(syncState(), { running }),
+        const out = people({ q: g('q'), dimension: g('dimension'), source: g('source'), where: g('where'), state: g('state'), page: g('page') });
+        if (g('full')) Object.assign(out, { dims: dimsForPage(), groups: (ctx.groups() || []).map((x) => x.ten || x.id), sync: Object.assign(syncState(), { running }),
           files: q('files', 'SELECT * FROM batch ORDER BY at DESC LIMIT 30').all(), all: open().prepare('SELECT COUNT(*) AS n FROM scope').get().n,
-          reports: ctx.reportList(), connections: ctx.connectors.danhSach(user).filter((c) => ctx.connectors.laSql(c.id)).map((c) => ({ id: c.id, name: c.name || c.id })) });
-        json(200, ra);
+          reports: ctx.reportList(), connections: ctx.connectors.listFor(user).filter((c) => ctx.connectors.isSql(c.id)).map((c) => ({ id: c.id, name: c.name || c.id })) });
+        json(200, out);
       } else if (part === '/person') json(200, person(g('who')));
       else if (part === '/reports') json(200, { reports: ctx.audit() });
       else if (part === '/level') {
@@ -687,11 +687,11 @@ function api(req, res, url, user) {
         dims: [...new Set(c.rows.map((r) => r.dimension))].slice(0, 20) });
     }
     if (part === '/sync/save') {
-      const s = readSync(b), cu = syncState(), doi = s.sql !== cu.sql || s.connection !== cu.connection;
+      const s = readSync(b), existing = syncState(), changed = s.sql !== existing.sql || s.connection !== existing.connection;
       // Saved after today's time: the first run is tomorrow (there is a «Sync now» button for right away).
       const x = TZ.text(Date.now());
-      meta('sync', Object.assign(cu, s, doi ? { held: null, error: null } : {}, { tried: x.slice(11, 16) >= s.time ? x.slice(0, 10) : '', tries: 0 }));
-      log(email, 'sync_set', s.enabled ? `Sync set: ${s.connection}, daily at ${s.time}${doi ? ', new query' : ''}` : 'Sync switched off');
+      meta('sync', Object.assign(existing, s, changed ? { held: null, error: null } : {}, { tried: x.slice(11, 16) >= s.time ? x.slice(0, 10) : '', tries: 0 }));
+      log(email, 'sync_set', s.enabled ? `Sync set: ${s.connection}, daily at ${s.time}${changed ? ', new query' : ''}` : 'Sync switched off');
       return json(200, { ok: true });
     }
     if (part === '/sync/off') {

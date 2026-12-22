@@ -205,9 +205,9 @@ test('dashboards: «Make report draft» turns charts from a model into a report 
   const html = (await call('/r/' + pid)).text;
   assert.match(html, /id="dixi-dashboard"/); assert.match(html, /async function ingestInlineGz/);
   // the draft describes its own numbers: formulas on the embedded columns, behind an ⓘ in each chart's title
-  const so = JSON.parse(/id="dixi-model">([\s\S]*?)<\/script>/.exec(html)[1]);
-  assert.ok(so.metrics.length >= 1); assert.match(so.metrics[0].formula, /SUM\(\[/); assert.match(html, /data-dixi-info/);
-  const mota = (await call('/_reportsources?id=' + pid)).json; assert.deepEqual(mota.model.warnings.map((w) => w.text), [], JSON.stringify(so.metrics)); assert.ok(mota.model.metrics.every((m) => m.calculated && m.queries.length === 1));
+  const embedded = JSON.parse(/id="dixi-model">([\s\S]*?)<\/script>/.exec(html)[1]);
+  assert.ok(embedded.metrics.length >= 1); assert.match(embedded.metrics[0].formula, /SUM\(\[/); assert.match(html, /data-dixi-info/);
+  const mota = (await call('/_reportsources?id=' + pid)).json; assert.deepEqual(mota.model.warnings.map((w) => w.text), [], JSON.stringify(embedded.metrics)); assert.ok(mota.model.metrics.every((m) => m.calculated && m.queries.length === 1));
   assert.ok((html.match(/<\/script>/g) || []).length >= 10, 'the page lost its </script> tags');
   assert.ok(!/<\\\/script>\s*<script/.test(html), 'a script tag of the page itself was escaped');
   const arr = JSON.parse('[' + /var __INLINE_FILES_GZ__ = \[([\s\S]*?)\];\nvar __INLINE_FILES_TEN__/.exec(html)[1] + ']');

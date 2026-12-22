@@ -44,7 +44,7 @@ const VALUES_PER_RULE = 200;
 const VIEW_TIMEOUT_MS = 10 * 60000;
 const MCP_MAX_JSON = 200 * 1048576;
 const mail = (x) => String(x || '').trim().toLowerCase();
-const idGoc = (id) => String(id || '').replace(/-preview$/, '');
+const baseIdOf = (id) => String(id || '').replace(/-preview$/, '');
 
 function init(c) { ctx = c; }
 
@@ -145,7 +145,7 @@ function unreadable(id) {
   try { if (!fs.existsSync(dir)) return true; if (!fs.existsSync(f)) return false; JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')); return false; } catch { return true; }
 }
 /** Enforced: the package declares it, or the report has rules, or this is the preview of a report that declares it. */
-const isOn = (id) => !!cfgOf(id) || scopes.ownCount(idGoc(id)) > 0 || (id !== idGoc(id) && !!cfgOf(idGoc(id))) || unreadable(id);
+const isOn = (id) => !!cfgOf(id) || scopes.ownCount(baseIdOf(id)) > 0 || (id !== baseIdOf(id) && !!cfgOf(baseIdOf(id))) || unreadable(id);
 /** Which dimensions limit one dataset: { region: '<column>', category: false }, through its «via» dataset if it has one. */
 function limitsOf(c, k) {
   const d = (c.datasets || {})[k], own = isVia(d) ? c.datasets[d.via] : d, names = (c.dimensions || [c.dimension]).filter(Boolean);
@@ -156,16 +156,16 @@ function limitsOf(c, k) {
  *  → { off: true } no «rls» block although the report limits rows today · { opened: ['sales'] } datasets limited today, public in it
  *  · { dropped: ['category'] } a dimension that limits rows today and no longer does, for the report or for one dataset. */
 function weakens(id, dir) {
-  const base = idGoc(id), cu = cfgOf(base), rules = scopes.ownCount(base);
-  if (!cu && !rules) return null;
-  const moi = cfgFromDir(dir);
-  if (!moi) return { off: true, opened: [], dropped: [], rules };
-  const opened = cu ? moi.public.filter((k) => Object.prototype.hasOwnProperty.call(cu.datasets, k)) : [], dropped = [];
-  if (cu) for (const d of cu.dimensions) {
+  const base = baseIdOf(id), current = cfgOf(base), rules = scopes.ownCount(base);
+  if (!current && !rules) return null;
+  const next = cfgFromDir(dir);
+  if (!next) return { off: true, opened: [], dropped: [], rules };
+  const opened = current ? next.public.filter((k) => Object.prototype.hasOwnProperty.call(current.datasets, k)) : [], dropped = [];
+  if (current) for (const d of current.dimensions) {
     // Limited by a level below (region → its stores) is stricter, not looser.
     const now = (o) => Object.keys(o).some((x) => o[x] !== false && (x === dk(d) || scopes.up(x).includes(dk(d))));
-    if (!moi.dimensions.some((x) => dk(x) === dk(d) || scopes.up(x).includes(dk(d)))) { dropped.push(d); continue; }
-    for (const k of Object.keys(cu.datasets)) if (moi.datasets[k] !== undefined && limitsOf(cu, k)[dk(d)] !== false && !now(limitsOf(moi, k))) dropped.push(`${d} (${k})`);
+    if (!next.dimensions.some((x) => dk(x) === dk(d) || scopes.up(x).includes(dk(d)))) { dropped.push(d); continue; }
+    for (const k of Object.keys(current.datasets)) if (next.datasets[k] !== undefined && limitsOf(current, k)[dk(d)] !== false && !now(limitsOf(next, k))) dropped.push(`${d} (${k})`);
   }
   return opened.length || dropped.length ? { off: false, opened, dropped, rules } : null;
 }
@@ -176,26 +176,26 @@ const weakensText = (w) => (w.off
   : `Rows of ${w.opened.join(', ')} are currently limited per user. This package makes them public: everyone who can open the report would see all of them.`);
 /** Switch row-level security off for good: an owner confirmed it. */
 function turnOff(id, by) {
-  const base = idGoc(id);
+  const base = baseIdOf(id);
   scopes.clearOwn(base, by);
   if (ctx.note) ctx.note(base, `${by} switched row-level security off: everyone who can open the report sees all rows`);
 }
 
 // ── who sees what ─────────────────────────────────────────────────────────────
 /** The dimensions a report limits rows by, as its package writes them ([] = none). */
-function dimsOf(id) { const c = cfgOf(idGoc(id)) || cfgOf(`${idGoc(id)}-preview`); return c ? c.dimensions : []; }
+function dimsOf(id) { const c = cfgOf(baseIdOf(id)) || cfgOf(`${baseIdOf(id)}-preview`); return c ? c.dimensions : []; }
 const dimOf = (id) => dimsOf(id)[0] || '';
 /** The report's OWN rules: [{ kieu: 'nguoi' | 'nhom' | 'all', id, values }], or with `scope: { region: [...] }` when the report
  *  has several dimensions. The shared table comes on top (scopeFor). */
-function rulesOf(id) { return scopes.own(idGoc(id), dimsOf(id)); }
+function rulesOf(id) { return scopes.own(baseIdOf(id), dimsOf(id)); }
 /** Every dimension in use, with the reports and the values found in their published period: [{ key, name, reports, values, partial }]. */
-let dimsNho = null;
+let dimsMemo = null;
 function dims() {
-  if (dimsNho && Date.now() - dimsNho.at < 10000) return dimsNho.ds;
+  if (dimsMemo && Date.now() - dimsMemo.at < 10000) return dimsMemo.ds;
   const m = new Map();
   for (const r of ctx.REPORTS) {
     const c = /-preview$/.test(r.id) ? null : cfgOf(r.id); if (!c) continue;
-    const ky = ctx.cockpit.activePeriod(r.id), kept = (ky && metaOf(r.id, ky)) || {};
+    const period = ctx.cockpit.activePeriod(r.id), kept = (period && metaOf(r.id, period)) || {};
     for (const name of c.dimensions) {
       const k = dk(name), d = m.get(k) || { key: k, name, reports: [], set: new Set(), partial: false }, vs = valuesIn(kept, k, c);
       m.set(k, d); d.reports.push(r.id);
@@ -203,8 +203,8 @@ function dims() {
       vs.forEach((v) => d.set.add(v));
     }
   }
-  dimsNho = { at: Date.now(), ds: [...m.values()].map((d) => ({ key: d.key, name: d.name, reports: d.reports, values: [...d.set].sort(), partial: d.partial })) };
-  return dimsNho.ds;
+  dimsMemo = { at: Date.now(), ds: [...m.values()].map((d) => ({ key: d.key, name: d.name, reports: d.reports, values: [...d.set].sort(), partial: d.partial })) };
+  return dimsMemo.ds;
 }
 /** Values of one dimension found in a kept period (split by one dimension: a list; by several: a list per dimension). */
 function valuesIn(kept, k, c) {
@@ -218,7 +218,7 @@ function changed(keys, report) {
 /** A person's scope on a report: null = everything. One dimension: a sorted list of values (possibly empty = no rows).
  *  Several: { <dimension in lower case>: null | [values] }; one empty list = no rows at all. */
 function scopeFor(user, id) {
-  const base = idGoc(id);
+  const base = baseIdOf(id);
   if (ctx.isAdmin(user)) return null;
   if (ctx.cockpit.canOwn(user, base)) return null;
   return limits(mail(user && user.email), base).scope;
@@ -258,7 +258,7 @@ function scopeText(sc, id) {
 }
 /** Why a person gets their scope — for «View as» and Data scopes. Values that share a reason are one line. */
 function explain(email, id) {
-  const base = idGoc(id), m = new Map();
+  const base = baseIdOf(id), m = new Map();
   for (const d of limits(mail(email), base).dims) {
     for (const g of d.grants) {
       const k = [d.key, g.via, g.source, g.until, g.report, g.from ? `${g.from.dimension}=${g.from.value}` : ''].join('\n');
@@ -270,7 +270,7 @@ function explain(email, id) {
   return [...m.values()];
 }
 function setRules(id, rules, by) {
-  const base = idGoc(id), ds = dimsOf(base), many = ds.length > 1;
+  const base = baseIdOf(id), ds = dimsOf(base), many = ds.length > 1;
   const seen = new Set();
   const clean = [];
   const list = (raw) => {
@@ -281,19 +281,19 @@ function setRules(id, rules, by) {
     return values;
   };
   for (const g of (Array.isArray(rules) ? rules : []).slice(0, RULES_MAX)) {
-    const kieu = ['nguoi', 'nhom', 'all'].includes(g && g.kieu) ? g.kieu : '';
-    if (!kieu) throw new Error('Each rule requires a user, a group or Everyone.');
-    const gid = kieu === 'all' ? '' : kieu === 'nguoi' ? mail(g.id) : String(g.id || '').trim();
-    if (kieu === 'nguoi' && !/^[^\s@]+@[^\s@]+$/.test(gid)) throw new Error(`Not an email address: ${String(g.id).slice(0, 60)}`);
-    if (kieu === 'nhom' && !(ctx.cockpit.nhomList() || []).some((x) => x.id === gid)) throw new Error(`No such group: ${gid.slice(0, 40)}`);
-    const key = `${kieu}:${gid}`;
-    if (seen.has(key)) throw new Error(`${kieu === 'all' ? 'Everyone' : gid} has more than one rule. Merge the values into one rule.`);
+    const kind = ['nguoi', 'nhom', 'all'].includes(g && g.kieu) ? g.kieu : '';
+    if (!kind) throw new Error('Each rule requires a user, a group or Everyone.');
+    const gid = kind === 'all' ? '' : kind === 'nguoi' ? mail(g.id) : String(g.id || '').trim();
+    if (kind === 'nguoi' && !/^[^\s@]+@[^\s@]+$/.test(gid)) throw new Error(`Not an email address: ${String(g.id).slice(0, 60)}`);
+    if (kind === 'nhom' && !(ctx.cockpit.listGroups() || []).some((x) => x.id === gid)) throw new Error(`No such group: ${gid.slice(0, 40)}`);
+    const key = `${kind}:${gid}`;
+    if (seen.has(key)) throw new Error(`${kind === 'all' ? 'Everyone' : gid} has more than one rule. Merge the values into one rule.`);
     seen.add(key);
-    if (!many) { clean.push({ kieu, id: gid, values: list(g.values) }); continue; }
+    if (!many) { clean.push({ kieu: kind, id: gid, values: list(g.values) }); continue; }
     if (!g.scope || typeof g.scope !== 'object' || Array.isArray(g.scope)) throw new Error(`This report limits rows by ${ds.join(' and ')}: give the values of each.`);
     const odd = Object.keys(g.scope).find((k) => !ds.some((d) => dk(d) === dk(k)));
     if (odd !== undefined) throw new Error(`This report does not limit rows by "${odd.slice(0, 40)}".`);
-    clean.push({ kieu, id: gid, scope: Object.fromEntries(ds.map((d) => [dk(d), list(colFor(g.scope, d))])) });
+    clean.push({ kieu: kind, id: gid, scope: Object.fromEntries(ds.map((d) => [dk(d), list(colFor(g.scope, d))])) });
   }
   scopes.setOwn(base, ds, clean, by);
   return clean;
@@ -303,23 +303,23 @@ function setRules(id, rules, by) {
 /** Rows of each limited dataset that a scope reaches in a kept period: [{ name, n, total }], or null when there are no counts. */
 function rowsIn(id, d, sc) {
   const m = d && metaOf(id, d); if (!m) return null;
-  const c = m.cfg || {}, f = fit(sc, c, id), ra = [];
+  const c = m.cfg || {}, f = fit(sc, c, id), out = [];
   if (f === undefined) return null;
   const want = f && !Array.isArray(f) ? sets(f) : null;
   for (const name of Object.keys(c.datasets || {})) {
     const total = Number((m.rows || {})[name]) || 0;
-    if (f === null) { ra.push({ name, total, n: total }); continue; }
-    if ((c.dimensions || []).length > 1) { const pk = packOf(id, d, name); if (pk) ra.push({ name, total, n: pk.blocks.reduce((s, b) => s + (matches(b[0], pk.dims, want) ? b[3] : 0), 0) }); continue; }
-    const per = (m.counts || {})[name]; if (per) ra.push({ name, total, n: f.reduce((s, v) => s + (per[v] || 0), 0) });
+    if (f === null) { out.push({ name, total, n: total }); continue; }
+    if ((c.dimensions || []).length > 1) { const pk = packOf(id, d, name); if (pk) out.push({ name, total, n: pk.blocks.reduce((s, b) => s + (matches(b[0], pk.dims, want) ? b[3] : 0), 0) }); continue; }
+    const per = (m.counts || {})[name]; if (per) out.push({ name, total, n: f.reduce((s, v) => s + (per[v] || 0), 0) });
   }
-  return ra;
+  return out;
 }
 /** «Check a person» on one report. */
 function tryAs(id, email) {
-  const base = idGoc(id), e = mail(email), all = !!ctx.isAdmin({ email: e }) || !!ctx.cockpit.canOwn({ email: e }, base), opens = all || !!ctx.cockpit.canView({ email: e }, base);
-  const l = all ? { scope: null, lacking: [] } : limits(e, base), ky = ctx.cockpit.activePeriod(base) || '';
-  const ready = !ky || l.scope === null || (hasData(base, ky) && fit(l.scope, (metaOf(base, ky) || {}).cfg, base) !== undefined);
-  return { id: base, name: nameOf(base), opens, all, locked: !cfgOf(base), dims: dimsOf(base), scope: l.scope, lacking: l.lacking, text: scopeText(l.scope, base), why: all ? [] : explain(e, base), rows: opens && ready ? rowsIn(base, ky, l.scope) : null, ready };
+  const base = baseIdOf(id), e = mail(email), all = !!ctx.isAdmin({ email: e }) || !!ctx.cockpit.canOwn({ email: e }, base), opens = all || !!ctx.cockpit.canView({ email: e }, base);
+  const l = all ? { scope: null, lacking: [] } : limits(e, base), period = ctx.cockpit.activePeriod(base) || '';
+  const ready = !period || l.scope === null || (hasData(base, period) && fit(l.scope, (metaOf(base, period) || {}).cfg, base) !== undefined);
+  return { id: base, name: nameOf(base), opens, all, locked: !cfgOf(base), dims: dimsOf(base), scope: l.scope, lacking: l.lacking, text: scopeText(l.scope, base), why: all ? [] : explain(e, base), rows: opens && ready ? rowsIn(base, period, l.scope) : null, ready };
 }
 const nameOf = (id) => (ctx.reportName ? ctx.reportName(id) : id);
 const secured = () => ctx.REPORTS.filter((r) => !/-preview$/.test(r.id) && isOn(r.id));
@@ -327,8 +327,8 @@ const tryAll = (email) => secured().map((r) => tryAs(r.id, email));
 /** Who may open a report and would see no row: people by name; a group when no row reaches the group itself (its members may
  *  still have rows as persons). */
 function without(id) {
-  const base = idGoc(id), ds = dimsOf(base), today = TZ.day(Date.now()), open = limits('', base), everyone = !isEmpty(open.scope), list = [];
-  const grants = (ctx.cockpit.quyenCua(base) || []).filter((g) => g.vai !== 'chu' && !(g.den && g.den < today));
+  const base = baseIdOf(id), ds = dimsOf(base), today = TZ.day(Date.now()), open = limits('', base), everyone = !isEmpty(open.scope), list = [];
+  const grants = (ctx.cockpit.grantsOf(base) || []).filter((g) => g.vai !== 'chu' && !(g.den && g.den < today));
   for (const g of grants) {
     if (everyone) break;
     if (g.kieu === 'nguoi') { if (!ctx.isAdmin({ email: mail(g.id) }) && isEmpty(limits(mail(g.id), base).scope)) list.push({ kieu: 'nguoi', id: mail(g.id) }); continue; }
@@ -341,10 +341,10 @@ function without(id) {
 }
 /** Every report with row-level security, for Data scopes → Reports. */
 function audit() {
-  const groups = ctx.cockpit.nhomList() || [];
+  const groups = ctx.cockpit.listGroups() || [];
   return secured().map((r) => {
-    const w = without(r.id), ky = ctx.cockpit.activePeriod(r.id) || '', c = cfgOf(r.id), m = ky && metaOf(r.id, ky);
-    return { id: r.id, name: nameOf(r.id), dims: c ? c.dimensions : [], locked: !c, stale: !!c && !!ky && (!m || !covers(m.cfg, c)), viewers: w.viewers, none: w.list.length,
+    const w = without(r.id), period = ctx.cockpit.activePeriod(r.id) || '', c = cfgOf(r.id), m = period && metaOf(r.id, period);
+    return { id: r.id, name: nameOf(r.id), dims: c ? c.dimensions : [], locked: !c, stale: !!c && !!period && (!m || !covers(m.cfg, c)), viewers: w.viewers, none: w.list.length,
       names: w.list.slice(0, 12).map((x) => (x.kieu === 'all' ? 'Everyone' : x.kieu === 'nhom' ? (groups.find((y) => y.id === x.id) || {}).ten || x.id : x.id)) };
   });
 }
@@ -454,13 +454,13 @@ function labelOf(sc, id) {
   const short = ps.map(([n, v]) => `${html(n)} ${v.length > 3 ? `${html(v.slice(0, 2).join(', '))} +${v.length - 2}` : html(v.join(', '))}`).join(' · ');
   return `${css}<details id="dixiScope"><summary><b>Your data:</b> ${short}</summary><div>The numbers on this page cover these rows only.${ps.map(([n, v]) => `<p><b>${html(n)}</b>: ${html(v.slice(0, 300).join(', '))}${v.length > 300 ? ' …' : ''}</p>`).join('')}</div></details>`;
 }
-const dangDung = new Map();   // view path → Promise
+const building = new Map();   // view path → Promise
 /** Path of a report file holding only the rows of `scope` in period `d`, building it on first request.
  *  Resolves null when the period has no kept data (caller must then refuse — never fall back to the full file). */
 function view(id, d, scope) {
   if (!d || !hasData(id, d)) return Promise.resolve(null);
   // People with view access may open a preview too: one that shows more than the published report waits for the owner.
-  if (id !== idGoc(id) && weakens(id, pkgDirOf(ctx.REPORTS.find((x) => x.id === id)))) return Promise.resolve(null);
+  if (id !== baseIdOf(id) && weakens(id, pkgDirOf(ctx.REPORTS.find((x) => x.id === id)))) return Promise.resolve(null);
   const dir = rlsDir(id, d);
   const meta = metaOf(id, d), values = meta && fit(scope, meta.cfg, id);
   if (!values) return Promise.resolve(null);             // cannot be filtered by this scope; «everything» is never asked here
@@ -468,7 +468,7 @@ function view(id, d, scope) {
   const key = crypto.createHash('sha256').update(JSON.stringify([2, values, label])).digest('hex').slice(0, 24);
   const out = path.join(dir, 'views', `${key}.html`);
   if (fs.existsSync(out)) return Promise.resolve(out);
-  if (dangDung.has(out)) return dangDung.get(out);
+  if (building.has(out)) return building.get(out);
   const work = path.join(dir, `w-${crypto.randomBytes(4).toString('hex')}`);
   const heap = ctx.heapOf ? ctx.heapOf(id) : undefined;
   const p = (async () => {
@@ -491,10 +491,10 @@ function view(id, d, scope) {
       return out;
     } finally {
       fs.rmSync(work, { recursive: true, force: true });
-      dangDung.delete(out);
+      building.delete(out);
     }
   })();
-  dangDung.set(out, p);
+  building.set(out, p);
   return p;
 }
 
@@ -506,12 +506,12 @@ const WARM_MAX = 30;                 // distinct scopes per call — bounds CPU 
 const warmQueue = [];
 let warming = false;
 function scopesToWarm(id) {
-  const base = idGoc(id);
+  const base = baseIdOf(id);
   const rules = rulesOf(base);
   const out = new Map();
   const add = (sc) => { if (sc) out.set(JSON.stringify(sc), sc); };     // null = all data: served from the period file
   const emails = new Set(rules.filter((g) => g.kieu === 'nguoi').map((g) => g.id));
-  for (const p of (ctx.cockpit.nguoiDaVaoList ? ctx.cockpit.nguoiDaVaoList() : [])) emails.add(p.email);
+  for (const p of (ctx.cockpit.visitorList ? ctx.cockpit.visitorList() : [])) emails.add(p.email);
   for (const e of emails) if (ctx.cockpit.canView({ email: e }, base)) add(scopeFor({ email: e }, base));
   // Someone Dixi has not seen yet: the Everyone rules alone, and with each group rule.
   if (dimsOf(base).length > 1) add(limits('', base).scope);
@@ -618,7 +618,7 @@ function api(req, res, url, user) {
   if (p !== '/_rls' && p !== '/_rls/try') return false;
   const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
   if (req.method === 'GET') {
-    const id = idGoc(url.searchParams.get('id'));
+    const id = baseIdOf(url.searchParams.get('id'));
     if (!ctx.REPORTS.some((r) => r.id === id)) { json(404, { error: 'No such report.' }); return true; }
     if (!ctx.cockpit.canOwn(user, id)) { json(403, { error: 'Only the report owner can view row-level security rules.' }); return true; }
     if (p === '/_rls/try') {
@@ -636,7 +636,7 @@ function api(req, res, url, user) {
       rules: rulesOf(id), beyond: cfg ? scopes.beyond(id, cfg.dimensions) : [], periods,
       // Several dimensions: { region: [...], category: [...] }, and the ones that do not limit a person without a row.
       values: !cfg || !m ? (multi ? {} : []) : multi ? Object.fromEntries(cfg.dimensions.map((d) => [dk(d), valuesIn(m, dk(d), cfg)])) : valuesIn(m, dk(cfg.dimension), cfg),
-      free: multi ? cfg.dimensions.filter((d) => scopes.missing(d) === 'all') : [], without: cfg ? without(id).list : [], groups: ctx.cockpit.nhomList(),
+      free: multi ? cfg.dimensions.filter((d) => scopes.missing(d) === 'all') : [], without: cfg ? without(id).list : [], groups: ctx.cockpit.listGroups(),
       // Row counts of the published period, per dataset and scope value — older periods (built before 14.12.2026) have none.
       rows: (m && m.rows) || {}, counts: (m && m.counts) || null,
       // What «Data scopes» adds for this report's dimension, and whom of the people with access it reaches.
@@ -647,7 +647,7 @@ function api(req, res, url, user) {
   if (!/^application\/json/i.test(req.headers['content-type'] || '')) { json(415, { error: 'JSON only.' }); return true; }
   readBody(req, 200000).then((b) => {
     if (!b) return json(400, { error: 'Invalid JSON.' });
-    const id = idGoc(b.id);
+    const id = baseIdOf(b.id);
     if (!ctx.REPORTS.some((r) => r.id === id)) return json(404, { error: 'No such report.' });
     if (!ctx.cockpit.canOwn(user, id)) return json(403, { error: 'Only the report owner can change row-level security rules.' });
     if (b.off === true) {

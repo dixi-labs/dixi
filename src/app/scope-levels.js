@@ -27,12 +27,12 @@ module.exports = function levels(h) {
   const get = (d) => all()[key(d)] || null;
 
   /** The dimensions above d, nearest first. */
-  function up(d) { const ra = []; let x = key(d); while (get(x) && ra.length < MAX_DEPTH) { x = get(x).parent; if (!x || ra.includes(x)) break; ra.push(x); } return ra; }
+  function up(d) { const out = []; let x = key(d); while (get(x) && out.length < MAX_DEPTH) { x = get(x).parent; if (!x || out.includes(x)) break; out.push(x); } return out; }
   /** Every dimension below one of these, themselves included: who is touched when a grant changes. */
   function down(keys) {
-    const ra = new Set(keys.map(key)); let n = 0;
-    while (n !== ra.size) { n = ra.size; for (const [c, x] of Object.entries(all())) if (ra.has(x.parent)) ra.add(c); }
-    return [...ra];
+    const out = new Set(keys.map(key)); let n = 0;
+    while (n !== out.size) { n = out.size; for (const [c, x] of Object.entries(all())) if (out.has(x.parent)) out.add(c); }
+    return [...out];
   }
   /** Values of d that lie under `value` of the dimension `from` above it. */
   function under(d, from, value) {
@@ -47,9 +47,9 @@ module.exports = function levels(h) {
   }
   /** Every value the lists know for a dimension: as a child, and as the parent of another. */
   function known(d) {
-    const ra = new Set(q('lvVals', 'SELECT value FROM level WHERE dkey = ?').all(d).map((r) => r.value));
-    for (const [c, x] of Object.entries(all())) if (x.parent === d) for (const r of q('lvPars', 'SELECT DISTINCT pvalue FROM level WHERE dkey = ?').all(c)) ra.add(r.pvalue);
-    return ra;
+    const out = new Set(q('lvVals', 'SELECT value FROM level WHERE dkey = ?').all(d).map((r) => r.value));
+    for (const [c, x] of Object.entries(all())) if (x.parent === d) for (const r of q('lvPars', 'SELECT DISTINCT pvalue FROM level WHERE dkey = ?').all(c)) out.add(r.pvalue);
+    return out;
   }
   const count = (d) => q('lvN', 'SELECT COUNT(*) AS n, COUNT(DISTINCT pvalue) AS p FROM level WHERE dkey = ?').get(d);
   const rows = (d, n) => q('lvRows', 'SELECT value, pvalue FROM level WHERE dkey = ? ORDER BY pvalue, value LIMIT ?').all(key(d), n || MAX_ROWS);
@@ -97,11 +97,11 @@ module.exports = function levels(h) {
     return list.map((r) => ({ n: r.n, v: [r.v[0], r.v[1]] }));
   }
   function report(o, map) {
-    const cu = new Map(rows(o.d).map((r) => [r.value, r.pvalue])), used = h.dims().find((x) => x.key === o.d);
-    let add = 0, moved = 0; for (const [v, p] of map) { if (!cu.has(v)) add++; else if (cu.get(v) !== p) moved++; }
+    const existing = new Map(rows(o.d).map((r) => [r.value, r.pvalue])), used = h.dims().find((x) => x.key === o.d);
+    let add = 0, moved = 0; for (const [v, p] of map) { if (!existing.has(v)) add++; else if (existing.get(v) !== p) moved++; }
     const missing = used && used.values.length ? used.values.filter((v) => !map.has(v)) : [];
     const by = new Map(); for (const p of map.values()) by.set(p, (by.get(p) || 0) + 1);
-    return { rows: map.size, parents: by.size, add, moved, del: [...cu.keys()].filter((v) => !map.has(v)).length, missing: missing.slice(0, 20), missingCount: missing.length,
+    return { rows: map.size, parents: by.size, add, moved, del: [...existing.keys()].filter((v) => !map.has(v)).length, missing: missing.slice(0, 20), missingCount: missing.length,
       sample: [...by].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(0, 12).map(([p, n]) => ({ parent: p, n, values: [...map].filter((x) => x[1] === p).slice(0, 4).map((x) => x[0]) })) };
   }
   function checkList(b, by) {
@@ -110,10 +110,10 @@ module.exports = function levels(h) {
     if (b.b64) { try { list = h.readFile(Buffer.from(String(b.b64), 'base64'), String(b.fileName || 'file').slice(0, 120)); } catch (e) { throw bad(e.message); } list = list.filter((r) => r.v.some((x) => cell(x))); } else list = fromText(b.text);
     if (list.length > MAX_ROWS) throw bad(`At most ${MAX_ROWS.toLocaleString('en-US')} rows.`);
     const c = check(columns(list, o));
-    const ra = Object.assign({ name: o.name, parentName: o.parentName, errors: c.errors, errorCount: c.errorCount }, report(o, c.map));
+    const out = Object.assign({ name: o.name, parentName: o.parentName, errors: c.errors, errorCount: c.errorCount }, report(o, c.map));
     for (const [k, v] of pending) if (Date.now() - v.at > 1800000 || pending.size > 20) pending.delete(k);
-    if (!c.errorCount && c.map.size) { ra.token = crypto.randomBytes(16).toString('hex'); pending.set(ra.token, { o, map: c.map, by: h.mail(by), at: Date.now(), file: b.b64 ? String(b.fileName || '').slice(0, 120) : '' }); }
-    return ra;
+    if (!c.errorCount && c.map.size) { out.token = crypto.randomBytes(16).toString('hex'); pending.set(out.token, { o, map: c.map, by: h.mail(by), at: Date.now(), file: b.b64 ? String(b.fileName || '').slice(0, 120) : '' }); }
+    return out;
   }
   function put(o, map) {
     q('lvDel', 'DELETE FROM level WHERE dkey = ?').run(o.d);
@@ -131,10 +131,10 @@ module.exports = function levels(h) {
     return { ok: true, rows: x.map.size };
   }
   function clear(b, by) {
-    const d = key(b.dimension), cu = get(d);
-    if (!cu) throw bad('This dimension does not belong to another one.', 404);
+    const d = key(b.dimension), existing = get(d);
+    if (!existing) throw bad('This dimension does not belong to another one.', 404);
     const touched = down([d]);
-    tx(() => { h.closeFree(touched, h.mail(by)); q('lvDel', 'DELETE FROM level WHERE dkey = ?').run(d); save(d, null); log(h.mail(by), 'level', `${cu.name} no longer belongs to ${cu.parentName}`); });
+    tx(() => { h.closeFree(touched, h.mail(by)); q('lvDel', 'DELETE FROM level WHERE dkey = ?').run(d); save(d, null); log(h.mail(by), 'level', `${existing.name} no longer belongs to ${existing.parentName}`); });
     h.changed(touched);
     return { ok: true };
   }
@@ -155,10 +155,10 @@ module.exports = function levels(h) {
     return Object.assign(report(o, c.map), { skipped: c.skipped, why: c.why });
   }
   function saveSync(b, by) {
-    const o = pair(b), s = h.readSync(b), cu = get(o.d), x = h.TZ.text(Date.now());
-    const same = cu && cu.source === 'sync' && cu.connection === s.connection && cu.sql === s.sql && cu.parent === o.p;
+    const o = pair(b), s = h.readSync(b), existing = get(o.d), x = h.TZ.text(Date.now());
+    const same = existing && existing.source === 'sync' && existing.connection === s.connection && existing.sql === s.sql && existing.parent === o.p;
     tx(() => {
-      if (cu && cu.parent !== o.p) { h.closeFree(down([o.d]), h.mail(by)); q('lvDel', 'DELETE FROM level WHERE dkey = ?').run(o.d); }      // the old list speaks of other parents
+      if (existing && existing.parent !== o.p) { h.closeFree(down([o.d]), h.mail(by)); q('lvDel', 'DELETE FROM level WHERE dkey = ?').run(o.d); }      // the old list speaks of other parents
       if (!same) save(o.d, null);
       save(o.d, Object.assign({ parent: o.p, name: o.name, parentName: o.parentName, source: 'sync', connection: s.connection, sql: s.sql, time: s.time, by: h.mail(by), at: Date.now(), tries: 0, tried: x.slice(11, 16) >= s.time ? x.slice(0, 10) : '' }, same ? {} : { last: null, held: null, error: null }));
       log(h.mail(by), 'level', `${o.name} belongs to ${o.parentName}: read from ${s.connection}, daily at ${s.time}`);
@@ -167,14 +167,14 @@ module.exports = function levels(h) {
     return { ok: true };
   }
   async function run(d, by, force) {
-    d = key(d); const cu = get(d);
-    if (!cu || cu.source !== 'sync') throw bad('Configure the database query first.');
+    d = key(d); const existing = get(d);
+    if (!existing || existing.source !== 'sync') throw bad('Configure the database query first.');
     if (running.has(d)) throw bad('A sync is already running.', 409);
     running.add(d);
-    const t0 = Date.now(), o = { d, p: cu.parent, name: cu.name, parentName: cu.parentName };
+    const t0 = Date.now(), o = { d, p: existing.parent, name: existing.name, parentName: existing.parentName };
     try {
-      const c = clean(await h.ask(cu.connection, cu.sql), o), before = count(d).n, odd = h.suspicious(c.map.size, before);
-      if (!get(d) || get(d).parent !== o.p || get(d).sql !== cu.sql) throw bad('The setting changed while the query was running. Run it again.', 409);
+      const c = clean(await h.ask(existing.connection, existing.sql), o), before = count(d).n, odd = h.suspicious(c.map.size, before);
+      if (!get(d) || get(d).parent !== o.p || get(d).sql !== existing.sql) throw bad('The setting changed while the query was running. Run it again.', 409);
       const r = report(o, c.map);
       if (odd && !(force && c.map.size)) {
         save(d, { held: { at: t0, why: odd, rows: c.map.size, before, add: r.add, del: r.del }, error: null });
@@ -203,14 +203,14 @@ module.exports = function levels(h) {
     }
   }
   function issues() {
-    const ra = [];
+    const out = [];
     for (const [d, s] of Object.entries(all())) {
       if (s.source !== 'sync') continue;
       const name = `${s.name} → ${s.parentName}`;
-      if (s.error) ra.push({ k: `level-error-${d}`, title: `Data scopes: list ${name} failed`, detail: `${s.error.message} The last list remains in force.`, at: s.error.at });
-      else if (s.held) ra.push({ k: `level-held-${d}`, title: `Data scopes: list ${name} requires review`, detail: `${s.held.why} No changes were applied.`, at: s.held.at });
+      if (s.error) out.push({ k: `level-error-${d}`, title: `Data scopes: list ${name} failed`, detail: `${s.error.message} The last list remains in force.`, at: s.error.at });
+      else if (s.held) out.push({ k: `level-held-${d}`, title: `Data scopes: list ${name} requires review`, detail: `${s.held.why} No changes were applied.`, at: s.held.at });
     }
-    return ra;
+    return out;
   }
   /** For the page. */
   const view = (d) => { const s = get(d); if (!s) return null; const n = count(key(d));

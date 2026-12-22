@@ -28,28 +28,28 @@ const path = require('path');
 const P = require('./period.js');
 const TZ = require('./tz.js');
 const crypto = require('crypto');
-const { CSS: CSS_KHUNG, TIP_JS } = require('./dixi-ui.js');
+const { CSS: FRAME_CSS, TIP_JS } = require('./dixi-ui.js');
 
-const BAT = () => process.env.DIXI_SHARE !== '0';
+const ENABLED = () => process.env.DIXI_SHARE !== '0';
 const MAX_DAYS = () => Math.max(1, Math.min(3650, Number(process.env.DIXI_SHARE_MAX_DAYS) || 90));
 const MAX_ACTIVE_PER_REPORT = 50;
 const TOKEN_RE = /^[A-Za-z0-9_-]{24,64}$/;
-const NGAY = 86400000;
+const DAY_MS = 86400000;
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Trusted reports (DIXI_REPORT_TRUSTED) run WITHOUT the sandbox, same rule as the /r/ route in server.js.
-const tinCay = (id) => { const ds = String(process.env.DIXI_REPORT_TRUSTED || '').toLowerCase().split(',').map((s) => s.trim()); return ds.includes('*') || ds.includes(String(id).toLowerCase()); };
-const bam = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+const isTrusted = (id) => { const ds = String(process.env.DIXI_REPORT_TRUSTED || '').toLowerCase().split(',').map((s) => s.trim()); return ds.includes('*') || ds.includes(String(id).toLowerCase()); };
+const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 // The token, encrypted for «Copy link» later (see the rules above). null = no key, the link is shown once.
-const khoa = () => (process.env.DIXI_SECRET_KEY ? crypto.createHash('sha256').update(process.env.DIXI_SECRET_KEY).digest() : null);
-function maHoa(t) {
-  const k = khoa(); if (!k) return null;
+const secretKey = () => (process.env.DIXI_SECRET_KEY ? crypto.createHash('sha256').update(process.env.DIXI_SECRET_KEY).digest() : null);
+function encrypt(t) {
+  const k = secretKey(); if (!k) return null;
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', k, iv);
   const ct = Buffer.concat([c.update(String(t), 'utf8'), c.final()]);
   return Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64');
 }
-function giaiMa(s) {
-  const k = khoa(); if (!k || !s) return '';
+function decrypt(s) {
+  const k = secretKey(); if (!k || !s) return '';
   try {
     const b = Buffer.from(s, 'base64');
     const d = crypto.createDecipheriv('aes-256-gcm', k, b.subarray(0, 12), { authTagLength: 16 });
@@ -59,154 +59,154 @@ function giaiMa(s) {
 }
 
 let ctx = null;
-let so = { items: [] };
+let book = { items: [] };
 
 // ── book ──────────────────────────────────────────────────────────────────────
-const tep = () => path.join(ctx.DATA, 'sharelinks.json');
-function doc() {
-  try { so = JSON.parse(fs.readFileSync(tep(), 'utf8')); if (!Array.isArray(so.items)) so = { items: [] }; }
-  catch (e) { so = { items: [] }; }
+const bookFile = () => path.join(ctx.DATA, 'sharelinks.json');
+function loadBook() {
+  try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); if (!Array.isArray(book.items)) book = { items: [] }; }
+  catch (e) { book = { items: [] }; }
 }
-function ghi() {
-  fs.mkdirSync(path.dirname(tep()), { recursive: true });
-  const tam = tep() + '.tmp';
-  fs.writeFileSync(tam, JSON.stringify(so, null, 1), { mode: 0o600 });
-  fs.renameSync(tam, tep());
+function saveBook() {
+  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
+  const tmpFile = bookFile() + '.tmp';
+  fs.writeFileSync(tmpFile, JSON.stringify(book, null, 1), { mode: 0o600 });
+  fs.renameSync(tmpFile, bookFile());
 }
 // Opens are just a counter — writes are batched, not written to disk on every open.
-let henGhi = null;
-function ghiSau() { if (!henGhi) henGhi = setTimeout(() => { henGhi = null; try { ghi(); } catch (e) { /* next time */ } }, 5000); }
+let saveTimer = null;
+function saveLater() { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; try { saveBook(); } catch (e) { /* next time */ } }, 5000); }
 
-function init(c) { ctx = c; doc(); }
+function init(c) { ctx = c; loadBook(); }
 
-const tieuDe = (id) => { const r = ctx.reports().find((x) => x.id === id); return (r && r.title) || id; };
-const conBaoCao = (id) => ctx.reports().some((x) => x.id === id && !x.preview);
-function trangThai(it, now) {
+const titleOf = (id) => { const r = ctx.reports().find((x) => x.id === id); return (r && r.title) || id; };
+const reportExists = (id) => ctx.reports().some((x) => x.id === id && !x.preview);
+function statusOf(it, now) {
   if (it.revokedAt) return 'revoked';
   if (now > it.exp) return 'expired';
-  if (!conBaoCao(it.report)) return 'gone';
+  if (!reportExists(it.report)) return 'gone';
   if (!ctx.cockpit.canView({ email: it.by }, it.report)) return 'orphaned';
   return 'active';
 }
-function goc() {
+function origin() {
   const g = String(process.env.DIXI_SHARE_URL || process.env.DIXI_PUBLIC_URL
     || (process.env.DIXI_DOMAIN ? `https://${process.env.DIXI_DOMAIN}/` : '')).trim();
   return g ? g.replace(/\/?$/, '/') : '';
 }
-function congKhai(it, now) {
-  return { lid: it.lid, report: it.report, title: tieuDe(it.report), period: it.period || '', by: it.by, at: it.at,
-    exp: it.exp, replaced: !!daThay(it), note: it.note || '', scope: !it.scope ? null : Array.isArray(it.scope) ? it.scope : Object.keys(it.scope).map((k) => `${k}: ${it.scope[k].join(', ')}`), opens: it.opens || 0, lastAt: it.lastAt || 0, status: trangThai(it, now),
+function isPublic(it, now) {
+  return { lid: it.lid, report: it.report, title: titleOf(it.report), period: it.period || '', by: it.by, at: it.at,
+    exp: it.exp, replaced: !!alreadySeen(it), note: it.note || '', scope: !it.scope ? null : Array.isArray(it.scope) ? it.scope : Object.keys(it.scope).map((k) => `${k}: ${it.scope[k].join(', ')}`), opens: it.opens || 0, lastAt: it.lastAt || 0, status: statusOf(it, now),
     revokedAt: it.revokedAt || 0, revokedBy: it.revokedBy || '',
-    copyable: !!it.tok && trangThai(it, now) === 'active', copies: it.copyN || 0, lastCopy: (it.copies || []).slice(-1)[0] || null };
+    copyable: !!it.tok && statusOf(it, now) === 'active', copies: it.copyN || 0, lastCopy: (it.copies || []).slice(-1)[0] || null };
 }
 
 // ── /s/<token>: no sign-in needed ─────────────────────────────────────────────
-function trangLoi(res, code, tieu, cau) {
+function errorPage(res, code, title, sentence) {
   res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
     'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(tieu)}</title>${require('./branding.js').faviconTag()}<script src="_i18n.js"></script><style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{font:15px/1.5 system-ui,sans-serif;max-width:520px;margin:14vh auto;padding:0 20px;color:#1f2937}
+<title>${esc(title)}</title>${require('./branding.js').faviconTag()}<script src="_i18n.js"></script><style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{font:15px/1.5 system-ui,sans-serif;max-width:520px;margin:14vh auto;padding:0 20px;color:#1f2937}
 h1{font-size:21px}p{color:#4b5563}@media (prefers-color-scheme:dark){body{background:#111018;color:#efefef}p{color:#9c9c9c}}</style></head>
-<body><h1>${esc(tieu)}</h1><p>${cau}</p></body></html>`);
+<body><h1>${esc(title)}</h1><p>${sentence}</p></body></html>`);
 }
 
 function serve(req, res, url) {
-  if (!BAT()) return trangLoi(res, 404, 'Not found', 'This page does not exist.');
+  if (!ENABLED()) return errorPage(res, 404, 'Not found', 'This page does not exist.');
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
   const token = url.pathname.slice(3);
-  const khongCo = () => trangLoi(res, 404, 'Link not found', 'This link does not exist. Check that the full address was copied.');
-  if (!TOKEN_RE.test(token)) return khongCo();
-  const h = bam(token);
-  const it = so.items.find((x) => x.hash.length === h.length && crypto.timingSafeEqual(Buffer.from(x.hash), Buffer.from(h)));
-  if (!it) return khongCo();
+  const notFound = () => errorPage(res, 404, 'Link not found', 'This link does not exist. Check that the full address was copied.');
+  if (!TOKEN_RE.test(token)) return notFound();
+  const h = hash(token);
+  const it = book.items.find((x) => x.hash.length === h.length && crypto.timingSafeEqual(Buffer.from(x.hash), Buffer.from(h)));
+  if (!it) return notFound();
   const now = Date.now();
-  const st = trangThai(it, now);
-  if (st === 'revoked') return trangLoi(res, 410, 'Link revoked', 'This link was revoked. Ask the report owner for a new one.');
-  if (st === 'expired') return trangLoi(res, 410, 'Link expired', `This link expired on ${esc(new Date(it.exp).toISOString().slice(0, 10))}. Ask the report owner for a new one.`);
-  if (st !== 'active') return trangLoi(res, 410, 'Link no longer valid', 'This link is no longer active. Ask the report owner for a new one.');
+  const st = statusOf(it, now);
+  if (st === 'revoked') return errorPage(res, 410, 'Link revoked', 'This link was revoked. Ask the report owner for a new one.');
+  if (st === 'expired') return errorPage(res, 410, 'Link expired', `This link expired on ${esc(new Date(it.exp).toISOString().slice(0, 10))}. Ask the report owner for a new one.`);
+  if (st !== 'active') return errorPage(res, 410, 'Link no longer valid', 'This link is no longer active. Ask the report owner for a new one.');
   // Direct queries (live.js): a link without a fixed period shows today's numbers, refreshed like /r/<id>.
-  const tiep = () => {
+  const proceed = () => {
     const f = ctx.cockpit.resolvePath(it.report, it.period || '');
     if (!f || !fs.existsSync(f)) {
-      return trangLoi(res, 404, 'Report not available', it.period
+      return errorPage(res, 404, 'Report not available', it.period
         ? `Period ${esc(it.period)} is no longer available. Ask the report owner for a new link.`
         : 'The report is temporarily unavailable. Try again in a few minutes.');
     }
     // Row-level security (rls.js): a link carries a FIXED data scope chosen at creation. A link with no scope on a
     // report that now uses RLS was made before RLS was on — refuse it rather than hand out every row.
-    let pham = null;
+    let scope = null;
     if (ctx.rls && ctx.rls.isOn(it.report)) {
       const ds = ctx.rls.dimsOf(it.report).map((d) => d.toLowerCase()), o = it.scope;
       if (ds.length > 1) {
         // Several dimensions: the link was made for exactly these, or it is closed. Never guess what a missing one would allow.
         if (!o || Array.isArray(o) || Object.keys(o).length !== ds.length || ds.some((d) => !Array.isArray(o[d]) || !o[d].length)) {
-          return trangLoi(res, 403, 'Link no longer valid', 'The data limits of the report changed after this link was created. Ask the report owner for a new link.');
+          return errorPage(res, 403, 'Link no longer valid', 'The data limits of the report changed after this link was created. Ask the report owner for a new link.');
         }
-        if (ds.some((d) => !o[d].includes('*'))) pham = Object.fromEntries(ds.map((d) => [d, o[d].includes('*') ? null : o[d].slice().sort()]));
+        if (ds.some((d) => !o[d].includes('*'))) scope = Object.fromEntries(ds.map((d) => [d, o[d].includes('*') ? null : o[d].slice().sort()]));
       } else if (!Array.isArray(it.scope)) {
-        return trangLoi(res, 403, 'Link no longer valid', 'This link was created before row-level security was enabled for the report. Ask the report owner for a new link.');
+        return errorPage(res, 403, 'Link no longer valid', 'This link was created before row-level security was enabled for the report. Ask the report owner for a new link.');
       }
-      else if (!it.scope.includes('*')) pham = it.scope.slice().sort();
+      else if (!it.scope.includes('*')) scope = it.scope.slice().sort();
     } else if (it.scope && (Array.isArray(it.scope) ? [it.scope] : Object.values(it.scope)).some((v) => !v.includes('*'))) {
       // Made to show some rows only. Row-level security was switched off since: never widen a link already sent to somebody.
-      return trangLoi(res, 403, 'Link no longer valid', 'This link was limited to part of the data, and row-level security is now off for the report. Ask the report owner for a new link.');
+      return errorPage(res, 403, 'Link no longer valid', 'This link was limited to part of the data, and row-level security is now off for the report. Ask the report owner for a new link.');
     }
     it.opens = (it.opens || 0) + 1;
     it.lastAt = now;
-    ghiSau();
+    saveLater();
     // Count the open in Usage too, as «Share link · <note>» — before 14.12.2026 share-link opens did not reach
     // usage.json at all, and anonymous /app/ guests were the only «guest» readers.
     try {
-      ctx.cockpit.ghiLuot({ luc: new Date(now).toISOString(), lucVN: TZ.text(now).slice(0, 16).replace('T', ' '),
+      ctx.cockpit.logOpen({ luc: new Date(now).toISOString(), lucVN: TZ.text(now).slice(0, 16).replace('T', ' '),
         id: it.report, ky: it.period || '', ai: 'link:' + it.lid, status: 200, encoding: '', bytes: 0, msHeader: 0, msXong: 0, kenh: 'share' });
     } catch (e) { /* usage is best effort */ }
-    if (pham) {
-      const ky = ctx.cockpit.resolveKey(it.report, it.period || '') || '';
-      return ctx.rls.view(it.report, ky, pham).then((fv) => {
-        if (!fv) return trangLoi(res, 404, 'Report not available', 'This period is not available for this link. Ask the report owner to refresh the report.');
-        return phat(req, res, it, fv);
+    if (scope) {
+      const period = ctx.cockpit.resolveKey(it.report, it.period || '') || '';
+      return ctx.rls.view(it.report, period, scope).then((fv) => {
+        if (!fv) return errorPage(res, 404, 'Report not available', 'This period is not available for this link. Ask the report owner to refresh the report.');
+        return sendFile(req, res, it, fv);
       }).catch((e) => {
         console.log(`[share] ${it.lid}: could not build the filtered view: ${e.message}`);
-        trangLoi(res, 500, 'Report not available', 'The report could not be prepared. Try again in a few minutes.');
+        errorPage(res, 500, 'Report not available', 'The report could not be prepared. Try again in a few minutes.');
       });
     }
-    return phat(req, res, it, f);
+    return sendFile(req, res, it, f);
   };
   if (ctx.live && ctx.live.wants(it.report, it.period || '')) {
-    return ctx.live.ensureFresh(it.report).then(tiep).catch((e) => {
+    return ctx.live.ensureFresh(it.report).then(proceed).catch((e) => {
       console.log(`[share] ${it.lid}: serving failed after refresh: ${e.message}`);
-      if (!res.headersSent) trangLoi(res, 500, 'Report not available', 'The report could not be prepared. Try again in a few minutes.');
+      if (!res.headersSent) errorPage(res, 500, 'Report not available', 'The report could not be prepared. Try again in a few minutes.');
     });
   }
-  return tiep();
+  return proceed();
 }
 /** A pinned link promises «this version». When the owner refreshed it after the link was made, the reader is told — once, at the
  *  bottom of the page, in words — instead of finding different numbers than last time. */
-function daThay(it) {
+function alreadySeen(it) {
   if (!it.period) return null;
   const k = ctx.cockpit.resolveKey(it.report, it.period), p = (ctx.cockpit.listPeriods(it.report) || []).find((x) => x.date === k);
   if (!p || !(p.at > it.at)) return null;
-  const d = TZ.text(p.at), luc = `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)} ${d.slice(11, 16)}`;
+  const d = TZ.text(p.at), dataTime = `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)} ${d.slice(11, 16)}`;
   return Buffer.from(`\n<div id="__dixi_thay" role="status" style="position:fixed;left:10px;bottom:10px;z-index:2147483000;max-width:min(440px,70vw);font:500 12px/1.4 system-ui,'Segoe UI',sans-serif;color:#7a4b00;background:#fff7e6;border:1px solid #f3d19b;border-radius:8px;padding:8px 12px">`
-    + `This data was refreshed on ${luc}, after this link was created.</div>\n`);
+    + `This data was refreshed on ${dataTime}, after this link was created.</div>\n`);
 }
-function phat(req, res, it, f) {
+function sendFile(req, res, it, f) {
   const head = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store',
     'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow', vary: 'accept-encoding',
     // Reports run in a sandbox (opaque origin) like the /r/ route — see SANDBOX_CSP in server.js.
-    'content-security-policy': `${res.getHeader('content-security-policy') || "frame-ancestors 'self'"}${tinCay(it.report) ? '' : '; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms allow-modals'}` };
-  const fst = fs.statSync(f), thay = daThay(it);
+    'content-security-policy': `${res.getHeader('content-security-policy') || "frame-ancestors 'self'"}${isTrusted(it.report) ? '' : '; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms allow-modals'}` };
+  const fst = fs.statSync(f), countView = alreadySeen(it);
   const gz = `${f}.gz`;
-  if (!thay && /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && brandmark.gzOk(gz, fst)) {
+  if (!countView && /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && brandmark.gzOk(gz, fst)) {
     res.writeHead(200, Object.assign(head, { 'content-encoding': 'gzip', 'content-length': fs.statSync(gz).size }));
     return req.method === 'HEAD' ? res.end() : fs.createReadStream(gz).pipe(res);
   }
-  res.writeHead(200, Object.assign(head, { 'content-length': fst.size + brandmark.tail().length + (thay ? thay.length : 0) }));
-  return req.method === 'HEAD' ? res.end() : brandmark.pipeTo(f, res, thay);
+  res.writeHead(200, Object.assign(head, { 'content-length': fst.size + brandmark.tail().length + (countView ? countView.length : 0) }));
+  return req.method === 'HEAD' ? res.end() : brandmark.pipeTo(f, res, countView);
 }
 
 // ── API for signed-in users ───────────────────────────────────────────────────
-function docBody(req, limit) {
+function readBody(req, limit) {
   return new Promise((resolve) => {
     const chunks = []; let n = 0;
     req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else chunks.push(c); });
@@ -218,9 +218,9 @@ function docBody(req, limit) {
 /** Versions of a report that a working link points to: they are not pruned while the link lives. */
 function pinned(id) {
   const now = Date.now();
-  return (so.items || []).filter((it) => it.report === id && it.period && trangThai(it, now) === 'active').map((it) => it.period);
+  return (book.items || []).filter((it) => it.report === id && it.period && statusOf(it, now) === 'active').map((it) => it.period);
 }
-function baoCaoCuaToi(user) {
+function myReports(user) {
   return ctx.reports()
     .filter((r) => !r.preview && ctx.cockpit.canOwn(user, r.id))
     .map((r) => ({ id: r.id, title: r.title || r.id,
@@ -232,9 +232,9 @@ function api(req, res, url, user) {
   const p = url.pathname;
   if (p !== '/shares' && !p.startsWith('/_shares')) return false;
   const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
-  if (!BAT()) { json(404, { error: 'Share links are turned off.' }); return true; }
+  if (!ENABLED()) { json(404, { error: 'Share links are turned off.' }); return true; }
   const admin = ctx.isAdmin(user);
-  const mine = baoCaoCuaToi(user);
+  const mine = myReports(user);
   if (!admin && !mine.length) {
     if (p === '/shares') { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Only report owners can share reports.'); }
     else json(403, { error: 'Only report owners can share reports.' });
@@ -242,31 +242,31 @@ function api(req, res, url, user) {
   }
   if (req.method === 'GET' && p === '/shares') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(trang());
+    res.end(page());
     return true;
   }
   if (req.method === 'GET' && p === '/_shares') {
     const now = Date.now();
-    const quanDuoc = (it) => admin || ctx.cockpit.canOwn(user, it.report);
-    const items = so.items.filter(quanDuoc).map((it) => congKhai(it, now)).sort((a, b) => b.at - a.at);
-    json(200, { items, reports: mine, maxDays: MAX_DAYS(), base: goc() });
+    const canManage = (it) => admin || ctx.cockpit.canOwn(user, it.report);
+    const items = book.items.filter(canManage).map((it) => isPublic(it, now)).sort((a, b) => b.at - a.at);
+    json(200, { items, reports: mine, maxDays: MAX_DAYS(), base: origin() });
     return true;
   }
   if (req.method !== 'POST') { json(405, { error: 'Method not allowed.' }); return true; }
   // JSON only: an HTML form on a foreign site cannot send application/json without going through CORS.
   if (!/^application\/json/i.test(req.headers['content-type'] || '')) { json(415, { error: 'JSON only.' }); return true; }
-  docBody(req, 20000).then((b) => {
+  readBody(req, 20000).then((b) => {
     if (!b || typeof b !== 'object') return json(400, { error: 'Invalid JSON.' });
     const now = Date.now();
     if (p === '/_shares') {
       const report = String(b.report || '');
-      if (!conBaoCao(report)) return json(404, { error: 'No such report.' });
+      if (!reportExists(report)) return json(404, { error: 'No such report.' });
       if (!ctx.cockpit.canOwn(user, report)) return json(403, { error: 'Only the report owner can share it.' });
       const period = String(b.period || '');
       if (period) {
         if (!P.VER_RE.test(period)) return json(400, { error: 'Period must be YYYY-MM-DD, a version of the report, or empty for the latest.' });
-        const co = ((ctx.cockpit.listPeriods && ctx.cockpit.listPeriods(report)) || []).some((x) => x.date === period);
-        if (!co) return json(400, { error: `This report has no period ${period}.` });
+        const hasPeriod = ((ctx.cockpit.listPeriods && ctx.cockpit.listPeriods(report)) || []).some((x) => x.date === period);
+        if (!hasPeriod) return json(400, { error: `This report has no period ${period}.` });
       }
       // Row-level security: the link gets a fixed scope, chosen now, inside the creator's own scope.
       let scope;
@@ -287,45 +287,45 @@ function api(req, res, url, user) {
       }
       const days = Math.floor(Number(b.days));
       if (!(days >= 1 && days <= MAX_DAYS())) return json(400, { error: `Expiry must be 1–${MAX_DAYS()} days.` });
-      const dangSong = so.items.filter((x) => x.report === report && trangThai(x, now) === 'active').length;
-      if (dangSong >= MAX_ACTIVE_PER_REPORT) return json(409, { error: `This report already has ${dangSong} active links. Revoke a link to create a new one.` });
+      const activeLinks = book.items.filter((x) => x.report === report && statusOf(x, now) === 'active').length;
+      if (activeLinks >= MAX_ACTIVE_PER_REPORT) return json(409, { error: `This report already has ${activeLinks} active links. Revoke a link to create a new one.` });
       const token = crypto.randomBytes(24).toString('base64url');
-      const it = { lid: 'l' + crypto.randomBytes(6).toString('hex'), hash: bam(token), report, period,
-        by: String(user.email || '').toLowerCase(), at: now, exp: now + days * NGAY,
+      const it = { lid: 'l' + crypto.randomBytes(6).toString('hex'), hash: hash(token), report, period,
+        by: String(user.email || '').toLowerCase(), at: now, exp: now + days * DAY_MS,
         note: String(b.note || '').slice(0, 120), opens: 0, lastAt: 0 };
-      const tok = maHoa(token); if (tok) it.tok = tok;
+      const tok = encrypt(token); if (tok) it.tok = tok;
       if (scope) it.scope = scope;
-      so.items.push(it);
-      ghi();
+      book.items.push(it);
+      saveBook();
       console.log(`[share] ${it.by} created link ${it.lid} for ${report}${period ? ' period ' + period : ''}, expires in ${days} days`);
       // The token goes out here, and later only through /_shares/copy (owner or admin, logged).
-      return json(200, { ok: true, url: goc() ? goc() + 's/' + token : '', path: 's/' + token, item: congKhai(it, now) });
+      return json(200, { ok: true, url: origin() ? origin() + 's/' + token : '', path: 's/' + token, item: isPublic(it, now) });
     }
     if (p === '/_shares/revoke') {
-      const it = so.items.find((x) => x.lid === String(b.lid || ''));
+      const it = book.items.find((x) => x.lid === String(b.lid || ''));
       if (!it) return json(404, { error: 'No such link.' });
       if (!admin && !ctx.cockpit.canOwn(user, it.report)) return json(403, { error: 'Only the report owner or an admin can revoke this link.' });
       if (!it.revokedAt) {
         it.revokedAt = now; it.revokedBy = String(user.email || '').toLowerCase();
         delete it.tok;   // a revoked link is never handed out again
-        ghi();
+        saveBook();
         console.log(`[share] ${it.revokedBy} revoked link ${it.lid} of ${it.report}`);
       }
-      return json(200, { ok: true, item: congKhai(it, now) });
+      return json(200, { ok: true, item: isPublic(it, now) });
     }
     if (p === '/_shares/copy') {
-      const it = so.items.find((x) => x.lid === String(b.lid || ''));
+      const it = book.items.find((x) => x.lid === String(b.lid || ''));
       if (!it) return json(404, { error: 'No such link.' });
       if (!admin && !ctx.cockpit.canOwn(user, it.report)) return json(403, { error: 'Only the report owner or an admin can copy this link.' });
-      if (trangThai(it, now) !== 'active') return json(409, { error: 'This link is no longer active and cannot be copied.' });
-      const token = giaiMa(it.tok);
-      if (!token || bam(token) !== it.hash) return json(409, { error: 'This link was displayed only once, at creation. Revoke it and create a new one.' });
+      if (statusOf(it, now) !== 'active') return json(409, { error: 'This link is no longer active and cannot be copied.' });
+      const token = decrypt(it.tok);
+      if (!token || hash(token) !== it.hash) return json(409, { error: 'This link was displayed only once, at creation. Revoke it and create a new one.' });
       const ai = String(user.email || '').toLowerCase();
       it.copyN = (it.copyN || 0) + 1;
       it.copies = (it.copies || []).concat({ by: ai, at: now }).slice(-20);
-      ghi();
+      saveBook();
       console.log(`[share] ${ai} copied link ${it.lid} of ${it.report}`);
-      return json(200, { ok: true, url: goc() ? goc() + 's/' + token : '', path: 's/' + token, item: congKhai(it, now) });
+      return json(200, { ok: true, url: origin() ? origin() + 's/' + token : '', path: 's/' + token, item: isPublic(it, now) });
     }
     json(404, { error: 'not found' });
   }).catch((e) => json(400, { error: String((e && e.message) || e) }));
@@ -333,12 +333,12 @@ function api(req, res, url, user) {
 }
 
 // ── page (runs INSIDE the cockpit frame, view «shares») ──────────────────────
-function trang() {
+function page() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Share links</title>
 <script src="_i18n.js"></script>
 <script>if (window.top === window) location.replace('./#shares');</script>
-<style>${CSS_KHUNG()}
+<style>${FRAME_CSS()}
 .st{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600}.st i{width:8px;height:8px;border-radius:50%;display:inline-block}
 .st.active i{background:var(--ok)}.st.expired i,.st.revoked i,.st.gone i,.st.orphaned i{background:var(--muted)}.st.active{color:var(--ok)}
 .st.expired,.st.revoked,.st.gone,.st.orphaned{color:var(--muted)}
@@ -374,14 +374,14 @@ tr.dim td{opacity:.6}
 <script>
 var $ = function (s) { return document.querySelector(s); };
 var S = {};
-var TEN = { active: 'Active', expired: 'Expired', revoked: 'Revoked', gone: 'Report deleted', orphaned: 'Owner lost access' };
+var STATUS_NAMES = { active: 'Active', expired: 'Expired', revoked: 'Revoked', gone: 'Report deleted', orphaned: 'Owner lost access' };
 function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]; }); }
-function ngay(ms){ if (!ms) return '—'; var d = new Date(ms); return d.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) + ' ' + d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }); }
+function dayText(ms){ if (!ms) return '—'; var d = new Date(ms); return d.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) + ' ' + d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }); }
 var flashT; function flash(msg, bad){ var f = $('#flash'); f.className = 'on ' + (bad ? 'bad' : 'ok'); f.textContent = msg; clearTimeout(flashT); flashT = setTimeout(function(){ f.className = ''; }, bad ? 7000 : 3500); }
 function post(p, b){ return fetch(p, { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify(b) })
   .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }); }
 function load(){ return fetch('_shares').then(function (r) { return r.json(); }).then(function (d) { S = d; render(); }); }
-function veKy(){ var r = (S.reports || []).filter(function (x) { return x.id === $('#fR').value; })[0];
+function drawPeriods(){ var r = (S.reports || []).filter(function (x) { return x.id === $('#fR').value; })[0];
   // One field per dimension that limits the rows of this report.
   Array.prototype.forEach.call(document.querySelectorAll('.fscope'), function (x) { x.remove(); });
   ((r && r.rls) || []).forEach(function (d, i) { $('#fSx').insertAdjacentHTML('beforebegin', '<label class="fscope" for="fS' + i + '"><span>Data scope</span> (<span translate="no">' + esc(d) + '</span>)</label><input class="fscope" id="fS' + i + '" data-d="' + esc(d) + '" maxlength="2000" placeholder="e.g. North, Central, or * for all data">'); });
@@ -391,26 +391,26 @@ function render(){
     $('#fR').innerHTML = S.reports.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.title) + '</option>'; }).join('');
     $('#fD').innerHTML = [1, 7, 30, 90, 365].filter(function (n) { return n <= S.maxDays; }).concat(S.maxDays).filter(function (n, i, a) { return a.indexOf(n) === i; })
       .map(function (n) { return '<option value="' + n + '"' + (n === 7 ? ' selected' : '') + '>' + n + (n === 1 ? ' day' : ' days') + '</option>'; }).join('');
-    veKy();
+    drawPeriods();
     if (!S.reports.length) { $('#tao').disabled = true; $('#fR').innerHTML = '<option>No reports to share</option>'; }
   }
   $('#warn').innerHTML = S.base ? '' : '<div class="warn amber">DIXI_PUBLIC_URL is not set. Links are relative paths until it is set.</div>';
-  var hien = $('#hienHet').checked;
-  var ds = (S.items || []).filter(function (it) { return hien || it.status === 'active'; });
-  $('#ds').innerHTML = ds.length ? ds.map(function (it) {
-    var song = it.status === 'active';
-    return '<tr' + (song ? '' : ' class="dim"') + '><td class="nm"><b>' + esc(it.title) + '</b><div class="hint"><span>' + (it.period ? esc(it.period.replace(/T(..)(..)$/, ' $1:$2')) : 'Latest') + '</span>' + (it.replaced ? ' · <span>Refreshed after the link was created</span>' : '') + '</div></td><td>' + esc(it.note || '—') + (it.scope ? '<br><small><span>Data scope:</span> <span translate="no">' + esc(it.scope.join(', ')) + '</span></small>' : '') + '</td>'
-      + '<td class="c3">' + ngay(it.at) + '<div class="hint">' + esc(it.by) + '</div></td>'
-      + '<td><span class="ph"><span>Expires</span> </span>' + ngay(it.exp) + '</td><td class="c2 c3">' + it.opens + (it.lastAt ? '<div class="hint">last ' + ngay(it.lastAt) + '</div>' : '') + '</td>'
-      + '<td class="' + (song ? 'c2' : '') + '"><span class="st ' + it.status + '"><i></i>' + TEN[it.status] + '</span>' + (it.revokedBy ? '<div class="hint">by ' + esc(it.revokedBy) + '</div>' : '')
+  var showExpired = $('#hienHet').checked;
+  var list = (S.items || []).filter(function (it) { return showExpired || it.status === 'active'; });
+  $('#ds').innerHTML = list.length ? list.map(function (it) {
+    var live = it.status === 'active';
+    return '<tr' + (live ? '' : ' class="dim"') + '><td class="nm"><b>' + esc(it.title) + '</b><div class="hint"><span>' + (it.period ? esc(it.period.replace(/T(..)(..)$/, ' $1:$2')) : 'Latest') + '</span>' + (it.replaced ? ' · <span>Refreshed after the link was created</span>' : '') + '</div></td><td>' + esc(it.note || '—') + (it.scope ? '<br><small><span>Data scope:</span> <span translate="no">' + esc(it.scope.join(', ')) + '</span></small>' : '') + '</td>'
+      + '<td class="c3">' + dayText(it.at) + '<div class="hint">' + esc(it.by) + '</div></td>'
+      + '<td><span class="ph"><span>Expires</span> </span>' + dayText(it.exp) + '</td><td class="c2 c3">' + it.opens + (it.lastAt ? '<div class="hint">last ' + dayText(it.lastAt) + '</div>' : '') + '</td>'
+      + '<td class="' + (live ? 'c2' : '') + '"><span class="st ' + it.status + '"><i></i>' + STATUS_NAMES[it.status] + '</span>' + (it.revokedBy ? '<div class="hint">by ' + esc(it.revokedBy) + '</div>' : '')
       + (it.copies ? '<div class="hint" title="Every copy is logged">Copied ' + it.copies + '× · last ' + esc(it.lastCopy ? it.lastCopy.by : '') + '</div>' : '') + '</td>'
-      + '<td class="act">' + (song ? (it.copyable ? '<button data-chep="' + esc(it.lid) + '">Copy link</button> '
+      + '<td class="act">' + (live ? (it.copyable ? '<button data-chep="' + esc(it.lid) + '">Copy link</button> '
         : '<span class="hint" title="Links created before 16 Dec 2026 cannot be copied again. Revoke the link and create a new one.">Shown once</span> ')
         + '<button class="del" data-thu="' + esc(it.lid) + '">Revoke</button>' : '') + '</td></tr>';
-  }).join('') : '<tr><td colspan="7" class="note">' + (hien ? 'No links.' : 'No active links.') + '</td></tr>';
+  }).join('') : '<tr><td colspan="7" class="note">' + (showExpired ? 'No links.' : 'No active links.') + '</td></tr>';
 }
 ${TIP_JS}
-$('#fR').addEventListener('change', veKy);
+$('#fR').addEventListener('change', drawPeriods);
 $('#moi').addEventListener('click', function () { $('#newSec').hidden = false; $('#out').innerHTML = ''; $('#fR').focus(); });
 $('#huy').addEventListener('click', function () { $('#newSec').hidden = true; });
 $('#hienHet').addEventListener('change', render);
@@ -422,7 +422,7 @@ $('#tao').addEventListener('click', function () {
   post('_shares', b).then(function (j) {
     var link = j.url || new URL(j.path, location.href).href;
     $('#out').innerHTML = '<div class="out"><b>' + (j.item.copyable ? 'Link created. It can also be copied from the list below.' : 'Link created. Copy it now. It is displayed only once.') + '</b><code id="lk">' + esc(link) + '</code>'
-      + '<button class="pri" id="chep">Copy link</button> <span class="note">Expires ' + ngay(j.item.exp) + '</span></div>';
+      + '<button class="pri" id="chep">Copy link</button> <span class="note">Expires ' + dayText(j.item.exp) + '</span></div>';
     $('#chep').addEventListener('click', function () {
       (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () { flash('Copied.'); },
         function () { var r = document.createRange(); r.selectNodeContents($('#lk')); getSelection().removeAllRanges(); getSelection().addRange(r); flash('Press Ctrl+C to copy.'); });
@@ -434,26 +434,26 @@ $('#tao').addEventListener('click', function () {
 $('#ds').addEventListener('click', function (e) {
   var cl = e.target && e.target.getAttribute('data-chep');
   if (cl) {
-    var nut = e.target; nut.disabled = true;
-    var lay = post('_shares/copy', { lid: cl }).then(function (j) { return j.url || new URL(j.path, location.href).href; });
+    var button = e.target; button.disabled = true;
+    var getUrl = post('_shares/copy', { lid: cl }).then(function (j) { return j.url || new URL(j.path, location.href).href; });
     // Safari only lets a page write the clipboard inside the click itself: hand it a ClipboardItem whose text is still
     // on its way. Elsewhere (or if that is refused) write the text once it is here; last resort, show it to copy by hand.
-    var ghi = (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write)
-      ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': lay.then(function (l) { return new Blob([l], { type: 'text/plain' }); }) })])
+    var copied = (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write)
+      ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': getUrl.then(function (l) { return new Blob([l], { type: 'text/plain' }); }) })])
       : Promise.reject();
-    return ghi.catch(function () { return lay.then(function (l) { return navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject(); }); })
+    return copied.catch(function () { return getUrl.then(function (l) { return navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject(); }); })
       .then(function () { flash('Link copied.'); },
-        function () { return lay.then(function (l) { window.prompt('Copy the link:', l); }); })
-      .catch(function (x) { flash(x.message, true); }).then(function () { nut.disabled = false; return load(); });
+        function () { return getUrl.then(function (l) { window.prompt('Copy the link:', l); }); })
+      .catch(function (x) { flash(x.message, true); }).then(function () { button.disabled = false; return load(); });
   }
-  var lid = e.target && e.target.getAttribute('data-thu'); if (!lid) return;
+  var revokeId = e.target && e.target.getAttribute('data-thu'); if (!revokeId) return;
   if (!confirm('Revoke this link? It stops working immediately. This action cannot be undone.')) return;
-  post('_shares/revoke', { lid: lid }).then(function () { flash('Link revoked.'); return load(); }).catch(function (e) { flash(e.message, true); });
+  post('_shares/revoke', { lid: revokeId }).then(function () { flash('Link revoked.'); return load(); }).catch(function (e) { flash(e.message, true); });
 });
 load().catch(function (e) { flash('Could not load: ' + e.message, true); });
 </script></body></html>`;
 }
 
 /** lid → the owner's note for that link (Usage shows «Share link · <note>»). */
-const names = () => Object.fromEntries(so.items.map((it) => [it.lid, it.note || ctx.cockpit.maCua(it.report)]));
+const names = () => Object.fromEntries(book.items.map((it) => [it.lid, it.note || ctx.cockpit.codeOf(it.report)]));
 module.exports = { init, serve, api, names, pinned };

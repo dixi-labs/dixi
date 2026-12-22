@@ -23,11 +23,11 @@ const TAIL = Buffer.from('\n<style>#__dixi_pb{position:fixed;right:10px;bottom:1
 const EMPTY = Buffer.alloc(0);
 
 // On unless DIXI_POWERED_BY is off / 0 / false / no. With no extension loaded nothing can veto the switch.
-let canhBao = false;
+let warned = false;
 function on() {
   if (!/^(off|0|false|no)$/i.test(String(process.env.DIXI_POWERED_BY || '').trim())) return true;
   if (ext.hidePoweredByAllowed()) return false;
-  if (!canhBao) { canhBao = true; console.log('[dixi] DIXI_POWERED_BY=off is not allowed by an installed extension — «Powered by Dixi» stays on'); }
+  if (!warned) { warned = true; console.log('[dixi] DIXI_POWERED_BY=off is not allowed by an installed extension — «Powered by Dixi» stays on'); }
   return true;
 }
 const tail = () => (on() ? TAIL : EMPTY);

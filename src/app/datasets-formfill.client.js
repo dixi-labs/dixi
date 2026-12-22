@@ -1,6 +1,6 @@
 // Form renderer shared by the Forms page, the public form link (/f/<token>) and the preview of the form builder.
 // Plain browser JS, no build step. Draws questions by type, applies «show only if» rules, collects answers keyed by
-// column name. The same visibility rule runs on the server (datasets.js → hienThi), which decides in the end.
+// column name. The same visibility rule runs on the server (datasets.js → visibleOf), which decides in the end.
 //   var f = DixiForm.render(el, { sections, questions }, { onChange });
 //   f.values() → { <column>: answer }   f.errors([{ column, message }])
 //   f.reset() → a new empty form; questions with «keep» start with the answer just given
@@ -24,8 +24,8 @@
     if (document.getElementById('dxf-css')) return;
     var s = document.createElement('style'); s.id = 'dxf-css'; s.textContent = CSS; document.head.appendChild(s);
   }
-  /** Which questions are shown for these answers. Same rule as datasets.js → hienThi. */
-  function hienThi(qs, v) {
+  /** Which questions are shown for these answers. Same rule as datasets.js → visibleOf. */
+  function visibleOf(qs, v) {
     var on = {};
     qs.forEach(function (q) {
       var show = true, si = q.showIf;
@@ -64,9 +64,9 @@
     } else if (t === 'yesno') {
       el = '<div class="dxf-seg" role="radiogroup" aria-labelledby="' + id + '_l" data-k="' + k + '" data-b="1"><button type="button" data-v="TRUE" aria-pressed="false">Yes</button><button type="button" data-v="FALSE" aria-pressed="false">No</button></div>';
     } else if (t === 'rating') {
-      var s = q.scale || { min: 1, max: 5 }, sao = s.min === 1 && s.max <= 5, nut = '';
-      for (var n = s.min; n <= s.max; n++) nut += '<button type="button" data-v="' + n + '" aria-pressed="false" aria-label="' + n + '">' + (sao ? '★' : n) + '</button>';
-      el = '<div class="dxf-seg ' + (sao ? 'dxf-star' : 'dxf-rate') + '" role="radiogroup" aria-labelledby="' + id + '_l" data-k="' + k + '" data-b="1" data-star="' + (sao ? 1 : '') + '">' + nut + '</div>'
+      var s = q.scale || { min: 1, max: 5 }, stars = s.min === 1 && s.max <= 5, buttons = '';
+      for (var n = s.min; n <= s.max; n++) buttons += '<button type="button" data-v="' + n + '" aria-pressed="false" aria-label="' + n + '">' + (stars ? '★' : n) + '</button>';
+      el = '<div class="dxf-seg ' + (stars ? 'dxf-star' : 'dxf-rate') + '" role="radiogroup" aria-labelledby="' + id + '_l" data-k="' + k + '" data-b="1" data-star="' + (stars ? 1 : '') + '">' + buttons + '</div>'
         + (s.minLabel || s.maxLabel ? '<div class="dxf-scale"><span>' + esc(s.minLabel) + '</span><span>' + esc(s.maxLabel) + '</span></div>' : '');
     } else if (t === 'photo') {
       el = '<div class="dxf-photo" data-k="' + k + '" data-m="photo"><div class="dxf-row"><button type="button" data-pick="1">Take or choose a photo</button><button type="button" data-clear="1" hidden>Remove</button></div>'
@@ -77,7 +77,7 @@
     return '<div class="dxf-q" data-q="' + esc(q.id) + '">' + lab + help + el + '<div class="err" data-for="' + k + '"></div></div>';
   }
   // Photos are shrunk in the browser (longest side 1280 px, JPEG) so an entry stays small on a phone connection.
-  function thuNho(file, cb) {
+  function shrinkImage(file, colsB) {
     var r = new FileReader();
     r.onload = function () {
       var img = new Image();
@@ -85,9 +85,9 @@
         var k = Math.min(1, 1280 / Math.max(img.width, img.height));
         var c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-        cb(c.toDataURL('image/jpeg', 0.82));
+        colsB(c.toDataURL('image/jpeg', 0.82));
       };
-      img.onerror = function () { cb(null); };
+      img.onerror = function () { colsB(null); };
       img.src = String(r.result);
     };
     r.readAsDataURL(file);
@@ -99,34 +99,34 @@
     host.innerHTML = ''; host.appendChild(root);
     opts = opts || {};
     var qs = (form && form.questions) || [], secs = (form && form.sections) || [];
-    var val = {}, html = '', truoc = null;
+    var val = {}, html = '', lastSection = null;
     qs.forEach(function (q, i) {
-      if ((q.section || '') !== (truoc || '')) {
+      if ((q.section || '') !== (lastSection || '')) {
         var s = secs.filter(function (x) { return x.id === q.section; })[0];
         if (s) html += '<div class="dxf-sec" data-sec="' + esc(s.id) + '"><h2 class="notranslate">' + esc(s.title || 'Section') + '</h2>' + (s.description ? '<p class="notranslate">' + esc(s.description) + '</p>' : '') + '</div>';
       }
-      truoc = q.section || '';
+      lastSection = q.section || '';
       html += oQ(q, i);
     });
     root.innerHTML = html || '<p class="note">No questions.</p>';
-    function capNhat() {
-      var on = hienThi(qs, val);
+    function refresh() {
+      var on = visibleOf(qs, val);
       qs.forEach(function (q) { var el = root.querySelector('[data-q="' + q.id + '"]'); if (el) el.hidden = !on[q.id]; });
       // A section header hides when every question under it is hidden.
       Array.prototype.forEach.call(root.querySelectorAll('[data-sec]'), function (h) {
-        var con = qs.filter(function (q) { return q.section === h.dataset.sec; });
-        h.hidden = con.length > 0 && con.every(function (q) { return !on[q.id]; });
+        var rest = qs.filter(function (q) { return q.section === h.dataset.sec; });
+        h.hidden = rest.length > 0 && rest.every(function (q) { return !on[q.id]; });
       });
       if (opts.onChange) opts.onChange(val);
     }
-    function boLoi(k) { var e = root.querySelector('.err[data-for="' + (window.CSS && window.CSS.escape ? window.CSS.escape(k) : k) + '"]'); if (e) { e.textContent = ''; e.parentNode.classList.remove('bad'); } }
+    function clearError(k) { var e = root.querySelector('.err[data-for="' + (window.CSS && window.CSS.escape ? window.CSS.escape(k) : k) + '"]'); if (e) { e.textContent = ''; e.parentNode.classList.remove('bad'); } }
     function onIn(e) {
       var t = e.target, k = t.dataset && t.dataset.k; if (!k) return;
       if (t.dataset.c === 'multi') val[k] = Array.prototype.map.call(root.querySelectorAll('input[data-k="' + t.dataset.k + '"]:checked'), function (x) { return x.value; });
       else if (t.dataset.c === 'single') val[k] = t.value;
       else val[k] = t.value;
       if (t.dataset.c) Array.prototype.forEach.call(root.querySelectorAll('input[name="' + t.name + '"]'), function (x) { x.closest('.dxf-opt').classList.toggle('on', x.checked); });
-      boLoi(k); capNhat();
+      clearError(k); refresh();
     }
     // Radios and checkboxes fire «change» everywhere, «input» only in some browsers: listen to both (idempotent).
     root.addEventListener('input', onIn);
@@ -141,43 +141,43 @@
           x.setAttribute('aria-pressed', String(x.dataset.v === val[k]));
           if (seg.dataset.star) x.classList.toggle('lit', val[k] !== '' && Number(x.dataset.v) <= Number(val[k]));
         });
-        boLoi(k); capNhat(); return;
+        clearError(k); refresh(); return;
       }
       var ph = b.closest('[data-m="photo"]');
       if (ph && b.dataset.pick) { ph.querySelector('input[type=file]').click(); return; }
-      if (ph && b.dataset.clear) { val[ph.dataset.k] = ''; ph.querySelector('img').hidden = true; b.hidden = true; capNhat(); return; }
+      if (ph && b.dataset.clear) { val[ph.dataset.k] = ''; ph.querySelector('img').hidden = true; b.hidden = true; refresh(); return; }
       var sg = b.closest('[data-m="signature"]');
-      if (sg && b.dataset.clear) { var cv = sg.querySelector('canvas'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); val[sg.dataset.k] = ''; capNhat(); }
+      if (sg && b.dataset.clear) { var cv = sg.querySelector('canvas'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); val[sg.dataset.k] = ''; refresh(); }
     });
     Array.prototype.forEach.call(root.querySelectorAll('[data-m="photo"] input[type=file]'), function (inp) {
       inp.addEventListener('change', function () {
         var ph = inp.closest('[data-m="photo"]'), f = inp.files[0]; if (!f) return;
-        thuNho(f, function (url) {
+        shrinkImage(f, function (url) {
           if (!url) { var er = ph.parentNode.querySelector('.err'); if (er) er.textContent = 'This file is not an image.'; return; }
           val[ph.dataset.k] = url; var img = ph.querySelector('img'); img.src = url; img.hidden = false;
-          ph.querySelector('[data-clear]').hidden = false; boLoi(ph.dataset.k); capNhat();
+          ph.querySelector('[data-clear]').hidden = false; clearError(ph.dataset.k); refresh();
         });
         inp.value = '';
       });
     });
     // Signature pad: pointer events cover mouse, pen and touch. The canvas keeps its pixel size in step with its box.
     Array.prototype.forEach.call(root.querySelectorAll('[data-m="signature"]'), function (sg) {
-      var cv = sg.querySelector('canvas'), ctx2 = cv.getContext('2d'), ve = false, co = false;
-      function coKhung() {
+      var cv = sg.querySelector('canvas'), ctx2 = cv.getContext('2d'), drawing = false, moved = false;
+      function fitFrame() {
         var r = cv.getBoundingClientRect(); if (!r.width) return;
         var d = window.devicePixelRatio || 1;
         if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); ctx2.scale(d, d); val[sg.dataset.k] = ''; }
         ctx2.lineWidth = 2.2; ctx2.lineCap = 'round'; ctx2.lineJoin = 'round'; ctx2.strokeStyle = '#16123F';
       }
-      function diem(e) { var r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
-      cv.addEventListener('pointerdown', function (e) { coKhung(); ve = true; co = true; cv.setPointerCapture(e.pointerId); var p = diem(e); ctx2.beginPath(); ctx2.moveTo(p[0], p[1]); });
-      cv.addEventListener('pointermove', function (e) { if (!ve) return; var p = diem(e); ctx2.lineTo(p[0], p[1]); ctx2.stroke(); });
-      var xong = function () { if (!ve) return; ve = false; if (co) { val[sg.dataset.k] = cv.toDataURL('image/png'); boLoi(sg.dataset.k); capNhat(); } };
-      cv.addEventListener('pointerup', xong); cv.addEventListener('pointercancel', xong);
-      setTimeout(coKhung, 0);
+      function pointOf(e) { var r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+      cv.addEventListener('pointerdown', function (e) { fitFrame(); drawing = true; moved = true; cv.setPointerCapture(e.pointerId); var p = pointOf(e); ctx2.beginPath(); ctx2.moveTo(p[0], p[1]); });
+      cv.addEventListener('pointermove', function (e) { if (!drawing) return; var p = pointOf(e); ctx2.lineTo(p[0], p[1]); ctx2.stroke(); });
+      var endStroke = function () { if (!drawing) return; drawing = false; if (moved) { val[sg.dataset.k] = cv.toDataURL('image/png'); clearError(sg.dataset.k); refresh(); } };
+      cv.addEventListener('pointerup', endStroke); cv.addEventListener('pointercancel', endStroke);
+      setTimeout(fitFrame, 0);
     });
     /** Puts an answer back into its control (for «keep the answer for the next entry»). */
-    function dat(q, v) {
+    function put(q, v) {
       var k = q.column, host2 = root.querySelector('[data-q="' + q.id + '"]'); if (!host2) return;
       val[k] = v;
       var seg = host2.querySelector('[data-b]');
@@ -189,22 +189,22 @@
       });
       else { var i = host2.querySelector('[data-k]'); if (i) i.value = v; }
     }
-    if (opts.start) qs.forEach(function (q) { if (opts.start[q.column] !== undefined) dat(q, opts.start[q.column]); });
-    capNhat();
+    if (opts.start) qs.forEach(function (q) { if (opts.start[q.column] !== undefined) put(q, opts.start[q.column]); });
+    refresh();
     return {
       values: function () {
-        var on = hienThi(qs, val), out = {};
+        var on = visibleOf(qs, val), out = {};
         qs.forEach(function (q) { if (on[q.id] && val[q.column] !== undefined && val[q.column] !== '') out[q.column] = val[q.column]; });
         return out;
       },
       errors: function (list) {
-        var dau = null;
+        var firstBad = null;
         (list || []).forEach(function (e) {
           var box = root.querySelector('.err[data-for="' + (window.CSS && window.CSS.escape ? window.CSS.escape(e.column) : e.column) + '"]');
-          if (box) { box.textContent = e.message; box.parentNode.classList.add('bad'); var i = box.parentNode.querySelector('input,select,textarea'); if (i && i.type !== 'radio' && i.type !== 'checkbox' && i.type !== 'file') i.classList.add('bad-in'); dau = dau || box.parentNode; }
+          if (box) { box.textContent = e.message; box.parentNode.classList.add('bad'); var i = box.parentNode.querySelector('input,select,textarea'); if (i && i.type !== 'radio' && i.type !== 'checkbox' && i.type !== 'file') i.classList.add('bad-in'); firstBad = firstBad || box.parentNode; }
         });
-        if (dau && dau.scrollIntoView) dau.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        return !!dau;
+        if (firstBad && firstBad.scrollIntoView) firstBad.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return !!firstBad;
       },
       clearErrors: function () {
         Array.prototype.forEach.call(root.querySelectorAll('.err'), function (e) { e.textContent = ''; });
@@ -212,11 +212,11 @@
         Array.prototype.forEach.call(root.querySelectorAll('.bad-in'), function (e) { e.classList.remove('bad-in'); });
       },
       reset: function () {
-        var giu = {};
-        qs.forEach(function (q) { if (q.keep && q.type !== 'photo' && q.type !== 'signature' && val[q.column] !== undefined && val[q.column] !== '') giu[q.column] = val[q.column]; });
-        return render(host, form, Object.assign({}, opts, { start: giu }));
+        var visible = {};
+        qs.forEach(function (q) { if (q.keep && q.type !== 'photo' && q.type !== 'signature' && val[q.column] !== undefined && val[q.column] !== '') visible[q.column] = val[q.column]; });
+        return render(host, form, Object.assign({}, opts, { start: visible }));
       },
     };
   }
-  window.DixiForm = { render: render, visible: hienThi };
+  window.DixiForm = { render: render, visible: visibleOf };
 })();

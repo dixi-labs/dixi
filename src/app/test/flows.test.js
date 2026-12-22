@@ -154,10 +154,10 @@ test('trash: delete keeps everything and restore brings it back as it was', asyn
 
 test('trash: a deleted report keeps its code; purge erases it for good', async () => {
   await newReport('trash-b', 'Trash B');
-  const ma = (await report('trash-b')).ma;
+  const code = (await report('trash-b')).ma;
   await post('/_external', { id: 'trash-b', remove: true });
   await newReport('trash-c', 'Trash C');
-  assert.notEqual((await report('trash-c')).ma, ma, 'the code of a report in Trash went to another report');
+  assert.notEqual((await report('trash-c')).ma, code, 'the code of a report in Trash went to another report');
   const p = await post('/_trash', { id: 'trash-b', action: 'purge' });
   assert.equal(p.status, 200, p.text);
   const snap = await call('/_cockpit');
@@ -289,17 +289,17 @@ test('share links: the owner copies an active link again, every copy is logged, 
   const made = await post('/_shares', { report: 'copy-a', days: 7, note: 'board' });
   assert.equal(made.status, 200, made.text);
   assert.equal(made.json.item.copyable, true);
-  const lid = made.json.item.lid;
-  const again = await post('/_shares/copy', { lid });
+  const kindId = made.json.item.lid;
+  const again = await post('/_shares/copy', { lid: kindId });
   assert.equal(again.status, 200, again.text);
   assert.equal(again.json.path, made.json.path, 'the copied link is the link that was created');
   assert.equal((await call('/' + again.json.path, { as: '' })).status, 200, 'the copied link opens the report');
-  assert.equal((await post('/_shares/copy', { lid }, USER)).status, 403, 'someone who does not own the report copied the link');
+  assert.equal((await post('/_shares/copy', { lid: kindId }, USER)).status, 403, 'someone who does not own the report copied the link');
   const list = await call('/_shares');
-  const it = list.json.items.find((x) => x.lid === lid);
+  const it = list.json.items.find((x) => x.lid === kindId);
   assert.equal(it.copies, 1);
   assert.equal(it.lastCopy.by, ADMIN);
   assert.equal(JSON.stringify(list.json).includes(made.json.path.slice(2)), false, 'the list must never carry the token');
-  assert.equal((await post('/_shares/revoke', { lid })).status, 200);
-  assert.equal((await post('/_shares/copy', { lid })).status, 409, 'a revoked link was handed out again');
+  assert.equal((await post('/_shares/revoke', { lid: kindId })).status, 200);
+  assert.equal((await post('/_shares/copy', { lid: kindId })).status, 409, 'a revoked link was handed out again');
 });

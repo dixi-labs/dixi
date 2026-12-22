@@ -57,34 +57,34 @@
     for (var j = 0; j < u8.length; j++) x = CRC_T[(x ^ u8[j]) & 0xFF] ^ (x >>> 8);
     return (x ^ 0xFFFFFFFF) >>> 0;
   }
-  function taiGoi(id, v) {
+  function downloadPackage(id, v) {
     var enc = new TextEncoder();
-    toast('Fetching package ' + ma(id) + ' ' + v + '…');
+    toast('Fetching package ' + codeOf(id) + ' ' + v + '…');
     return fetch('_pkg_files?id=' + encodeURIComponent(id) + '&v=' + encodeURIComponent(v))
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
       .then(function (d) {
-        var phan = [], muc = [], off = 0;
-        return d.files.reduce(function (truoc, f) {
-          return truoc.then(function () {
-            var ten = enc.encode(f.path), tho = enc.encode(f.content), crc = crc32(tho);
-            return new Response(new Blob([tho]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()
-              .then(function (nenBuf) {
-                var nen = new Uint8Array(nenBuf);
-                var lh = new Uint8Array(30 + ten.length), dv = new DataView(lh.buffer);
+        var parts = [], entries = [], off = 0;
+        return d.files.reduce(function (sum, f) {
+          return sum.then(function () {
+            var nameBytes = enc.encode(f.path), content = enc.encode(f.content), crc = crc32(content);
+            return new Response(new Blob([content]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()
+              .then(function (packedBuf) {
+                var packed = new Uint8Array(packedBuf);
+                var lh = new Uint8Array(30 + nameBytes.length), dv = new DataView(lh.buffer);
                 dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true);
                 dv.setUint16(6, 0x0800, true);                   // file names are UTF-8
                 dv.setUint16(8, 8, true);                        // deflate
-                dv.setUint32(14, crc, true); dv.setUint32(18, nen.length, true); dv.setUint32(22, tho.length, true);
-                dv.setUint16(26, ten.length, true);
-                lh.set(ten, 30);
-                phan.push(lh, nen);
-                muc.push({ ten: ten, crc: crc, nen: nen.length, tho: tho.length, off: off });
-                off += lh.length + nen.length;
+                dv.setUint32(14, crc, true); dv.setUint32(18, packed.length, true); dv.setUint32(22, content.length, true);
+                dv.setUint16(26, nameBytes.length, true);
+                lh.set(nameBytes, 30);
+                parts.push(lh, packed);
+                entries.push({ ten: nameBytes, crc: crc, nen: packed.length, tho: content.length, off: off });
+                off += lh.length + packed.length;
               });
           });
         }, Promise.resolve()).then(function () {
           var cd = [], cdLen = 0;
-          muc.forEach(function (m) {
+          entries.forEach(function (m) {
             var h = new Uint8Array(46 + m.ten.length), dv = new DataView(h.buffer);
             dv.setUint32(0, 0x02014b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 20, true);
             dv.setUint16(8, 0x0800, true); dv.setUint16(10, 8, true);
@@ -95,9 +95,9 @@
           });
           var eo = new Uint8Array(22), dv2 = new DataView(eo.buffer);
           dv2.setUint32(0, 0x06054b50, true);
-          dv2.setUint16(8, muc.length, true); dv2.setUint16(10, muc.length, true);
+          dv2.setUint16(8, entries.length, true); dv2.setUint16(10, entries.length, true);
           dv2.setUint32(12, cdLen, true); dv2.setUint32(16, off, true);
-          var blob = new Blob(phan.concat(cd, [eo]), { type: 'application/zip' });
+          var blob = new Blob(parts.concat(cd, [eo]), { type: 'application/zip' });
           var a = document.createElement('a');
           a.href = URL.createObjectURL(blob);
           a.download = id + '-' + v + '.zip';
@@ -110,7 +110,7 @@
   }
 
   var AR = { kind: null, dangGui: false };
-  var AR_CHU = {
+  var AR_TEXT = {
     file: ['Upload a finished report', 'Enter the details and select the .html file.', 'Add report'],
     pkg: ['Refresh from a data source', 'Upload a report package and review the preview before publishing.', 'Upload package'],
   };
@@ -118,9 +118,9 @@
   /** No argument = add a new report (two steps).
    *  With `cu` = { id, title }, open straight at the package step to UPDATE that report's code:
    *  the code is locked, because changing it makes a different report, not a new version of this one. */
-  function arMo(cu) {
+  function arOpen(preset) {
     var ar = $('#ar'); if (!ar) return;
-    AR.kind = null; AR.dangGui = false; AR.khoaMa = !!cu;
+    AR.kind = null; AR.dangGui = false; AR.khoaMa = !!preset;
     ar.classList.remove('s2'); arPane('choose');
     $('#arTitle').textContent = 'Add report';
     $('#arSub').textContent = 'Select how the report is produced';
@@ -128,15 +128,15 @@
     $('#arOk').style.display = 'none';
     ['arId', 'arName', 'arPeriod', 'arNote'].forEach(function (k) { if ($('#' + k)) $('#' + k).value = ''; });
     ['arId', 'arName'].forEach(function (k) { $('#' + k).disabled = false; });
-    $$('#ar .fp').forEach(arFpXoa);
+    $$('#ar .fp').forEach(arFpClear);
     ar.classList.add('on');
     document.body.style.overflow = 'hidden';          // lock scrolling of the page behind
-    if (cu) {
-      $('#arId').value = cu.id; $('#arName').value = cu.title || cu.id;
+    if (preset) {
+      $('#arId').value = preset.id; $('#arName').value = preset.title || preset.id;
       $('#arId').disabled = true; $('#arName').disabled = true;
-      arChon('pkg');
+      arPick('pkg');
       ar.classList.remove('s2');                      // no step 1, so nothing to go back to
-      $('#arTitle').textContent = 'Update package: ' + ma(cu.id);
+      $('#arTitle').textContent = 'Update package: ' + codeOf(preset.id);
       $('#arSub').textContent = 'Review the preview before publishing.';
       $('#arStep').textContent = '';
       $('#arOk').textContent = 'Upload package';
@@ -144,132 +144,132 @@
     }
     setTimeout(function () { var o = ar.querySelector('.ar-opt'); if (o) o.focus(); }, 0);
   }
-  function arDong() {
+  function arClose() {
     if (AR.dangGui) return;                           // do not close mid-upload
     $('#ar').classList.remove('on');
     document.body.style.overflow = '';
   }
-  function arChon(k) {
+  function arPick(k) {
     AR.kind = k;
     $('#ar').classList.add('s2'); arPane('form');
     $$('#ar [data-k]').forEach(function (x) { x.style.display = x.dataset.k === k ? '' : 'none'; });
-    $('#arTitle').textContent = AR_CHU[k][0];
-    $('#arSub').textContent = AR_CHU[k][1];
-    $('#arOk').textContent = AR_CHU[k][2];
+    $('#arTitle').textContent = AR_TEXT[k][0];
+    $('#arSub').textContent = AR_TEXT[k][1];
+    $('#arOk').textContent = AR_TEXT[k][2];
     $('#arOk').style.display = '';
     $('#arStep').textContent = 'Step 2/2';
-    arKiem();
+    arCheck();
     setTimeout(function () { $('#arId').focus(); }, 0);
   }
-  function arKiem() {
+  function arCheck() {
     if (!$('#arId') || AR.dangGui) return;
     var id = $('#arId').value.trim().toUpperCase(), h = $('#arIdH'), f = $('#fId'), idOk = false;
     // Check BOTH the technical key AND the display code. A001 may be the display code of report `sales`;
     // comparing only against technical keys, typing A001 still says «Available», and once created two
     // reports share code A001 and every lookup by code points at the wrong one.
     var ds0 = S.data.reports || [];
-    var daCo = ds0.map(function (r) { return String(r.id).toUpperCase(); })
-      .concat(ds0.map(function (r) { return String(ma(r.id)).toUpperCase(); }));
+    var have = ds0.map(function (r) { return String(r.id).toUpperCase(); })
+      .concat(ds0.map(function (r) { return String(codeOf(r.id)).toUpperCase(); }));
     if (!id) { h.className = 'h'; h.textContent = 'Letters, digits and hyphens. Cannot be changed after creation.'; f.classList.remove('bad'); }
     else if (!/^[A-Z0-9][A-Z0-9-]{1,31}$/.test(id)) { h.className = 'h e'; h.textContent = 'Use letters, digits and hyphens only.'; f.classList.add('bad'); }
     else if (AR.khoaMa) { h.className = 'h'; h.textContent = 'The report code does not change.'; f.classList.remove('bad'); idOk = true; }
-    else if (daCo.indexOf(id) >= 0) { h.className = 'h e'; h.textContent = 'Code ' + id + ' already exists. Enter a different code.'; f.classList.add('bad'); }
+    else if (have.indexOf(id) >= 0) { h.className = 'h e'; h.textContent = 'Code ' + id + ' already exists. Enter a different code.'; f.classList.add('bad'); }
     else { h.className = 'h ok'; h.textContent = '✓ Available'; f.classList.remove('bad'); idOk = true; }
-    var ten = $('#arName').value.trim();
+    var nameBytes = $('#arName').value.trim();
     var fp = $('#arFile1').closest('.fp'), fg = $('#arFile2').closest('.fp');
-    var coTep = AR.kind === 'file' ? !!(fp._file && $('#arPeriod').value) : !!(fg._file || fg._files);
+    var hasFile = AR.kind === 'file' ? !!(fp._file && $('#arPeriod').value) : !!(fg._file || fg._files);
     // Description is required for a code package (not for a hand-uploaded .html report: its source note
     // goes in later via the ✎ button). Turn red only once a file IS picked — red before anything is chosen is unfair.
-    var oMoTa = $('#arNote'), duMoTa = true;
-    if (AR.kind === 'pkg' && oMoTa) {
-      duMoTa = oMoTa.value.trim().length >= 5;
-      var hMoTa = $('#fNote') ? $('#fNote').querySelector('.h') : null;
-      if (hMoTa) hMoTa.className = 'h' + (!duMoTa && coTep ? ' e' : '');
+    var noteIn = $('#arNote'), noteOk = true;
+    if (AR.kind === 'pkg' && noteIn) {
+      noteOk = noteIn.value.trim().length >= 5;
+      var noteHint = $('#fNote') ? $('#fNote').querySelector('.h') : null;
+      if (noteHint) noteHint.className = 'h' + (!noteOk && hasFile ? ' e' : '');
     }
-    $('#arOk').disabled = !(idOk && ten && coTep && duMoTa);
+    $('#arOk').disabled = !(idOk && nameBytes && hasFile && noteOk);
   }
 
   // ── File picker ────────────────────────────────────────────────────────────
   var FP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
     + '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
-  function arCo(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; }
-  function arFpXoa(fp) {
+  function arSize(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; }
+  function arFpClear(fp) {
     var zone = fp.querySelector('.fp-zone');
     [].forEach.call(fp.querySelectorAll('input[type=file]'), function (i) { i.value = ''; });
     fp._file = null; fp._files = null;
     fp.classList.remove('has', 'bad');
-    zone.innerHTML = fp._trong;
+    zone.innerHTML = fp._emptyHtml;
     zone.setAttribute('for', fp.querySelector('input[type=file]').id);
   }
-  function arFpHien(fp, ten, phu, dong) {
+  function arFpShow(fp, nameBytes, subText, infoLine) {
     var zone = fp.querySelector('.fp-zone');
     fp.classList.remove('bad'); fp.classList.add('has'); zone.removeAttribute('for');
     zone.innerHTML = '<span class="fp-ico">' + FP_ICON + '</span>'
-      + '<span class="fp-txt"><span class="fp-name" title="' + esc(ten) + '">' + esc(ten) + '</span>'
-      + '<span class="fp-hint">' + esc(phu) + '</span></span>'
+      + '<span class="fp-txt"><span class="fp-name" title="' + esc(nameBytes) + '">' + esc(nameBytes) + '</span>'
+      + '<span class="fp-hint">' + esc(subText) + '</span></span>'
       + '<button type="button" class="fp-x" data-arx="bo">Clear</button>';
-    zone.querySelector('[data-arx]').onclick = dong;
-    arKiem();
+    zone.querySelector('[data-arx]').onclick = infoLine;
+    arCheck();
   }
-  function arFpLoi(fp, msg) {
+  function arFpError(fp, msg) {
     fp.classList.add('bad');
     fp.querySelector('.fp-err').textContent = msg;
     fp._file = null; fp._files = null;
-    arKiem();
+    arCheck();
   }
-  function arNhanTep(fp, f) {
+  function arTakeFile(fp, f) {
     var acc = (fp.dataset.accept || '').split(',').filter(Boolean);
     var max = Number(fp.dataset.maxMb) || 0;
-    var ten = f.name.toLowerCase();
-    if (acc.length && !acc.some(function (a) { return ten.slice(-a.length) === a; })) return arFpLoi(fp, 'Accepted file types: ' + acc.join(', ') + '.');
-    if (max && f.size > max * 1048576) return arFpLoi(fp, 'The file is ' + arCo(f.size) + ' and exceeds the ' + max + ' MB limit.');
+    var nameBytes = f.name.toLowerCase();
+    if (acc.length && !acc.some(function (a) { return nameBytes.slice(-a.length) === a; })) return arFpError(fp, 'Accepted file types: ' + acc.join(', ') + '.');
+    if (max && f.size > max * 1048576) return arFpError(fp, 'The file is ' + arSize(f.size) + ' and exceeds the ' + max + ' MB limit.');
     fp._file = f; fp._files = null;
-    arFpHien(fp, f.name, arCo(f.size), function () { arFpXoa(fp); arKiem(); });
+    arFpShow(fp, f.name, arSize(f.size), function () { arFpClear(fp); arCheck(); });
   }
-  function arNhanThuMuc(fp, ds) {
-    var hop = ds.filter(function (f) { return PKG_OK.test(String(f.webkitRelativePath || f.name).split('/').slice(1).join('/')); });
-    if (!hop.length) return arFpLoi(fp, 'This folder has no package files (needs spec.json, queries/, builder/).');
-    fp._files = hop; fp._file = null;
-    var goc = String(ds[0].webkitRelativePath || '').split('/')[0] || 'package folder';
-    arFpHien(fp, goc + '/', hop.length + ' files in package' + (ds.length > hop.length ? ' · skipped ' + (ds.length - hop.length) + ' other files' : ''),
-      function () { arFpXoa(fp); arKiem(); });
+  function arTakeFolder(fp, ds) {
+    var packages = ds.filter(function (f) { return PKG_OK.test(String(f.webkitRelativePath || f.name).split('/').slice(1).join('/')); });
+    if (!packages.length) return arFpError(fp, 'This folder has no package files (needs spec.json, queries/, builder/).');
+    fp._files = packages; fp._file = null;
+    var root = String(ds[0].webkitRelativePath || '').split('/')[0] || 'package folder';
+    arFpShow(fp, root + '/', packages.length + ' files in package' + (ds.length > packages.length ? ' · skipped ' + (ds.length - packages.length) + ' other files' : ''),
+      function () { arFpClear(fp); arCheck(); });
   }
 
   // ── Read the .zip right in the browser ───────────────────────────────────────
   // Node in the app image has no zip decompressor, but the browser has
   // DecompressionStream('deflate-raw') — so unpack here and upload exactly as when
   // a folder is picked. The server never needs to know about zip; no extra code there.
-  function arGiaiZip(buf) {
+  function arUnzip(buf) {
     var dv = new DataView(buf), u8 = new Uint8Array(buf), eocd = -1;
     for (var i = u8.length - 22; i >= Math.max(0, u8.length - 66000); i--) {
       if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
     }
     if (eocd < 0) throw new Error('Cannot read the .zip (missing central directory).');
-    var so = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true), muc = [];
-    for (var k = 0; k < so; k++) {
+    var entryCount = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true), entries = [];
+    for (var k = 0; k < entryCount; k++) {
       if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('.zip index is broken at entry ' + (k + 1) + '.');
       var pp = dv.getUint16(p + 10, true), cs = dv.getUint32(p + 20, true);
       var nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
       var lho = dv.getUint32(p + 42, true);
-      var ten = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+      var nameBytes = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
       p += 46 + nl + el + cl;
       if (cs === 0xFFFFFFFF || lho === 0xFFFFFFFF) throw new Error('Zip64 is not supported. Create a standard .zip file or select the folder.');
-      if (ten.slice(-1) === '/') continue;
+      if (nameBytes.slice(-1) === '/') continue;
       var n2 = dv.getUint16(lho + 26, true), e2 = dv.getUint16(lho + 28, true), d0 = lho + 30 + n2 + e2;
-      muc.push({ ten: ten, pp: pp, du: u8.subarray(d0, d0 + cs) });
+      entries.push({ ten: nameBytes, pp: pp, du: u8.subarray(d0, d0 + cs) });
     }
-    if (!muc.length) throw new Error('Empty .zip file.');
+    if (!entries.length) throw new Error('Empty .zip file.');
     // Zipping a whole folder puts every file under one root — drop that root to match package paths.
-    var goc = muc[0].ten.split('/')[0];
-    var chung = muc.length > 0 && muc.every(function (m) { return m.ten.indexOf(goc + '/') === 0; });
-    var chon = muc.map(function (m) { return { m: m, p: chung ? m.ten.slice(goc.length + 1) : m.ten }; })
+    var root = entries[0].ten.split('/')[0];
+    var sameRoot = entries.length > 0 && entries.every(function (m) { return m.ten.indexOf(root + '/') === 0; });
+    var picked = entries.map(function (m) { return { m: m, p: sameRoot ? m.ten.slice(root.length + 1) : m.ten }; })
       .filter(function (x) { return PKG_OK.test(x.p); });
-    if (!chon.length) throw new Error('The .zip has no package files (needs spec.json, queries/, builder/).');
-    return Promise.all(chon.map(function (x) {
-      return arXaNen(x.m).then(function (noiDung) { return { path: x.p, content: noiDung }; });
+    if (!picked.length) throw new Error('The .zip has no package files (needs spec.json, queries/, builder/).');
+    return Promise.all(picked.map(function (x) {
+      return arInflate(x.m).then(function (content) { return { path: x.p, content: content }; });
     }));
   }
-  function arXaNen(m) {
+  function arInflate(m) {
     if (m.pp === 0) return Promise.resolve(new TextDecoder().decode(m.du));   // stored raw, not compressed
     if (m.pp !== 8) return Promise.reject(new Error('File ' + m.ten + ' in the .zip uses an unsupported compression (code ' + m.pp + ').'));
     if (!window.DecompressionStream) return Promise.reject(new Error('This browser cannot extract .zip files. Select the folder instead.'));
@@ -277,63 +277,63 @@
   }
 
   // ── Send: compress, hash, cut into 800 KB chunks (the app ingress rejects bodies over 1 MB) ──
-  function arGuiKhuc(duong, du, bao) {
+  function arSendChunk(route, bytes, progress) {
     var CH = 800 * 1024;
-    return crypto.subtle.digest('SHA-256', du).then(function (h) {
+    return crypto.subtle.digest('SHA-256', bytes).then(function (h) {
       var sha = [].map.call(new Uint8Array(h), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
-      bao('compressing…', 8);
-      return new Response(new Blob([du]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(function (gzb) {
-        var gz = new Uint8Array(gzb), tong = Math.max(1, Math.ceil(gz.length / CH)), i = 0;
-        bao('sent 0/' + tong + ' chunks', 10);
-        function tiep() {
-          if (i >= tong) return null;
+      progress('compressing…', 8);
+      return new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(function (gzb) {
+        var gz = new Uint8Array(gzb), chunks = Math.max(1, Math.ceil(gz.length / CH)), i = 0;
+        progress('sent 0/' + chunks + ' chunks', 10);
+        function sendChunk() {
+          if (i >= chunks) return null;
           var seq = i + 1;
-          var q = duong + '&seq=' + seq + '&total=' + tong + (seq === tong ? '&sha256=' + sha : '');
+          var q = route + '&seq=' + seq + '&total=' + chunks + (seq === chunks ? '&sha256=' + sha : '');
           return fetch(q, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: gz.subarray(i * CH, Math.min((i + 1) * CH, gz.length)) })
             .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
-            .then(function (j) { i++; bao('sent ' + i + '/' + tong + ' chunks', 10 + Math.round(i / tong * 88)); return i < tong ? tiep() : j; });
+            .then(function (j) { i++; progress('sent ' + i + '/' + chunks + ' chunks', 10 + Math.round(i / chunks * 88)); return i < chunks ? sendChunk() : j; });
         }
-        return Promise.resolve(tiep());
+        return Promise.resolve(sendChunk());
       });
     });
   }
-  function arGui() {
-    var id = $('#arId').value.trim().toLowerCase(), ten = $('#arName').value.trim();
+  function arSend() {
+    var id = $('#arId').value.trim().toLowerCase(), nameBytes = $('#arName').value.trim();
     AR.dangGui = true; $('#arOk').disabled = true;
-    var bao = function (chu, pct) {
-      $('#arStep').innerHTML = esc(chu) + '<div class="ar-prog"><i style="width:' + (pct || 0) + '%"></i></div>';
+    var progress = function (text, pct) {
+      $('#arStep').innerHTML = esc(text) + '<div class="ar-prog"><i style="width:' + (pct || 0) + '%"></i></div>';
     };
-    var xong = function (j) {
+    var onDone = function (j) {
       AR.dangGui = false;
       $('#ar').classList.remove('on'); document.body.style.overflow = '';
       toast((j && j.message) || 'Added ' + id.toUpperCase() + '.');
       S.sig = ''; return load();
     };
-    var hong = function (e) {
+    var failed = function (e) {
       AR.dangGui = false; $('#arOk').disabled = false;
       $('#arStep').innerHTML = '<span style="color:var(--err)">' + esc(e.message) + '</span>';
       toast('Could not add: ' + e.message, true);
     };
     if (AR.kind === 'file') {
       var f = $('#arFile1').closest('.fp')._file;
-      var ky = $('#arPeriod').value;
-      var daThem = false;
-      bao('creating report…', 3);
+      var period = $('#arPeriod').value;
+      var added = false;
+      progress('creating report…', 3);
       // The source note is added later via the ✎ button — at creation time people rarely know what to write.
-      return post('_external', { id: id, title: ten, note: '' })
-        .then(function () { daThem = true; bao('reading file…', 5); return f.arrayBuffer(); })
-        .then(function (buf) { return arGuiKhuc('_upload_period?id=' + encodeURIComponent(id) + '&period=' + encodeURIComponent(ky), buf, bao); })
+      return post('_external', { id: id, title: nameBytes, note: '' })
+        .then(function () { added = true; progress('reading file…', 5); return f.arrayBuffer(); })
+        .then(function (buf) { return arSendChunk('_upload_period?id=' + encodeURIComponent(id) + '&period=' + encodeURIComponent(period), buf, progress); })
         .then(function (j) {
-          xong(j);
+          onDone(j);
         })
         .catch(function (e) {
           // If the report was created but the file upload failed, the report really exists — do not let the user think everything is lost.
-          if (daThem) e = new Error(e.message + '. The report was created; upload the file again from Manage.');
-          hong(e);
+          if (added) e = new Error(e.message + '. The report was created; upload the file again from Manage.');
+          failed(e);
         });
     }
     var fg = $('#arFile2').closest('.fp');
-    bao('reading package…', 3);
+    progress('reading package…', 3);
     return Promise.resolve()
       .then(function () {
         if (fg._files) {
@@ -341,15 +341,15 @@
             return x.text().then(function (c) { return { path: String(x.webkitRelativePath || x.name).split('/').slice(1).join('/'), content: c }; });
           }));
         }
-        return fg._file.arrayBuffer().then(arGiaiZip);
+        return fg._file.arrayBuffer().then(arUnzip);
       })
       .then(function (files) {
-        bao('package has ' + files.length + ' files', 6);
-        var moTa = $('#arNote') ? $('#arNote').value.trim() : '';
-        return arGuiKhuc('_upload_pkg?id=' + encodeURIComponent(id),
-          new TextEncoder().encode(JSON.stringify({ files: files, title: ten || id, note: moTa })), bao);
+        progress('package has ' + files.length + ' files', 6);
+        var noteEl = $('#arNote') ? $('#arNote').value.trim() : '';
+        return arSendChunk('_upload_pkg?id=' + encodeURIComponent(id),
+          new TextEncoder().encode(JSON.stringify({ files: files, title: nameBytes || id, note: noteEl })), progress);
       })
-      .then(xong).catch(hong);
+      .then(onDone).catch(failed);
   }
 
   function uploadPeriod() {
@@ -362,9 +362,9 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(period)) return toast('Select a data period first.', true);
     // If the period already has a build, say clearly that it is about to be REPLACED. The server can overwrite as usual —
     // what was missing is that nobody asked, so users thought they had to pick another period.
-    var ghiDe = $('#upGhiDe') && $('#upGhiDe').checked;
-    var daCo = ((rep(S.cur) || {}).periods || []).some(function (p) { return p.date === period; });
-    if (daCo && !ghiDe) {
+    var overwrite = $('#upGhiDe') && $('#upGhiDe').checked;
+    var have = ((rep(S.cur) || {}).periods || []).some(function (p) { return p.date === period; });
+    if (have && !overwrite) {
       S.up = Object.assign({}, S.up || {}, { id: S.cur, phase: 'hong', period: period,
         msg: 'Period ' + fmtD(period) + ' already exists. Select "Overwrite existing period" or a different period.' });
       paintUp();
@@ -391,19 +391,19 @@
       function sendNext() {
         if (i >= total) return null;
         var seq = i + 1;
-        var phan = x.gz.subarray(i * CH, Math.min((i + 1) * CH, x.gz.length));
+        var parts = x.gz.subarray(i * CH, Math.min((i + 1) * CH, x.gz.length));
         var q = '_upload_period?id=' + encodeURIComponent(id) + '&period=' + encodeURIComponent(period)
-          + '&seq=' + seq + '&total=' + total + (ghiDe ? '&overwrite=1' : '')
+          + '&seq=' + seq + '&total=' + total + (overwrite ? '&overwrite=1' : '')
           + (seq === total ? '&sha256=' + x.sha : '');
-        return fetch(q, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: phan })
+        return fetch(q, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: parts })
           // The ingress returns an HTML page while the pod restarts (new version just deployed): `r.json()`
           // throws «Unexpected token '<'» — that helps nobody. Read the text first, then
           // translate it into plain language.
-          .then(function (r) { return r.text().then(function (chu) {
-            var j = null; try { j = JSON.parse(chu); } catch (e) { /* not JSON */ }
-            var dangLen = r.status === 502 || r.status === 503 || r.status === 504;
+          .then(function (r) { return r.text().then(function (text) {
+            var j = null; try { j = JSON.parse(text); } catch (e) { /* not JSON */ }
+            var stillStarting = r.status === 502 || r.status === 503 || r.status === 504;
             if (!r.ok) throw new Error((j && j.error)
-              || (dangLen ? 'The app is restarting. Wait a minute, then upload again.'
+              || (stillStarting ? 'The app is restarting. Wait a minute, then upload again.'
                 : 'HTTP ' + r.status));
             if (!j) throw new Error('Unexpected response (HTTP ' + r.status + '). Wait a minute and try again.');
             return j;
@@ -432,8 +432,8 @@
     });
   }
 
-  // nhanOk/nhanNo: the button text must match what is about to happen. "OK" on every dialog
-  // is the fastest way to get users to click the wrong thing. Empty nhanOk = the dialog is read/choose only.
-  // Same as the server's NHAN_DUONG constant: these strings are route labels the app fills in itself,
+  // okLabel/noLabel: the button text must match what is about to happen. "OK" on every dialog
+  // is the fastest way to get users to click the wrong thing. Empty okLabel = the dialog is read/choose only.
+  // Same as the server's ROUTE_NOTES constant: these strings are route labels the app fills in itself,
   // not change descriptions. Only treat them as "no description" so people are prompted to write one.
-  var NHAN_DUONG = ['uploaded from browser', 'uploaded via api', 'tải từ trình duyệt', 'tải qua api'];
+  var ROUTE_NOTES = ['uploaded from browser', 'uploaded via api', 'tải từ trình duyệt', 'tải qua api'];

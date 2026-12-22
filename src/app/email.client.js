@@ -9,9 +9,9 @@
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function getJson(r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }
   function post(p, b) { return fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(getJson); }
-  function gio(ms) { return ms ? new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
-  function tenNhom(c, id) { var g = (c.d.groups || []).filter(function (x) { return x.id === id; })[0]; return g ? g.ten : id; }
-  function khi(j) {
+  function timeText(ms) { return ms ? new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
+  function groupName(c, id) { var g = (c.d.groups || []).filter(function (x) { return x.id === id; })[0]; return g ? g.ten : id; }
+  function when(j) {
     if (j.repeat === 'refresh') return 'After every refresh';
     var t = ' at ' + j.time;
     if (j.repeat === 'weekly') return 'Every ' + (j.weekdays || []).map(function (n) { return DOW[n]; }).join(', ') + t;
@@ -23,7 +23,7 @@
       .then(function (d) { S[id] = Object.assign(S[id] || {}, { d: d }); paint(id); })
       .catch(function (e) { S[id] = { err: e.message }; paint(id); });
   }
-  function oChon(id, opts, val) { return '<select class="sel" id="' + id + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === val ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; }
+  function selectHtml(id, opts, val) { return '<select class="sel" id="' + id + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === val ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'; }
   function paint(id) {
     var el = document.getElementById('paneEmail');
     if (!el || el.getAttribute('data-em-id') !== id) return;
@@ -37,10 +37,10 @@
     if (d.jobs.length) {
       h += '<div style="overflow-x:auto"><table class="t"><thead><tr><th>To</th><th>Schedule</th><th>Content</th><th>Last sent</th><th></th></tr></thead><tbody>'
         + d.jobs.map(function (j) {
-          var last = j.last ? (j.last.ok ? '<span class="badge b-ok">Sent ' + j.last.sent + '</span>' : '<span class="badge b-err">Failed</span>') + ' <span class="note">' + esc(gio(j.last.at)) + '</span>'
+          var last = j.last ? (j.last.ok ? '<span class="badge b-ok">Sent ' + j.last.sent + '</span>' : '<span class="badge b-err">Failed</span>') + ' <span class="note">' + esc(timeText(j.last.at)) + '</span>'
             + (j.last.skipped ? '<div class="note">' + j.last.skipped + ' skipped (no access)</div>' : '') + (j.last.error ? '<div class="note" style="color:var(--err)">' + esc(j.last.error) + '</div>' : '') : '<span class="note">Not sent</span>';
-          return '<tr' + (j.enabled ? '' : ' class="dim"') + '><td>' + j.to.map(function (g) { return esc(g.kieu === 'nhom' ? 'group ' + tenNhom(c, g.id) : g.id); }).join(', ') + '</td>'
-            + '<td>' + esc(khi(j)) + (j.enabled ? (j.next ? '<div class="note">next ' + esc(gio(j.next)) + '</div>' : '') : ' <span class="badge b-mute">Paused</span>') + '</td>'
+          return '<tr' + (j.enabled ? '' : ' class="dim"') + '><td>' + j.to.map(function (g) { return esc(g.kieu === 'nhom' ? 'group ' + groupName(c, g.id) : g.id); }).join(', ') + '</td>'
+            + '<td>' + esc(when(j)) + (j.enabled ? (j.next ? '<div class="note">next ' + esc(timeText(j.next)) + '</div>' : '') : ' <span class="badge b-mute">Paused</span>') + '</td>'
             + '<td>' + esc((WHAT.filter(function (w) { return w[0] === j.content; })[0] || WHAT[0])[1]) + '</td><td>' + last + '</td>'
             + '<td style="white-space:nowrap;text-align:right"><button class="btn sm" data-em="me" data-j="' + j.id + '" title="Send a test to yourself">Test</button> '
             + '<button class="btn sm" data-em="edit" data-j="' + j.id + '">Edit</button> <button class="btn sm" data-em="toggle" data-j="' + j.id + '">' + (j.enabled ? 'Pause' : 'Resume') + '</button> '
@@ -51,10 +51,10 @@
       h += '<div class="card" style="margin:10px 0 0;background:var(--surface-2)"><div class="field"><label for="emTo">To</label>'
         + '<input class="btn" id="emTo" list="emToL" style="width:100%;text-align:left" placeholder="emails or group names, separated by commas" value="' + esc(e.toText || '') + '">'
         + '<datalist id="emToL">' + (d.groups || []).map(function (g) { return '<option value="' + esc(g.ten) + '">group</option>'; }).join('') + '</datalist></div>'
-        + '<div class="actions" style="margin:8px 0">' + oChon('emWhen', WHEN, e.repeat || 'refresh')
+        + '<div class="actions" style="margin:8px 0">' + selectHtml('emWhen', WHEN, e.repeat || 'refresh')
         + (e.repeat && e.repeat !== 'refresh' ? '<input type="time" class="sel" id="emTime" value="' + esc(e.time || '08:00') + '">' : '')
         + (e.repeat === 'monthly' ? '<span class="note">day</span><input type="number" class="sel" id="emDom" min="1" max="31" style="width:70px" value="' + esc(e.monthDay || 1) + '">' : '')
-        + oChon('emWhat', WHAT, e.content || 'link') + '</div>'
+        + selectHtml('emWhat', WHAT, e.content || 'link') + '</div>'
         + (e.repeat === 'weekly' ? '<div class="actions" style="margin:0 0 8px">' + DOW.map(function (n, i) {
           return '<label class="check"><input type="checkbox" data-emdow="' + i + '"' + ((e.weekdays || []).indexOf(i) >= 0 ? ' checked' : '') + '> ' + n + '</label>'; }).join('') + '</div>' : '')
         + '<div class="field"><label for="emNote">Note in the email (optional)</label><input class="btn" id="emNote" style="width:100%;text-align:left" maxlength="500" value="' + esc(e.note || '') + '"></div>'
@@ -63,7 +63,7 @@
     if (c.msg) h += '<p class="note" style="color:' + (c.bad ? 'var(--err)' : 'var(--ok)') + '">' + esc(c.msg) + '</p>';
     el.innerHTML = h + '</div>';
   }
-  function docForm(c) {
+  function readForm(c) {
     var e = c.edit;
     e.toText = (document.getElementById('emTo') || {}).value || '';
     var w = document.getElementById('emWhen'); if (w) e.repeat = w.value;
@@ -75,39 +75,39 @@
   }
   function wire(el) {
     // The drawer redraws every few seconds: keep what is being typed in the working copy, not only in the DOM.
-    el.addEventListener('input', function () { var c = S[el.getAttribute('data-em-id')]; if (c && c.edit) docForm(c); });
+    el.addEventListener('input', function () { var c = S[el.getAttribute('data-em-id')]; if (c && c.edit) readForm(c); });
     el.addEventListener('change', function (ev) {
       var id = el.getAttribute('data-em-id'), c = S[id];
       if (!c || !c.edit) return;
-      if (ev.target.id === 'emWhen') { docForm(c); paint(id); }
+      if (ev.target.id === 'emWhen') { readForm(c); paint(id); }
     });
     el.addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-em]'); if (!b) return;
       var id = el.getAttribute('data-em-id'), c = S[id], k = b.getAttribute('data-em'), jid = b.getAttribute('data-j');
       var job = jid ? c.d.jobs.filter(function (x) { return x.id === jid; })[0] : null;
-      var bao = function (msg, bad) { c.msg = msg; c.bad = !!bad; paint(id); };
+      var say = function (msg, bad) { c.msg = msg; c.bad = !!bad; paint(id); };
       if (k === 'new') { c.edit = { repeat: 'refresh', content: 'link', time: '08:00', weekdays: [1] }; c.msg = ''; return paint(id); }
       if (k === 'cancel') { c.edit = null; return paint(id); }
       if (k === 'edit') {
-        c.edit = Object.assign({}, job, { toText: job.to.map(function (g) { return g.kieu === 'nhom' ? tenNhom(c, g.id) : g.id; }).join(', ') });
+        c.edit = Object.assign({}, job, { toText: job.to.map(function (g) { return g.kieu === 'nhom' ? groupName(c, g.id) : g.id; }).join(', ') });
         return paint(id);
       }
       if (k === 'save') {
-        docForm(c);
+        readForm(c);
         var gs = c.d.groups || [];
         var to = c.edit.toText.split(',').map(function (x) { return x.trim(); }).filter(Boolean).map(function (x) {
           var g = gs.filter(function (y) { return y.ten.toLowerCase() === x.toLowerCase() || y.id === x.toLowerCase(); })[0];
           return g ? { kieu: 'nhom', id: g.id } : { kieu: 'nguoi', id: x.toLowerCase() };
         });
         var body = Object.assign({}, c.edit, { report: id, to: to });
-        return post('_email/job', body).then(function () { c.edit = null; c.msg = 'Saved.'; c.bad = false; return load(id); }).catch(function (er) { bao(er.message, true); });
+        return post('_email/job', body).then(function () { c.edit = null; c.msg = 'Saved.'; c.bad = false; return load(id); }).catch(function (er) { say(er.message, true); });
       }
-      if (k === 'del') return post('_email/job/delete', { id: jid }).then(function () { c.msg = ''; return load(id); }).catch(function (er) { bao(er.message, true); });
-      if (k === 'toggle') return post('_email/job/toggle', { id: jid }).then(function () { return load(id); }).catch(function (er) { bao(er.message, true); });
+      if (k === 'del') return post('_email/job/delete', { id: jid }).then(function () { c.msg = ''; return load(id); }).catch(function (er) { say(er.message, true); });
+      if (k === 'toggle') return post('_email/job/toggle', { id: jid }).then(function () { return load(id); }).catch(function (er) { say(er.message, true); });
       if (k === 'me') {
         b.disabled = true; b.textContent = 'Sending…';
-        return post('_email/job/send', { id: jid, toMe: true }).then(function (r) { bao(r.ok ? 'Test email sent to your address.' : (r.error || 'Not sent.'), !r.ok); })
-          .catch(function (er) { bao(er.message, true); });
+        return post('_email/job/send', { id: jid, toMe: true }).then(function (r) { say(r.ok ? 'Test email sent to your address.' : (r.error || 'Not sent.'), !r.ok); })
+          .catch(function (er) { say(er.message, true); });
       }
     });
   }

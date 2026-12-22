@@ -14,7 +14,7 @@ const zlib = require('zlib');
 
 const ctx = /** @type {any} */ ({ isGuest: () => true, origin: () => '' });
 
-function thuMucPlugin() {
+function pluginDir() {
   for (const d of [path.join(__dirname, 'claude-plugin'), path.join(__dirname, '..', 'integrations', 'claude-plugin')]) {
     if (fs.existsSync(path.join(d, 'skills'))) return d;
   }
@@ -22,7 +22,7 @@ function thuMucPlugin() {
 }
 
 /** Public origin: DIXI_ORIGIN / DIXI_DOMAIN (same rule as mcp.js), else what the proxy says. */
-function gocCua(req) {
+function originOf(req) {
   const g = ctx.origin();
   if (g) return g;
   const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
@@ -61,19 +61,19 @@ function zip(files) {
   return Buffer.concat([...parts, cd, end]);
 }
 
-function goiPlugin(origin) {
-  const goc = thuMucPlugin();
-  if (!goc) return null;
+function buildPlugin(origin) {
+  const root = pluginDir();
+  if (!root) return null;
   const files = [];
-  (function di(rel) {
-    for (const d of fs.readdirSync(path.join(goc, rel), { withFileTypes: true })) {
+  (function walk(rel) {
+    for (const d of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
       const r = rel ? rel + '/' + d.name : d.name;
-      if (d.isDirectory()) di(r);
-      else if (d.isFile() && r !== 'README.md' && r !== '.mcp.json' && r !== '.claude-plugin/plugin.json') files.push({ name: r, data: fs.readFileSync(path.join(goc, r)) });
+      if (d.isDirectory()) walk(r);
+      else if (d.isFile() && r !== 'README.md' && r !== '.mcp.json' && r !== '.claude-plugin/plugin.json') files.push({ name: r, data: fs.readFileSync(path.join(root, r)) });
     }
   })('skills');
   let ver = '1.0.0';
-  try { ver = JSON.parse(fs.readFileSync(path.join(goc, '.claude-plugin', 'plugin.json'), 'utf8')).version || ver; } catch (e) { /* default */ }
+  try { ver = JSON.parse(fs.readFileSync(path.join(root, '.claude-plugin', 'plugin.json'), 'utf8')).version || ver; } catch (e) { /* default */ }
   const host = origin.replace(/^https?:\/\//, '');
   files.unshift(
     { name: '.mcp.json', data: JSON.stringify({ mcpServers: { dixi: { type: 'http', url: origin + '/mcp' } } }, null, 2) + '\n' },
@@ -92,7 +92,7 @@ function api(req, res, url, user) {
   if (url.pathname !== '/_claude/plugin.zip') return false;
   if (req.method !== 'GET') { res.writeHead(405); res.end(); return true; }
   if (!user || ctx.isGuest(user)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Sign in to download the Claude plugin.'); return true; }
-  const buf = goiPlugin(gocCua(req));
+  const buf = buildPlugin(originOf(req));
   if (!buf) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('The Claude plugin is not in this package.'); return true; }
   res.writeHead(200, { 'content-type': 'application/zip', 'content-length': buf.length, 'cache-control': 'no-store',
     'content-disposition': 'attachment; filename="dixi-claude-plugin.zip"', 'x-content-type-options': 'nosniff' });
