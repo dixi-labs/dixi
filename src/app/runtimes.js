@@ -1,5 +1,5 @@
 // runtimes.js — how long the refreshes of a report take (20.12.2026): for the Activity tab of a report and the Health page.
-// Reads the rows of builds.json (cockpit.js logBuild); nothing new is stored.
+// Reads the rows of builds.json (cockpit-core/records.js logBuild); nothing new is stored.
 //
 // A run is SLOW when it took at least 3 times the usual time AND at least a minute longer. Without the second half, a
 // report that takes 1 second would be «slow» at 3. «Usual» = the median of the runs before it, so one long run does not

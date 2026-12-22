@@ -5,14 +5,17 @@ const fs = require('fs');
 const path = require('path');
 const datamodel = require('../datamodel.js');
 const PERIOD = require('../period.js');
+const { readBody } = require('../http-util.js');
+const { books, ctx, DATE_RE, readJson, writeJson } = require('../cockpit-core/books.js');
+const { saveModel } = require('../cockpit-core/records.js');
+const { canEdit, canOwn } = require('../cockpit-core/access.js');
+const { CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir } = require('../cockpit-core/packages.js');
+const {
+  periodPath, periodMeta, periodCache, listPeriods, activePeriod, savePeriod, removePeriod, restoreOldBuild, lockOf, specOf, refreshPlan, hasPeriod,
+} = require('../cockpit-core/periods.js');
+const { TIME_RE, MAX_DATES, exactDates, setSchedule } = require('../cockpit-core/schedule.js');
 
-module.exports = (cockpit) => {
-  const {
-    books, ctx, DATE_RE, CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir, readJson, writeJson, saveModel, periodPath, periodMeta, periodCache,
-    listPeriods, activePeriod, savePeriod, removePeriod, restoreOldBuild, lockOf, specOf, refreshPlan, hasPeriod, TIME_RE, MAX_DATES, exactDates,
-    setSchedule, canEdit, canOwn, readBody,
-  } = cockpit;
-
+module.exports = () => {
   return ({ req, res, url, user, json, p }) => {
     if (req.method === 'GET' && p === '/_refresh_plan') {
       const id = String(url.searchParams.get('id') || ''), d = String(url.searchParams.get('date') || '');

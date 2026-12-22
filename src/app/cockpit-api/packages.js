@@ -4,14 +4,23 @@
 const fs = require('fs');
 const path = require('path');
 const PERIOD = require('../period.js');
+const { readBody } = require('../http-util.js');
+const { books, ctx, readJson } = require('../cockpit-core/books.js');
+const { dropFromExternalBook, addToReportsBook, setPending } = require('../cockpit-core/library.js');
+const { codeInUse } = require('../cockpit-core/labels.js');
+const { saveModel, modelOf } = require('../cockpit-core/records.js');
+const { canEdit, canOwn, setOwnerIfNone } = require('../cockpit-core/access.js');
+const {
+  CHUNK_MAX, UPLOAD_MAX_RAW, uploadsDir, EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, setNote, versionList, pkgDirWith, activateVersion,
+  deleteVersion,
+} = require('../cockpit-core/packages.js');
+const {
+  periodPath, periodMeta, listPeriods, activePeriod, savePeriod, periodInfo, lockOf, specOf, hasPeriod,
+} = require('../cockpit-core/periods.js');
+const { setSchedule } = require('../cockpit-core/schedule.js');
+const { refusal } = require('../cockpit-core/limits.js');
 
-module.exports = (cockpit) => {
-  const {
-    books, ctx, CHUNK_MAX, UPLOAD_MAX_RAW, uploadsDir, EDITOR_PKG, readJson, dropFromExternalBook, addToReportsBook, saveModel, modelOf, codeInUse,
-    setPending, pkgDirFor, restorePkg, periodPath, periodMeta, listPeriods, activePeriod, savePeriod, periodInfo, lockOf, specOf, hasPeriod,
-    receivePackage, setNote, versionList, pkgDirWith, activateVersion, deleteVersion, setSchedule, canEdit, canOwn, setOwnerIfNone, readBody, refusal,
-  } = cockpit;
-
+module.exports = () => {
   /** Read a whole package folder into [{path, content}] — relative paths, / separators as in a zip. */
   function readTree(root) {
     const out = [];

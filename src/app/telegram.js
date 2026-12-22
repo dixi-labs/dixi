@@ -371,7 +371,7 @@ function api(req, res, url, user) {
 // ── page ──────────────────────────────────────────────────────────────────────
 // All UI text in English (12.12.2026: English is the canonical UI text; translations are layered on top) —
 // same UI rule as the cockpit and Connections.
-// The page runs INSIDE the cockpit frame (keeps the left menu, see cockpit.js view «tele»). Opening
+// The page runs INSIDE the cockpit frame (keeps the left menu, see cockpit-core/page.js view «tele»). Opening
 // /telegram directly redirects to ./#telegram so the menu is still there.
 // The page order follows the order of the work: Bots → Schedules → Delivery log.
 function page() {

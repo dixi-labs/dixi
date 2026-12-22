@@ -2,13 +2,14 @@
 // cockpit-api/access.js — who may open a report: owner, grants, the public switch, «Check access».
 // /_owner · /_grants · /_acl · /_acl_export · /_nhu
 const extensions = require('../extensions.js');
+const { mail, readBody } = require('../http-util.js');
+const { books, ctx, EMAIL_RE } = require('../cockpit-core/books.js');
+const {
+  ORG_, DOMAIN_TEN, grantsOf, isExpired, accessOf, canOwn, ownersOf, setGrants, grantsMarkOf, setAcl, hasVisited, DOMAIN_OK_RE,
+} = require('../cockpit-core/access.js');
+const { refusal } = require('../cockpit-core/limits.js');
 
-module.exports = (cockpit) => {
-  const {
-    books, ctx, ORG_, DOMAIN_TEN, EMAIL_RE, mail, grantsOf, isExpired, accessOf, canOwn, ownersOf, setGrants, grantsMarkOf, setAcl, hasVisited,
-    DOMAIN_OK_RE, readBody, refusal,
-  } = cockpit;
-
+module.exports = () => {
   /** Does this list leave anyone able to view — besides admins. Expired rows
    *  do not count: they let nobody in tomorrow. */
   function anyViewerLeft(ds) {

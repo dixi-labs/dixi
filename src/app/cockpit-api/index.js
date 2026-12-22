@@ -1,6 +1,6 @@
 'use strict';
-// cockpit-api/ — the addresses behind the cockpit page, one file per screen. Each file takes what it needs from cockpit.js
-// (the ledgers and the functions that read and write them) and returns a function that answers a request: true = handled.
+// cockpit-api/ — the addresses behind the cockpit page, one file per screen. Each file takes what it needs from
+// cockpit-core/ (the ledgers and the rules) and returns a function that answers a request: true = handled.
 // Every address appears in ONE file only, so the order of the files does not matter.
 const AREAS = [
   require('./reports.js'),
@@ -12,7 +12,7 @@ const AREAS = [
   require('./resources.js'),
 ];
 
-module.exports = (cockpit) => {
-  const areas = AREAS.map((make) => make(cockpit));
+module.exports = () => {
+  const areas = AREAS.map((make) => make());
   return (r) => areas.some((answer) => answer(r));
 };

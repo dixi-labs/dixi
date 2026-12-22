@@ -2,12 +2,14 @@
 // cockpit-api/people.js — people: own profile, the People screen, groups, admins.
 // /_profile · /_people · /_people_revoke · /_groups · /_admins
 
-module.exports = (cockpit) => {
-  const {
-    books, ctx, cleanName, EXAMPLE_DOMAIN, DOMAIN_TEN, EMAIL_RE, writeJson, profilesFile, START_PAGES, groupsFile, addedAdminsFile, codeOf, mail,
-    inGroup, grantsOf, isExpired, LEVEL_OF, setGrants, DOMAIN_OK_RE, readBody,
-  } = cockpit;
+const { mail, readBody } = require('../http-util.js');
+const { books, ctx, EMAIL_RE, writeJson, profilesFile, groupsFile, addedAdminsFile } = require('../cockpit-core/books.js');
+const { cleanName, codeOf } = require('../cockpit-core/labels.js');
+const {
+  EXAMPLE_DOMAIN, DOMAIN_TEN, START_PAGES, inGroup, grantsOf, isExpired, LEVEL_OF, setGrants, DOMAIN_OK_RE,
+} = require('../cockpit-core/access.js');
 
+module.exports = () => {
   /** Split a pasted batch of emails: returns a clean list plus skipped and duplicate counts, so the
    *  screen can say «valid 6 · skipped 1 · duplicate 0» instead of silently swallowing bad lines. */
   function parseEmails(raw) {

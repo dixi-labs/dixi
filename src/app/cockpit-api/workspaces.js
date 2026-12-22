@@ -2,11 +2,10 @@
 // cockpit-api/workspaces.js — workspaces: several reports behind one address, with a menu on the left.
 // /_sets
 
-module.exports = (cockpit) => {
-  const {
-    books, ctx, writeJson, setsFile, readBody,
-  } = cockpit;
+const { readBody } = require('../http-util.js');
+const { books, ctx, writeJson, setsFile } = require('../cockpit-core/books.js');
 
+module.exports = () => {
   return ({ req, user, admin, json, p }) => {
     if (req.method === 'POST' && p === '/_sets') {
       if (!admin) { json(403, { error: 'Only admins can manage workspaces.' }); return true; }

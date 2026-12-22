@@ -5,6 +5,6 @@
     "target": "es2024", "lib": ["es2024"], "module": "nodenext", "moduleResolution": "nodenext",
     "types": ["node"], "skipLibCheck": true
   },
-  "include": ["types/server.d.ts", "*.js", "*.mjs", "query/*.js", "cockpit-ui/index.js", "cockpit-api/*.js", "server-routes/*.js"],
+  "include": ["types/server.d.ts", "*.js", "*.mjs", "query/*.js", "cockpit-ui/index.js", "cockpit-api/*.js", "cockpit-core/*.js", "server-routes/*.js"],
   "exclude": ["*.client.js", "node_modules"]
 }

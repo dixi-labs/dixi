@@ -8,7 +8,7 @@
 // Every query goes through app/query/sql.js (no free SQL from people) and runs with the guards of explore.js:
 // 60 s, 2 at a time and 30 a minute per person, 10-minute cache, one log line per query.
 //
-// Book: <DATA>/semantic-models.json  { items: [model] } («models.json» is the report data-model ledger of cockpit.js). A deleted model stays 30 days (restorable), then is erased.
+// Book: <DATA>/semantic-models.json  { items: [model] } («models.json» is the report data-model ledger of the cockpit, cockpit-core/records.js). A deleted model stays 30 days (restorable), then is erased.
 'use strict';
 const fs = require('fs');
 const path = require('path');

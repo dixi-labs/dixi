@@ -607,7 +607,7 @@ function api(req, res, url, user) {
 
 // ── page ──────────────────────────────────────────────────────────────────────
 // All UI text in English (12.12.2026: English is the canonical UI text; translations are layered on top).
-// The page runs INSIDE the cockpit frame (keeps the left menu, view «conn» in cockpit.js). Opening
+// The page runs INSIDE the cockpit frame (keeps the left menu, view «conn» in cockpit-core/page.js). Opening
 // /connections directly redirects to ./#connections so the menu is still there.
 function page() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

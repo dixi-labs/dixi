@@ -1,0 +1,213 @@
+'use strict';
+// cockpit-core/packages.js — the code of a report: receiving an uploaded package, its versions, which one is in use, and fetching
+// packages back from the store.
+const fs = require('fs');
+const path = require('path');
+const { ctx, books, writeJson, versionsFile } = require('./books.js');
+const { setPending } = require('./library.js');
+
+// Uploading a prebuilt copy: the pod gateway blocks ~1 MB per request, so it must be chunked.
+const CHUNK_MAX = 1024 * 1024;              // cap for ONE chunk reaching the app (client sends ~800 KB)
+const UPLOAD_MAX = 48 * 1024 * 1024;        // cap for the whole COMPRESSED package
+const UPLOAD_MAX_RAW = 80 * 1024 * 1024;    // cap after decompression — blocks zip bombs
+const uploadsDir = () => path.join(ctx.WORK, '_uploads');
+// Can people with edit access upload / activate PACKAGES (code running on the server)? Default no — admins only.
+const EDITOR_PKG = process.env.DIXI_EDITOR_PACKAGES === '1';
+const pkgDirFor = (id, v) => pkgStore(id, v);
+const pkgBookName = (id, v) => `packages/${id}/${v}.json`;
+/** Fetch a package from the store to the pod disk. Returns true if the package is usable afterwards. */
+async function restorePkg(id, v) {
+  const dir = pkgDirFor(id, v);
+  if (fs.existsSync(path.join(dir, 'spec.json'))) return true;
+  if (!(ctx.store && ctx.store.getBook)) return false;
+  try {
+    const pkg = await ctx.store.getBook(pkgBookName(id, v));
+    if (!pkg || !Array.isArray(pkg.files)) return false;
+    for (const f of pkg.files) {
+      const dst = path.join(dir, f.path);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.writeFileSync(dst, f.content, 'utf8');
+    }
+    console.log(`[cockpit] fetched package ${id}/${v} from the store: ${pkg.files.length} files`);
+    return fs.existsSync(path.join(dir, 'spec.json'));
+  } catch (e) {
+    console.log(`[cockpit] fetching package ${id}/${v} FAILED: ${e.message}`);
+    return false;
+  }
+}
+
+// ── package versions ─────────────────────────────────────────────────────────
+const pkgStore = (id, v) => path.join(books.DATA, 'pkg', id, v);
+
+/** Accept a freshly uploaded package: check it, rename views, record the version, store it, build a preview.
+ *  Shared by the browser path (/_upload_pkg) and the API path (/_preview) — one rule set, one place to fix.
+ *  Returns { error } if the package is invalid, otherwise { id, version, preview, files, title }. */
+/** @returns {any} */
+function receivePackage(id, files, o) {
+  const problem = ctx.checkPackage(files);
+  if (problem) return { error: problem };
+  const stored = files.map((f) => ({ path: f.path, content: /\.(mjs|json)$/.test(f.path) ? ctx.applyRenames(f.content) : f.content }));
+  let spec = {};
+  try { spec = JSON.parse(stored.filter((f) => f.path === 'spec.json')[0].content.replace(new RegExp('^' + BOM), '')); } catch (e) { /* optional */ }
+  const specVersion = String(spec.version || '');
+  const name = String(o.title || spec.title || id).slice(0, 120);
+  // Change description. The two strings below are PATH labels the app fills in itself when nobody
+  // typed anything, not descriptions — treat them as empty. The API path (/_preview)
+  // has no description box, so allow declaring it in spec.json: `note` or `changelog`.
+  const userNote = String(o.note || '').trim();
+  const isRouteNote = ROUTE_NOTES.indexOf(userNote.toLowerCase()) >= 0;
+  const noteText = (!isRouteNote && userNote) || String(spec.note || spec.changelog || '').trim() || userNote;
+  const v = registerVersion(id, stored, { by: o.by, specVersion, note: noteText });
+  // The package sits on the pod's temp disk; if not stored on the store, the next startup loses it all.
+  if (ctx.store && ctx.store.putBook) ctx.store.putBook(pkgBookName(id, v), { files: stored, title: name, at: Date.now(), by: o.by });
+  const meta = { by: o.by, at: Date.now(), version: specVersion || v, files: stored.length };
+  // Memory for the build process: the package AUTHOR knows how heavy it is, so let it be declared in
+  // spec.json. Capped at 2500 MB — the pod has 4 GB, over-declaring kills the whole app, not just this package.
+  const heap = Math.max(0, Math.min(2500, Number(o.heapMb || spec.heapMb) || 0));
+  const pid = ctx.previewFromPkg(id, name, pkgDirFor(id, v), meta, heap);   // 08.12.2026: the preview runs at the package's declared level
+  setPending(id, { v, title: name, heapMb: heap, moi: !ctx.state[id], meta });
+  const weakens = ctx.rls && ctx.rls.weakens(id, pkgDirFor(id, v));
+  return { id, version: v, preview: pid, files: stored.length, title: name, ...(weakens ? { rls_warning: ctx.rls.weakensText(weakens) } : {}) };
+}
+
+// Labels the app fills in when the uploader wrote nothing. Kept lower-case for comparison.
+const ROUTE_NOTES = ['uploaded from browser', 'uploaded via api', 'tải từ trình duyệt', 'tải qua api'];
+
+/** Edit the change description of ONE code version already in the ledger. Used for versions uploaded before
+ *  the description box existed, and for the API path which has no place to enter it. */
+function setNote(id, v, s) {
+  const dropped = books.versions[id];
+  if (!dropped) return 'This report has no version history.';
+  const it = (dropped.items || []).find((x) => x.v === v);
+  if (!it) return 'Version not found.';
+  it.note = String(s || '').trim().slice(0, 300);
+  writeJson(versionsFile(), books.versions);
+  return null;
+}
+
+/** Record a freshly uploaded package as a new version. files = [{path, content}] already checked by server.js. */
+function registerVersion(id, files, meta) {
+  if (!books.versions[id]) books.versions[id] = { active: 'src', items: [] };
+  const n = books.versions[id].items.reduce((m, it) => Math.max(m, Number(String(it.v).replace(/^v/, '')) || 0), 0) + 1;
+  const v = `v${n}`;
+  const dir = pkgStore(id, v);
+  fs.rmSync(dir, { recursive: true, force: true });
+  for (const f of files) {
+    const dst = path.join(dir, f.path);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.writeFileSync(dst, f.content, 'utf8');
+  }
+  books.versions[id].items.unshift({
+    v, dir, at: Date.now(), by: String(meta.by || ''), files: files.length,
+    specVersion: String(meta.specVersion || ''), note: String(meta.note || '').slice(0, 300),
+  });
+  books.versions[id].items = books.versions[id].items.slice(0, 20);
+  writeJson(versionsFile(), books.versions);
+  return v;
+}
+function versionList(r) {
+  const v = books.versions[r.id] || { active: 'src', items: [] };
+  const src = { v: 'src', at: 0, by: '', files: 0, specVersion: specVersionOf(path.join(ctx.ROOT, r.dir)), note: 'Built-in package', dir: path.join(ctx.ROOT, r.dir), builtin: true };
+  const items = v.items.map(it => Object.assign({}, it, { missing: !fs.existsSync(path.join(it.dir, 'spec.json')) }));
+  return { active: v.active, items: [src].concat(items) };
+}
+const BOM = String.fromCharCode(0xFEFF);
+function specVersionOf(dir) {
+  try {
+    const raw = fs.readFileSync(path.join(dir, 'spec.json'), 'utf8');
+    return String(JSON.parse(raw.charAt(0) === BOM ? raw.slice(1) : raw).version || '');
+  } catch { return ''; }
+}
+/** Package path on the pod disk, looked up TWO ways. `it.dir` in the ledger is the path of
+ *  the pod that wrote it, but the version ledger lives on the store and outlives the pod — changing DATA_DIR once
+ *  makes it point wrong. restorePkg always writes to the RECOMPUTED path, so recompute first. */
+function pkgDirWith(id, v, it) {
+  const newDir = pkgDirFor(id, v);
+  if (fs.existsSync(path.join(newDir, 'spec.json'))) return newDir;
+  if (it && it.dir && fs.existsSync(path.join(it.dir, 'spec.json'))) return it.dir;
+  return '';
+}
+
+/** builds.js calls this in buildOne: the package for this build. Not on disk → fall back to the
+ *  source package FOR THIS RUN, but do NOT clear the choice in the ledger. */
+function activePkgDir(r) {
+  const v = books.versions[r.id];
+  if (!v || v.active === 'src') return '';
+  const it = (v.items || []).find(x => x.v === v.active);
+  if (!it) return '';
+  const dir = pkgDirWith(r.id, v.active, it);
+  if (dir) return dir;
+  // BEFORE 27.11.2026 this wrote `v.active = 'src'` and saved the ledger — i.e. it ERASED the user's
+  // choice for a temporary reason: the pod disk is blank after every deploy. Measured:
+  // One report lost its package choice exactly this way, and the log line
+  // explaining it was wiped at the next startup, so nobody could read it.
+  // Now it only falls back for THIS BUILD; the choice stays in the ledger, and the startup
+  // restore loop (restoreActivePkgs) fetches the package back from the store.
+  ctx.note(r.id, `package ${v.active} is not on the pod disk → this build uses the package in the app source. `
+    + 'The choice is still kept in the ledger; press «Use this version» to fetch the package back from the store.');
+  return '';
+}
+
+/** Pick a version as the official package. If the package is not on the pod disk, FETCH IT FROM THE STORE,
+ *  do not refuse: the pod disk is wiped on every deploy, while the package is still on the store. Before
+ *  27.11.2026 this returned «Version no longer on disk» outright, so after every deploy
+ *  no package could be re-selected — even though restorePkg already existed and was used for previews. */
+async function activateVersion(id, v) {
+  if (!books.versions[id]) return 'This report has no version history.';
+  if (v !== 'src') {
+    const it = (books.versions[id].items || []).find(x => x.v === v);
+    if (!it) return 'Version not found.';
+    if (!pkgDirWith(id, v, it) && !(await restorePkg(id, v))) {
+      return 'Package file is missing and cannot be restored.';
+    }
+  }
+  books.versions[id].active = v;
+  writeJson(versionsFile(), books.versions);
+  ctx.note(id, `activated package ${v} — the next build will use it`);
+  return null;
+}
+
+/** Permanently delete ONE code version: from the ledger, from the pod disk, and from the store.
+ *  Deleting the active version is not allowed (pick another one first), nor is deleting the package in the app
+ *  source — that package ships with every deploy, deleting it here would have no effect. */
+async function deleteVersion(id, v) {
+  const s = books.versions[id];
+  if (!s) return 'This report has no version history.';
+  if (!v || v === 'src') return 'The built-in package cannot be deleted.';
+  if (s.active === v) return 'This version is in use. Switch to another version first.';
+  const it = (s.items || []).find((x) => x.v === v);
+  if (!it) return 'Version not found.';
+  s.items = s.items.filter((x) => x.v !== v);
+  writeJson(versionsFile(), books.versions);
+  for (const d of [pkgStore(id, v), it.dir]) {
+    if (!d) continue;
+    try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* temp disk, no matter */ }
+  }
+  // Delete on the store too, otherwise the next startup can still fetch it back while the ledger has lost the entry.
+  if (ctx.store && ctx.store.delBook) await ctx.store.delBook(pkgBookName(id, v));
+  ctx.note(id, `deleted code version ${v}${it.specVersion ? ` (${it.specVersion})` : ''}`);
+  return null;
+}
+
+/** At startup: fetch each report's SELECTED package from the store to the pod disk.
+ *  The old restore loop (server.js) only covered previews awaiting activation, so the official
+ *  package was never fetched: the first scheduled build after every deploy
+ *  silently ran with the package in the app source. Not a missing button — a whole missing
+ *  loop. Measured 27.11.2026: a report had v1 selected, v1 was not on disk, the 09:30 run the next day would
+ *  have used a package two versions older than the one picked, with nothing shown on the cockpit. */
+async function restoreActivePkgs() {
+  const taken = [], missing = [];
+  for (const id of Object.keys(books.versions)) {
+    const v = books.versions[id];
+    if (!v || !v.active || v.active === 'src') continue;
+    const it = (v.items || []).find(x => x.v === v.active);
+    if (pkgDirWith(id, v.active, it)) continue;
+    (await restorePkg(id, v.active) ? taken : missing).push({ id, v: v.active });
+  }
+  return { lay: taken, thieu: missing };
+}
+
+module.exports = {
+  EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, setNote, registerVersion, versionList, pkgDirWith, activePkgDir, activateVersion, deleteVersion,
+  restoreActivePkgs, CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir,
+};

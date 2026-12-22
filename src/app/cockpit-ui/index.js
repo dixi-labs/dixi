@@ -1,11 +1,11 @@
-// The browser side of the cockpit page, one file per screen (cockpit.js keeps the server side: ledgers, rights, routes).
+// The browser side of the cockpit page, one file per screen (the server side: cockpit-core/ for ledgers and rights, cockpit-api/ for routes).
 //
 // The files are ONE program. They are joined in the order below into a single function, so they share variables and
-// functions without import/export: a function of base.js is simply there in reports.js. No build step — cockpit.js puts the
+// functions without import/export: a function of base.js is simply there in reports.js. No build step — cockpit-core/page.js puts the
 // result in the page. Restart Dixi to see a change.
 //   • `var` and `function` at the top of a file are visible to every other file: keep names unique.
 //   • Plain statements at the top of a file run when the page loads, in this order. events.js is last because it starts it.
-//   • A new screen: a new file here, its name in FILES, its menu entry in shell.js, its frame in page() of cockpit.js.
+//   • A new screen: a new file here, its name in FILES, its menu entry in shell.js, its frame in cockpit-core/page.js.
 //   • Plain browser JavaScript (`var`, no modules). No TypeScript; JSDoc types per file are welcome.
 'use strict';
 const fs = require('fs');

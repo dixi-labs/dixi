@@ -237,7 +237,7 @@ function verifyUser(req) {
 const state = {};
 const newState = () => ({ phase: 'chua-dung', step: '', log: [], builtAt: 0, builtFor: '', bytes: 0, startedAt: 0, error: '', lastTryDate: '' });
 for (const r of REPORTS) state[r.id] = newState();
-// The official build of a report = the currently selected data period (cockpit.js keeps periods in WORK/<id>/periods).
+// The official build of a report = the currently selected data period (cockpit-core/periods.js keeps periods in WORK/<id>/periods).
 const htmlPath = (id) => cockpit.activePath(id);
 const findReport = (id) => REPORTS.find(r => r.id === id);
 function note(id, line) {
