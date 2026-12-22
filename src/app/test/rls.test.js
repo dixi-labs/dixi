@@ -19,9 +19,7 @@ const ADMIN = 'admin@example.com', EDITOR = 'editor@example.com', NORTH = 'north
 const ID = 'scoped';
 let PORT = 0, child = null, work = '', logs = '';
 
-function freePort() {
-  return new Promise((ok, fail) => { const s = net.createServer(); s.unref(); s.on('error', fail); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
-}
+const { freePort } = require('./lib/port.js');
 async function call(pathname, { as = ADMIN, method = 'GET', body, raw } = {}) {
   const headers = { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': as };
   if (body !== undefined) headers['content-type'] = 'application/json';
@@ -90,7 +88,7 @@ test.before(async () => {
   });
   child = spawn(process.execPath, ['-r', './dixi-auth.js', 'server.js'], { cwd: APP, env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', (b) => { logs += b; }); child.stderr.on('data', (b) => { logs += b; });
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 600; i++) {
     try { const r = await fetch(`http://127.0.0.1:${PORT}/healthz`); if (r.ok) break; } catch (e) { /* not up yet */ }
     if (child.exitCode !== null) throw new Error('Dixi did not start:\n' + logs.slice(-3000));
     await sleep(100);

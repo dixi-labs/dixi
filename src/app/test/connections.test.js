@@ -5,7 +5,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), net = require('node:net');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { freePort } = require('./lib/port.js');
 
 const APP = path.join(__dirname, '..'), SECRET = 'test-proxy-secret-' + process.pid, ADMIN = 'admin@example.com';
 let PORT = 0, child = null, work = '', logs = '';
@@ -31,12 +32,12 @@ test.before(async () => {
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-conn-'));
   fs.mkdirSync(path.join(work, '_data'), { recursive: true });
   fs.writeFileSync(path.join(work, '_data', 'connections.json'), JSON.stringify({ items: ITEMS }));
-  PORT = await new Promise((ok, fail) => { const s = net.createServer(); s.unref(); s.on('error', fail); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+  PORT = await freePort();
   const env = Object.assign({}, process.env, { PORT: String(PORT), DIXI_BIND: '127.0.0.1', WORK_DIR: work, DATA_DIR: path.join(work, '_data'),
     DIXI_PROXY_SECRET: SECRET, ADMIN_EMAILS: ADMIN, DIXI_SECRET_KEY: '', NODE_ENV: 'test' });
   child = spawn(process.execPath, ['-r', './dixi-auth.js', 'server.js'], { cwd: APP, env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', (b) => { logs += b; }); child.stderr.on('data', (b) => { logs += b; });
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 600; i++) {
     try { const r = await fetch(`http://127.0.0.1:${PORT}/healthz`); if (r.ok) return; } catch (e) { /* not up yet */ }
     if (child.exitCode !== null) break;
     await new Promise((r) => setTimeout(r, 100));

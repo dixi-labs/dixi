@@ -15,12 +15,7 @@ const APP = path.join(__dirname, '..');
 const SECRET = 'test-proxy-secret-signin-' + process.pid;
 let PORT = 0, child = null, work = '', logs = '', check = null, users = '';
 
-function freePort() {
-  return new Promise((ok, fail) => {
-    const s = net.createServer(); s.unref(); s.on('error', fail);
-    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); });
-  });
-}
+const { freePort } = require('./lib/port.js');
 /** A request as Caddy (Caddyfile.basic) sends it: proxy secret + form mode; `cookie` = the session, if any. */
 function viaCaddy(p, { method = 'GET', cookie = '', body, accept = 'text/html', origin, extra = {} } = {}) {
   const headers = Object.assign({ 'x-dixi-proxy-secret': SECRET, 'x-dixi-signin': 'form', accept, 'x-forwarded-for': '203.0.113.7' }, extra);
@@ -51,7 +46,7 @@ test.before(async () => {
   child = spawn(process.execPath, ['-r', './dixi-auth.js', 'server.js'], { cwd: APP, env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', (b) => { logs += b; });
   child.stderr.on('data', (b) => { logs += b; });
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 600; i++) {
     try { const r = await fetch(`http://127.0.0.1:${PORT}/healthz`); if (r.ok) return; } catch (e) { /* not up yet */ }
     if (child.exitCode !== null) break;
     await new Promise((r) => setTimeout(r, 100));

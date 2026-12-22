@@ -5,7 +5,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { writeFile } = require('../atomic.js');
+const { spawn } = require('node:child_process');
+const { writeFile, removeDir } = require('../atomic.js');
 const { storageIssue, refuseWhenFull, monitorIssues } = require('../health.js');
 
 test('a write that fails half-way keeps the old file and leaves no rubbish', () => {
@@ -50,4 +51,17 @@ test('problems found by another program on the server are shown, and its silence
   assert.deepStrictEqual([x.key, x.sev, x.title], ['monitor:acme:down', 'error', 'acme is down']);
   assert.strictEqual(monitorIssues({ at: now - 60000, issues: [i, { title: 'no key' }, null] }, now).length, 1);
   for (const m of [{ at: now - 31 * 60000, issues: [] }, { issues: [] }]) assert.strictEqual(monitorIssues(m, now)[0].key, 'monitor:late');
+});
+
+test('removeDir: a folder another process is writing into is gone afterwards', async () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-atomic-')), 'views');
+  fs.mkdirSync(dir);
+  const child = spawn(process.execPath, ['-e', `const fs = require('fs'), end = Date.now() + 400; let n = 0;
+    while (Date.now() < end) { try { fs.writeFileSync(${JSON.stringify(dir)} + '/' + n++, 'x'); } catch (e) { break; } }`]);
+  const closed = new Promise((ok) => child.on('close', ok));
+  while (!fs.readdirSync(dir).length) await new Promise((ok) => setTimeout(ok, 5));
+  removeDir(dir);
+  assert.equal(fs.existsSync(dir), false);
+  await closed;
+  removeDir(dir);                                         // already gone: not an error
 });

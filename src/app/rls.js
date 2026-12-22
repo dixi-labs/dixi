@@ -25,6 +25,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { removeDir } = require('./atomic.js');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { spawn } = require('child_process');
@@ -352,13 +353,14 @@ function audit() {
 const rlsDir = (id, d) => ctx.cockpit.periodPath(id, d).replace(/\.html$/, '.rls');
 const hasData = (id, d) => fs.existsSync(path.join(rlsDir(id, d), 'meta.json'));
 function metaOf(id, d) { try { return JSON.parse(fs.readFileSync(path.join(rlsDir(id, d), 'meta.json'), 'utf8')); } catch { return null; } }
-function drop(id, d) { fs.rmSync(rlsDir(id, d), { recursive: true, force: true }); }
+/** removeDir: a filtered view may be being written there in the background (prewarm). */
+function drop(id, d) { removeDir(rlsDir(id, d)); }
 /** Move a period's kept data from one report to another (preview → report at Activate). */
 function carry(fromId, toId, d) {
   const src = rlsDir(fromId, d);
   if (!fs.existsSync(src)) return;
   const dst = rlsDir(toId, d);
-  fs.rmSync(dst, { recursive: true, force: true });
+  removeDir(dst);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   fs.cpSync(path.join(src), dst, { recursive: true, filter: (s) => !s.includes(`${path.sep}views`) });
   setImmediate(() => prewarm(toId, d));
@@ -400,7 +402,7 @@ async function keep(id, d, partsDir, tplFile, cfg, scanned) {
     catch { fs.cpSync(partsDir, path.join(tmp, 'data'), { recursive: true }); fs.rmSync(partsDir, { recursive: true, force: true }); }
     fs.copyFileSync(tplFile, path.join(tmp, 'template.html'));
     fs.writeFileSync(path.join(tmp, 'meta.json'), JSON.stringify({ cfg, values: scanned.values || [], rows: scanned.rows || {}, counts: scanned.counts || {}, at: Date.now() }));
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeDir(dir);
     fs.renameSync(tmp, dir);
   } catch (e) { fs.rmSync(tmp, { recursive: true, force: true }); throw e; }
 }

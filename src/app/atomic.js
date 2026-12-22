@@ -17,4 +17,17 @@ function writeFile(f, text, opts) {
   }
 }
 
-module.exports = { writeFile };
+/** Remove a folder another process may still be writing into (a filtered view built in the background). One pass deletes what
+ *  it listed, then the folder refuses to go (ENOTEMPTY) because a new file appeared; `maxRetries` of fs.rmSync only repeats the
+ *  last step, so go through the whole folder again, for at most about a second. */
+function removeDir(dir) {
+  for (let i = 0; ; i++) {
+    try { return fs.rmSync(dir, { recursive: true, force: true }); }
+    catch (e) {
+      if (i >= 40 || !['ENOTEMPTY', 'EBUSY', 'EPERM'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+}
+
+module.exports = { writeFile, removeDir };

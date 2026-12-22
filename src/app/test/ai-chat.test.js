@@ -48,7 +48,7 @@ test('answer: nothing in it, no loader, or a library from the internet', () => {
 const APP = path.join(__dirname, '..'), SECRET = 'test-proxy-secret-aichat-' + process.pid;
 const ADMIN = 'admin@example.com', ED = 'editor@example.com', OTHER = 'other@example.com', GUEST = 'guest';
 let PORT = 0, child = null, work = '', logs = '';
-const freePort = () => new Promise((ok, fail) => { const s = net.createServer(); s.unref(); s.on('error', fail); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const { freePort } = require('./lib/port.js');
 async function call(pathname, { as = ADMIN, method = 'GET', body } = {}) {
   const headers = { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': as };
   if (body !== undefined) headers['content-type'] = 'application/json';

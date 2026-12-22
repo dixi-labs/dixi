@@ -12,10 +12,11 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs'), net = require('node:net'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
 const { checkSpec, cfgFromSpec } = require('../rls.js');
 
+const { removeDir } = require('../atomic.js');
 const APP = path.join(__dirname, '..'), SECRET = 'test-proxy-secret-dims-' + process.pid;
 const ADMIN = 'admin@example.com', ANA = 'ana@example.com', LEO = 'leo@example.com', MIA = 'mia@example.com', NEW = 'new@example.com', OWNER = 'owner@example.com';
 let PORT = 0, child = null, work = '', logs = '';
-const freePort = () => new Promise((ok, fail) => { const s = net.createServer(); s.unref(); s.on('error', fail); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
+const { freePort } = require('./lib/port.js');
 async function call(p, { as = ADMIN, method = 'GET', body, raw } = {}) {
   const headers = as ? { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': as } : {};
   if (body !== undefined) headers['content-type'] = 'application/json';
@@ -59,7 +60,7 @@ test.before(async () => {
     DIXI_EMAIL_DOMAINS: 'example.com', DIXI_SECRET_KEY: 'k'.repeat(44), NODE_ENV: 'test', DIXI_PUBLIC_URL: '' });
   child = spawn(process.execPath, ['-r', './dixi-auth.js', 'server.js'], { cwd: APP, env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', (b) => { logs += b; }); child.stderr.on('data', (b) => { logs += b; });
-  for (let i = 0; i < 300; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/healthz`)).ok) break; } catch (e) { /* not up yet */ } if (child.exitCode !== null) throw new Error('Dixi did not start:\n' + logs.slice(-3000)); await sleep(100); }
+  for (let i = 0; i < 600; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/healthz`)).ok) break; } catch (e) { /* not up yet */ } if (child.exitCode !== null) throw new Error('Dixi did not start:\n' + logs.slice(-3000)); await sleep(100); }
   // One store sells one category here, so «lines» can take the limits of its store.
   await table('sales', ['region', 'category', 'store', 'mark'], 'region,category,store,mark\nNorth,Fresh,N1,s#n-fresh\nNorth,Dairy,N2,s#n-dairy\nSouth,Fresh,S1,s#s-fresh\nSouth,Dairy,S2,s#s-dairy\n,Fresh,X1,s#none-fresh\n');
   await table('targets', ['region', 'mark'], 'region,mark\nNorth,t#n\nSouth,t#s\n');
@@ -249,7 +250,7 @@ test('a package that drops a dimension, or stops limiting a dataset by it, waits
 
 test('a period that was kept without one of the dimensions is refused to people limited by it', async () => {
   const dir = path.join(work, 'two', 'periods'), kept = fs.readdirSync(dir).filter((f) => f.endsWith('.rls'))[0], f = path.join(dir, kept, 'meta.json'), m = JSON.parse(fs.readFileSync(f, 'utf8'));
-  fs.rmSync(path.join(dir, kept, 'views'), { recursive: true, force: true });
+  removeDir(path.join(dir, kept, 'views'));              // Dixi may still be writing one there, after the publish above
   fs.writeFileSync(f, JSON.stringify(Object.assign({}, m, { cfg: { dimension: 'region', datasets: { sales: 'region' }, public: ['targets', 'lines'] }, values: ['North', 'South'] })));
   assert.equal(await sees(ANA, 'two'), 403);
   assert.equal((await ok(call('/_scopes/reports'))).reports.find((r) => r.id === 'two').stale, true);
