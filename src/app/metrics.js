@@ -21,11 +21,11 @@ const path = require('path');
 const E = require('./query/engine.js');
 const M = require('./query/metric.js');
 const L = require('./query/lineage.js');
+const { jsonTo, mail } = require('./http-util.js');
 
 let ctx = null;            // { DATA, isAdmin, isGuest, models, connectors, canEditAny, reports(), reportView(id), note }
 let book = { depts: {}, items: {}, log: [] };
 const bookFile = () => path.join(ctx.DATA, 'metrics.json');
-const mail = (x) => String(x || '').trim().toLowerCase();
 const fail = (m) => { const e = new Error(m); e.user = true; return e; };
 const NAME = /^[a-z][a-z0-9_]{0,39}$/, DEPT = /^[a-z][a-z0-9_]{0,29}$/;
 const MAX_ITEMS = 1000, MAX_VERSIONS = 50;
@@ -442,7 +442,7 @@ function api(req, res, url, user) {
     res.end(fs.readFileSync(path.join(__dirname, 'catalog.client.js'))); return true;
   }
   if (!p.startsWith('/_metrics/')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!mayRead(user)) { json(403, { error: 'Edit access to at least one report is required to open the catalog.' }); return true; }
   const sendError = (e) => json(e && (e.user || e.tool) ? 422 : 500, { error: String((e && e.message) || e).slice(0, 600) });
   const action = p.slice(10);

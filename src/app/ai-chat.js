@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RM = require('./reportmodel.js');
+const { readBody, jsonTo } = require('./http-util.js');
 const MAX_BODY = 3 * 1048576;
 const MAX_TABLES = 4;
 let ctx = null;            // { mcp, isGuest, isAdmin, dashboards }
@@ -286,14 +287,6 @@ function paste(user, b) {
   return Object.assign(M.create(call, { code: slug(b.code || b.title), title: b.title, files: r.files, note }), { text });
 }
 
-function readBody(req) {
-  return new Promise((resolve) => {
-    const ch = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { req.destroy(); resolve(null); } else ch.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(ch).toString('utf8') || '{}')); } catch (e) { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 function api(req, res, url, user) {
   const p = url.pathname;
   if (req.method === 'GET' && p === '/_ai.client.js') {
@@ -302,7 +295,7 @@ function api(req, res, url, user) {
     return true;
   }
   if (!p.startsWith('/_ai/')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!user || !user.email || ctx.isGuest(user)) { json(403, { error: 'Sign in to build reports with AI.' }); return true; }
   const error = (e) => json(e && e.tool ? 422 : 500, { error: String((e && e.message) || e).slice(0, 800) });
   if (req.method === 'GET' && p === '/_ai/status') {
@@ -311,7 +304,7 @@ function api(req, res, url, user) {
   }
   if (req.method !== 'POST' || !['/_ai/brief', '/_ai/paste', '/_ai/fix'].includes(p)) { json(404, { error: 'not found' }); return true; }
   if (!/^application\/json/i.test(req.headers['content-type'] || '')) { json(415, { error: 'JSON only.' }); return true; }
-  readBody(req).then(async (b) => {
+  readBody(req, MAX_BODY).then(async (b) => {
     if (!b) return json(400, { error: 'Invalid request (too large or not JSON).' });
     if (p === '/_ai/paste') return json(200, paste(user, b));
     if (p === '/_ai/fix') return json(200, fix(user, b));

@@ -21,6 +21,7 @@ const net = require('net');
 const tls = require('tls');
 const os = require('os');
 const crypto = require('crypto');
+const { readBody, jsonTo, mail } = require('./http-util.js');
 
 let ctx = null;   // { DATA, isAdmin, isGuest, canEdit, canView, members, rlsOn, filePath, periodOf, codeOf, titleOf, exists, publicUrl, workbook }
 const TZ = require('./tz.js');
@@ -29,7 +30,6 @@ const MAX_TO = 100;
 let book = { jobs: [] };
 const sending = new Set();
 
-const mail = (x) => String(x || '').trim().toLowerCase();
 const bookFile = () => path.join(ctx.DATA, 'email.json');
 function loadBook() { try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); if (!Array.isArray(book.jobs)) book = { jobs: [] }; } catch (e) { book = { jobs: [] }; } }
 function saveBook() { fs.mkdirSync(ctx.DATA, { recursive: true }); fs.writeFileSync(bookFile() + '.tmp', JSON.stringify(book, null, 1), { mode: 0o600 }); fs.renameSync(bookFile() + '.tmp', bookFile()); }
@@ -269,14 +269,6 @@ function prepare(b, user) {
   return { report, to, repeat, time, weekdays, monthDay: Math.min(31, Math.max(1, Number(b.monthDay) || 1)),
     content: ['link', 'xlsx', 'html'].includes(b.content) ? b.content : 'link', note: String(b.note || '').trim().slice(0, 500), enabled: b.enabled !== false, by: mail(user.email) };
 }
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const ch = []; let n = 0;
-    req.on('data', (x) => { n += x.length; if (n > limit) { req.destroy(); resolve(null); } else ch.push(x); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(ch).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 function api(req, res, url, user) {
   const p = url.pathname;
   if (req.method === 'GET' && p === '/_email.client.js') {
@@ -285,7 +277,7 @@ function api(req, res, url, user) {
     return true;
   }
   if (!p.startsWith('/_email/')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!user || !user.email || (ctx.isGuest && ctx.isGuest(user))) { json(403, { error: 'Sign-in required.' }); return true; }
   if (req.method === 'GET' && p === '/_email/jobs') {
     const id = String(url.searchParams.get('report') || '');

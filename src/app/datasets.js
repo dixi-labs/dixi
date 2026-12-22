@@ -24,6 +24,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { CSS: FRAME_CSS, TIP_JS } = require('./dixi-ui.js');
+const { readBody, jsonTo, mail } = require('./http-util.js');
 
 let DatabaseSync = null;
 try { ({ DatabaseSync } = require('node:sqlite')); } catch (e) { /* Node without sqlite: the feature reports itself off */ }
@@ -41,7 +42,6 @@ const PENDING_MS = 30 * 60000;
 const DAY_MS = 86400000;
 
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const mail = (x) => String(x || '').trim().toLowerCase();
 const qi = (n) => '"' + String(n).replace(/"/g, '""') + '"';
 const nowIso = () => new Date().toISOString();
 const batchId = () => crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -716,14 +716,6 @@ function init(c) {
 }
 
 // ── API ─────────────────────────────────────────────────────────────────────────
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const chunks = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 const csvO = (v) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 function publicSet(ds, u) {
   const f = ds.form || {};
@@ -744,7 +736,7 @@ function api(req, res, url, user) {
   const p = url.pathname;
   const isPage = p === '/entry' || p === '/portal' || p === '/forms';      // the last two: addresses from before 20.12.2026
   if (!isPage && !p.startsWith('/_datasets')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (isGuest(user)) { if (p.startsWith('/_')) json(403, { error: 'Sign in to use Data entry.' }); else { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Sign in to use Data entry.'); } return true; }
   const admin = isAdmin(user);
   if (req.method === 'GET' && isPage) {
@@ -1081,7 +1073,7 @@ function serveLink(req, res, url) {
   const l = LINK_TOKEN_RE.test(token) ? dsLinks().find((x) => x.token === token) : null;
   const st = l ? linkState(l, now) : 'none';
   const d = l && find(l.code);
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res, { 'x-robots-tag': 'noindex' });
   const TEN = { none: ['Link not found', 'Check that the link is complete.'], revoked: ['Link revoked', 'The sender has revoked this form link.'],
     expired: ['Link expired', 'Request a new form link from the sender.'], off: ['Form closed', 'This form does not currently accept entries.'],
     full: ['Form full', 'This form has reached its entry limit.'] };

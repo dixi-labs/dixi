@@ -34,6 +34,8 @@ If many tests fail with «Dixi did not start» the computer is busy: run fewer f
 src/
   app/              the Dixi server (Node.js, plain JavaScript)
     cockpit-ui/     the admin app in the browser, one file per screen
+    cockpit-api/    what the admin app asks the server, one file per screen
+    server-routes/  the report page, the workspace page, previews
     builder/        Dashboard Builder and its templates
     query/          SQL for the semantic layer
     i18n/           translations of the interface

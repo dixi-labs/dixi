@@ -29,6 +29,7 @@ const P = require('./period.js');
 const TZ = require('./tz.js');
 const crypto = require('crypto');
 const { CSS: FRAME_CSS, TIP_JS } = require('./dixi-ui.js');
+const { readBody, jsonTo } = require('./http-util.js');
 
 const ENABLED = () => process.env.DIXI_SHARE !== '0';
 const MAX_DAYS = () => Math.max(1, Math.min(3650, Number(process.env.DIXI_SHARE_MAX_DAYS) || 90));
@@ -206,14 +207,6 @@ function sendFile(req, res, it, f) {
 }
 
 // ── API for signed-in users ───────────────────────────────────────────────────
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const chunks = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 
 /** Versions of a report that a working link points to: they are not pruned while the link lives. */
 function pinned(id) {
@@ -231,7 +224,7 @@ function myReports(user) {
 function api(req, res, url, user) {
   const p = url.pathname;
   if (p !== '/shares' && !p.startsWith('/_shares')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!ENABLED()) { json(404, { error: 'Share links are turned off.' }); return true; }
   const admin = ctx.isAdmin(user);
   const mine = myReports(user);

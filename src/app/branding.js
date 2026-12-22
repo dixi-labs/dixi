@@ -10,6 +10,7 @@
 // cannot run script. Sizes are capped because the logo rides inside the app page.
 const fs = require('fs');
 const path = require('path');
+const { jsonTo } = require('./http-util.js');
 
 const LOGO_MAX = 150 * 1024;      // bytes of the image itself
 const ICON_MAX = 48 * 1024;
@@ -149,7 +150,7 @@ function saveBranding(b, user) {
 function api(req, res, url, user) {
   const p = url.pathname;
   if (p !== '/_branding' && p !== '/_branding/reset') return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can change branding.' }); return true; }
   if (req.method === 'GET' && p === '/_branding') { json(200, publicView(user)); return true; }
   if (req.method !== 'POST') { json(405, { error: 'POST only.' }); return true; }

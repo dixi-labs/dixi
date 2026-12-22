@@ -12,6 +12,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const filecache = require('./filecache.js');
 const M = require('./query/metric.js');
 const E = require('./query/engine.js');
 
@@ -132,7 +133,7 @@ function after(id, spec, run, current) {
 }
 const quiet = (b, i) => { const a = b.ok[i.code]; return !!a && i.level <= a.level * 1.5; };
 /** What still needs a look, for the version people open. */
-function open(id) { const b = loadBook(id); return b.issues.filter((i) => !quiet(b, i)); }
+function open(id) { const b = filecache.json(checksFile(id)); return b ? (b.issues || []).filter((i) => !quiet({ ok: b.ok || {} }, i)) : []; }
 function state(id) { const b = loadBook(id); return { key: b.key, issues: b.issues.filter((i) => !quiet(b, i)), accepted: b.issues.filter((i) => quiet(b, i)).map((i) => Object.assign({}, i, b.ok[i.code])) }; }
 function accept(id, code, reason, by) {
   const b = loadBook(id), i = b.issues.find((x) => x.code === code);

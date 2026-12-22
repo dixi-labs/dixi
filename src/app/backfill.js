@@ -1,7 +1,7 @@
 // backfill.js — refresh many past dates with one request (R4). One date at a time, newest first, so the normal schedule and the
 // people pressing Refresh are never stuck behind a month of old days. The job survives a restart of the app.
 //   plan(user, id, from, to, replace) → what would run, what is skipped and why; nothing starts
-//   start(...) / stop(id) / info(id)     · done(job, outcome) is called by server.js after every build
+//   start(...) / stop(id) / info(id)     · done(job, outcome) is called by build-queue.js after every build
 'use strict';
 const fs = require('fs');
 const path = require('path');

@@ -9,13 +9,16 @@
 //   3. ACCESS       who can view which report (public to the whole organization, or a list of emails). Admins can always view.
 //   4. LOG          read each report's build log right on the cockpit page.
 //
+// This file holds the ledgers and the rules (who may do what, which period is shown). The addresses the page calls are in
+// cockpit-api/, one file per screen; the browser code is in cockpit-ui/.
+//
 // DISK NOTE: the sandbox disk is TEMPORARY. Without DATA_DIR, the version ledger, access and built periods
 // live in WORK and are LOST when the pod restarts — the app then falls back to the source package + access in acl.json.
 // For durable access, write it into the source acl.json (the cockpit page has a button to download that file).
 
 const fs = require('fs');
 const path = require('path');
-const datamodel = require('./datamodel.js');   // scans out the report's data structure
+const { readBody, jsonTo, mail } = require('./http-util.js');
 
 // Name shown in the left bar. Taken from an env variable so ONE engine build can serve many
 // installs without forking the code — the default keeps the old
@@ -32,6 +35,7 @@ const extensions = require('./extensions.js');   // optional extension modules (
 const { fitCss, TIP_JS } = require('./dixi-ui.js');   // compact tables, the same rules as the framed pages
 const runtimes = require('./runtimes.js');   // how long refreshes take
 const TZ = require('./tz.js');               // the installation's clock
+const filecache = require('./filecache.js'); // small files read again only when they changed
 const atomic = require('./atomic.js');       // a full disk or a crash never leaves a half-written ledger
 const PERIOD = require('./period.js');          // which dates a refresh reads (reports with a connection)
 // Subtitle next to the app name — empty by default (plain Dixi).
@@ -141,20 +145,6 @@ function setExternal(list) {
   return external;
 }
 
-/** Read a whole package folder into [{path, content}] — relative paths, / separators as in a zip. */
-function readTree(root) {
-  const out = [];
-  const walk = (folder, prefix) => {
-    for (const name of fs.readdirSync(folder)) {
-      const day = path.join(folder, name);
-      const st = fs.statSync(day);
-      if (st.isDirectory()) walk(day, `${prefix}${name}/`);
-      else if (st.size <= 8 * 1024 * 1024) out.push({ path: `${prefix}${name}`, content: fs.readFileSync(day, 'utf8') });
-    }
-  };
-  walk(root, '');
-  return out;
-}
 /** Re-read one ledger from the store; returns null if it cannot be read so the caller decides. */
 async function storeBook(name) {
   if (!(ctx.store && ctx.store.getBook)) return null;
@@ -300,6 +290,18 @@ function normalizeOpens(v) {
     ngay: o.ngay && typeof o.ngay === 'object' ? o.ngay : {},
   };
 }
+// The whole book is one file (120 days × report × person), so writing it on EVERY open made opening reports slower the more
+// people used Dixi: at most one write every 2 seconds, and what is left when the process ends normally.
+const OPEN_DISK_MS = 2000;
+let opensSavedAt = 0, opensDue = null;
+function saveOpens() {
+  if (opensDue) return;
+  const write = () => { opensDue = null; opensSavedAt = Date.now(); writeJson(opensFile(), opens, false); };
+  const wait = opensSavedAt + OPEN_DISK_MS - Date.now();
+  if (wait <= 0) return write();
+  opensDue = setTimeout(write, wait);
+}
+process.on('exit', () => { if (opensDue) writeJson(opensFile(), opens, false); });
 function logOpen(o) {
   opens.tong++;
   opens.dong.push(o);
@@ -313,7 +315,7 @@ function logOpen(o) {
     const ds = Object.keys(opens.ngay).sort();
     for (const n of ds.slice(0, Math.max(0, ds.length - OPEN_DAYS))) delete opens.ngay[n];
   }
-  writeJson(opensFile(), opens, false);          // disk: immediately
+  saveOpens();                                    // disk: at most every 2 seconds
   if (!opensTimer) {                              // store: batched
     opensTimer = setTimeout(() => {
       opensTimer = null;
@@ -347,7 +349,7 @@ function normalizeBuilds(v) {
   const o = v && typeof v === 'object' ? v : {};
   return { dong: Array.isArray(o.dong) ? runtimes.keep(o.dong, BUILD_ROWS, BUILDS_PER_REPORT) : [] };
 }
-/** server.js calls this exactly ONCE per build run, in the `finally` branch. Done, failed or stopped
+/** builds.js calls this exactly ONCE per build run, in the `finally` branch. Done, failed or stopped
  *  all get recorded: «failed at 3 a.m.» is also something you need to see when looking for when it got slower. */
 function logBuild(o) {
   buildBook.dong.push({
@@ -694,6 +696,7 @@ function init(c) {
       if (Date.now() - fs.statSync(fp).mtimeMs > 2 * 3600000) fs.rmSync(fp, { force: true });
     }
   } catch (e) { /* if cleanup fails, never mind */ }
+  routes = makeRoutes();
   console.log(`[cockpit] ledgers: ${DATA}${EPHEMERAL ? ' (TEMP DISK — lost when the pod restarts)' : ''}, keeping ${MAX_PERIODS} periods/report`);
 }
 
@@ -705,13 +708,14 @@ const periodPath = (id, d) => path.join(periodsDir(id), `${d}.html`);
 const periodMeta = (id, d) => path.join(periodsDir(id), `${d}.json`);
 
 // The list is asked for several times per report on every poll of every open page, and a log of 14 days × several runs is
-// hundreds of small files. So it is kept for a second, as long as the folder did not change; every write below drops it.
+// hundreds of small files. So it is kept for 10 seconds (1 second right after a change), as long as the folder did not change;
+// every write below drops it.
 const periodCache = new Map();                            // id → { mt, at, ds }
 function listPeriods(id) {
   let mt = 0;
   try { mt = fs.statSync(periodsDir(id)).mtimeMs; } catch { periodCache.delete(id); return []; }
   const c = periodCache.get(id);
-  if (c && c.mt === mt && Date.now() - c.at < 1000) return c.ds.slice();
+  if (c && c.mt === mt && Date.now() - c.at < (Date.now() - mt < 5000 ? 1000 : 10000)) return c.ds.slice();
   const ds = readPeriods(id);
   periodCache.set(id, { mt, at: Date.now(), ds });
   return ds.slice();
@@ -726,7 +730,7 @@ function readPeriods(id) {
       let st = null;
       try { st = fs.statSync(periodPath(id, d)); } catch { /* just deleted */ }
       if (!st) return null;
-      const m = readJson(periodMeta(id, d), null);
+      const m = filecache.json(periodMeta(id, d));
       const period = m && m.period, mainTo = period && period.main && period.main.to;
       return { date: d, day: d.slice(0, 10), time: PERIOD.timePart(d), bytes: st.size, at: (m && m.builtAt) || st.mtimeMs, nguon: (m && m.nguon) || '',
         slot: (m && m.slot) || '', by: (m && m.by) || '', partial: !!(period && period.partial), lock: (m && m.lock) || null, moc: mainTo ? Date.parse(mainTo) : 0,
@@ -776,7 +780,7 @@ function resolveKey(id, period) {
   const p = period.length === 10 && listPeriods(id).find((x) => x.day === period);
   return p ? p.date : '';
 }
-/** server.js calls this after a build: moves report.html into the period store, then prunes old periods. */
+/** builds.js calls this after a build: moves report.html into the period store, then prunes old periods. */
 /** `luc` = the REAL build time, used when this period was brought over from elsewhere rather than just built. */
 /** `tin` = what this build covers (period.js payload), null for reports without a connection. */
 function savePeriod(id, runDate, builtFile, source, at, info, o) {
@@ -894,9 +898,9 @@ function restoreOldBuild(id, name, by) {
   return null;
 }
 /** What period `d` really covers (dates asked for, dates found, when it was read); null when nobody wrote it down. */
-function periodInfo(id, d) { const m = d && VER_RE.test(String(d)) ? readJson(periodMeta(id, d), null) : null; return (m && m.period) || null; }
+function periodInfo(id, d) { const m = d && VER_RE.test(String(d)) ? filecache.json(periodMeta(id, d)) : null; return (m && m.period) || null; }
 /** A version its owner declared final: { by, at, note }, or null. Nothing replaces, prunes or deletes it until it is unlocked. */
-function lockOf(id, d) { const m = d && VER_RE.test(String(d)) ? readJson(periodMeta(id, d), null) : null; return (m && m.lock) || null; }
+function lockOf(id, d) { const m = d && VER_RE.test(String(d)) ? filecache.json(periodMeta(id, d)) : null; return (m && m.lock) || null; }
 /** The package a report runs, as an object; null for a finished HTML file or a package not on disk. */
 function specOf(id) {
   const r = ctx.REPORTS.find((x) => x.id === id);
@@ -940,46 +944,6 @@ function refreshPlan(user, id, date) {
   }
   if (dated && current && !canOwn(user, id)) return refuse('Only the report owner can replace the data of a past period.');
   return out;
-}
-/** What the person who publishes has to agree with: the rule in words, with today's dates as the example. */
-function publishPlan(id) {
-  const pending = pendingPkg[id], pid = `${id}-preview`, spec = pending && (specOf(pid) || null);
-  if (!pending || !PERIOD.applies(spec)) return { applies: false };
-  const current = ctx.state[id] ? specOf(id) : null, i = periodInfo(pid, activePeriod(pid));
-  const declaredNow = PERIOD.declared(spec), changed = declaredNow && JSON.stringify([spec.period, spec.queries.map((q) => [q.label, q.window])])
-    !== JSON.stringify([current && current.period, ((current && current.queries) || []).map((q) => [q.label, q.window])]);
-  let html = '';
-  try { html = spec.builder ? fs.readFileSync(path.join(pkgDirFor(id, pending.v), spec.builder), 'utf8') : ''; } catch { /* the default page */ }
-  const w = PERIOD.warnings(spec, html), m = i && i.main;
-  if (m && i.dataUntil && m.to && i.dataUntil.slice(0, 10) > m.to.slice(0, 10)) w.push(`The preview contains dates after the expected range (up to ${i.dataUntil}).`);
-  // Dates found before the range (or the stretch it is compared with) mean the SQL does not read what the package says.
-  if (i && declaredNow) spec.queries.forEach((q) => {
-    const x = (i.queries || {})[q.label], k = x && x.dataFrom && PERIOD.range(spec, q, i.key, Date.parse(i.readAt)), freq = k && (k.prevFrom === null ? k.from : Math.min(k.prevFrom, k.from));
-    const t = freq && PERIOD.parse(x.dataFrom);
-    if (t && t.t < freq) w.push(`Query "${q.label}" returned dates from ${x.dataFrom}, earlier than its declared range.`);
-  });
-  if (i && PERIOD.behind(i) > 2) w.push(`The latest date in the source is ${i.dataUntil}.`);
-  return { applies: true, declared: declaredNow, isNew: !ctx.state[id], needConfirm: !!changed, summary: PERIOD.summary(spec, 0, i), preview: i ? i.text : '', warnings: w };
-}
-/** Version `v` of a report compared with row-level security as it works today → { text, off, … } when it opens rows, else null. */
-async function opensData(id, v) {
-  if (!ctx.rls || !v) return null;
-  let dir = '';
-  if (v === 'src') { const r = ctx.findReport(id); dir = r && r.dir ? (path.isAbsolute(r.dir) ? r.dir : path.join(ctx.ROOT, r.dir)) : ''; }
-  else {
-    const it = ((versions[id] || {}).items || []).find((x) => x.v === v);
-    dir = pkgDirWith(id, v, it) || ((await restorePkg(id, v)) ? pkgDirFor(id, v) : '');
-  }
-  if (!dir) return null;                             // nothing to publish from: the caller refuses it by itself
-  const w = ctx.rls.weakens(id, dir);
-  return w && Object.assign(w, { text: ctx.rls.weakensText(w) });
-}
-/** An answer already sent (true) unless an owner has said yes to opening the rows. */
-function refuseOpenData(w, b, user, id, json) {
-  if (!w) return false;
-  if (!canOwn(user, id)) { json(403, { error: `${w.text} Only the report owner can allow this.`, rls: w }); return true; }
-  if (b.rlsOk !== true) { json(409, { error: `${w.text} Confirm to continue.`, rls: w }); return true; }
-  return false;
 }
 function hasPeriod(id, d) { return VER_RE.test(String(d)) && fs.existsSync(periodPath(id, d)); }
 
@@ -1075,7 +1039,7 @@ function pkgDirWith(id, v, it) {
   return '';
 }
 
-/** server.js calls this in buildOne: the package for this build. Not on disk → fall back to the
+/** builds.js calls this in buildOne: the package for this build. Not on disk → fall back to the
  *  source package FOR THIS RUN, but do NOT clear the choice in the ledger. */
 function activePkgDir(r) {
   const v = versions[r.id];
@@ -1294,7 +1258,6 @@ function nextRun(id) {
 // Three nested roles. Numbers for comparing, strings for display.
 const LEVEL_OF = { xem: 1, sua: 2, chu: 3 };
 const ROLE_NAMES = { xem: 'Viewer', sua: 'Editor', chu: 'Report owner', admin: 'Admin' };
-const mail = (x) => String(x || '').trim().toLowerCase();
 
 function listGroups() {
   return Object.keys(groupBook).map((g) => Object.assign({ id: g }, groupBook[g]));
@@ -1332,11 +1295,16 @@ function getSet(id, user) {
   if (!bos[id]) return null;
   return listSets(user).filter((x) => x.id === id)[0] || null;
 }
-/** Whether an email belongs to this group. */
+/** Whether an email belongs to this group. Asked for every report × every group on every page load, so the addresses of a
+ *  group are kept as a set (a group that is edited gets a new list, see cockpit-api/people.js). */
+const groupSets = new WeakMap();                          // g.emails → { n, has }
 function inGroup(g, e) {
   if (!g) return false;
   if (g.loai === 'quyTac') return !!g.duoi && mail(e).endsWith('@' + mail(g.duoi).replace(/^@/, ''));
-  return (g.emails || []).some((x) => mail(x) === mail(e));
+  const list = g.emails || [];
+  let set = groupSets.get(list);
+  if (!set || set.n !== list.length) { set = { n: list.length, has: new Set(list.map(mail)) }; groupSets.set(list, set); }
+  return set.has.has(mail(e));
 }
 /** A report's access list. If it is not in the ledger yet, DERIVE it from the old acl.json —
  *  without writing it down, so it works right away with no data-migration step. */
@@ -1413,7 +1381,7 @@ function setOwnerIfNone(id, email) {
   if (ownersOf(id).length) return false;
   const ds = grantsOf(id).map((g) => Object.assign({}, g));
   ds.push({ kieu: 'nguoi', id: e, vai: 'chu', den: '' });
-  setQuyen(id, ds, e);
+  setGrants(id, ds, e);
   ctx.note(id, `${e} is the report owner (creator)`);
   return true;
 }
@@ -1422,7 +1390,7 @@ function visibleReports(user) { return ctx.REPORTS.filter(r => canView(user, r.p
 /** Save a report's access list. Always keeps acl.json in sync so the backup export
  *  button and old builds can still read it. */
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-function setQuyen(id, ds, by) {
+function setGrants(id, ds, by) {
   const before = grantsOf(id).map((g) => Object.assign({}, g));
   const oldById = {};
   for (const g of before) oldById[`${g.kieu}:${mail(g.id)}`] = g;
@@ -1467,21 +1435,10 @@ function grantsMarkOf(id) {
   for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
   return `${ds.length}-${(h >>> 0).toString(36)}`;
 }
-/** Does this list leave anyone able to view — besides admins. Expired rows
- *  do not count: they let nobody in tomorrow. */
-function anyViewerLeft(ds) {
-  return (ds || []).some((g) => g && ['all', 'nguoi', 'nhom'].includes(g.kieu)
-    && !(g.den && String(g.den) < ctx.vnDate()));
-}
-/** Every report must keep at least one person who can manage it — otherwise nobody can edit access
- *  anymore. Expired rows do not count: counting them would orphan the report exactly on the expiry date. */
-function anyOwnerLeft(ds) {
-  return (ds || []).some((g) => g.vai === 'chu' && (g.kieu === 'nguoi' || g.kieu === 'nhom') && !isExpired(g));
-}
 function setAcl(id, next, by) {
   const viewers = Array.from(new Set((next.viewers || []).map(s => mail(s)).filter(s => EMAIL_RE.test(s)))).slice(0, 200);
   const keptOwners = grantsOf(id).filter((g) => g.vai !== 'xem');
-  return setQuyen(id, keptOwners
+  return setGrants(id, keptOwners
     .concat(next.public ? [{ kieu: 'all', id: '', vai: 'xem' }] : [])
     .concat(viewers.map((e) => ({ kieu: 'nguoi', id: e, vai: 'xem' }))), by);
 }
@@ -1514,43 +1471,12 @@ function visitorList() {
   return Object.keys(visits).map((e) => ({ email: e, ten: (visits[e] || {}).ten || '' }))
     .sort((a, b) => a.email.localeCompare(b.email)).slice(0, 500);
 }
-/** Split a pasted batch of emails: returns a clean list plus skipped and duplicate counts, so the
- *  screen can say «valid 6 · skipped 1 · duplicate 0» instead of silently swallowing bad lines. */
-function parseEmails(raw) {
-  const parts = String(raw || '').split(/[\s,;]+/).filter(Boolean);
-  const ok = []; const dropped = []; let duplicates = 0;
-  const seen = new Set();
-  for (const x of parts) {
-    const e = mail(x);
-    if (!EMAIL_RE.test(e) || !DOMAIN_OK_RE.test(e)) { dropped.push(x.slice(0, 60)); continue; }
-    if (seen.has(e)) { duplicates++; continue; }
-    seen.add(e); ok.push(e);
-  }
-  return { ok: ok.slice(0, 2000), bo: dropped.slice(0, 20), trung: duplicates };
-}
-/** View as another person: you can only inspect reports YOU manage, so nobody can
- *  use this box to probe what other people can open outside their own scope. */
-function viewAs(user, email) {
-  const e = mail(email);
-  const isAdmin = (ctx.ADMINS || []).map(mail).includes(e);
-  const out = [];
-  for (const r of ctx.REPORTS) {
-    if (r.preview || !canOwn(user, r.id)) continue;
-    const g = isAdmin ? { vai: 'admin', nguon: [{ qua: 'is an admin', vai: 'chu', den: '', het: false }] } : accessOf(e, r.id);
-    const entry = { id: r.id, title: r.title, vai: g.vai, nguon: g.nguon };
-    // Row-level security: which rows that person gets (null = all data), and the rules that give it.
-    if (ctx.rls && ctx.rls.isOn(r.id)) {
-      const sc = g.vai ? ctx.rls.scopeFor({ email: e }, r.id) : [];
-      entry.rls = { scope: sc, text: ctx.rls.scopeText(sc, r.id), none: ctx.rls.isEmpty(sc), rules: ctx.rls.explain(e, r.id) };
-    }
-    out.push(entry);
-  }
-  return { email: e, laAdmin: isAdmin, daVao: hasVisited(e), reports: out };
-}
 
 // ── data for the cockpit page ────────────────────────────────────────────────
 function snapshot(user) {
   const admin = ctx.isAdmin(user);
+  const usedBy = {};                             // group → reports it opens
+  const ruled = ctx.rls ? ctx.rls.counts() : null;   // reports with row rules, read once for the whole list
   actAs(user);                                   // record the visit, at most once a day
   assignMissingCodes();                                      // newly added reports get a code right away
   const reports = visibleReports(user).map((r) => {
@@ -1591,12 +1517,12 @@ function snapshot(user) {
         goi: Number(r.heapMb) || 0, macDinh: ctx.HEAP_MB || 0, tran: ctx.HEAP_CEILING || 0 };
     }
     // Differences after a refresh that nobody has looked at (reportchecks.js): for the people who can do something about them.
-    if (out.canManage && !r.preview && !r.external && ctx.sources && !(ctx.rls && ctx.rls.isOn(baseId) && ctx.rls.scopeFor(user, baseId))) { try { out.look = ctx.sources.issues(r.id).map((i) => i.title); } catch { /* no book yet */ } }
+    if (out.canManage && !r.preview && !r.external && ctx.sources && !(ctx.rls && ctx.rls.isOn(baseId, ruled) && ctx.rls.scopeFor(user, baseId))) { try { out.look = ctx.sources.issues(r.id).map((i) => i.title); } catch { /* no book yet */ } }
     if (out.canManage) {
       out.log = (s.log || []).join('\n');
       out.versions = (r.preview || r.external) ? null : versionList(r);
       out.quyen = r.preview ? null : grantsOf(baseId);
-      out.rls = !r.preview && !!(ctx.rls && ctx.rls.isOn(baseId));
+      out.rls = !r.preview && !!(ctx.rls && ctx.rls.isOn(baseId, ruled));
       out.quyenV = r.preview ? '' : grantsMarkOf(baseId);
       out.sched = (r.preview || r.external) ? null : scheduleOf(r.id);
       out.live = (ctx.live && !r.external) ? ctx.live.info(r.id) : null;   // { ttl, at, ms, count, error } when the package has direct queries
@@ -1610,6 +1536,7 @@ function snapshot(user) {
     }
     return out;
   });
+  for (const r of ctx.REPORTS) for (const g of grantsOf(r.id)) if (g.kieu === 'nhom') (usedBy[g.id] || (usedBy[g.id] = new Set())).add(r.id);
   return {
     me: { email: user.email, name: profileOf(user.email).name || user.name || user.email, ssoName: user.name || '',
       isAdmin: admin, isGuest: !!(ctx.isGuest && ctx.isGuest(user)),
@@ -1659,7 +1586,7 @@ function snapshot(user) {
       // Emails granted but never signed in: either a typo, or that person has not come in yet.
       chuaVao: g.loai === 'quyTac' ? [] : (g.emails || []).filter((e) => !hasVisited(e)),
       emails: admin ? (g.emails || []) : undefined,
-      dungO: ctx.REPORTS.filter((r) => grantsOf(r.id).some((x) => x.kieu === 'nhom' && x.id === g.id)).map((r) => r.id),
+      dungO: [...(usedBy[g.id] || [])],
     })) : [],
     // Report sets. Regular users only see sets that still hold at least one report they can open;
     // admins also see empty sets, otherwise removing every report makes the set vanish
@@ -1671,134 +1598,12 @@ function snapshot(user) {
   };
 }
 
-// ── memory and period store measurements (for /_fs) ─────────────────────────
-/** The process's OWN cgroup directory (cgroup v2, line «0::<path>» in /proc/self/cgroup).
- *  In a container it is the root /sys/fs/cgroup; under systemd it is
- *  /sys/fs/cgroup/system.slice/<name>.service — the root has NO memory.max, so before
- *  12.12.2026 the Usage page on the VPS did not see the RAM cap. If unreadable, fall back to the root as before. */
-const CG = (() => {
-  try {
-    const m = String(fs.readFileSync('/proc/self/cgroup', 'utf8')).match(/^0::(\S*)$/m);
-    const d = path.join('/sys/fs/cgroup', m ? m[1] : '/');
-    return fs.existsSync(path.join(d, 'memory.current')) ? d : '/sys/fs/cgroup';
-  } catch (e) { return '/sys/fs/cgroup'; }
-})();
-/** Real pod RAM: cgroup is the number the platform uses to kill the app, rss is only the main process. */
-function measureMemory() {
-  const out = { rssMb: Math.round(process.memoryUsage().rss / 1048576) };
-  const readNumber = (f) => Number(String(fs.readFileSync(f, 'utf8')).trim());
-  try {
-    out.cgroupDungMb = Math.round(readNumber('/sys/fs/cgroup/memory/memory.usage_in_bytes') / 1048576);
-    const limit = readNumber('/sys/fs/cgroup/memory/memory.limit_in_bytes');
-    out.cgroupTranMb = limit > 1e15 ? null : Math.round(limit / 1048576);          // huge number = no cap set
-  } catch (e) {
-    try {
-      out.cgroupDungMb = Math.round(readNumber(CG + '/memory.current') / 1048576);
-      const limit = String(fs.readFileSync(CG + '/memory.max', 'utf8')).trim();   // «max» = no cap set
-      out.cgroupTranMb = limit === 'max' ? null : Math.round(Number(limit) / 1048576);
-    }
-    catch (e2) { out.cgroup = 'unreadable'; }
-  }
-  return out;
-}
-/** Pod resources for the monitoring page. cgroup is the number the PLATFORM uses to kill the app; `rss` is only
- *  the main process so it is always smaller. Reads both cgroup v2 and v1 since we do not know which one the
- *  platform runs, and each keeps its numbers in different files. A missing file returns null, NEVER throws: a
- *  monitoring page must not be allowed to kill the app. */
-function measureResources() {
-  const numberIn = (f) => Number(String(fs.readFileSync(f, 'utf8')).trim());
-  const tryRead = (fn, md) => {
-    try { const v = fn(); return (v === undefined || v === null || Number.isNaN(v)) ? md : v; }
-    catch (e) { return md; }
-  };
-  const MB = (n) => (n === null || n === undefined ? null : Math.round(n / 1048576));
-  const statField = (file, k) => tryRead(() => {
-    const m = String(fs.readFileSync(file, 'utf8')).match(new RegExp('^' + k + ' (\\d+)', 'm'));
-    return m ? Number(m[1]) : null;
-  }, null);
-  const mem = process.memoryUsage();
-  const out = { luc: Date.now(), rssMb: MB(mem.rss), heapMb: MB(mem.heapUsed) };
-
-  out.dungMb = tryRead(() => MB(numberIn(CG + '/memory.current')),
-                  tryRead(() => MB(numberIn('/sys/fs/cgroup/memory/memory.usage_in_bytes')), null));
-  const memMax = tryRead(() => numberIn(CG + '/memory.max'),
-                   tryRead(() => numberIn('/sys/fs/cgroup/memory/memory.limit_in_bytes'), null));
-  out.tranMb = (!memMax || memMax > 1e15) ? null : MB(memMax);      // huge number = no cap set
-  out.dinhMb = tryRead(() => MB(numberIn(CG + '/memory.peak')),
-                  tryRead(() => MB(numberIn('/sys/fs/cgroup/memory/memory.max_usage_in_bytes')), null));
-  // The most valuable question on this page: HAS IT HIT THE CAP. cgroup v2 keeps it in `memory.events`,
-  // v1 only has `failcnt`. Non-zero means the pod was at some point forced to reclaim memory — not dead, but close.
-  out.chamTran = tryRead(() => statField(CG + '/memory.events', 'max'),
-                    tryRead(() => numberIn('/sys/fs/cgroup/memory/memory.failcnt'), null));
-  out.biGiet = statField(CG + '/memory.events', 'oom_kill');
-  // CPU: the app has only 1 CPU, so "peak CPU" does NOT show as a high percentage — the percentage hits
-  // the ceiling and stays there. The real signal is being throttled.
-  out.cpu = {
-    soLanBiBop: tryRead(() => statField(CG + '/cpu.stat', 'nr_throttled'),
-                    tryRead(() => statField('/sys/fs/cgroup/cpu/cpu.stat', 'nr_throttled'), null)),
-    bopMs: tryRead(() => { const u = statField(CG + '/cpu.stat', 'throttled_usec'); return u === null ? null : Math.round(u / 1000); },
-               tryRead(() => { const n = statField('/sys/fs/cgroup/cpu/cpu.stat', 'throttled_time'); return n === null ? null : Math.round(n / 1e6); }, null)),
-    dungMs: tryRead(() => { const u = statField(CG + '/cpu.stat', 'usage_usec'); return u === null ? null : Math.round(u / 1000); }, null),
-  };
-  // This platform (measured 01.12.2026) allows reading `memory.current` and `memory.max` but NOT
-  // `memory.events`, `memory.peak`, `cpu.stat` — i.e. the two most valuable numbers (has it hit the cap,
-  // is the CPU throttled) cannot be had from the kernel. Record WHAT IS READABLE so the page can say plainly
-  // "not readable" instead of showing a dash that viewers take for zero.
-  out.docDuoc = {};
-  ['memory.current', 'memory.max', 'memory.peak', 'memory.events', 'cpu.stat', 'cpu.max',
-   'memory/memory.usage_in_bytes', 'memory/memory.limit_in_bytes', 'memory/memory.max_usage_in_bytes',
-   'memory/memory.failcnt', 'cpu/cpu.stat'].forEach((f) => {
-    out.docDuoc[f] = tryRead(() => { fs.readFileSync((f.includes('/') ? '/sys/fs/cgroup/' : CG + '/') + f, 'utf8'); return true; }, false);
-  });
-  return out;
-}
-
-// Background sampling: opening the page must show the TREND, and a peak that happens between two page
-// opens is not lost. 20 seconds × 180 samples = one hour, a few dozen KB.
-const SAMPLES = [];
-function takeSample() {
-  try {
-    const m = measureResources();
-    const d = ctx.building ? ctx.building() : {};
-    SAMPLES.push({ luc: m.luc, dungMb: m.dungMb, rssMb: m.rssMb,
-               soBuild: d.so || 0, datChoMb: d.mb || 0, bopMs: m.cpu.bopMs });
-    if (SAMPLES.length > 180) SAMPLES.shift();
-  } catch (e) { /* measurement failed: drop this sample, nothing else */ }
-}
-takeSample();
-const _memClock = setInterval(takeSample, 20000);
-if (_memClock && _memClock.unref) _memClock.unref();
-
-/** How much space the kept builds take — they live in WORK, i.e. RAM if WORK is on tmpfs. */
-function measureStore() {
-  const out = { thuMuc: ctx.WORK, tongMb: 0, theoBaoCao: {} };
-  for (const r of ctx.REPORTS) {
-    let n = 0;
-    for (const p of listPeriods(r.id)) {
-      n += p.bytes;
-      try { n += fs.statSync(`${periodPath(r.id, p.date)}.gz`).size; } catch (e) { /* not compressed yet */ }
-    }
-    if (n) out.theoBaoCao[r.id] = Math.round(n / 1048576) + ' MB';
-    out.tongMb += n;
-  }
-  out.tongMb = Math.round(out.tongMb / 1048576);
-  return out;
-}
-
 // ── API ──────────────────────────────────────────────────────────────────────
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const chunks = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > (limit || 64 * 1024)) { req.destroy(); resolve(null); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 
 /** Returns true if the request has been handled. */
 function appVersion() { return require('./version.js').version(); }
 // ── Extension hooks (extensions.js, docs/extensions.md) ────────────────────────────────────────────────────
-// Open default = no restriction: with no extension loaded `tuChoi` always answers '' and nothing here changes behaviour.
+// Open default = no restriction: with no extension loaded `refusal` always answers '' and nothing here changes behaviour.
 /** People who may change reports: admins + every person with edit / owner rights on at least one report. */
 function editorList() {
   const ai = new Set();
@@ -1807,16 +1612,24 @@ function editorList() {
   const reports = ctx.REPORTS.filter((r) => !r.preview);
   const candidates = new Set(Object.keys(visits));
   Object.keys(grantBook).forEach((id) => (grantBook[id] || []).forEach((g) => { if (g.kieu === 'nguoi' && g.id) candidates.add(mail(g.id)); }));
-  candidates.forEach((e) => {
-    if (!e || ai.has(e) || !e.includes('@')) return;
-    if (reports.some((r) => { const v = accessOf(e, r.id).vai; return v === 'sua' || v === 'chu'; })) ai.add(e);
-  });
+  // One walk over the grants, then one over each group that may edit: asking accessOf for every person × every report took
+  // most of the time of the page once there were hundreds of both.
+  const editing = new Set();                                   // groups with edit / owner rights somewhere
+  let everyone = false;
+  for (const r of reports) for (const g of grantsOf(r.id)) {
+    if ((LEVEL_OF[g.vai] || 0) < 2 || isExpired(g)) continue;
+    if (g.kieu === 'nguoi') ai.add(mail(g.id));
+    else if (g.kieu === 'nhom') editing.add(g.id);
+    else if (g.kieu === 'all') everyone = true;
+  }
+  if (everyone) candidates.forEach((e) => ai.add(e));
+  for (const id of editing) if (groupBook[id]) candidates.forEach((e) => { if (inGroup(groupBook[id], e)) ai.add(e); });
   return [...ai].filter((e) => e && e.includes('@'));
 }
 const isSampleReport = (id) => /^sample-/.test(String(id || ''));
 /** The refusal message of an extension hook (beforeCreateReport / beforeGrantEdit), or '' when it is allowed. The context
  *  carries what a limit needs: published reports (not previews or samples) and the people who can edit today. */
-function tuChoi(hook, extra) {
+function refusal(hook, extra) {
   if (!extensions.has(hook)) return '';
   const reports = ctx.REPORTS.filter((r) => !r.preview && !isSampleReport(r.id)).map((r) => r.id);
   return extensions.refusal(hook, Object.assign({ reports, editors: editorList() }, extra));
@@ -1845,1318 +1658,51 @@ function updateInfo() {
   const cur = appVersion().version;
   return newRelease && cur && isNewer(newRelease.version, cur) ? Object.assign({ current: cur }, newRelease) : null;
 }
-// ── Getting started: sample reports (15.12.2026) ─────────────────────────────────────────────────────────────
-// One click gives a fresh install something real to look at: three finished demo reports, one refreshable report
-// (a code package with generated data — refresh, schedule, e-mail, Excel all work on it) and a sample table for
-// Explore. Fictional company («Harbor Lane Market»). Ids start with «sample-», so they are easy to spot and delete.
-async function installSample(id, title, files, by) {
-  const problem = ctx.checkPackage(files);
-  if (problem) throw new Error(problem);
-  const v = registerVersion(id, files, { by, specVersion: 'sample-1', note: 'Sample report' });
-  const dir = pkgDirFor(id, v);
-  if (!ctx.addAppReport(id, title, dir, 0)) throw new Error('Could not add the sample report.');
-  await addToReportsBook({ id, title, version: v, heapMb: 0 });
-  setOwnerIfNone(id, by);
-  const e = await activateVersion(id, v);
-  if (e) throw new Error(e);
-  ctx.enqueue(id, { by });
-}
-function sampleRows() {
-  // 2 years × 12 months × 9 stores × 3 categories, deterministic: same numbers on every install.
-  let seed = 20261215; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
-  const ch = [['North', 'Riverside'], ['North', 'Old Town'], ['North', 'Hillcrest'], ['Central', 'Midtown'], ['Central', 'Market Sq.'], ['Central', 'Lakeside'], ['South', 'Bayfront'], ['South', 'Southpoint'], ['South', 'Seaview']];
-  const out = [];
-  /** @type {[string, number][]} */
-  const categories = [['Fresh', 21000], ['Grocery', 34000], ['Household', 12000]];
-  for (const year of [2025, 2026]) for (let m = 1; m <= 12; m++) for (const [region, name] of ch) for (const [cat, base] of categories) {
-    const rev = Math.round(base * (0.8 + rnd() * 0.4) * (year === 2026 ? 1.06 : 1));
-    out.push([`${year}-${String(m).padStart(2, '0')}-01`, region, 'Harbor Lane ' + name, cat, rev, Math.round(rev / (18 + rnd() * 8)), Math.round(rev * (0.005 + rnd() * 0.02))]);
-  }
-  return out;
-}
 
+/** The ledgers as they are NOW. applyBooks and the setters replace the whole object, so the routes read them through here
+ *  on every use instead of keeping a copy that would go stale. */
+const books = {
+  get DATA() { return DATA; },
+  get EPHEMERAL() { return EPHEMERAL; },
+  get acl() { return acl; },
+  get versions() { return versions; },
+  get external() { return external; }, set external(v) { external = v; },
+  get reportsBook() { return reportsBook; },
+  get trash() { return trash; },
+  get pendingPkg() { return pendingPkg; },
+  get heaps() { return heaps; },
+  get profiles() { return profiles; },
+  get codes() { return codes; },
+  get groupBook() { return groupBook; },
+  get bos() { return bos; },
+  get grantBook() { return grantBook; },
+  get visits() { return visits; },
+  get addedAdmins() { return addedAdmins; }, set addedAdmins(v) { addedAdmins = v; },
+  get bootBook() { return bootBook; },
+  get kindBook() { return kindBook; },
+  get kindOfBook() { return kindOfBook; },
+};
+
+let routes = null;                          // cockpit-api/: one file per screen; made in init(), when ctx is known
+/** Answers the /_… addresses of the cockpit page. Returns true if the request has been handled. */
 function api(req, res, url, user) {
-  const admin = ctx.isAdmin(user);
-  const json = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
-  const p = url.pathname;
-
-  if (req.method === 'GET' && p === '/_cockpit') { json(200, snapshot(user)); return true; }
-
-  if (req.method === 'POST' && p === '/_samples/install') {
-    if (!admin) { json(403, { error: 'Only admins can load sample reports.' }); return true; }
-    (async () => {
-      const root = path.join(ctx.ROOT, 'samples');
-      const added = [], dropped = [];
-      let man = [];
-      try { man = JSON.parse(fs.readFileSync(path.join(root, 'static', 'manifest.json'), 'utf8')); } catch (e) { /* none in this image */ }
-      for (const m of man) {
-        const id = 'sample-' + String(m.id).replace(/[^a-z0-9-]/g, '');
-        const file = path.join(root, 'static', `${m.id}.html`);
-        if (ctx.state[id] || inTrash(id) || !fs.existsSync(file)) continue;
-        if (tuChoi('beforeCreateReport', { id, title: String(m.title || id), user: user.email, source: 'sample' })) { dropped.push(id); continue; }
-        setExternal(external.filter((e) => e.id !== id).concat([{ id, title: String(m.title || id), note: 'Sample report with fictional data. It can be deleted at any time.' }]));
-        if (ctx.addExternal) ctx.addExternal(id, String(m.title || id));
-        setOwnerIfNone(id, user.email);
-        const samplePage = path.join(ctx.WORK, id, 'sample-upload.html');
-        fs.mkdirSync(path.dirname(samplePage), { recursive: true });
-        fs.copyFileSync(file, samplePage);
-        savePeriod(id, ctx.vnDate(), samplePage, 'sample');
-        added.push(id);
-      }
-      const pk = path.join(root, 'sales-package'), idp = 'sample-sales';
-      if (fs.existsSync(path.join(pk, 'spec.json')) && !ctx.state[idp] && !inTrash(idp) && tuChoi('beforeCreateReport', { id: idp, title: 'Sample sales', user: user.email, source: 'sample' })) dropped.push(idp);
-      else if (fs.existsSync(path.join(pk, 'spec.json')) && !ctx.state[idp] && !inTrash(idp)) {
-        {
-          const spec = JSON.parse(fs.readFileSync(path.join(pk, 'spec.json'), 'utf8'));
-          delete spec.rls;
-          Object.assign(spec, { title: 'Harbor Lane — Sales by region (sample)', version: 'sample-1' });
-          const files = [{ path: 'spec.json', content: JSON.stringify(spec, null, 1) }];
-          (function walk(rel) {
-            for (const d of fs.readdirSync(path.join(pk, rel), { withFileTypes: true })) {
-              const r = rel ? `${rel}/${d.name}` : d.name;
-              if (d.isDirectory()) walk(r);
-              else if (r !== 'spec.json') files.push({ path: r, content: fs.readFileSync(path.join(pk, r), 'utf8') });
-            }
-          })('');
-          await installSample(idp, spec.title, files, user.email);
-          added.push(idp);
-        }
-      }
-      let changed = false;
-      if (ctx.createSampleTable) {
-        try {
-          changed = ctx.createSampleTable('sample_sales', 'Sample sales (Harbor Lane)', [
-            { name: 'month', type: 'DATE' }, { name: 'region', type: 'STRING' }, { name: 'store', type: 'STRING' }, { name: 'category', type: 'STRING' },
-            { name: 'revenue', type: 'NUMBER' }, { name: 'orders', type: 'INTEGER' }, { name: 'shrinkage', type: 'NUMBER' }], sampleRows(), user.email);
-        } catch (e) { console.log(`[samples] sample table: ${e.message}`); }
-      }
-      console.log(`[samples] ${user.email} loaded: ${added.join(', ') || 'nothing new'}${changed ? ' + sample_sales table' : ''}`);
-      json(200, { ok: true, added: added, table: changed, skipped: dropped,
-        message: added.length || changed ? `Added ${added.length} sample report${added.length === 1 ? '' : 's'}${changed ? ' and a sample table for Explore' : ''}.` + (dropped.length ? ` ${dropped.length} skipped: the limit on reports is reached.` : '')
-          : 'The sample reports are already loaded.' });
-    })().catch((e) => json(500, { error: String((e && e.message) || e) }));
-    return true;
-  }
-
-  // Trash: restore a deleted report exactly as it was, or erase it for good (admins only).
-  if (req.method === 'POST' && p === '/_trash') {
-    readBody(req).then(async (b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || '').toLowerCase();
-      const entry = trash.find((x) => x.id === id);
-      if (!entry) return json(404, { error: 'This item is not in Trash.' });
-      const isOwner = (entry.chu || []).map(mail).includes(mail(user.email));
-      if (b.action === 'purge') {
-        if (!ctx.isAdmin(user)) return json(403, { error: 'Only admins can delete items permanently.' });
-        try { fs.rmSync(trashDir(id), { recursive: true, force: true }); } catch (e) { /* ignore */ }
-        setTrash(trash.filter((x) => x.id !== id));
-        console.log(`[cockpit] ${user.email} erased ${id} from Trash for good`);
-        return json(200, { ok: true, message: `${entry.title} was permanently deleted.` });
-      }
-      if (b.action !== 'restore') return json(400, { error: 'Unknown action.' });
-      if (!ctx.isAdmin(user) && !isOwner) return json(403, { error: 'Only the report owner or an admin can restore this report.' });
-      if (ctx.state[id]) return json(409, { error: `Code ${id.toUpperCase()} is in use by another report.` });
-      const trashed = trashDir(id), target = path.join(ctx.WORK, id);
-      try {
-        if (fs.existsSync(trashed)) {
-          fs.rmSync(target, { recursive: true, force: true });
-          try { fs.renameSync(trashed, target); } catch (e) { fs.cpSync(trashed, target, { recursive: true }); fs.rmSync(trashed, { recursive: true, force: true }); }
-        }
-      } catch (e) { return json(500, { error: `Could not restore the files: ${e.message}` }); }
-      if (entry.kieu === 'tuKho') {
-        await addToReportsBook(entry.entry);
-        const ok = ctx.addFromStore ? await ctx.addFromStore(entry.entry) : false;
-        if (!ok) return json(500, { error: 'The files were restored, but the report package could not be loaded. Try again.' });
-      } else {
-        const xa = await storeBook('external.json');
-        setExternal((xa || external).filter((e) => e && e.id !== id).concat([entry.entry]));
-        if (ctx.addExternal) ctx.addExternal(id, entry.entry.title || entry.title);
-      }
-      if (ctx.state[id] && entry.activePeriod) ctx.state[id].activePeriod = entry.activePeriod;
-      setTrash(trash.filter((x) => x.id !== id));
-      ctx.note(id, `${user.email} restored the report from Trash`);
-      console.log(`[cockpit] ${user.email} restored ${id} from Trash`);
-      json(200, { ok: true, id, message: `${entry.title} restored.` });
-    }).catch((e) => json(500, { error: String((e && e.message) || e) }));
-    return true;
-  }
-
-  // Data model of ONE period: dataset names, columns, row counts, the source. For people who can edit the report — the only
-  // ones who can open its drawer. (VIEW access was enough until 19.12.2026, although no viewer had a screen that used it.)
-  if (req.method === 'GET' && p === '/_datamodel') {
-    const id = String(url.searchParams.get('id') || '');
-    const period = String(url.searchParams.get('period') || '');
-    if (!ctx.state[id]) { json(404, { error: 'No report with that code.' }); return true; }
-    if (!canEdit(user, id.replace(/-preview$/, ''))) { json(403, { error: 'You need edit access on this report.' }); return true; }
-    // Row-level security: the model holds full row counts and sample rows — only people who see all data get it.
-    if (ctx.rls && ctx.rls.isOn(id) && ctx.rls.scopeFor(user, id)) {
-      json(200, { id, ky: period, model: null, coKy: [], note: 'This report uses row-level security: the data model is shown only to people who can see all data.' });
-      return true;
-    }
-    json(200, { id, ky: period, model: modelOf(id, period), coKy: modelPeriods(id) });
-    return true;
-  }
-
-  // Set the report owner in ONE step. Still goes through setQuyen, so every constraint of the access
-  // table stays; unlike the access screen, it does not require resending the whole list.
-  // Admin adds / renames / deletes a kind. Nobody else: kind labels show on everyone's list,
-  // so it is a shared matter, not one person's customization.
-  // The CALLER's own profile — there is no email parameter, so nobody can edit someone else's profile.
-  if (req.method === 'POST' && p === '/_profile') {
-    if (ctx.isGuest && ctx.isGuest(user)) { json(403, { error: 'Guests have no account to update.' }); return true; }
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const e = mail(user.email);
-      const name = cleanName(b.name).replace(/\s+/g, ' ').slice(0, 60);
-      const start = START_PAGES.includes(b.start) ? b.start : '';
-      if (!name && !start) delete profiles[e]; else profiles[e] = { name, start, luc: Date.now() };
-      writeJson(profilesFile(), profiles);
-      json(200, { ok: true, profile: profiles[e] || {}, message: 'Account saved.' });
-    });
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_kinds') {
-    if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can edit the kind list.' }); return true; }
-    readBody(req).then((b) => {
-      if (!b) { json(400, { error: 'Invalid body.' }); return; }
-      const name = String(b.ten || '').trim();
-      const kindId = String(b.id || b.ch || '').trim() || kindSlug(name);
-      if (!name) {
-        if (DEFAULT_KINDS[kindId]) { json(422, { error: `Kind “${DEFAULT_KINDS[kindId]}” ships with the app and cannot be deleted.` }); return; }
-        const inUse = useCount(kindId);
-        if (inUse.length && !b.cuXoa) {
-          json(409, { error: `${inUse.length} report(s) use this kind (${inUse.slice(0, 6).join(', ')}). `
-            + 'Deleting the kind removes it from these reports. Codes and links do not change.', dang: inUse });
-          return;
-        }
-      }
-      const problem = setKind(kindId, name);
-      if (problem) { json(422, { error: problem }); return; }
-      if (ctx.store && ctx.store.putBook) {
-        try { ctx.store.putBook('kinds.json', kindBook); ctx.store.putBook('tags.json', kindOfBook); } catch (e) { /* ignore */ }
-      }
-      console.log(`[cockpit] ${user.email} ${name ? `set kind ${kindId} = ${name}` : `deleted kind ${kindId}`}`);
-      json(200, { ok: true, loai: kindBook, message: name ? `Kind “${name}” saved.` : 'Kind deleted.' });
-    }).catch((e) => json(500, { error: String((e && e.message) || e) }));
-    return true;
-  }
-
-  // Tag a report. Does NOT touch the display code or the technical key.
-  if (req.method === 'POST' && p === '/_tag') {
-    readBody(req).then((b) => {
-      if (!b) { json(400, { error: 'Invalid body.' }); return; }
-      const id = String(b.id || '');
-      if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return; }
-      if (!canEdit(user, baseIdOf(id))) { json(403, { error: 'You need edit access on this report.' }); return; }
-      const problem = setReportKind(id, b.loai);
-      if (problem) { json(422, { error: problem }); return; }
-      if (ctx.store && ctx.store.putBook) { try { ctx.store.putBook('tags.json', kindOfBook); } catch (e) { /* ignore */ } }
-      const name = kindBook[kindOfReport(id)] || '';
-      ctx.note(id, `${user.email} set tag: ${name || '(tag removed)'}`);
-      json(200, { ok: true, id, tag: kindOfReport(id), message: name ? `${codeOf(id)} → ${name}.` : `${codeOf(id)}: kind removed.` });
-    }).catch((e) => json(500, { error: String((e && e.message) || e) }));
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_owner') {
-    readBody(req).then((b) => {
-      if (!b) { json(400, { error: 'Invalid body.' }); return; }
-      const id = String(b.id || '');
-      const em = mail(b.email || '');
-      if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return; }
-      if (!canOwn(user, id)) { json(403, { error: 'Only the report owner or an admin can set the owner.' }); return; }
-      if (!EMAIL_RE.test(em) || !DOMAIN_OK_RE.test(em)) { json(422, { error: `A valid email at ${DOMAIN_TEN} is required.` }); return; }
-      const noChu = tuChoi('beforeGrantEdit', { reportId: id, user: user.email, emails: [em], domainRule: false });
-      if (noChu) { json(402, { error: noChu }); return; }
-      // If this person already has another role (view/edit), PROMOTE them to owner rather than adding a second row.
-      const ds = grantsOf(id).map((g) => Object.assign({}, g))
-        .filter((g) => !(g.kieu === 'nguoi' && g.id === em));
-      ds.push({ kieu: 'nguoi', id: em, vai: 'chu', den: '' });
-      setQuyen(id, ds, user.email);
-      ctx.note(id, `${user.email} made ${em} the report owner`);
-      json(200, { ok: true, id, chu: ownersOf(id), message: `${em.split('@')[0]} is now the owner of report ${String(id).toUpperCase()}.` });
-    }).catch((e) => json(500, { error: String((e && e.message) || e) }));
-    return true;
-  }
-
-  if (req.method === 'GET' && p === '/_refresh_plan') {
-    const id = String(url.searchParams.get('id') || ''), d = String(url.searchParams.get('date') || '');
-    if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return true; }
-    if (!canEdit(user, id)) { json(403, { error: 'You need edit access on this report.' }); return true; }
-    if (d && !DATE_RE.test(d)) { json(422, { error: 'Data period must be YYYY-MM-DD.' }); return true; }
-    json(200, refreshPlan(user, id, d));
-    return true;
-  }
-  if (req.method === 'GET' && p === '/_publish_plan') {
-    const id = String(url.searchParams.get('id') || '').toLowerCase();
-    if (!admin && !(EDITOR_PKG && canEdit(user, id))) { json(403, { error: 'Only admins can publish report packages.' }); return true; }
-    opensData(id, (pendingPkg[id] || {}).v).then((w) => json(200, Object.assign(publishPlan(id), w ? { rls: w, mayOpen: canOwn(user, id) } : {})))
-      .catch((e) => json(500, { error: e.message }));
-    return true;
-  }
-  // The same question before going back to another version of the code.
-  if (req.method === 'GET' && p === '/_version_plan') {
-    const id = String(url.searchParams.get('id') || '');
-    if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return true; }
-    if (!canEdit(user, id)) { json(403, { error: 'You need edit access on this report.' }); return true; }
-    opensData(id, String(url.searchParams.get('v') || '')).then((w) => json(200, { rls: w, mayOpen: canOwn(user, id) })).catch((e) => json(500, { error: e.message }));
-    return true;
-  }
-  if (req.method === 'POST' && p === '/_rebuild') {
-    const id = String(url.searchParams.get('id') || '');
-    readBody(req).then((b0) => {
-      const b = b0 || {};
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
-      if (b.run_date && !DATE_RE.test(String(b.run_date))) return json(422, { error: 'Data period must be YYYY-MM-DD.' });
-      const plan = refreshPlan(user, id, String(b.run_date || '')), rd = plan.period;
-      if (!plan.allowed) return json(/owner/.test(plan.why) ? 403 : 422, { error: plan.why });
-      if (hasPeriod(id, rd) && !b.overwrite) return json(409, { error: `Period ${rd} already exists. Select "Overwrite" to refresh it again.` });
-      const ok = ctx.enqueue(id, { runDate: rd, by: user.email, giu: plan.applies && plan.past && plan.replaces ? { by: user.email, reason: String(b.reason || '') } : null });
-      ctx.note(id, `${user.email} requested a build of period ${rd}${b.overwrite ? ' (overwrite)' : ''}${b.reason ? ` — reason: ${String(b.reason).slice(0, 200)}` : ''}`);
-      json(200, { ok: true, message: ok ? `Refresh queued for period ${rd}.`
-        : `Period ${rd} is already refreshing. You can refresh another period at the same time.` });
-    });
-    return true;
-  }
-
-  // ── Upload a READY-MADE build (not via Databricks) ─────────────────────────
-  // Why chunks: the pod ingress caps the request body at 1 MB (see the note at /_preview
-  // in server.js). A 5.4 MB package compresses to ~1.2 MB — still over. So the client gzips
-  // and cuts ~800 KB chunks, the app joins them, decompresses, and HASHES SHA-256 against the hash
-  // the client sent. Any mismatch drops everything: an HTML missing a middle chunk still opens but its
-  // figures are truncated — a failure nobody notices, more dangerous than an outright failure.
-  if (req.method === 'POST' && p === '/_upload_period') {
-    if (!canEdit(user, String(url.searchParams.get('id') || ''))) { json(403, { error: 'You need edit access on this report.' }); return true; }
-    const id = String(url.searchParams.get('id') || '');
-    const period = String(url.searchParams.get('period') || '');
-    const seq = Number(url.searchParams.get('seq'));
-    const total = Number(url.searchParams.get('total'));
-    const sha = String(url.searchParams.get('sha256') || '').toLowerCase();
-    if (!ctx.state[id]) { json(404, { error: 'No report with that code.' }); return true; }
-    if (!DATE_RE.test(period)) { json(422, { error: 'Period must be YYYY-MM-DD.' }); return true; }
-    // Overwriting a period being served has consequences: people viewing that period will see different
-    // content. Still allowed, but it must be said — and blocked at the FIRST chunk, before receiving
-    // any byte, so no half-written file is left on disk.
-    if (seq === 1 && lockOf(id, period)) { json(409, { error: `Period ${period} is locked. Unlock it first to replace it.` }); return true; }
-    if (seq === 1 && hasPeriod(id, period) && url.searchParams.get('overwrite') !== '1') {
-      json(409, { error: `Period ${period} already exists. Select "Overwrite existing period" or a different period.`, daCo: true });
-      return true;
-    }
-    if (!(seq >= 1) || !(total >= 1) || seq > total || total > 400) { json(422, { error: 'Invalid seq/total.' }); return true; }
-
-    const partFile = path.join(uploadsDir(), `${id}__${period}.part`);
-    fs.mkdirSync(uploadsDir(), { recursive: true });
-    if (seq === 1) fs.rmSync(partFile, { force: true });
-    else if (!fs.existsSync(partFile)) { json(409, { error: 'Upload incomplete. Start again.' }); return true; }
-
-    const chunks = []; let n = 0; let tooBig = false;
-    req.on('data', (c) => { n += c.length; if (n > CHUNK_MAX) { tooBig = true; req.destroy(); } else chunks.push(c); });
-    req.on('end', () => {
-      if (tooBig) return json(413, { error: `Upload chunk exceeds ${Math.round(CHUNK_MAX / 1024)} KB.` });
-      try {
-        fs.appendFileSync(partFile, Buffer.concat(chunks));
-        if (fs.statSync(partFile).size > UPLOAD_MAX) { fs.rmSync(partFile, { force: true }); return json(413, { error: 'File is too large.' }); }
-      } catch (e) { return json(500, { error: `Write failed: ${e.message}` }); }
-
-      if (seq < total) return json(200, { ok: true, seq, total });
-
-      // Last chunk: decompress → hash → compare → accept.
-      let html;
-      try { html = require('zlib').gunzipSync(fs.readFileSync(partFile), { maxOutputLength: UPLOAD_MAX_RAW }); }
-      catch (e) { fs.rmSync(partFile, { force: true }); return json(422, { error: `Unzip failed: ${e.message}` }); }
-      const digest = require('crypto').createHash('sha256').update(html).digest('hex');
-      if (sha && digest !== sha) {
-        fs.rmSync(partFile, { force: true });
-        return json(422, { error: `The file was corrupted during upload and was discarded. Upload it again. (server: ${digest.slice(0, 12)}…, local: ${sha.slice(0, 12)}…)` });
-      }
-      const tmp = `${partFile}.html`;
-      try {
-        fs.writeFileSync(tmp, html);
-        savePeriod(id, period, tmp, `${user.email} uploaded`);   // into the period store + prune old periods + make active if it is the latest
-        fs.rmSync(partFile, { force: true });
-      } catch (e) { return json(500, { error: `Could not save the file: ${e.message}` }); }
-
-      // The hash the app just computed to check the file — keep it in the period's birth record too, so it can
-      // later be matched against the file on the uploader's machine. Computing and discarding it means that next time,
-      // to know «is the running file the one I sent», the whole build must be downloaded and re-hashed.
-      try {
-        const mp = periodMeta(id, period);
-        const mm = readJson(mp, null) || {};
-        mm.sha256 = digest;
-        writeJson(mp, mm, false);
-      } catch (e) { ctx.note(id, `could not record the hash of period ${period}: ${e.message}`); }
-      const st = ctx.state[id];
-      Object.assign(st, {
-        phase: 'san-sang', builtAt: Date.now(), builtFor: period, bytes: html.length,
-        error: '', step: '', buildSec: 0, dataMb: 0, builtPeakMb: 0,
-      });
-      ctx.note(id, `${user.email} uploaded a build for period ${period} — ${Math.round(html.length / 1048576 * 10) / 10} MB, hash matched`);
-      // Manually uploaded report: STATIC scan to learn what data the file holds. Runs not a single line
-      // of the file's code (no eval, no iframe) — only reads text and balances brackets.
-      try {
-        if (html.length <= 48 * 1024 * 1024) {
-          const t0m = Date.now();
-          const m = datamodel.scanHtml(html.toString('utf8'));
-          if (m) {
-            m.tep[0].tep = `${id}-${period}.html`;
-            m.tep[0].bytes = html.length;
-            m.tep[0].mb = Math.round(html.length / 1048576 * 10) / 10;
-            saveModel(id, period, m);
-            ctx.note(id, `data model scan of uploaded file: ${(m.khoi || []).length} data blocks, ${Date.now() - t0m} ms`);
-          }
-        } else {
-          ctx.note(id, `data model not scanned: file is ${Math.round(html.length / 1048576)} MB, over the 48 MB limit`);
-        }
-      } catch (e) { ctx.note(id, `could not scan the data model of the uploaded file: ${e.message}`); }
-      if (ctx.store && ctx.store.putPeriod) ctx.store.putPeriod(id, period, periodPath(id, period));
-      json(200, {
-        ok: true, period, bytes: html.length, sha256: digest,
-        active: activePeriod(id),
-        message: `Period ${period} received (${Math.round(html.length / 1048576 * 10) / 10} MB).`,
-      });
-    });
-    return true;
-  }
-
-  // ── Upload a CODE PACKAGE so the app builds the report itself ──────────────
-  // Previously, adding a report the app builds itself meant pushing the package via the API. Now you pick
-  // the package FOLDER straight in the browser. The package goes through the same fence as /_preview
-  // (checkPackage) and always builds a PREVIEW first — an unknown package never runs straight
-  // into the version everyone is viewing.
-  if (req.method === 'POST' && p === '/_upload_pkg') {
-    // A package = CODE that runs on the server (.mjs, builder), so by default only admins upload it. To let
-    // people with edit access upload packages set DIXI_EDITOR_PACKAGES=1 — editors then equal admins.
-    if (!admin && !(EDITOR_PKG && canEdit(user, String(url.searchParams.get('id') || '')))) { json(403, { error: 'Only admins can upload report packages.' }); return true; }
-    const id = String(url.searchParams.get('id') || '').toLowerCase();
-    const seq = Number(url.searchParams.get('seq'));
-    const total = Number(url.searchParams.get('total'));
-    const sha = String(url.searchParams.get('sha256') || '').toLowerCase();
-    if (!/^[a-z0-9][a-z0-9-]{0,38}$/.test(id)) { json(422, { error: 'Report code: lowercase letters, digits and hyphens only.' }); return true; }
-    const codeOwner = codeInUse(id);
-    if (codeOwner && !ctx.state[id]) { json(409, { error: `Code ${id.toUpperCase()} is already used by report ${codeOwner}.` }); return true; }
-    if (!(seq >= 1) || !(total >= 1) || seq > total || total > 400) { json(422, { error: 'Invalid seq/total.' }); return true; }
-
-    const partFile = path.join(uploadsDir(), `pkg__${id}.part`);
-    fs.mkdirSync(uploadsDir(), { recursive: true });
-    if (seq === 1) fs.rmSync(partFile, { force: true });
-    else if (!fs.existsSync(partFile)) { json(409, { error: 'Upload incomplete. Start again.' }); return true; }
-
-    const chunks = []; let n = 0; let tooBig = false;
-    req.on('data', (c) => { n += c.length; if (n > CHUNK_MAX) { tooBig = true; req.destroy(); } else chunks.push(c); });
-    req.on('end', async () => {
-      if (tooBig) return json(413, { error: `Upload chunk exceeds ${Math.round(CHUNK_MAX / 1024)} KB.` });
-      try { fs.appendFileSync(partFile, Buffer.concat(chunks)); }
-      catch (e) { return json(500, { error: `Write failed: ${e.message}` }); }
-      if (seq < total) return json(200, { ok: true, seq, total });
-
-      let pkg;
-      try {
-        const raw = require('zlib').gunzipSync(fs.readFileSync(partFile), { maxOutputLength: UPLOAD_MAX_RAW });
-        const digest = require('crypto').createHash('sha256').update(raw).digest('hex');
-        if (sha && digest !== sha) { fs.rmSync(partFile, { force: true }); return json(422, { error: 'The package was corrupted during upload. Upload it again.' }); }
-        pkg = JSON.parse(raw.toString('utf8'));
-      } catch (e) {
-        fs.rmSync(partFile, { force: true });
-        return json(422, { error: `Could not read package: ${e.message}` });
-      }
-      fs.rmSync(partFile, { force: true });
-
-      const files = Array.isArray(pkg.files) ? pkg.files : null;
-      if (!files) return json(422, { error: 'Package has no file list.' });
-      // Blocked on the SERVER, not just on the button: a greyed-out button only stops regular users, while
-      // this route can be called directly. Without a description the package is not recorded and nothing is built.
-      const noteText = String(pkg.note || '').trim();
-      if (noteText.length < 5) return json(422, { error: 'Describe what changed (at least 5 characters).' });
-      const result = receivePackage(id, files, { by: user.email, title: pkg.title, note: noteText, heapMb: pkg.heapMb });
-      if (result.error) return json(422, { error: result.error });
-      json(200, Object.assign({ ok: true }, result, {
-        message: `Package received (${result.files} files). Review the preview when it is complete, then click Publish.`,
-      }));
-    });
-    return true;
-  }
-
-  // Activate the package just previewed as the LIVE report.
-  if (req.method === 'POST' && p === '/_pkg_activate') {
-    readBody(req).then(async (b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || '').toLowerCase();
-      if (!admin && !(EDITOR_PKG && canEdit(user, id))) return json(403, { error: 'Only admins can publish report packages.' });
-      const opensMore = pendingPkg[id] ? await opensData(id, pendingPkg[id].v) : null;
-      if (refuseOpenData(opensMore, b, user, id, json)) return;
-      // A join whose key repeats on both sides counts rows more than once (sources.js): someone has to say it is intended.
-      if (pendingPkg[id] && ctx.sources) {
-        const colsB = await ctx.sources.preparePublish(id), joins = b.joinsOk === true ? [] : colsB.joins;
-        // New columns that look like personal data: everybody who opens the report can read them, also in a downloaded file.
-        if (colsB.personal.length && b.personalOk !== true) return json(409, { error: `${colsB.personal.join(', ')} may contain personal data. Confirm that everyone who opens this report may see it.`, personal: colsB.personal });
-        // A number that carries a certified name but is calculated another way (metrics.js).
-        const mismatches = colsB.metrics.filter((x) => x.block), reason = String(b.metricsReason || '').trim();
-        if (mismatches.length && !(admin && reason.length >= 5)) return json(409, { error: `${mismatches[0].text} ${mismatches[0].why.join(' ')}`.trim(), metrics: mismatches });
-        if (mismatches.length) { ctx.metrics.logDecision(id, user, reason, mismatches); ctx.note(id, `${user.email} published although ${mismatches.map((x) => x.name).join(', ')} differ from the catalog — ${reason.slice(0, 200)}`); }
-        if (joins.length) return json(409, { error: `${joins[0].key} has duplicate values in ${joins[0].one}, so rows of ${joins[0].many} may be counted more than once. Confirm to publish.`, joins: joins });
-      }
-      const pending = pendingPkg[id];
-      if (!pending) return json(404, { error: 'No package is pending publication.' });
-      const pid = `${id}-preview`;
-      if (ctx.state[pid] && ctx.state[pid].phase === 'dang-dung') {
-        return json(409, { error: 'The preview is still running. Publish it when the run is complete.' });
-      }
-      const dir = pkgDirFor(id, pending.v);
-      if (!fs.existsSync(path.join(dir, 'spec.json'))) return json(422, { error: 'Package not found. Upload it again.' });
-      // First time, and whenever the rule changes: a person has to say «yes, these are the dates it should cover». An AI may
-      // have written the package and Dixi cannot know whether it asked.
-      const plan = publishPlan(id);
-      if (plan.needConfirm && !b.periodOk) return json(409, { error: 'Review the dates this report covers, then confirm.', needPeriod: true, plan: plan });
-      const suggested = b.useSuggested && plan.summary && plan.summary.suggest;
-
-      // This code is currently a Manual report → promote it in place to an app-built report.
-      // Skip this step and enqueue() ignores it (there is a line blocking external reports) and
-      // the report stands still forever — a silent failure; it still opens with figures so nobody notices.
-      const isExternalNow = external.some((e) => e.id === id);
-      const entry = { id, title: pending.title, version: pending.v, heapMb: pending.heapMb || 0 };
-      if (isExternalNow) {
-        if (!ctx.upgradeExternal(id, pending.title, dir, pending.heapMb)) return json(500, { error: 'Could not upgrade this report.' });
-        // ADD first, REMOVE after. Failing halfway leaves the report in one of the two books,
-        // rather than vanishing from both as on 18.11.2026.
-        await addToReportsBook(entry);
-        await dropFromExternalBook(id);
-      } else if (pending.moi && !ctx.state[id]) {
-        const noGoi = tuChoi('beforeCreateReport', { id, title: pending.title, user: user.email, source: 'package' });
-        if (noGoi) return json(402, { error: noGoi });
-        if (!ctx.addAppReport(id, pending.title, dir, pending.heapMb)) return json(500, { error: 'Could not add the report.' });
-        await addToReportsBook(entry);
-        setOwnerIfNone(id, user.email);          // new report born from a code package: the activator becomes owner
-      } else {
-        await addToReportsBook(entry);
-        // Existing report: the book records the new heapMb, but the report running in memory keeps the old level until
-        // the next restart — assign it now (e.g. a report moved to a package declaring 2200 MB).
-        // If the package declares no heapMb, KEEP the current level (a large report may take 3072 from reports.json) — clearing it drops to 800 MB.
-        if (ctx.setPackageHeap && pending.heapMb) ctx.setPackageHeap(id, pending.heapMb);
-      }
-      // A returned string means activation FAILED. This value used to be thrown away, so the package
-      // stayed at 'src' while still reporting success — a textbook silent failure.
-      const activateError = await activateVersion(id, pending.v);
-      if (activateError) {
-        ctx.note(id, `activating package ${pending.v} FAILED: ${activateError}`);
-        return json(422, { error: `Could not activate package ${pending.v}: ${activateError}` });
-      }
-      if (opensMore && opensMore.off) ctx.rls.turnOff(id, user.email);
-
-      // The preview was built with THIS very package, through the same buildOne with the same query set —
-      // the file it produced is identical to what the live build would produce. Rebuilding would just rerun
-      // 15–20 minutes of queries to get what already sits on disk, so carry it straight over.
-      const stP = ctx.state[pid] || {};
-      let added = 0, firstPeriod = '';
-      for (const p of listPeriods(pid)) {                 // newest first: the first period becomes the active version
-        const file = periodPath(pid, p.date);
-        if (!fs.existsSync(file)) continue;
-        if (lockOf(id, p.date)) { ctx.note(id, `period ${p.date} is locked: the preview's version was not carried over`); continue; }
-        const points = (readJson(periodMeta(pid, p.date), null) || {}).so;
-        if (points) ctx.runlog.append(id, points);
-        savePeriod(id, p.date, file, 'carried from preview', p.at, periodInfo(pid, p.date));
-        if (ctx.rls) ctx.rls.carry(pid, id, p.date);     // row-level security data travels with its period
-        // The data model travels with its period: without this the Data model tab (and MCP get_data_model)
-        // showed nothing for every period carried over at Activate (found 12.12.2026).
-        const model = modelOf(pid, p.date);
-        if (model) saveModel(id, p.date, model);
-        if (!added) firstPeriod = p.date;
-        added++;
-        if (ctx.store && ctx.store.putPeriod) ctx.store.putPeriod(id, p.date, periodPath(id, p.date));
-      }
-      // Direct queries (live.js): the import data kept by the preview build travels too (or is cleared).
-      if (ctx.checks) { try { ctx.checks.carry(pid, id); } catch (e) { ctx.note(id, `could not carry the checks of the preview: ${e.message}`); } }
-      if (ctx.live) { try { ctx.live.carry(pid, id); } catch (e) { ctx.note(id, `live refresh: could not carry the kept data: ${e.message}`); } }
-      if (added) {
-        Object.assign(ctx.state[id], {
-          phase: 'san-sang', error: '', step: '',
-          builtAt: stP.builtAt || Date.now(), builtFor: stP.builtFor || firstPeriod, bytes: stP.bytes || 0,
-          buildSec: stP.buildSec || 0, dataMb: stP.dataMb || 0, builtPeakMb: stP.builtPeakMb || 0,
-        });
-      }
-      // The new package may label its periods by the last day of data (yesterday, last month): older than a period the old
-      // package left behind, so «newest wins» would keep serving the old page.
-      if (added && ctx.state[id] && hasPeriod(id, firstPeriod) && PERIOD.untilOf(specOf(id)) !== 'now') ctx.state[id].activePeriod = firstPeriod;
-      if (suggested && suggested.times) {
-        const rule = { enabled: true, times: suggested.times }, off = { enabled: false };
-        setSchedule(id, Object.assign(suggested.keep ? { keep: suggested.keep } : {}, suggested.on === 'monthly' ? { daily: off, weekly: off, monthly: Object.assign({ doms: [1] }, rule) } : { daily: rule, weekly: off, monthly: off }));
-        ctx.note(id, `${user.email} accepted the suggested schedule (${suggested.on || 'daily'} ${suggested.times.join(', ')})`);
-      }
-      ctx.dropPreview(id);
-      setPending(id, null);
-      if (!added) ctx.enqueue(id, { by: user.email });
-      if (isExternalNow) ctx.note(id, `${user.email} switched ${id.toUpperCase()} from a manually uploaded report to an app-built report`);
-      ctx.note(id, added
-        ? `${user.email} activated package ${pending.v} — carried ${added} period(s) over from the preview, no queries rerun`
-        : `${user.email} activated package ${pending.v} — the preview has no build yet, must rebuild`);
-      json(200, {
-        ok: true, id, mang: added,
-        message: added
-          ? `Published ${id.toUpperCase()} with the preview data (period ${firstPeriod}).`
-          : `Published ${id.toUpperCase()}. The first refresh is running.`,
-      });
-    }).catch((e) => {
-      // Without this branch an error midway = nobody answers, the request hangs,
-      // while the books are already half-written. At the very least, say so.
-      console.log(`[cockpit] package activation FAILED: ${(e && e.stack) || e}`);
-      json(500, { error: `Publishing failed: ${(e && e.message) || e}` });
-    });
-    return true;
-  }
-
-  // Disk diagnostics: does the pod have ANY persistent volume mounted? Read /proc/mounts, try writing to
-  // the paths commonly used for volumes, and leave a marker with the boot id —
-  // if the OLD marker is still there after the next deployment, that very place is persistent.
-  // Resource monitoring page: pod RAM, times the cap was hit, CPU throttling, build budget.
-  if (req.method === 'GET' && p === '/_health') {
-    if (!admin) { json(403, { error: 'No access.' }); return true; }
-    const cutoff = ctx.BOOT_AT || Date.now();
-    json(200, {
-      bootLuc: ctx.vnStamp(cutoff),
-      uptimePhut: Math.round((Date.now() - cutoff) / 60000),
-      ram: measureResources(),
-      // If the kernel does not allow reading `memory.peak`, compute the peak from the app's own samples. The difference:
-      // this only sees what lands on the 20-second sampling beat, so it is a LOWER BOUND of the real
-      // peak — a 5-second spike that drops back slips through. Named separately so it is not confused with the kernel's number.
-      dinhMauMb: SAMPLES.reduce((a, x) => (x.dungMb > a ? x.dungMb : a), 0) || null,
-      build: ctx.building ? ctx.building() : null,
-      khoiDong: bootBook.dong.slice(-12),
-      mau: SAMPLES,
-      baoCao: ctx.REPORTS.map((r) => {
-        const s = ctx.state[r.id] || {};
-        return { id: r.id, phase: s.phase || '',
-                 dinhMb: s.builtPeakMb || s.peakMb || null,
-                 giay: s.buildSec || null, dataMb: s.dataMb || null };
-      }),
-    });
-    return true;
-  }
-
-  if (req.method === 'GET' && p === '/_fs') {
-    if (!admin) { json(403, { error: 'No access.' }); return true; }
-    // When the PROCESS started, not when this command was called — mixing the two up makes
-    // you think the pod just restarted. Same number as bootAt of /_reqlog.
-    const bootAt = ctx.vnStamp(ctx.BOOT_AT || Date.now());
-    const bootId = bootAt;
-    const candidates = ['/data', '/var/data', '/var/lib/data', '/mnt', '/mnt/data', '/persist', '/srv', '/app/data', '/tmp', ctx.WORK];
-    const seen = {};
-    for (const dir of candidates) {
-      if (seen[dir]) continue;
-      const info = { exists: fs.existsSync(dir) };
-      if (info.exists) {
-        try { info.isDir = fs.statSync(dir).isDirectory(); } catch (e) { info.isDir = false; }
-        try {
-          const st = fs.statfsSync(dir);
-          info.freeMb = Math.round((st.bavail * st.bsize) / 1048576);
-          info.totalMb = Math.round((st.blocks * st.bsize) / 1048576);
-        } catch (e) { info.space = 'unreadable'; }
-      }
-      const marker = path.join(dir, '.dixi-boot-marker');
-      try { info.markerCu = fs.readFileSync(marker, 'utf8').trim().slice(0, 120); } catch (e) { info.markerCu = null; }
-      try {
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(marker, `${info.markerCu ? info.markerCu + ' | ' : ''}boot ${bootId}`, 'utf8');
-        info.ghiDuoc = true;
-      } catch (e) { info.ghiDuoc = false; info.loi = String(e.code || e.message); }
-      seen[dir] = info;
-    }
-    let mounts = [];
-    try {
-      mounts = fs.readFileSync('/proc/mounts', 'utf8').split('\n')
-        .filter(l => l && !/^(proc|sysfs|devpts|tmpfs \/(dev|sys)|cgroup|mqueue|shm)/.test(l))
-        .map(l => l.split(' ').slice(0, 3).join(' '))
-        .slice(0, 40);
-    } catch (e) { mounts = [`could not read /proc/mounts: ${e.message}`]; }
-    json(200, {
-      bootLuc: bootAt,
-      bootId,                                      // same value, old name kept so older versions can read it
-      uptimePhut: Math.round((Date.now() - (ctx.BOOT_AT || Date.now())) / 60000),
-      workDir: ctx.WORK,
-      dataDir: DATA,
-      ephemeral: EPHEMERAL,
-      huongDan: 'markerCu not null and carrying the PREVIOUS boot mark = that directory survives deployments.',
-      ram: measureMemory(),
-      khoKy: measureStore(),
-      thuMuc: seen,
-      mounts,
-      envKeys: Object.keys(process.env).filter(k => /DIR|PATH|VOLUME|STORAGE|DATA|MOUNT/i.test(k)).sort(),
-    });
-    return true;
-  }
-
-  if (req.method === 'GET' && p === '/_acl_export') {
-    if (!admin) { json(403, { error: 'No access.' }); return true; }
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="acl.json"' });
-    res.end(JSON.stringify(acl, null, 1));
-    return true;
-  }
-
-  // Stop a running build. The PERIOD is required: two periods of the same report can run in parallel,
-  // without saying which period we cannot tell which process to kill. In the queue it just gets removed.
-  if (req.method === 'POST' && p === '/_stop') {
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || ''); const period = String(b.ky || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
-      if (!period) return json(400, { error: 'Missing the period to stop.' });
-      const result = ctx.stopBuild(id, period);
-      if (result === 'khong-thay') return json(409, { error: `Period ${period} is not running. The run may already be complete.` });
-      ctx.note(id, `${user.email} stopped period ${period} (${result})`);
-      json(200, { ok: true, ket: result, ky: period });
-    });
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_period_delete') {
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || ''); const d = String(b.period || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canOwn(user, id)) return json(403, { error: 'Only the report owner can do this.' });
-      if (!hasPeriod(id, d)) return json(404, { error: 'No such period.' });
-      if (lockOf(id, d)) return json(409, { error: 'This period is locked. Unlock it first.' });
-      if (listPeriods(id).length <= 1) return json(409, { error: 'This is the only period. Refresh another period first.' });
-      removePeriod(id, d);
-      if (ctx.state[id].activePeriod === d) ctx.state[id].activePeriod = activePeriod(id);
-      ctx.note(id, `${user.email} deleted data period ${d}`);
-      json(200, { ok: true, deleted: d, active: activePeriod(id) });
-    });
-    return true;
-  }
-
-  // Lock a version as final (the month that was reported), or open it again.
-  if (req.method === 'POST' && p === '/_period_lock') {
-    readBody(req).then((b) => {
-      const id = String((b && b.id) || ''), d = String((b && b.period) || '');
-      if (!ctx.state[id] || !hasPeriod(id, d)) return json(404, { error: 'No such period.' });
-      if (!canOwn(user, id)) return json(403, { error: 'Only the report owner can do this.' });
-      const m = readJson(periodMeta(id, d), null) || { builtAt: fs.statSync(periodPath(id, d)).mtimeMs };
-      if (b.lock) m.lock = { by: user.email, at: Date.now(), note: String(b.note || '').slice(0, 120) }; else delete m.lock;
-      writeJson(periodMeta(id, d), m, false);
-      periodCache.delete(id);
-      ctx.note(id, `${user.email} ${b.lock ? 'locked' : 'unlocked'} period ${d}${b.lock && m.lock.note ? ` — ${m.lock.note}` : ''}`);
-      json(200, { ok: true, message: b.lock ? 'Period locked. This version cannot be replaced or removed until it is unlocked.' : 'Period unlocked.' });
-    }).catch((e) => json(500, { error: String(e.message || e) }));
-    return true;
-  }
-  // Many past dates with one request (backfill.js). GET = what would run; POST = start, or { stop: true }.
-  if (p === '/_backfill') {
-    const act = (b) => {
-      const id = String(b.id || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
-      if (req.method === 'GET') return json(200, ctx.backfill.plan(user, id, b.from, b.to, b.replace === '1'));
-      if (b.stop) return ctx.backfill.stop(id, user.email) ? json(200, { ok: true, message: 'Stopped. The refresh in progress will be completed.' }) : json(409, { error: 'No refresh is running.' });
-      const k = ctx.backfill.start(user, id, b.from, b.to, !!b.replace, b.reason);
-      return k.allowed ? json(200, { ok: true, count: k.dates.length, message: `Refreshing ${k.dates.length} past dates, newest first.` }) : json(/owner/.test(k.why) ? 403 : 422, { error: k.why });
-    };
-    if (req.method === 'GET') { act(Object.fromEntries(url.searchParams)); return true; }
-    if (req.method === 'POST') { readBody(req).then((b) => act(b || {})).catch((e) => json(500, { error: String(e.message || e) })); return true; }
-  }
-  // The numbers of every run (runlog.js): totals over all rows, so never for somebody limited to some of them.
-  if (req.method === 'GET' && p === '/_runlog') {
-    const id = String(url.searchParams.get('id') || '');
-    if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return true; }
-    if (!canEdit(user, id) || (ctx.rls && ctx.rls.isOn(id) && ctx.rls.scopeFor(user, id))) { json(403, { error: 'You need edit access on this report and access to all of its rows.' }); return true; }
-    const defs = ((specOf(id) || {}).log) || [];
-    if (url.searchParams.get('csv')) {
-      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${id}-runs.csv"`, 'cache-control': 'no-store' });
-      res.end(ctx.runlog.csv(id, defs)); return true;
-    }
-    json(200, { names: Object.fromEntries(defs.map((d) => [d.id, d.name || d.id])), rows: ctx.runlog.read(id).slice(-400).reverse().sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0)) });   // newest period first; of one period, the newest reading first
-    return true;
-  }
-  // Put back a version of a past date that a refresh replaced (kept KEEP_OLD_DAYS days).
-  if (req.method === 'POST' && p === '/_period_restore') {
-    readBody(req).then((b) => {
-      const id = String((b && b.id) || ''), name = String((b && b.name) || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canOwn(user, id)) return json(403, { error: 'Only the report owner can do this.' });
-      const err = restoreOldBuild(id, name, user.email);
-      if (err) return json(/locked/.test(err) ? 409 : 404, { error: err });
-      json(200, { ok: true, message: 'Version restored. The replaced version is retained for 30 days.' });
-    }).catch((e) => json(500, { error: String(e.message || e) }));
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_period_activate') {
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || ''); const d = String(b.period || '');
-      if (!ctx.state[id] || !hasPeriod(id, d)) return json(404, { error: 'No such period.' });
-      if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
-      ctx.state[id].activePeriod = d;
-      ctx.note(id, `${user.email} made period ${d} the published version`);
-      json(200, { ok: true, active: d });
-    });
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_version_note') {
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || ''); const v = String(b.v || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
-      const mt = String(b.note || '').trim();
-      if (mt.length < 5) return json(422, { error: 'Description must be at least 5 characters.' });
-      const err = setNote(id, v, mt);
-      if (err) return json(422, { error: err });
-      ctx.note(id, `edited description of code version ${v}`);
-      json(200, { ok: true, message: 'Description saved.' });
-    });
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_version_delete') {
-    readBody(req).then(async (b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || ''); const v = String(b.v || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
-      const err = await deleteVersion(id, v);
-      if (err) return json(422, { error: err });
-      json(200, { ok: true, message: `Version ${v} deleted.` });
-    });
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_version_activate') {
-    // async: activateVersion may now have to wait to fetch the package from the store (a few hundred ms).
-    readBody(req).then(async (b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || ''); const v = String(b.v || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
-      const opensMore = await opensData(id, v);
-      if (refuseOpenData(opensMore, b, user, id, json)) return;
-      const err = await activateVersion(id, v);
-      if (err) return json(422, { error: err });
-      if (opensMore && opensMore.off) ctx.rls.turnOff(id, user.email);
-      json(200, { ok: true, active: v, hint: 'Refresh the report to apply it.' });
-    });
-    return true;
-  }
-
-  // Add / remove EXTERNAL reports — no app redeploy needed.
-  if (req.method === 'POST' && p === '/_external') {
-    if (!admin) { json(403, { error: 'No access.' }); return true; }
-    readBody(req).then(async (b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      // Re-read the book from the store before writing: someone else (or another work session) may
-      // have just added a report straight to the store; overwriting with the in-memory copy would erase theirs.
-      if (ctx.store && ctx.store.getBook) {
-        try {
-          const xa = await ctx.store.getBook('external.json');
-          if (Array.isArray(xa)) {
-            const have = new Set(external.map((e) => e.id));
-            const added = xa.filter((e) => e && e.id && !have.has(e.id));
-            if (added.length) {
-              external = external.concat(added);
-              for (const e of added) if (ctx.addExternal) ctx.addExternal(e.id, e.title || e.id);
-            }
-          }
-        } catch (e) { /* unreadable: use the copy we have */ }
-      }
-      const id = String(b.id || '').toLowerCase();
-      if (b.remove) {
-        const isExternal = external.some((e) => e.id === id);
-        const isFromStore = reportsBook.some((e) => e.id === id);
-        // Reports declared in reports.json live in the app source — removing them here makes them reappear on the next boot.
-        if (!isExternal && !isFromStore) {
-          return json(422, { error: 'Built-in reports cannot be removed.' });
-        }
-        const periodCount = listPeriods(id).length;
-        const name = ((ctx.REPORTS || []).find((x) => x.id === id) || {}).title || id;
-        const entry = {
-          id, title: name, kieu: isFromStore ? 'tuKho' : 'ngoai',
-          entry: Object.assign({}, (isFromStore ? reportsBook : external).find((e) => e.id === id) || { id, title: name }),
-          by: mail(user.email), at: Date.now(), chu: ownersOf(id).filter((g) => g.kieu === 'nguoi').map((g) => g.id),
-          activePeriod: (ctx.state[id] || {}).activePeriod || '',
-        };
-        // Move the periods (and their row-level security data) aside BEFORE dropping the report, so nothing is lost.
-        const source = path.join(ctx.WORK, id), target = trashDir(id);
-        try {
-          fs.rmSync(target, { recursive: true, force: true });
-          fs.mkdirSync(path.dirname(target), { recursive: true });
-          if (fs.existsSync(source)) {
-            try { fs.renameSync(source, target); } catch (e) { fs.cpSync(source, target, { recursive: true }); fs.rmSync(source, { recursive: true, force: true }); }
-          }
-        } catch (e) { return json(500, { error: `Could not move the report to Trash: ${e.message}` }); }
-        if (isFromStore) await dropFromReportsBook(id);
-        if (isExternal) await dropFromExternalBook(id);
-        if (isFromStore && ctx.removeReportFromStore) ctx.removeReportFromStore(id);
-        else if (ctx.removeExternal) ctx.removeExternal(id);
-        setTrash(trash.filter((x) => x.id !== id).concat([entry]));
-        console.log(`[cockpit] ${user.email} moved ${id} to Trash (${periodCount} period(s) kept for ${TRASH_DAYS} days)`);
-        return json(200, {
-          ok: true, removed: id, trashed: true,
-          message: `${name} moved to Trash. You can restore it for ${TRASH_DAYS} days.`,
-        });
-      }
-      if (b.edit) {
-        const current = external.filter((e) => e.id === id)[0];
-        if (!current) return json(404, { error: 'No external report with that code.' });
-        const name = String(b.title || current.title || id).trim() || current.title || id;
-        setExternal(external.map((e) => (e.id === id ? Object.assign({}, e, { title: name, note: String(b.note || '') }) : e)));
-        if (ctx.addExternal) ctx.addExternal(id, name);
-        ctx.note(id, `${user.email} edited the external report name/note`);
-        return json(200, { ok: true, id, message: 'Name and note saved.' });
-      }
-      if (!/^[a-z0-9][a-z0-9-]{0,38}$/.test(id)) return json(422, { error: 'Report code: lowercase letters, digits and hyphens only.' });
-      if (ctx.state[id]) return json(409, { error: `Code ${id} already exists.` });
-      const noBc = tuChoi('beforeCreateReport', { id, title: String(b.title || id), user: user.email, source: 'external' });
-      if (noBc) return json(402, { error: noBc });
-      const codeOwner = codeInUse(id);
-      if (codeOwner) return json(409, { error: `Code ${String(id).toUpperCase()} is already used by report ${codeOwner}.` });
-      setExternal(external.concat([{ id, title: String(b.title || id), note: String(b.note || '') }]));
-      if (ctx.addExternal) ctx.addExternal(id, String(b.title || id));
-      setOwnerIfNone(id, b.chu || user.email);   // no report is ever born without an owner
-      json(200, { ok: true, id, message: `Added ${id}. Upload a file from Manage.` });
-    });
-    return true;
-  }
-
-  // Change the display name. Works for EVERY report — including those declared in the source code,
-  // because the name is only what readers see, not the identifier.
-  // Download a code package: returns the file list, the browser zips it itself.
-  if (req.method === 'GET' && p === '/_pkg_files') {
-    if (!canEdit(user, String(url.searchParams.get('id') || ''))) { json(403, { error: 'You need edit access on this report.' }); return true; }
-    const id = String(url.searchParams.get('id') || '').toLowerCase();
-    const v = String(url.searchParams.get('v') || '');
-    const r = ctx.REPORTS.filter((x) => x.id === id)[0];
-    if (!r) { json(404, { error: 'No report with that code.' }); return true; }
-    const it = versionList(r).items.filter((x) => x.v === v)[0];
-    if (!it) { json(404, { error: `This report has no package ${v}.` }); return true; }
-    // A package missing from DISK does not mean it is lost: `receivePackage` puts it in the store right at upload
-    // time; only the boot-time restore loop pulls back just the ACTIVE version. This used to
-    // return 410 «only in the book» — wrong, and it made users think old versions were gone for good.
-    (async () => {
-      let dir = it.dir;
-      if (it.missing) {
-        if (!(await restorePkg(id, v))) {
-          json(410, { error: `Package ${v} is missing and cannot be restored.` });
-          return;
-        }
-        dir = pkgDirFor(id, v);
-      }
-      try {
-        const files = readTree(dir);
-        if (!files.length) { json(404, { error: 'Package folder is empty.' }); return; }
-        json(200, { ok: true, id, v, files, title: r.title });
-      } catch (e) {
-        json(500, { error: `Could not read package: ${e.message}` });
-      }
-    })();
-    return true;
-  }
-
-  // Memory cap of the build run for ONE report (08.12.2026). Admins only: this is a SHARED resource
-  // of the whole pod (4 GB), not the report owner's own business. mb = 0 → clear the setting, follow the package.
-  if (req.method === 'POST' && p === '/_heap') {
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      if (!ctx.isAdmin(user)) return json(403, { error: 'Only admins can change the memory limit.' });
-      const id = String(b.id || '').toLowerCase();
-      const r = (ctx.REPORTS || []).find((x) => x.id === id);
-      if (!r || !ctx.state[id]) return json(404, { error: 'No report with that code.' });
-      if (r.external) return json(422, { error: 'Uploaded reports have no memory limit.' });
-      const ceiling = ctx.HEAP_CEILING || 3072;
-      const mb = Math.round(Number(b.mb) || 0);
-      if (mb && (mb < HEAP_SAN || mb > ceiling)) {
-        return json(422, { error: `Memory limit must be between ${HEAP_SAN} and ${ceiling} MB, or empty for the package default.` });
-      }
-      const current = heaps[id] || 0;
-      setHeap(id, mb);
-      const appliedMb = ctx.heapOf ? ctx.heapOf(id) : mb;
-      ctx.note(id, `${user.email} set memory cap: ${mb ? mb + ' MB' : 'per package'} (was: ${current ? current + ' MB' : 'per package'}) → next run uses ${appliedMb} MB`);
-      json(200, { ok: true, id, heapDat: mb, heapMb: appliedMb,
-        message: `${codeOf(id)}: next run uses ${appliedMb} MB${mb ? '' : ' (package default)'}.` });
-    }).catch((e) => {
-      console.log(`[cockpit] heap FAILED: ${(e && e.stack) || e}`);
-      json(500, { error: 'Could not save the memory limit.' });
-    });
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_rename') {
-    readBody(req).then(async (b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || '').toLowerCase();
-      if (!ctx.state[id]) return json(404, { error: 'No report with that code.' });
-      if (!canOwn(user, id)) return json(403, { error: 'Only the report owner can do this.' });
-      const name = String(b.title == null ? '' : b.title).trim().slice(0, 120);
-      if (!name) return json(422, { error: 'Display name cannot be empty.' });
-      setTitle(id, name);
-      if (ctx.setTitle) ctx.setTitle(id, name);
-      // The display code can change, because it is NOT the key. Block duplicate codes: two reports with the same code
-      // cannot be told apart by readers, while the app keeps running fine so nobody notices.
-      if (typeof b.ma === 'string') {
-        const m = b.ma.trim().toUpperCase();
-        if (m && !CODE_RE.test(m)) {
-          return json(422, { error: 'Code must start with a letter and use only A–Z, 0–9 and hyphens (max 12).' });
-        }
-        const duplicates = Object.keys(codes).filter((k) => k !== baseIdOf(id) && codes[k] === m)[0];
-        if (m && duplicates) return json(422, { error: `Code ${m} is already used by another report (${duplicates}).` });
-        if (m !== codeOf(id)) {
-          setCode(id, m);
-          ctx.note(id, `${user.email} changed the display code to ${m || baseIdOf(id).toUpperCase()}`);
-        }
-      }
-      // The source note only makes sense for manually uploaded reports.
-      if (typeof b.note === 'string') await editExternalBook(id, { note: String(b.note).slice(0, 300) });
-      ctx.note(id, `${user.email} renamed it to “${name}”`);
-      json(200, { ok: true, id, title: name, message: `Renamed to “${name}”.` });
-    }).catch((e) => {
-      console.log(`[cockpit] rename FAILED: ${(e && e.stack) || e}`);
-      json(500, { error: `Rename failed: ${(e && e.message) || e}` });
-    });
-    return true;
-  }
-
-  // ── Viewer groups (admins only) ──────────────────────────────────────────
-  // ── Report sets ────────────────────────────────────────────────────────────
-  if (req.method === 'POST' && p === '/_sets') {
-    if (!admin) { json(403, { error: 'Only admins can manage workspaces.' }); return true; }
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const bid = String(b.id || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-      if (!bid) return json(422, { error: 'Workspace code: lowercase letters, digits and hyphens only.' });
-      if (b.xoa) {
-        if (!bos[bid]) return json(404, { error: 'No such workspace.' });
-        const name = bos[bid].ten;
-        delete bos[bid];
-        writeJson(setsFile(), bos);
-        return json(200, { ok: true, message: `Workspace “${name}” deleted.` });
-      }
-      // Accept only codes that EXIST and are not previews: a preview lives with the pod;
-      // put it in a set and the next day the menu points into the void and nobody understands why.
-      // Each report sits in only ONE group: in two places the menu shows two identical
-      // rows and viewers think they are two different reports.
-      const accepted = []; const skippedText = [];
-      const cleanItems = (arr) => {
-        const out = [];
-        for (const x of (Array.isArray(arr) ? arr : [])) {
-          if (accepted.length >= 60) break;
-          const rid = String(x || '').toLowerCase();
-          if (!rid) continue;
-          if (!ctx.state[rid] || /-preview$/.test(rid)) { skippedText.push(rid); continue; }
-          if (accepted.indexOf(rid) >= 0) continue;            // already in an earlier group, do not take it twice
-          accepted.push(rid); out.push(rid);
-        }
-        return out;
-      };
-      // No `nhom` sent = treat as one unnamed group — old clients and old sets can still save.
-      const wanted = Array.isArray(b.nhom) && b.nhom.length ? b.nhom : [{ ten: '', items: b.items }];
-      const groups = wanted.slice(0, 20)
-        .map((g) => ({ ten: String((g && g.ten) || '').trim().slice(0, 60), items: cleanItems(g && g.items) }))
-        .filter((g) => g.items.length);
-      bos[bid] = {
-        ten: String(b.ten || bid).trim().slice(0, 80),
-        moTa: String(b.moTa || '').trim().slice(0, 200),
-        nhom: groups,
-        by: user.email, at: (bos[bid] && bos[bid].at) || Date.now(),
-      };
-      writeJson(setsFile(), bos);
-      json(200, {
-        ok: true, id: bid, so: accepted.length,
-        message: `Workspace “${bos[bid].ten}” saved with ${accepted.length} report(s)`
-          + (groups.length > 1 ? ` in ${groups.length} groups.` : '.')
-          + (skippedText.length ? ` Skipped ${skippedText.length} unknown code(s).` : ''),
-      });
-    }).catch((e) => json(500, { error: `Saving the workspace failed: ${(e && e.message) || e}` }));
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_groups') {
-    if (!admin) { json(403, { error: 'Only admins can manage groups.' }); return true; }
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const gid = String(b.id || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-      if (!gid) return json(422, { error: 'Group code: lowercase letters, digits and hyphens only.' });
-      if (b.xoa) {
-        if (!groupBook[gid]) return json(404, { error: 'No such group.' });
-        const usedIn = ctx.REPORTS.filter((r) => grantsOf(r.id).some((x) => x.kieu === 'nhom' && x.id === gid)).map((r) => r.id);
-        // Deleting a group that holds access silently cuts off a whole group of people — require removing it first.
-        if (usedIn.length) {
-          const memberCount = groupBook[gid].loai === 'quyTac'
-            ? Object.keys(visits).filter((e) => inGroup(groupBook[gid], e)).length
-            : (groupBook[gid].emails || []).length;
-          return json(422, {
-            error: `This group (${memberCount} people) has access to ${usedIn.map((x) => x.toUpperCase()).join(', ')}. `
-              + 'Remove it from those reports first.',
-          });
-        }
-        const current = groupBook[gid];
-        delete groupBook[gid];
-        writeJson(groupsFile(), groupBook);
-        return json(200, { ok: true, message: `Deleted group “${current.ten}”.` });
-      }
-      const kind = b.loai === 'quyTac' ? 'quyTac' : 'tay';
-      const domain = mail(b.duoi).replace(/^@/, '');
-      // Only the organization's domain is accepted: a rule-based group declaring @gmail.com opens the door to
-      // anyone with such an address, and it never shows up as a list of people for anyone to spot.
-      if (kind === 'quyTac' && !DOMAIN_OK_RE.test('@' + domain)) {
-        return json(422, { error: `The email domain must belong to ${DOMAIN_TEN}, e.g. ${EXAMPLE_DOMAIN}.` });
-      }
-      // Paste the whole list at once: split by newline, comma or semicolon.
-      const parsed = parseEmails(b.emails);
-      const emails = parsed.ok;
-      const dropped = kind === 'tay' ? parsed.bo.length : 0;
-      groupBook[gid] = {
-        ten: String(b.ten || gid).trim().slice(0, 80),
-        moTa: String(b.moTa || '').trim().slice(0, 200),
-        loai: kind, duoi: kind === 'quyTac' ? domain : '',
-        emails: kind === 'tay' ? emails : [],
-        by: user.email, at: (groupBook[gid] && groupBook[gid].at) || Date.now(),
-      };
-      writeJson(groupsFile(), groupBook);
-      json(200, {
-        ok: true, id: gid,
-        bo: parsed.bo, trung: parsed.trung, so: emails.length,
-        message: kind === 'quyTac'
-          ? `Group “${groupBook[gid].ten}” saved: all @${domain} addresses (${Object.keys(visits).filter((e) => inGroup(groupBook[gid], e)).length} signed in).`
-          : `Group “${groupBook[gid].ten}” saved: ${emails.length} valid`
-            + (parsed.trung ? ` · duplicates ${parsed.trung}` : '') + (dropped ? ` · skipped ${dropped} (${parsed.bo.slice(0, 3).join(', ')})` : '') + '.',
-      });
-    }).catch((e) => json(500, { error: `Saving the group failed: ${(e && e.message) || e}` }));
-    return true;
-  }
-
-  // ── Grant access to a report ─────────────────────────────────────────────
-  if (req.method === 'POST' && p === '/_grants') {
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canOwn(user, id)) return json(403, { error: 'Only the report owner can change access.' });
-      const ds = Array.isArray(b.ds) ? b.ds : [];
-      // Two windows editing at once: whoever saves last wipes the first one's changes, and nobody
-      // knows. Make the browser send back the signature it read on open; reject on mismatch.
-      const grantsMark = grantsMarkOf(id);
-      if (String(b.v || '') !== grantsMark) {
-        return json(409, {
-          error: 'Access to this report was changed by another user. Reload the page and try again.',
-          v: grantsMark,
-        });
-      }
-      // The most important gate: a save that makes the report dark for everyone must be
-      // confirmed by a person. On 19.11.2026 two reports lost view access for 12 minutes because a save
-      // sent an empty list and nobody was asked a single question.
-      if (!anyViewerLeft(ds) && !b.xacNhanToi) {
-        return json(422, {
-          error: 'After saving, only admins can open this report. Confirm to continue.',
-          canXacNhan: true,
-        });
-      }
-      // An expiry already past grants access that is dead on arrival — almost always a mistyped year.
-      const expired = ds.filter((g) => g && g.den && String(g.den) < ctx.vnDate());
-      if (expired.length) {
-        return json(422, { error: `Expiry date ${expired[0].den} is in the past. Select today or a later date.` });
-      }
-      // Do not let anyone cut off their own way to edit access. Admins can always get in.
-      if (!admin && !anyOwnerLeft(ds)) {
-        return json(422, { error: 'At least one report owner is required.' });
-      }
-      // Extensions (beforeGrantEdit): the people — and whether an email-domain rule — this save would give edit rights.
-      if (extensions.has('beforeGrantEdit')) {
-        const newEditors = []; let quyTac = false;
-        for (const g of ds) {
-          if (!g || !['sua', 'chu'].includes(g.vai) || (g.den && String(g.den) < ctx.vnDate())) continue;
-          if (g.kieu === 'nguoi') newEditors.push(mail(g.id));
-          else if (g.kieu === 'nhom' && groupBook[g.id]) {
-            if (groupBook[g.id].loai === 'quyTac') quyTac = true;
-            else (groupBook[g.id].emails || []).forEach((e) => newEditors.push(mail(e)));
-          } else if (g.kieu === 'all') quyTac = true;
-        }
-        const noSua = tuChoi('beforeGrantEdit', { reportId: id, user: user.email, emails: [...new Set(newEditors)], domainRule: quyTac });
-        if (noSua) return json(402, { error: noSua });
-      }
-      const out = setQuyen(id, ds, user.email);
-      const isPublic = out.some((g) => g.kieu === 'all');
-      ctx.note(id, `${user.email} changed access: ${out.length} entries${isPublic ? ', public inside ' + ORG_() : ', private'}`);
-      json(200, { ok: true, id, ds: out, v: grantsMarkOf(id), message: 'Access saved.' });
-    }).catch((e) => json(500, { error: `Saving access failed: ${(e && e.message) || e}` }));
-    return true;
-  }
-
-  // Add / remove admins. People in ADMIN_EMAILS are super admins and cannot be removed
-  // here — if every UI admin is lost, there is still a way in.
-  if (req.method === 'POST' && p === '/_admins') {
-    if (!admin) { json(403, { error: 'Only admins can do this.' }); return true; }
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const e = mail(b.email);
-      if (!EMAIL_RE.test(e) || !DOMAIN_OK_RE.test(e)) return json(422, { error: `Only email addresses at ${DOMAIN_TEN} are accepted.` });
-      if ((ctx.ADMINS || []).map(mail).includes(e)) {
-        return json(422, { error: `${e} is a built-in admin and cannot be changed here.` });
-      }
-      if (b.xoa) addedAdmins = addedAdmins.filter((x) => x !== e);
-      else if (!addedAdmins.includes(e)) addedAdmins = addedAdmins.concat([e]).slice(0, 50);
-      else return json(200, { ok: true, ds: addedAdmins.slice(), message: `${e} is already an admin.` });
-      writeJson(addedAdminsFile(), addedAdmins);
-      json(200, { ok: true, ds: addedAdmins.slice(), message: b.xoa ? `Removed admin rights from ${e}.` : `${e} is now an admin.` });
-    }).catch((err) => json(500, { error: `Updating the admin list failed: ${(err && err.message) || err}` }));
-    return true;
-  }
-
-  // View as another person — check before sending them a link.
-  // ── People (menu Sharing → People, 14.12.2026): one row per person Dixi knows — signed in at least once,
-  // granted access by name, or admin — with what they can open. Person-centric view of the same grants that
-  // «Check access» explains for one person. Admins only. The guest account of the public page is left out.
-  if (req.method === 'GET' && p === '/_people') {
-    if (!admin) { json(403, { error: 'Only admins can view people.' }); return true; }
-    const ai = new Set(Object.keys(visits));
-    Object.keys(grantBook).forEach((id) => (grantBook[id] || []).forEach((g) => { if (g.kieu === 'nguoi' && g.id) ai.add(mail(g.id)); }));
-    (ctx.ADMINS || []).forEach((e) => ai.add(mail(e)));
-    addedAdmins.forEach((e) => ai.add(mail(e)));
-    // Members of list groups too: someone who only gets access through a group must still be findable (and revocable).
-    Object.keys(groupBook).forEach((gid) => (groupBook[gid].emails || []).forEach((e) => ai.add(mail(e))));
-    const reports = ctx.REPORTS.filter((r) => !r.preview);
-    const out = [...ai].filter((e) => e && e.includes('@') && !(ctx.isGuest && ctx.isGuest({ email: e }))).map((e) => {
-      const isAdmin = (ctx.ADMINS || []).map(mail).includes(e) || addedAdmins.map(mail).includes(e);
-      const counts = { xem: 0, sua: 0, chu: 0 };
-      if (!isAdmin) reports.forEach((r) => { const v = accessOf(e, r.id).vai; if (v) counts[v]++; });
-      const groupIdsOf = Object.keys(groupBook).filter((gid) => inGroup(groupBook[gid], e)).map((gid) => groupBook[gid].ten || gid);
-      const seen = visits[e] || null;
-      // Grants made to this person by name (not through a group) — what «Revoke» removes — and the ones ending soon.
-      const today = ctx.vnDate();
-      const in14Days = new Date(Date.parse(today + 'T00:00:00Z') + 14 * 86400000).toISOString().slice(0, 10);
-      let personal = 0, expiringSoon = 0;
-      reports.forEach((r) => (grantBook[r.id] || []).forEach((g) => {
-        if (g.kieu !== 'nguoi' || mail(g.id) !== e || (g.den && g.den < today)) return;
-        personal++;
-        if (g.den && g.den <= in14Days) expiringSoon++;
-      }));
-      return { email: e, name: (seen && seen.ten) || '', admin: isAdmin, adminFixed: (ctx.ADMINS || []).map(mail).includes(e),
-        direct: personal, expiring: expiringSoon,
-        listGroups: Object.keys(groupBook).filter((gid) => groupBook[gid].loai !== 'quyTac' && inGroup(groupBook[gid], e)).map((gid) => ({ id: gid, ten: groupBook[gid].ten || gid })),
-        view: isAdmin ? reports.length : counts.xem + counts.sua + counts.chu, edit: isAdmin ? reports.length : counts.sua + counts.chu, own: isAdmin ? 0 : counts.chu,
-        groups: groupIdsOf, lastSeen: seen ? seen.ngay : '' };
-    }).sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen)) || a.email.localeCompare(b.email));
-    json(200, { people: out, reports: reports.length, today: ctx.vnDate() });
-    return true;
-  }
-
-  // People → «Revoke access»: removes every grant made to this person BY NAME, on every report, and optionally takes them
-  // out of groups with a member list. Access through a domain group or «Everyone» cannot be removed here — the screen says so.
-  // A report where this person is the ONLY owner is skipped: a report must never be left without an owner.
-  if (req.method === 'POST' && p === '/_people_revoke') {
-    if (!admin) { json(403, { error: 'Only admins can revoke access.' }); return true; }
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const em = mail(b.email);
-      if (!EMAIL_RE.test(em)) return json(422, { error: 'Enter an email address.' });
-      if (mail(user.email) === em) return json(422, { error: 'You cannot revoke your own access here.' });
-      const go = [], keep = [];
-      for (const r of ctx.REPORTS) {
-        if (r.preview) continue;
-        const ds = grantsOf(r.id);
-        if (!ds.some((g) => g.kieu === 'nguoi' && mail(g.id) === em)) continue;
-        const remaining = ds.filter((g) => !(g.kieu === 'nguoi' && mail(g.id) === em));
-        const today = ctx.vnDate();
-        const ownerLeft = remaining.some((g) => g.vai === 'chu' && g.kieu !== 'all' && !(g.den && g.den < today));
-        const isOwner = ds.some((g) => g.kieu === 'nguoi' && mail(g.id) === em && g.vai === 'chu');
-        if (isOwner && !ownerLeft) { keep.push(r.id); continue; }
-        setQuyen(r.id, remaining, user.email);
-        ctx.note(r.id, `${user.email} revoked the access of ${em} (People page)`);
-        go.push(r.id);
-      }
-      const droppedGroups = [];
-      for (const gid of (Array.isArray(b.groups) ? b.groups : [])) {
-        const g = groupBook[gid];
-        if (!g || g.loai === 'quyTac' || !Array.isArray(g.emails)) continue;
-        const before = g.emails.length;
-        g.emails = g.emails.filter((x) => mail(x) !== em);
-        if (g.emails.length !== before) droppedGroups.push(g.ten || gid);
-      }
-      if (droppedGroups.length) writeJson(groupsFile(), groupBook);
-      console.log(`[cockpit] ${user.email} revoked ${em}: ${go.length} report(s), ${droppedGroups.length} group(s), kept ${keep.length} (only owner)`);
-      const parts = [];
-      parts.push(go.length ? `Removed from ${go.length} report${go.length === 1 ? '' : 's'}` : 'No direct access to remove');
-      if (droppedGroups.length) parts.push(`removed from group${droppedGroups.length === 1 ? '' : 's'} ${droppedGroups.join(', ')}`);
-      json(200, { ok: true, removed: go, groups: droppedGroups, kept: keep.map((id) => codeOf(id) || id.toUpperCase()),
-        message: parts.join('; ') + '.' + (keep.length ? ` Access to ${keep.map((id) => codeOf(id) || id.toUpperCase()).join(', ')} is unchanged because this person is the only owner. Assign another owner first.` : '') });
-    }).catch((e) => json(500, { error: String((e && e.message) || e) }));
-    return true;
-  }
-
-  if (req.method === 'GET' && p === '/_nhu') {
-    const em = String(url.searchParams.get('email') || '').trim().toLowerCase();
-    if (em.length > 254 || !EMAIL_RE.test(em)) { json(422, { error: 'Enter an email address.' }); return true; }
-    const out = viewAs(user, em);
-    // If you manage no report you cannot inspect anyone — say so plainly instead of returning an empty table.
-    if (!out.reports.length) { json(403, { error: 'Only report owners and admins can check the access of other people.' }); return true; }
-    json(200, Object.assign({ ok: true }, out));
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_schedule') {
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
-      // A bad time must return 422; do not let setSchedule silently keep the old time — the user clicks Save,
-      // sees "saved", and the time did not change with no way to tell.
-      if (b.time && !TIME_RE.test(String(b.time))) return json(422, { error: 'Time must be HH:MM, for example 09:30.' });
-      const badTimes = ['daily', 'weekly', 'monthly', 'dates']
-        .find((k) => b[k] && ((b[k].time && !TIME_RE.test(String(b[k].time))) || (Array.isArray(b[k].times) && b[k].times.some((x) => !TIME_RE.test(String(x))))));
-      const moreThanOne = ['daily', 'weekly', 'monthly', 'dates'].find((k) => b[k] && Array.isArray(b[k].times) && b[k].times.length > PERIOD.MAX_TIMES);
-      if (moreThanOne) return json(422, { error: `At most ${PERIOD.MAX_TIMES} runs a day.` });
-      if (badTimes) return json(422, { error: `The ${badTimes} run time must be HH:MM, for example 09:30.` });
-      if (b.dates && b.dates.list !== undefined) {
-        const raw = Array.isArray(b.dates.list) ? b.dates.list : [b.dates.list];
-        const bad = raw.filter((x) => !exactDates([x]).length);
-        if (bad.length) return json(422, { error: `Not a valid date: ${String(bad[0]).slice(0, 20)}. Use YYYY-MM-DD.` });
-        if (raw.length > MAX_DATES) return json(422, { error: `At most ${MAX_DATES} specific dates.` });
-      }
-      const next = setSchedule(id, b);
-      const WEEKDAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-      const parts = [];
-      if (next.daily.enabled) parts.push(`daily ${next.daily.times.join(', ')}`);
-      if (next.weekly.enabled) parts.push(`weekly ${next.weekly.dows.map((n) => WEEKDAY_NAMES[n]).join(',')} ${next.weekly.times.join(', ')}`);
-      if (next.monthly.enabled) parts.push(`monthly on day ${next.monthly.doms.join(',')} ${next.monthly.times.join(', ')}`);
-      if (next.dates.enabled) parts.push(`on dates ${next.dates.list.join(',')} ${next.dates.times.join(', ')}`);
-      ctx.note(id, `${user.email} changed the schedule: ${parts.length ? parts.join(' + ') : 'paused'}${next.keep === 'run' ? ', every run kept' : ''}`);
-      json(200, Object.assign({ ok: true }, next, { ephemeral: EPHEMERAL }));
-    });
-    return true;
-  }
-
-  if (req.method === 'POST' && p === '/_acl') {
-    readBody(req).then((b) => {
-      if (!b) return json(400, { error: 'Invalid body.' });
-      const id = String(b.id || '');
-      if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-      if (!canOwn(user, id)) return json(403, { error: 'Only the report owner can do this.' });
-      // Same rule as /_grants: no route may silently turn off view access to a whole
-      // report. No button calls this route anymore, but it is still alive.
-      const newViewers = Array.isArray(b.viewers) ? b.viewers : [];
-      if (!b.public && !newViewers.length && !grantsOf(id).some((g) => g.vai !== 'xem') && !b.xacNhanToi) {
-        return json(422, {
-          error: 'After saving, only admins can open this report. Confirm to continue.',
-          canXacNhan: true,
-        });
-      }
-      const next = setAcl(id, { public: b.public, viewers: newViewers }, user.email);
-      ctx.note(id, `${user.email} changed view access: ${next.public ? 'public inside ' + ORG_() : `${next.viewers.length} people`}`);
-      json(200, Object.assign({ ok: true }, next, { ephemeral: EPHEMERAL }));
-    });
-    return true;
-  }
-
-  return false;
+  const json = jsonTo(res);
+  return routes({ req, res, url, user, admin: ctx.isAdmin(user), json, p: url.pathname });
 }
+const makeRoutes = () => require('./cockpit-api/index.js')({
+  books, cleanName, ORG_, EXAMPLE_DOMAIN, DOMAIN_TEN, ctx, DATE_RE, CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir, EMAIL_RE, EDITOR_PKG,
+  readJson, writeJson, setExternal, storeBook, dropFromExternalBook, dropFromReportsBook, editExternalBook, addToReportsBook, TRASH_DAYS, trashDir,
+  setTrash, inTrash, profilesFile, START_PAGES, HEAP_SAN, setHeap, groupsFile, setsFile, addedAdminsFile, DEFAULT_KINDS, kindSlug, setKind,
+  kindOfReport, setReportKind, useCount, saveModel, modelOf, modelPeriods, CODE_RE, baseIdOf, codeOf, codeInUse, setCode, setTitle, setPending,
+  pkgDirFor, restorePkg, periodPath, periodMeta, periodCache, listPeriods, activePeriod, savePeriod, removePeriod, restoreOldBuild, periodInfo,
+  lockOf, specOf, refreshPlan, hasPeriod, receivePackage, setNote, registerVersion, versionList, pkgDirWith, activateVersion, deleteVersion, TIME_RE,
+  MAX_DATES, exactDates, setSchedule, mail, inGroup, LEVEL_OF, grantsOf, isExpired, accessOf, canEdit, canOwn, ownersOf, setOwnerIfNone, setGrants,
+  grantsMarkOf, setAcl, hasVisited, DOMAIN_OK_RE, snapshot, readBody, refusal,
+});
 
 // ── cockpit page ─────────────────────────────────────────────────────────────
 // Styles and browser code of the page: one file per screen in cockpit-ui/.
 const { CSS, CLIENT } = require('./cockpit-ui/index.js');
-
-// Code that runs in the browser. Written as a function then turned into a string: backticks are fine in here.
-
 
 function page(user) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

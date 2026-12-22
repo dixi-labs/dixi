@@ -23,6 +23,7 @@ const SQLQ = require('./query/sql.js');
 const TZ = require('./tz.js');
 const P = require('./period.js');
 const RM = require('./reportmodel.js');               // which dates a refresh reads
+const { readBody, jsonTo } = require('./http-util.js');
 
 const VERSION = '1.0.0';
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -85,7 +86,7 @@ function createToken(user, b) {
 function api(req, res, url, user) {
   const p = url.pathname;
   if (!p.startsWith('/_mcp_tokens')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (ctx.isGuest(user)) { json(403, { error: 'Guests cannot create AI access tokens.' }); return true; }
   const admin = ctx.isAdmin(user);
   const email = String(user.email).toLowerCase();
@@ -134,14 +135,6 @@ function api(req, res, url, user) {
   return true;
 }
 
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const chunks = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (e) { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 
 // ── per-call permission ───────────────────────────────────────────────────────
 class ToolError extends Error { constructor(msg) { super(msg); this.tool = true; } }

@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
+const { readBody, jsonTo, mail } = require('./http-util.js');
 
 let ctx = null;            // { DATA, ROOT, childEnv, isAdmin, isGuest, connectors, canEdit, reports, fileFor, datasets }
 const TIMEOUT_MS = 60_000;
@@ -23,7 +24,6 @@ const CACHE_MS = 10 * 60_000;
 const PER_MIN = 30, AT_ONCE = 2;
 
 function init(c) { ctx = c; }
-const mail = (x) => String(x || '').trim().toLowerCase();
 
 // ── dialects: query/sql.js (shared with Models) ──────────────────────────────────────────────────────
 const Q = require('./query/sql.js');
@@ -215,14 +215,6 @@ function buildSql(t, k, b, cols) {
 }
 
 // ── API ─────────────────────────────────────────────────────────────────────────────────────────
-function readBody(req, limit) {
-  return new Promise((resolve) => {
-    const ch = []; let n = 0;
-    req.on('data', (c) => { n += c.length; if (n > limit) { req.destroy(); resolve(null); } else ch.push(c); });
-    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(ch).toString('utf8') || '{}')); } catch { resolve(null); } });
-    req.on('error', () => resolve(null));
-  });
-}
 function api(req, res, url, user) {
   const p = url.pathname;
   if (req.method === 'GET' && p === '/_explore.client.js') {
@@ -231,7 +223,7 @@ function api(req, res, url, user) {
     return true;
   }
   if (!p.startsWith('/_explore/')) return false;
-  const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+  const json = jsonTo(res);
   if (!user || !user.email || (ctx.isGuest && ctx.isGuest(user))) { json(403, { error: 'Sign in to explore data.' }); return true; }
   const email = mail(user.email);
   if (req.method === 'GET' && p === '/_explore/sources') {
