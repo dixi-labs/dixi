@@ -83,7 +83,8 @@ module.exports = () => {
     if (req.method === 'GET' && p === '/_publish_plan') {
       const id = String(url.searchParams.get('id') || '').toLowerCase();
       if (!admin && !(EDITOR_PKG && canEdit(user, id))) { json(403, { error: 'Only admins can publish report packages.' }); return true; }
-      opensData(id, (books.pendingPkg[id] || {}).v).then((w) => json(200, Object.assign(publishPlan(id), w ? { rls: w, mayOpen: canOwn(user, id) } : {})))
+      const moving = ctx.compare && ctx.compare.gate(id);
+      opensData(id, (books.pendingPkg[id] || {}).v).then((w) => json(200, Object.assign(publishPlan(id), w ? { rls: w, mayOpen: canOwn(user, id) } : {}, moving ? { compare: moving } : {})))
         .catch((e) => json(500, { error: e.message }));
       return true;
     }
@@ -173,6 +174,10 @@ module.exports = () => {
         }
         const dir = pkgDirFor(id, pending.v);
         if (!fs.existsSync(path.join(dir, 'spec.json'))) return json(422, { error: 'Package not found. Upload it again.' });
+        // A report being moved from another tool: every number that differs is fixed, or accepted by the owner (compare.js).
+        const compared = ctx.compare && ctx.compare.gate(id);
+        if (compared && !compared.ok) return json(409, { error: compared.text, compare: compared });
+        const comparison = compared ? ctx.compare.beforePublish(id, pending.v, user) : null;
         // First time, and whenever the rule changes: a person has to say «yes, these are the dates it should cover». An AI may
         // have written the package and Dixi cannot know whether it asked.
         const plan = publishPlan(id);
@@ -251,6 +256,7 @@ module.exports = () => {
           setSchedule(id, Object.assign(suggested.keep ? { keep: suggested.keep } : {}, suggested.on === 'monthly' ? { daily: off, weekly: off, monthly: Object.assign({ doms: [1] }, rule) } : { daily: rule, weekly: off, monthly: off }));
           ctx.note(id, `${user.email} accepted the suggested schedule (${suggested.on || 'daily'} ${suggested.times.join(', ')})`);
         }
+        if (compared) { try { ctx.compare.published(id, comparison); } catch (e) { ctx.note(id, `the record of the comparison could not be kept: ${e.message}`); } }
         ctx.dropPreview(id);
         setPending(id, null);
         if (!added) ctx.enqueue(id, { by: user.email });

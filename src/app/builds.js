@@ -19,6 +19,7 @@ const lineage = require('./query/lineage.js');
 const sources = require('./sources.js');
 const period = require('./period.js');
 const runlog = require('./runlog.js');
+const alerts = require('./alerts.js');
 
 module.exports = (server) => {
   const {
@@ -447,6 +448,8 @@ module.exports = (server) => {
         }
       } catch (e) { note(r.id, `the numbers could not be checked: ${e.message}`); }
       if (!r.preview && numbersRow) runlog.append(r.id, numbersRow);   // into the data-period store + set as the official build
+      // Alerts look at the version people now see; they run on their own, a slow Telegram never holds a refresh.
+      if (!r.preview && cockpit.activePeriod(r.id) === runDate) alerts.after(r.id, runDate, partial).then((ds) => ds.forEach((x) => note(r.id, `alert sent: ${x.id} (${x.kind})`)));
       // Keep this period's JSON for filtering at serve time. savePeriod has just removed the old kept data, so a
       // failure here leaves scoped viewers refused (never served the full file) until the next build.
       if (rlsCfg) {

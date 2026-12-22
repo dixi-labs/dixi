@@ -496,6 +496,7 @@
           .catch(function (err) { toast(err.message, true); });
       }, 'Delete version');
     }
+    var mv = t.closest('[data-move]'); if (mv) return openMove(mv.dataset.move);
     var npk = t.closest('[data-newpkg]');
     if (npk) { var rp = rep(npk.dataset.newpkg) || {}; return arOpen({ id: npk.dataset.newpkg, title: rp.title }); }
     if (t.id === 'boPreview') {
@@ -641,6 +642,7 @@
       if (a.dataset.ar === 'close') return arClose();
       if (a.dataset.ar === 'back') return arOpen();
       if (a.dataset.ar === 'pick') return arPick(a.dataset.kind);
+      if (a.dataset.ar === 'move') { arClose(); return openMove(''); }
     });
     ar.addEventListener('input', arCheck);
     ar.addEventListener('change', function (e) { if (e.target.id === 'arPeriod') arCheck(); });
