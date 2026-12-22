@@ -13,7 +13,7 @@
 // Times are kept as «local milliseconds» (tz.js): the clock of the report's time zone, readable with getUTC*.
 // One day may hold several VERSIONS (R3): «2026-12-19» is the day's own version (run by hand, or by a once-a-day schedule),
 // «2026-12-19T1000» the run scheduled at 10:00, kept on its own. «Version key» below means either form.
-// Pure functions, no state, no I/O: used by server.js, live.js, cockpit.js, mcp.js and the query process.
+// Pure functions, no state, no I/O: used by server.js, live.js, cockpit-core/, mcp.js and the query process.
 'use strict';
 
 const T = require('./tz.js');
@@ -349,7 +349,7 @@ function warnings(spec, html) {
   return out;
 }
 
-// ── schedule: which runs a day has (cockpit.js scheduleOf → the four rules) ───
+// ── schedule: which runs a day has (cockpit-core/schedule.js scheduleOf → the four rules) ───
 const RULES = ['daily', 'weekly', 'monthly', 'dates'];
 /** Run times of the day `t` (local ms) under schedule `s`, e.g. ['10:00', '15:00']; the same time in two rules runs once. */
 function slots(s, t) {

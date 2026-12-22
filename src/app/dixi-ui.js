@@ -1,5 +1,5 @@
 // dixi-ui.js — shared CSS for admin pages running INSIDE the cockpit frame (Connections,
-// Telegram). Same color variables as cockpit.js, with the brand kit's theme.css layered on top, so the
+// Telegram). Same color variables as the cockpit page (cockpit-ui/), with the brand kit's theme.css layered on top, so the
 // child page looks seamless with the left menu around it.
 'use strict';
 

@@ -3,12 +3,10 @@
 // /_health · /_fs
 const fs = require('fs');
 const path = require('path');
+const { books, ctx } = require('../cockpit-core/books.js');
+const { periodPath, listPeriods } = require('../cockpit-core/periods.js');
 
-module.exports = (cockpit) => {
-  const {
-    books, ctx, periodPath, listPeriods,
-  } = cockpit;
-
+module.exports = () => {
   /** The process's OWN cgroup directory (cgroup v2, line «0::<path>» in /proc/self/cgroup).
    *  In a container it is the root /sys/fs/cgroup; under systemd it is
    *  /sys/fs/cgroup/system.slice/<name>.service — the root has NO memory.max, so before

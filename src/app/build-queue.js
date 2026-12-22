@@ -135,7 +135,7 @@ module.exports = (server) => {
     return out;
   }
   // ── Schedule ──────────────────────────────────────────────────────────────────
-  // cockpit.js keeps the schedules (editable in the UI; default = REBUILD_AT daily); a day may have several runs. Here: which
+  // cockpit-core/schedule.js keeps the schedules (editable in the UI; default = REBUILD_AT daily); a day may have several runs. Here: which
   // of today's runs are done, due, waiting for another try. Kept in memory and re-read from the versions on disk, so a restart
   // neither repeats a run nor forgets one.
   //   · keep 'run': every run is its own version, YYYY-MM-DDTHHMM, and stands for its scheduled time even when it starts late.

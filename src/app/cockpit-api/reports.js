@@ -4,15 +4,21 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { mail, readBody } = require('../http-util.js');
+const { books, ctx, storeBook, DEFAULT_KINDS, kindSlug } = require('../cockpit-core/books.js');
+const {
+  setExternal, dropFromExternalBook, dropFromReportsBook, editExternalBook, addToReportsBook, TRASH_DAYS, trashDir, setTrash, inTrash, HEAP_SAN,
+  setHeap, setTitle,
+} = require('../cockpit-core/library.js');
+const { setKind, kindOfReport, setReportKind, useCount, CODE_RE, baseIdOf, codeOf, codeInUse, setCode } = require('../cockpit-core/labels.js');
+const { modelOf, modelPeriods } = require('../cockpit-core/records.js');
+const { canEdit, canOwn, ownersOf, setOwnerIfNone } = require('../cockpit-core/access.js');
+const { pkgDirFor, registerVersion, activateVersion } = require('../cockpit-core/packages.js');
+const { listPeriods, savePeriod } = require('../cockpit-core/periods.js');
+const { refusal } = require('../cockpit-core/limits.js');
+const { snapshot } = require('../cockpit-core/snapshot.js');
 
-module.exports = (cockpit) => {
-  const {
-    books, ctx, setExternal, storeBook, dropFromExternalBook, dropFromReportsBook, editExternalBook, addToReportsBook, TRASH_DAYS, trashDir,
-    setTrash, inTrash, HEAP_SAN, setHeap, DEFAULT_KINDS, kindSlug, setKind, kindOfReport, setReportKind, useCount, modelOf, modelPeriods, CODE_RE,
-    baseIdOf, codeOf, codeInUse, setCode, setTitle, pkgDirFor, listPeriods, savePeriod, registerVersion, activateVersion, mail, canEdit, canOwn,
-    ownersOf, setOwnerIfNone, snapshot, readBody, refusal,
-  } = cockpit;
-
+module.exports = () => {
   // ── Getting started: sample reports (15.12.2026) ─────────────────────────────────────────────────────────────
   // One click gives a fresh install something real to look at: three finished demo reports, one refreshable report
   // (a code package with generated data — refresh, schedule, e-mail, Excel all work on it) and a sample table for

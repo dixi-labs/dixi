@@ -32,7 +32,7 @@
 | Connectors | `connectors.js`, `connect-oauth.js`, `sources.js`, `dixi-connect.mjs`, `dixi-query.mjs` |
 | Refresh, queue and schedule, data periods | `builds.js` (one refresh), `build-queue.js` (which starts when), `period.js`, `backfill.js` |
 | Semantic layer | `models.js`, `metrics.js`, `query/` |
-| Publishing, access, workspaces | `cockpit.js` (the books and the access rules), `cockpit-api/` (the addresses the admin app calls), `cockpit-ui/` (browser side) |
+| Publishing, access, workspaces | `cockpit-core/` (the books and the rules: `access.js`, `periods.js`, `packages.js`, `schedule.js`…), `cockpit.js` (what the rest of the app sees of them), `cockpit-api/` (the addresses the admin app calls), `cockpit-ui/` (browser side) |
 | Web server | `server.js` (settings, list of addresses), `server-routes/` (report page, workspace page, previews), `startup.js` |
 | Row-level security | `rls.js`, `scopes.js`, `scope-levels.js` |
 | MCP server | `mcp.js`, `oauth.js` |
@@ -50,15 +50,15 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 
 | I want to change… | Browser side | Server side |
 |---|---|---|
-| Menu, top bar, locked pages of the public demo | `cockpit-ui/shell.js` | `page()` in `cockpit.js` |
-| Reports list, Getting started | `cockpit-ui/reports.js` | `snapshot()` in `cockpit.js` |
+| Menu, top bar, locked pages of the public demo | `cockpit-ui/shell.js` | `cockpit-core/page.js` |
+| Reports list, Getting started | `cockpit-ui/reports.js` | `cockpit-core/snapshot.js` |
 | Side panel of a report (Overview, Sharing, Schedule, History) | `cockpit-ui/report-drawer.js`, `access-save.js` | `cockpit-api/periods.js`, `access.js` |
 | Side panel, *Data* tab | `cockpit-ui/data-tab.js`, `sources.client.js` | `sources.js`, `reportmodel.js`, `datamodel.js` |
 | Side panel, *Activity* tab | `cockpit-ui/activity.js` | `runtimes.js`, `runlog.js` |
 | Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.js`, `ai.client.js` | `cockpit-api/periods.js`, `packages.js`, `period.js`, `ai-chat.js`, `claude-kit.js` |
 | *Add report*, uploads | `cockpit-ui/upload.js` | `cockpit-api/periods.js` (a finished file), `packages.js` (a package) |
 | Workspaces | `cockpit-ui/workspaces.js` | `cockpit-api/workspaces.js`, the `/a/…` page in `server-routes/workspace.js` |
-| Schedules | `cockpit-ui/schedules.js` | `scheduleOf()` in `cockpit.js`, `period.js` |
+| Schedules | `cockpit-ui/schedules.js` | `cockpit-core/schedule.js`, `period.js` |
 | People, Groups, access overview | `cockpit-ui/people.js`, `groups.js`, `access.js` | `cockpit-api/people.js`, `access.js` |
 | Data scopes, row-level security | `scopes.client.js`, `rls.client.js` | `scopes.js`, `scope-levels.js`, `rls.js` |
 | Usage | `cockpit-ui/usage.js` | `usage.js` |
@@ -98,7 +98,8 @@ database, and it sets the limits:
   when they changed.
 - A module with its own addresses reads the request and answers with `http-util.js`.
 - `test/architecture.test.js` keeps the shape: no dependency cycles, nothing requires `server.js`, no copied helpers, no file past
-  1,500 lines (`cockpit.js` is older than the rule and may only shrink).
+  1,500 lines. `cockpit-core/` is only for the cockpit; every other file asks `cockpit.js`.
+- A new book (a JSON file of state) is one line in the list of `cockpit-core/books.js`: loading it and copying it to the store follow from there.
 - Some names are short Vietnamese words: `quyen` access, `nhom` group, `bo` workspace, `ky` data period, `goi` package, `lich` schedule,
   `nguoi` person, `ve` draw, `ghi` write, `doc` read, `xoa` delete, `loi` error. New code uses English names.
 - Tests are in `test/` and start a real Dixi on an empty folder: `npm ci`, then `npm test` in `src/app/`.
