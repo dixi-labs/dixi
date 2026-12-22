@@ -229,7 +229,7 @@ function tenCotTuChu(chu) {
     if (c === '}' || c === ']') { d--; if (d === 0) break; continue; }
     if (c === ':' && d === 1 && cuoi !== null) { ra.push(cuoi); cuoi = null; continue; }
     // UNQUOTED keys (`tinh:[...]`) — not allowed in JSON, but report authors' JS code is full
-    // of them. Khoa's file of 05.12.2026 is written entirely this way; skipping them loses the whole block.
+    // of them. A report file of 05.12.2026 is written entirely this way; skipping them loses the whole block.
     if (d === 1 && cuoi === null && /[A-Za-z_$]/.test(c)) {
       let j = i, ten = '';
       while (j < s.length && /[\w$]/.test(s[j])) ten += s[j++];

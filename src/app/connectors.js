@@ -1,5 +1,5 @@
 // connectors.js — the app's data CONNECTIONS ledger (Databricks, BigQuery, Google Sheets, URL CSV/JSON)
-// and the admin Connections page. Added 12.12.2026 (Khoa: «the app used to connect directly to
+// and the admin Connections page. Added 12.12.2026 («the app used to connect directly to
 // Databricks; now design it to connect BigQuery, Databricks, Google Sheets…»).
 //
 // Three principles:

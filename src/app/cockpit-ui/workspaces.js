@@ -38,7 +38,7 @@
           + '<a class="btn primary" href="a/' + encodeURIComponent(b.id)
           + '" target="_blank" rel="noopener" title="Open in a new tab">Open ↗</a>' : '')
         + (adm ? '<button class="btn" data-bsua="' + esc(b.id) + '">Edit</button>'
-          // Delete next to Edit invites misclicks (Khoa 05.12.2026). Hidden behind «…»; the
+          // Delete next to Edit invites misclicks (05.12.2026). Hidden behind «…»; the
           // confirmation box was already there and is unchanged.
           + '<button class="btn" data-bmenu="' + esc(b.id) + '" aria-expanded="false"'
             + ' title="More actions" aria-label="More actions for ' + esc(b.ten || b.id) + '">…</button>'

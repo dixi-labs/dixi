@@ -1,5 +1,5 @@
 /* Reports: the list, its rows and order, and Getting started. Part of the cockpit page: see index.js. */
-  // Report kind was inferred from the FIRST LETTER of the display code — Khoa's convention (A001… are
+  // Report kind was inferred from the FIRST LETTER of the display code — the first convention (A001… are
   // periodic reports, B001 are analyses). No new field, so nothing to type by hand and
   // no second source of truth; change the code and the group follows.
   // Read from the admin-managed book file (env.loai); keep the two built-in kinds as a base so the

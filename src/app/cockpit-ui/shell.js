@@ -11,7 +11,7 @@
 
   function render() {
     var d = S.data; if (!d) return;
-    // Initials come from the display name (Account page) if set: «Khoa Nguyen» → KN; otherwise from the email.
+    // Initials come from the display name (Account page) if set: «Minh Tran» → MT; otherwise from the email.
     var tenHt = d.me.profile && d.me.profile.name;
     var tat = tenHt
       ? tenHt.split(' ').filter(Boolean).map(function (w) { return w.charAt(0); }).join('').slice(0, 2).toUpperCase()
@@ -167,14 +167,14 @@
   }
   /** One menu group: heading + items. A group with no visible item is not drawn at all. */
   function navNhom(tieuDe, html) { return html ? '<h4>' + esc(tieuDe) + '</h4><div>' + html + '</div>' : ''; }
-  /** Menu (14.12.2026, Khoa): five groups named by what is inside them - REPORTS, DATA, AUTOMATION, SHARING,
+  /** Menu (14.12.2026): five groups named by what is inside them - REPORTS, DATA, AUTOMATION, SHARING,
    *  SYSTEM. Design rules, kept for every future item:
    *   1. 2-4 items per group, no group of one; a variant of a page is a TAB of that page, not a new item.
    *   2. One icon per item, never reused.
    *   3. A number has one of two meanings only: grey = how many objects the page lists; red = problems to
    *      handle (Health). Nothing else gets a number.
    *   4. Hidden by role, never shown greyed out: viewers see REPORTS; editors also see the builder and DATA;
-   *      admins see everything. Kept from Khoa's earlier calls: Workspaces and Schedules ALWAYS show
+   *      admins see everything. Kept from earlier decisions: Workspaces and Schedules ALWAYS show
    *      (12.12.2026), Workspaces first (01.12.2026).
    *   5. Daily items on top, settings at the bottom. */
   /** A menu item of the live demo that a guest sees but cannot use: it opens the locked page of that feature. */
@@ -277,7 +277,7 @@
       + navNhom('System',
         (adm ? navBtn('health', 'pulse', 'Health', hn ? '<span class="n-bad">' + hn + '</span>' : '')
           + navBtn('usage', 'chart', 'Usage', '') : '')
-        // Trash always shows for people who can delete something (Khoa 14.12.2026), even when empty.
+        // Trash always shows for people who can delete something (14.12.2026), even when empty.
         + (sua ? navBtn('trash', 'trash', 'Trash', (d.trash || []).length || '') : '')
         + (adm ? navBtn('settings', 'gear', 'Settings', '') : ''));
   }

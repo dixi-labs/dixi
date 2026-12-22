@@ -235,7 +235,7 @@ const pendingFile = () => path.join(DATA, 'pending.json');
 let titles = {};
 const titlesFile = () => path.join(DATA, 'titles.json');
 // Memory cap (MB) an admin sets per report on the cockpit — beats the level the package declares in
-// spec.json (Khoa 08.12.2026: "let the app set whatever cap a report needs, for flexibility").
+// spec.json (08.12.2026: "let the app set whatever cap a report needs, for flexibility").
 // Separate ledger, pushed to the store like titles.json so it survives every deploy. 0 / missing = follow the package.
 let heaps = {};
 const heapsFile = () => path.join(DATA, 'heaps.json');
@@ -336,7 +336,7 @@ const nhatKyLuot = () => ({ tong: luot.tong, dong: luot.dong, ngay: luot.ngay, t
 
 // ── Build-run history ledger ─────────────────────────────────────────────────
 // `state[id]` only keeps the LATEST run (buildSec / dataMb / builtPeakMb) and each new run overwrites the
-// old one, so it cannot answer Khoa's question of 04.12.2026: «since when has it been getting slower». This ledger keeps
+// old one, so it cannot answer the question of 04.12.2026: «since when has it been getting slower». This ledger keeps
 // the 400 latest runs, and the latest 100 of EVERY report (30 days of a report that runs three times a day). Same pattern as `usage.json`: write to disk immediately (cheap), push to the
 // store batched every 20 seconds — and it must be named in BOOKS, otherwise it writes fine but is LOST when READ BACK.
 const DUNG_DONG = 400, DUNG_MOI = 100, DUNG_NHIP_MS = 20000;
@@ -392,11 +392,11 @@ const nhatKyKhoi = () => soKhoi.dong;
 // ── REPORT KINDS ledger (kinds.json) ─────────────────────────────────────────
 // The kind label in the list is the FIRST LETTER of the display code; this ledger only says what that letter means.
 // Admins add kinds themselves instead of pinning them in code: adding a kind isn't worth shipping a new build.
-// Tags are NOT tied to the display code (Khoa 07.12.2026). The code is what people call each other's work
+// Tags are NOT tied to the display code (07.12.2026). The code is what people call each other's work
 // by; tags are how the list is sorted. Merging the two means changing the sort order changes
 // the name too — exactly where v105–v108 went wrong.
 // Report · Dashboard · Analysis are the core content; «tool» (builders, upload helpers, data-entry forms) is
-// shown under its own menu item «Tools», not in Reports (Khoa 12.12.2026). Built-ins cannot be deleted.
+// shown under its own menu item «Tools», not in Reports (12.12.2026). Built-ins cannot be deleted.
 const LOAI_MAC_DINH = { report: 'Report', dashboard: 'Dashboard', analysis: 'Analysis', tool: 'Tool' };
 const LOAI_ID_RE = /^[a-z0-9][a-z0-9-]{0,23}$/;
 const CHU_SANG_ID = { A: 'report', B: 'analysis' };      // old ledger keyed by letter → slug
@@ -1139,7 +1139,7 @@ async function xoaVersion(id, v) {
  *  package was never fetched: the first scheduled build after every deploy
  *  silently ran with the package in the app source. Not a missing button — a whole missing
  *  loop. Measured 27.11.2026: a report had v1 selected, v1 was not on disk, the 09:30 run the next day would
- *  have used a package two versions older than the one Khoa picked, with nothing shown on the cockpit. */
+ *  have used a package two versions older than the one picked, with nothing shown on the cockpit. */
 async function restoreActivePkgs() {
   const lay = [], thieu = [];
   for (const id of Object.keys(versions)) {
@@ -2749,7 +2749,7 @@ function api(req, res, url, user) {
     return true;
   }
 
-  // Memory cap of the build run for ONE report (Khoa 08.12.2026). Admins only: this is a SHARED resource
+  // Memory cap of the build run for ONE report (08.12.2026). Admins only: this is a SHARED resource
   // of the whole pod (4 GB), not the report owner's own business. mb = 0 → clear the setting, follow the package.
   if (req.method === 'POST' && p === '/_heap') {
     readBody(req).then((b) => {

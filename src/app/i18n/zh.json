@@ -1059,7 +1059,7 @@
  "viewers": "人打开过报表",
  "Top viewers": "最常查看的用户",
  "Guests have no account.": "您正在以访客身份浏览——没有可管理的帐户。",
- "e.g. Minh Tran": "例如 Khoa Nguyen",
+ "e.g. Minh Tran": "例如 Minh Tran",
  "Start page": "打开 Dixi 时显示",
  "Connect Claude to your reports. Claude sees only what you can see.": "让 Claude 处理你的报告。Claude 只能访问你能访问的内容，且仅在你拥有该权限期间。",
  "Read: list reports and read their data model and data.": "只读令牌：Claude 可以列出报告、读取其数据模型并查看数据。",

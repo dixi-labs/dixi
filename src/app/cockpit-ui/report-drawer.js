@@ -194,7 +194,7 @@
         + '</div>';
     } else {
       // Manually uploaded reports have no code package, but they still have versions: the uploaded HTML files themselves
-      // (Khoa 08.12.2026). The list is read straight from the periods kept — NO separate ledger, so it
+      // (08.12.2026). The list is read straight from the periods kept — NO separate ledger, so it
       // never drifts from the period table in the «Data & runs» tab. That table is about data (which period
       // is served, which to delete); this one is about files (how big, which hash, who uploaded).
       var hrows = (r.periods || []).map(function (p) {

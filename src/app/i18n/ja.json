@@ -1059,7 +1059,7 @@
  "viewers": "人がレポートを開きました",
  "Top viewers": "閲覧回数の多いユーザー",
  "Guests have no account.": "ゲストとして閲覧しています。管理するアカウントはありません。",
- "e.g. Minh Tran": "例: Khoa Nguyen",
+ "e.g. Minh Tran": "例: Minh Tran",
  "Start page": "Dixi を開いたときの画面",
  "Connect Claude to your reports. Claude sees only what you can see.": "Claude にあなたのレポートを扱わせます。Claude が触れられるのはあなたが触れられるものだけで、あなたがその権限を持っている間だけです。",
  "Read: list reports and read their data model and data.": "読み取りトークン：Claude はレポート一覧、データモデル、データを読めます。",
