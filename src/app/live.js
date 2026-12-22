@@ -499,10 +499,7 @@ async function refresh(id, cfg) {
     const rlsCfg = ctx.rls.cfgFromSpec(spec);
     const scopedDir = path.join(work, 'rls');               // the data split by scope value (until 19.12.2026 this folder was missing: reports with RLS never refreshed)
     const rlsScan = rlsCfg ? await ctx.rls.scan(id, json, rlsCfg, heap, scopedDir) : null;
-    const tplDir = spec.builder ? path.join(pkg, path.dirname(spec.builder)) : path.join(ctx.ROOT, 'dixi-builder');
-    const tpl = fs.readdirSync(tplDir).filter((f) => f.toLowerCase().endsWith('.html'));
-    if (tpl.length !== 1) throw new Error(`Exactly one .html template is required in ${tplDir}. Found: ${tpl.length}.`);
-    const templatePage = require('./reportmodel.js').template(spec, path.join(tplDir, tpl[0]), path.join(work, 'tpl'));
+    const templatePage = require('./reportmodel.js').template(spec, require('./reportpage.js').builderFile(spec, pkg, path.join(work, 'page')), path.join(work, 'tpl'));
     // Import queries were not read again: what they covered is what the last full refresh wrote down.
     const current = ctx.cockpit.periodInfo(id, ctx.cockpit.activePeriod(id)), got = {};
     for (const q of spec.queries) {

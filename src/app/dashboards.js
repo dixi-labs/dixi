@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const charts = require('./builder/charts.js');
+const reportpage = require('./reportpage.js');  // a layout as the «page» block of a report
 const branding = require('./branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
 const { readBody, jsonTo } = require('./http-util.js');
 
@@ -186,7 +187,7 @@ function aiMd(d, v, sp) {
   const L = [];
   L.push(`# ${versionLabel(d, v.n)} — ${sp.name || d.name || 'Dashboard'}`, '');
   L.push(`Dashboard **${d.code}**, version **${v.n}** (saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}: “${v.note}”).`);
-  L.push('Build a Dixi report from this layout: one SQL query per group of metrics, a spec.json, and a builder page that draws these charts.', '');
+  L.push('Build a Dixi report from this layout: the SQL queries and a spec.json that declares these charts. Dixi draws the page: no HTML.', '');
   L.push('## Charts', '');
   sp.blocks.forEach((b, i) => {
     const t = charts.byId[b.chart];
@@ -207,9 +208,10 @@ function aiMd(d, v, sp) {
   L.push('## Chart types used', '');
   cat.filter((c) => chartIds.includes(c.id)).forEach((c) => L.push(`- \`${c.id}\` ${c.label}: use when ${c.useWhen}${c.avoidWhen ? ` Alternative: ${c.avoidWhen}` : ''}`));
   L.push('', '## Dixi report package', '',
-    '- `spec.json`: `{ "title", "queries": [ { "label", "connection", "file": "queries/<label>.sql" } ], "builder": "builder/report.html" }`',
+    '- `spec.json`: `{ "title", "queries": [ { "label", "connection", "file": "queries/<label>.sql" } ], "period", "model", "page" }`',
     '- `queries/*.sql`: one SELECT / WITH statement each. Placeholders: {{run_date}} {{month_start}} {{prev_month_start}} {{year_start}}.',
-    '- `builder/report.html`: a self-contained page; Dixi passes the data to `async function ingestInlineGz(list)`.',
+    '- `page` in `spec.json`: which chart shows which metric. Start from the block below and replace every `<…>` by a metric id of `model.metrics`, a column or a query label.', '',
+    '```json', JSON.stringify(reportpage.fromLayout(sp), null, 1), '```', '', '```text', reportpage.GUIDE, '```', '',
     '- Through MCP (Dixi connector): `get_authoring_guide` explains the format; a new or changed report is proposed, a person activates it.',
     '- When the report exists, mark this version as built: `set_dashboard_status` with the report code, or Versions → «Mark built» in the builder.', '');
   L.push('## Spec (JSON)', '', '```json', JSON.stringify(sp, null, 1), '```', '');
@@ -467,7 +469,7 @@ function mcpGet(user, a) {
   if (!sp || !v) throw fail(`${d.code} has no version ${n}.`);
   if (a.for_build) markSentToAi(user, d, n);
   return { dashboard: d.code, name: d.name, version: publicVersion(d, d.versions.find((x) => x.n === n)), current: d.current,
-    versions: d.versions.map((x) => publicVersion(d, x)), spec: sp,
+    versions: d.versions.map((x) => publicVersion(d, x)), spec: sp, ...(a.for_build ? { page: reportpage.fromLayout(sp) } : {}),
     missingMetric: sp.blocks.filter((b) => !['note', 'header', 'filter'].includes(b.chart) && !b.meta.metric).map((b) => b.title || b.chart) };
 }
 function mcpSave(user, a) {

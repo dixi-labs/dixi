@@ -41,6 +41,8 @@ Dixi publishes data reports. Each report has a permanent link and every refresh 
 - `get_package` → edit → `propose_change` with the WHOLE file set and a clear note (what and why).
 - A proposal is a preview. Tell the person plainly: nothing changes for viewers until someone presses
   Publish in Dixi. Check progress with `get_build_status`.
+- Charts are declared in `spec.json` → `page` (which chart shows which metric); Dixi draws them. An older report has its own
+  `builder/*.html`: keep it unless the person wants the page changed.
 - Only `spec.json`, `queries/*.sql` (SELECT/WITH only) and `builder/*.html` can be sent. Reuse the
   connection ids already in the report's spec — new data sources are added by an admin in Dixi.
 - `rebuild` re-runs the approved package for one period; overwriting an existing period is owner only.

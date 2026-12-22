@@ -2,11 +2,25 @@
  "title": "Executive overview",
  "period": { "window": "month", "until": "now", "history": true, "compare": "previous_year" },
  "queries": [
-  { "label": "trend", "connection": "dixi", "file": "queries/trend.sql", "window": "12_months", "time": "month" },
-  { "label": "mix", "connection": "dixi", "file": "queries/mix.sql" },
-  { "label": "stores", "connection": "dixi", "file": "queries/stores.sql" }
+  { "label": "sales", "connection": "dixi", "file": "queries/sales.sql", "window": "12_months", "time": "month" }
  ],
- "builder": "builder/report.html",
+ "page": {
+  "subtitle": "Harbor Lane Market",
+  "currency": "USD",
+  "filters": ["month", "region"],
+  "blocks": [
+   { "id": "k-rev", "chart": "kpi", "metric": "revenue", "query": "sales", "compare": "previous_year" },
+   { "id": "k-ord", "chart": "kpi", "metric": "orders", "query": "sales", "compare": "previous_year" },
+   { "id": "k-bsk", "chart": "kpi", "metric": "basket", "query": "sales", "compare": "previous_year" },
+   { "id": "k-shr", "chart": "kpi", "metric": "shrinkage_rate", "query": "sales", "compare": "previous_year" },
+   { "id": "trend", "chart": "line", "metric": "revenue", "query": "sales", "by": "month", "compare": "previous_year", "title": "Revenue vs last year" },
+   { "id": "cat", "chart": "donut", "metric": "revenue", "query": "sales", "by": "category", "period": "latest" },
+   { "id": "reg", "chart": "hbar", "metric": "revenue", "query": "sales", "by": "region", "compare": "previous_year" },
+   { "id": "top", "chart": "rank", "metric": "revenue", "query": "sales", "by": "store", "period": "latest", "title": "Top stores" },
+   { "id": "vs", "chart": "bullet", "metric": "revenue", "query": "sales", "by": "region", "compare": "previous_year", "title": "Region vs last year" },
+   { "id": "tbl", "chart": "table", "metrics": ["revenue", "orders", "basket", "shrinkage_rate"], "query": "sales", "by": ["store", "region"], "compare": "previous_year", "title": "Stores" }
+  ]
+ },
  "model": {
   "scope": ["Sales of all stores of the region chosen"],
   "columns": {
@@ -19,16 +33,10 @@
    "shrinkage": { "label": "Shrinkage", "desc": "Goods lost or written off" }
   },
   "metrics": [
-   { "id": "revenue", "name": "Revenue", "formula": "SUM([revenue])", "format": "money", "good": "up", "compare": "the same month last year", "desc": "Sales of the report month" },
-   { "id": "orders", "name": "Orders", "formula": "SUM([orders])", "good": "up", "compare": "the same month last year", "desc": "Orders of the report month" },
+   { "id": "revenue", "name": "Revenue", "formula": "SUM([revenue])", "format": "money", "good": "up", "compare": "the same month last year", "desc": "Sales of the month" },
+   { "id": "orders", "name": "Orders", "formula": "SUM([orders])", "good": "up", "compare": "the same month last year", "desc": "Orders of the month" },
    { "id": "basket", "name": "Average basket", "formula": "SUM([revenue]) / SUM([orders])", "format": "money", "good": "up", "compare": "the same month last year", "desc": "Revenue per order" },
    { "id": "shrinkage_rate", "name": "Shrinkage rate", "formula": "SUM([shrinkage]) / SUM([revenue])", "format": "pct", "good": "down", "compare": "the same month last year", "desc": "Goods lost or written off, as a share of revenue" }
-  ],
-  "visuals": {
-   "k-rev": { "query": "trend", "metrics": ["revenue"] }, "k-ord": { "query": "trend", "metrics": ["orders"] }, "k-bsk": { "query": "trend", "metrics": ["basket"] }, "k-shr": { "query": "trend", "metrics": ["shrinkage_rate"] },
-   "trend": { "query": "trend", "metrics": ["revenue"] }, "cat": { "query": "mix", "metrics": ["revenue"] }, "reg": { "query": "mix", "metrics": ["revenue"] },
-   "top": { "query": "stores", "metrics": ["revenue"] }, "vs": { "query": "mix", "metrics": ["revenue"] }, "tbl": { "query": "stores", "metrics": ["revenue", "orders", "basket", "shrinkage_rate"] }
-  },
-  "reconcile": [ { "metric": "revenue", "datasets": ["trend", "mix", "stores"], "where": { "month": "@latest" } } ]
+  ]
  }
 }

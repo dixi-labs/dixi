@@ -19,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RM = require('./reportmodel.js');
+const RP = require('./reportpage.js');
 const { readBody, jsonTo } = require('./http-util.js');
 const MAX_BODY = 3 * 1048576;
 const MAX_TABLES = 4;
@@ -101,73 +102,17 @@ function inspect(r) {
 const codeQuote = (x) => (String(x).includes('`') ? `\`\` ${x} \`\`` : `\`${x}\``);
 
 // ── the brief ─────────────────────────────────────────────────────────────────
-const NAP = `<style>   /* The layout for laptop, tablet and phone: copy it as it is, then add your own styles. */
-  .kpis, .row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
-  .kpis > *, .row > * { flex: 1 1 0; min-width: 0; }
-  .card { box-sizing: border-box; background: #fff; border: 1px solid #e3e6ec; border-radius: 12px; padding: 14px; }
-  @media (max-width: 1099px) { .row > * { flex-basis: 45%; } .kpis > * { flex-basis: 30%; } .kpis:has(> :nth-child(4):last-child) > * { flex-basis: 45%; } }
-  @media (max-width: 639px) { .row > * { flex-basis: 100%; } .kpis > * { flex-basis: 45%; } }
-</style>
-<span data-dixi="period"></span>   <!-- in the header: Dixi writes the dates of the data here -->
-<script>
-var DATA = {};                                  // DATA.<label> = array of rows, one entry per query
-async function ingestInlineGz(list) {           // Dixi calls this once with the data — keep it as it is
-  for (const b64 of list) {
-    const s = new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));
-    const f = JSON.parse(await new Response(s).text());
-    DATA[f.name.replace(/\\.json$/, '')] = f.data.rows || f.data;
-  }
-  draw();
-}
-window.addEventListener('resize', () => { if (Object.keys(DATA).length) draw(); });
-</script>`;
-/** Told in words only, a free chat still compared five months with one, and printed 0.2 % on every line in one run out of two
- *  (20.12.2026). What must be right comes ready made: the AI copies the functions and calls them. */
-const FORMAT_FN = `// Decimals for one group of numbers (a table column, an axis, a row of bars), so that different values look different. Percentages: pass value * 100.
-function decimals(values, min) {
-  const v = values.filter(x => typeof x === 'number' && isFinite(x)), top = Math.max(0, ...v.map(Math.abs)), gap = v.length ? Math.max(...v) - Math.min(...v) : 0;
-  return top ? Math.min(4, Math.max(min, gap ? Math.ceil(Math.log10(20 / gap)) : 0, 1 - Math.floor(Math.log10(top)))) : min;
-}
-// The axis of a line chart, from all values it draws. cut = it does not start at zero: say so in the subtitle.
-function lineAxis(values) {
-  const v = values.filter(x => typeof x === 'number' && isFinite(x)); if (!v.length) return { from: 0, to: 1, cut: false };
-  const lo = Math.min(...v), hi = Math.max(...v), pad = (hi - lo || Math.abs(hi) || 1) * 0.15;
-  return lo > 0 && hi - lo < hi / 2 ? { from: Math.max(0, lo - pad), to: hi + pad, cut: true } : { from: Math.min(0, lo), to: Math.max(0, hi) + pad, cut: false };
-}`;
-const THE = `// The rows of the KPI cards. rows = after the other filters; key = the period column; pick = the chosen period, '' for All.
-function cardRows(rows, key, pick) {
-  const at = [...new Set(rows.map(r => String(r[key])))].sort(), of = i => rows.filter(r => i >= 0 && String(r[key]) === at[i]);
-  let i = pick ? at.indexOf(String(pick)) : at.length - 1;
-  const until = of(i).map(r => String(r.data_until || '').slice(0, 10)).sort().pop();       // last real day of that month
-  if (!pick && i > 0 && until && new Date(Date.parse(until) + 864e5).getUTCDate() !== 1) i--;   // the running month is not complete
-  return { show: pick ? of(i) : rows, now: of(i), before: of(i - 1), nowKey: at[i], beforeKey: at[i - 1] };
-}`;
 const ANSWER_FORMAT = (files, changing) => ['## How to answer', '',
   changing ? 'Reply with the files you CHANGED in ONE code block, in exactly this format, and nothing after it. Leave out files you did not touch; Dixi keeps them:'
     : 'When nothing is left to ask, reply with ALL files in ONE code block, in exactly this format, and nothing after it:', '', '```text',
   ...files.flatMap((t) => [`===== FILE: ${t} =====`, '(the whole file)']), '===== END =====', '```', '',
-  '- The reply is ONE code block: its first line is ```text and its last line is ```. Outside a code block the chat hides the HTML. The lines with ===== are read by a program: keep them exactly as shown. No other Markdown fences inside.',
+  '- The reply is ONE code block: its first line is ```text and its last line is ```. The lines with ===== are read by a program: keep them exactly as shown. No other Markdown fences inside.',
   '- Send whole files, never a single function, «…» or «the rest stays the same».',
-  '- Keep the page under 350 lines so that the reply is not cut off. If it is cut off, continue exactly where you stopped when asked.'];
+  '- If the reply is cut off, continue exactly where you stopped when asked.'];
 const RULES_TEXT = ['## Rules', '',
   '- SQL: one SELECT or WITH statement per file, in the dialect named above. No INSERT / UPDATE / DELETE / CREATE. Use only the tables and columns listed; never invent one.',
-  '- Aggregate in SQL by the columns the page shows or filters by; aim for under 20,000 rows. Send the parts of a ratio (revenue and orders), and divide in the page after filtering.',
-  '- The page is one self-contained HTML file: no external script, style, font or image; draw charts as plain SVG. It runs in a sandbox.',
-  '- Put `<meta name="viewport" content="width=device-width,initial-scale=1">` in the head. Big integers arrive as strings: use Number(x) before adding.',
-  '- Escape text from the data (`<`, `&`, `"`) before putting it in HTML.',
+  '- Aggregate in SQL by the columns the page shows or filters by; aim for under 20,000 rows. Return the parts of a ratio (revenue and orders), never the ratio.',
   '- If something essential is unclear (which column is revenue, what counts as an order), ASK first, in plain sentences without files; I answer, then you send the files. Do not guess.'];
-/** The page rules. They mirror layout-standard.md of the Claude plugin: change both. `ss`: the report has a prev query. */
-const pageText = (ss) => ['## The page', '', 'Start from this loader and write `draw()`:', '', '```html', NAP.replace('\n</script>', () => `\n// ${ss ? 'Two' : 'Three'} functions to copy as they are and to use.\n${FORMAT_FN}${ss ? '' : '\n' + THE}\n</script>`), '```', '',
-  '- Order: header (title, `<span data-dixi="period">`) → at most 4 filters (first choice: All) → 3–6 KPI cards, each with a comparison and a ⓘ that says how it is calculated → main trend → breakdowns → detail table.',
-  '- Compare like with like: a month with a month, a week with a week, under the same filters. Never compare a total of several months with one month.',
-  ss ? '- KPI cards: the comparison line is DATA.main against DATA.prev, both after the same filters, and names both periods. No rows in DATA.prev → a dash, no arrow.'
-    : '- KPI cards: `const c = cardRows(rows, key, pick)`. The big value is calculated on `c.show`. The comparison line is calculated ONLY on `c.now` against `c.before` and names both (Sep 2023 vs Aug 2023): with All chosen, `c.show` holds every period, so comparing it with one month is wrong. `c.before` empty → a dash, no arrow.',
-  '- Layout: the CSS above, as it is. `<div class="kpis">` holds one `<section class="card">` per KPI; then one `<div class="row">` per line of 1–3 `<section class="card">`. Cards of a line are equally wide; for other shares set flex-grow on them (`style="flex-grow:8"` next to `style="flex-grow:4"`). It already fits laptop, tablet and phone: write no other columns and no media query for them. No sideways scrolling at 390 px: a wide table scrolls inside its card.',
-  '- Draw each SVG at the real pixel width of its card and draw again on resize. Axis labels never touch or leave the card: write a day as 12 Dec and a month as Dec 2026 (monthly data never reads 1 Dec), and only every ceil(points × 60 / chart width) points, the last one right-aligned. Font sizes 12 · 13 · 14 · 16 · 20 · 28 px only, nothing smaller. `font-family: system-ui, sans-serif`.',
-  '- Trend over time → line; ranking or long names → horizontal bars, largest first; parts of a whole (2–6) → donut; exact values → table. Bars start at zero. The axis of a line chart is `lineAxis(all values it draws)`; when `cut` is true, the subtitle says that the axis does not start at zero. At most 5 colours: #4C3FE0 #FF6A3D #1f9d63 #e0a100 #3aa3c9. An item keeps its colour in every chart and under every filter. Good = green #12805c, bad = red #c2372f, always with ▲ or ▼.',
-  '- Numbers: 1.23M on cards and charts, 1,234,567 in tooltips and tables, a plain dash — when missing (never 0). Rates, percentages and averages: `x.toFixed(decimals(values, 1))`, where values = all numbers of that table column, axis or row of bars (percentages × 100). Never a fixed number of decimals: 0.267 %, 0.251 %, 0.258 % must not all print as 0.3 %. A currency sign only if I named the currency. Tooltips on hover and on tap.',
-  '- Every filter recalculates every card, chart and table it touches from DATA.'];
-
 async function briefNew(user, b) {
   const M = ctx.mcp.lib, call = callOf(user);
   const title = String(b.title || '').trim().slice(0, 120), layout = /^DB-\d{2,}-v\d+$/i.test(String(b.layout || '')) ? String(b.layout).toUpperCase().replace('-V', '-v') : '';
@@ -191,15 +136,15 @@ async function briefNew(user, b) {
   // No "time" on prev: Dixi would take the compared dates for the dates of the report.
   const queryOf = (label) => Object.assign({ label, connection: conn, file: `queries/${label}.sql` }, plan.measured.column && label !== 'prev' ? { time: plan.measured.column } : {});
   const spec = Object.assign({ title }, { period: plan.spec.period }, plan.spec.suggest ? { suggest: plan.spec.suggest } : {},
-    { queries: ss ? [queryOf('main'), queryOf('prev')] : [queryOf('main')], builder: 'builder/report.html' });
+    { queries: ss ? [queryOf('main'), queryOf('prev')] : [queryOf('main')], model: {}, page: {} });
   const L = [`# Build a Dixi report: ${title}`, '',
-    'You are writing a data report for Dixi. Dixi runs the SQL, puts the result into the HTML page and keeps it fresh. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.', '',
+    'You are writing a data report for Dixi. You write the SQL and say which chart shows which metric; Dixi runs the SQL, draws the page and keeps it fresh. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.', '',
     '## What I want', '', want, ''];
   // A dashboard version named in the request («draw DB-0012-v3») brings its layout along.
   const m = /\b(DB-\d{2,})(?:-v(\d+))?\b/i.exec(layout || want);
   if (m) {
     const d = ctx.dashboards.mcp.get(user, { dashboard: m[1], version: m[2] ? Number(m[2]) : undefined, for_build: true });
-    L.push(`Draw the charts of layout ${m[0]}, in this order; w = columns out of 12, h = height in px. Ask me about charts without a metric.`, '', '```json', JSON.stringify(d.spec), '```', '');
+    L.push(`Draw the charts of layout ${m[0]}: use this "page", in this order, and replace every <…> by a metric id, a column or a query label. Ask me about charts without a metric.`, '', '```json', JSON.stringify(d.page, null, 1), '```', '');
   }
   L.push('## The data', '', `SQL dialect: **${openNotes[0].type === 'dixi' ? 'SQLite (dates are text, YYYY-MM-DD)' : openNotes[0].type}**`, '');
   for (const t of openNotes) {
@@ -213,14 +158,15 @@ async function briefNew(user, b) {
   if (plan.measured.column) {
     L.push(`- The date column is \`${plan.measured.column}\`; the table holds ${plan.measured.data_from || '?'} to ${plan.measured.data_until || '?'}.`,
       plan.sql_filter ? `- Every query with dates filters with ${codeQuote(plan.sql_filter)}. Copy the {{…}} placeholders as they are: Dixi replaces them.` : '- The source only knows its current state: do not filter by date.');
-    if (ss) L.push(`- Compared with the ${plan.spec.period.compare.replace('_', ' ')}: queries/prev.sql is the same query as queries/main.sql, same columns, with ${codeQuote(plan.sql_filter.replace('{{from', '{{prev_from').replace('{{to', '{{prev_to'))}. In the page its rows are DATA.prev. It gets no "time" in spec.json. These dates were agreed in Dixi: if the request above words the comparison differently, use these.`);
+    if (ss) L.push(`- Compared with the ${plan.spec.period.compare.replace('_', ' ')}: queries/prev.sql is the same query as queries/main.sql, same columns, with ${codeQuote(plan.sql_filter.replace('{{from', '{{prev_from').replace('{{to', '{{prev_to'))}. A block compares with it by "compare": "query:prev". It gets no "time" in spec.json. These dates were agreed in Dixi: if the request above words the comparison differently, use these.`);
     L.push(`- "time" of a query is the date column of its RESULT. If you group by month, name the group column \`month\`, put "time": "month", and also return MAX(${plan.measured.column}) AS data_until, so that Dixi knows the last real day.`);
   } else L.push('- The table has no date column: the report shows how things are at each refresh.');
-  L.push('- Never use today’s date in the page (no `new Date()` for the data’s date).', '',
-    '## spec.json', '', 'Copy this and only change "queries" and add "model" (queries: one entry per SQL file; label: a–z 0–9 _, at most 20 characters; keep "connection"). Keep "period" and "suggest" exactly: I agreed them in Dixi.', '',
+  L.push('',
+    '## spec.json', '', 'Copy this, change "queries" and fill in "model" and "page" (queries: one entry per SQL file; label: a–z 0–9 _, at most 20 characters; keep "connection"). Keep "period" and "suggest" exactly: I agreed them in Dixi.', '',
     '```json', JSON.stringify(spec, null, 1), '```', '',
-    '## What the numbers mean', '', 'Add a "model" block to spec.json:', '', '```text', RM.GUIDE, '```', '',
-    ...pageText(ss), '', ...RULES_TEXT, '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql', ...(ss ? ['queries/prev.sql'] : []), 'builder/report.html']), '');
+    '## What the numbers mean', '', 'The "model" block of spec.json:', '', '```text', RM.GUIDE_DECLARED, '```', '',
+    '## The page', '', 'The "page" block of spec.json. Write no HTML.', '', '```text', RP.GUIDE, '```', '',
+    ...RULES_TEXT, '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql', ...(ss ? ['queries/prev.sql'] : [])]), '');
   return { brief: L.join('\n'), code: slug(b.code || title), title, examples: plan.examples, problems: plan.problems, sample: !!n };
 }
 /** Files → the marked text a chat can read and Dixi can read back. */
@@ -243,11 +189,11 @@ function fix(user, b) {
     const lastLine = String(b.text).trimEnd().split('\n').pop().slice(-160);
     return { message: `Your reply was cut off. Continue exactly where you stopped, in a code block, without repeating anything. The last line I have is:\n\n\`\`\`text\n${lastLine}\n\`\`\`\n` };
   }
-  if (!files.length) return { message: ['Dixi could not use your reply:', '', '```text', error || want, '```', '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql', 'builder/report.html'])].join('\n') + '\n' };
+  if (!files.length) return { message: ['Dixi could not use your reply:', '', '```text', error || want, '```', '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql'])].join('\n') + '\n' };
   return { message: [error ? '# Fix a Dixi report' : '# Change a Dixi report', '',
-    'Below are all files of a data report. Dixi runs the SQL, puts the result into the HTML page and shows me a preview. You cannot run anything: you write the files, I paste them into Dixi.', '',
+    'Below are all files of a data report. Dixi runs the SQL, draws the page with the result and shows me a preview. You cannot run anything: you write the files, I paste them into Dixi.', '',
     ...(error ? ['## What went wrong', '', '```text', error, '```', '', 'Fix this, and check the rest of the page for the same kind of mistake. Change nothing else.'] : ['## What should be different', '', want, '', 'Change nothing else.']), '',
-    ...RULES_TEXT.filter((x) => !/ASK first/.test(x)).map((x) => x.replace('in the dialect named above', 'in the dialect the files already use').replace('the tables and columns listed', 'the tables and columns in the files')), '- Keep "period", "suggest", "rls", labels and connections in spec.json as they are.', '',
+    ...RULES_TEXT.filter((x) => !/ASK first/.test(x)).map((x) => x.replace('in the dialect named above', 'in the dialect the files already use').replace('the tables and columns listed', 'the tables and columns in the files')), ...rulesFor(files), '- Keep "period", "suggest", "rls", labels and connections in spec.json as they are.', '',
     '## The files today', '', '```text', join(files), '```', '', ...ANSWER_FORMAT(files.map((f) => f.path), true), ''].join('\n') };
 }
 function briefChange(user, b) {
@@ -255,14 +201,21 @@ function briefChange(user, b) {
   if (want.length < 10) throw fail('Describe the change in at least 10 characters.');
   const g = M.package(callOf(user), { report: b.report });
   if (!g.editable_through_mcp) throw fail(g.note);
-  const isPlain = /"model"/.test(want + (g.files.find((f) => f.path === 'spec.json') || {}).content) || b.kind === 'describe' ? ['## The "model" block', '', '```text', RM.GUIDE, '```', ''] : [];
+  const declared = g.files.some((f) => f.path === 'spec.json' && /"page"\s*:/.test(f.content));
+  const isPlain = /"model"/.test(want + (g.files.find((f) => f.path === 'spec.json') || {}).content) || b.kind === 'describe' ? ['## The "model" block', '', '```text', declared ? RM.GUIDE_DECLARED : RM.GUIDE, '```', ''] : [];
+  if (declared) isPlain.push('## The "page" block', '', '```text', RP.GUIDE, '```', '');
   const L = [`# Change a Dixi report: ${g.report}`, '',
-    'Below are all files of a working data report. Dixi runs the SQL, puts the result into the HTML page and keeps it fresh. Make the change I ask for and nothing else. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.', '',
-    '## What should change', '', want, '', ...isPlain, ...RULES_TEXT,
+    'Below are all files of a working data report. Dixi runs the SQL, draws the page with the result and keeps it fresh. Make the change I ask for and nothing else. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.', '',
+    '## What should change', '', want, '', ...isPlain, ...RULES_TEXT, ...rulesFor(g.files),
     '- Keep "period", "suggest", "rls", labels and connections in spec.json as they are unless the change is about them.', '', '## The files today', '', '```text'];
   L.push(join(g.files), '```', '', ...ANSWER_FORMAT(g.files.map((f) => f.path), true), '');
   return { brief: L.join('\n'), report: g.report };
 }
+
+/** Rules for a package that still has a page of its own (builder/*.html). */
+const HTML_RULES = ['- The page is one self-contained HTML file: no external script, style, font or image; draw charts as plain SVG. It runs in a sandbox. Keep `async function ingestInlineGz(list)`: Dixi calls it with the data.',
+  '- Escape text from the data (`<`, `&`, `"`) before putting it in HTML. Big integers arrive as strings: use Number(x) before adding.'];
+const rulesFor = (files) => (files.some((f) => f.path.startsWith('builder/')) ? HTML_RULES : files.some((f) => f.path === 'spec.json' && /"page"\s*:/.test(f.content)) ? ['- Dixi draws the page from "page" in spec.json: write no HTML.'] : []);
 
 /** A query that reads ONLY the compared stretch must not say how far the report's data goes. */
 function dropCompareDates(files) {
@@ -278,7 +231,10 @@ function dropCompareDates(files) {
 
 function paste(user, b) {
   const M = ctx.mcp.lib, call = callOf(user), r = split(b.text);
+  const sent = r.files.map((f) => f.path);
   if (r.files.length) r.files = overlay(basePackage(user, b), r.files);
+  // The answer declares the page now: the page the report had before goes, instead of standing in the way.
+  if (sent.includes('spec.json') && /"page"\s*:/.test((r.files.find((f) => f.path === 'spec.json') || {}).content)) r.files = r.files.filter((f) => !f.path.startsWith('builder/') || sent.includes(f.path));
   inspect(r);
   dropCompareDates(r.files);
   const text = join(r.files);                     // the page sends this back as `base`, so the next answer may hold the changed files only

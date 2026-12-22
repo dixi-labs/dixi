@@ -39,6 +39,7 @@ const sharelinks = require('./sharelinks.js'); // share links /s/<token> with ex
 const rls = require('./rls.js');               // row-level security: each viewer gets a file with only their rows (the row-level security design notes)
 const scopes = require('./scopes.js');         // «Data scopes»: one table of who sees which rows, for every report and model (the RLS scope table design notes)
 const live = require('./live.js');             // «direct» queries: refresh from the source when the report is opened (the DirectQuery / Live design notes)
+const reportpage = require('./reportpage.js');    // a page declared in spec.json («page»), drawn by Dixi
 const reportmodel = require('./reportmodel.js');  // what the numbers of a report mean (spec.json «model»)
 const reportchecks = require('./reportchecks.js'); // are the numbers still right: repeated rows, totals that differ, closed months that moved
 const sources = require('./sources.js');       // the Data tab of a report: tables, joins, SQL, definitions (the report data model design notes)
@@ -205,9 +206,13 @@ function checkPackage(files) {
   if (logError) return logError;
   const modelError = reportmodel.check(spec, (files.find((f) => /^builder\/[^/]+\.html$/.test(f.path)) || {}).content);
   if (modelError) return modelError;
+  const pageError = reportpage.check(spec);
+  if (pageError) return pageError;
+  // `page` declared → Dixi draws it (reportpage.js) and the package has no HTML of its own.
   // No `builder` declared and no builder/*.html → use the app's default builder (dixi-builder/):
   // table + filter + CSV download for each query. Enough for reports with only spec.json + .sql files.
   const builderFiles = files.filter(f => /^builder\/[^/]+\.html$/.test(f.path)).length;
+  if (reportpage.has(spec) && builderFiles) return 'Declare the page in spec.json ("page") or send a builder/*.html file, not both.';
   if (!(builderFiles === 1 || (builderFiles === 0 && !spec.builder))) return 'The package must contain exactly one builder/*.html file. To use the default page, omit "builder" in spec.json.';
   return null;
 }

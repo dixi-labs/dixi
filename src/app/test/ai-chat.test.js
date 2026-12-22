@@ -76,46 +76,34 @@ test.before(async () => {
 test.after(() => { if (child) child.kill(); try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) { /* ignore */ } });
 
 const ASK = { title: 'Daily sales', want: 'Revenue by region and day, with a filter by region', connection: 'dixi', tables: [{ schema: 'main', table: 'sales' }], measures: 'so_far', window: '30_days', runs: 'once_a_day', compare: 'none' };
-const answer = (brief, sql, page) => {
-  const spec = /## spec\.json[\s\S]*?```json\n([\s\S]*?)\n```/.exec(brief)[1];            // what an AI copies
+/** What an AI writes from the brief: its spec.json filled in, the SQL, and the page: declared, or (`html`) a file of its own. */
+const answer = (brief, sql, html = PAGE) => {
+  const spec = JSON.parse(/## spec\.json[\s\S]*?```json\n([\s\S]*?)\n```/.exec(brief)[1]);
+  if (html) { delete spec.page; delete spec.model; spec.builder = 'builder/report.html'; }
+  else Object.assign(spec, { model: { metrics: [{ id: 'revenue', name: 'Revenue', formula: 'SUM([revenue])', good: 'up' }] }, page: { filters: ['region'], blocks: [
+    { chart: 'kpi', metric: 'revenue', query: 'main', compare: 'previous', period: 'all' }, { chart: 'line', metric: 'revenue', query: 'main', by: 'day' }, { chart: 'hbar', metric: 'revenue', query: 'main', by: 'region' }] } });
   const filter = /filters with `([^`]+)`/.exec(brief)[1];
-  return `Here is your report:\n\`\`\`text\n===== FILE: spec.json =====\n${spec}\n===== FILE: queries/main.sql =====\n${sql || `SELECT day, region, SUM(revenue) AS revenue FROM sales WHERE ${filter} GROUP BY day, region ORDER BY day`}\n===== FILE: builder/report.html =====\n${page || PAGE}\n===== END =====\n\`\`\``;
+  return `Here is your report:\n\`\`\`text\n===== FILE: spec.json =====\n${JSON.stringify(spec, null, 1)}\n===== FILE: queries/main.sql =====\n${sql || `SELECT day, region, SUM(revenue) AS revenue FROM sales WHERE ${filter} GROUP BY day, region ORDER BY day`}\n${html ? `===== FILE: builder/report.html =====\n${html}\n` : ''}===== END =====\n\`\`\``;
 };
 
 test('brief: columns, agreed dates and format — rows only when asked for', async () => {
   const r = await post('/_ai/brief', ASK);
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.code, 'daily-sales');
-  for (const x of [/`region`/, /`revenue`/, /"window": "30_days"/, /\{\{from_date\}\}/, /===== FILE: queries\/main\.sql =====/, /function ingestInlineGz/, /SQLite/]) assert.match(r.json.brief, x);
+  for (const x of [/`region`/, /`revenue`/, /"window": "30_days"/, /\{\{from_date\}\}/, /===== FILE: queries\/main\.sql =====/, /which chart shows which metric/, /"page": \{\}/, /SQLite/]) assert.match(r.json.brief, x);
+  assert.doesNotMatch(r.json.brief, /ingestInlineGz|data-dixi|<style|builder\//, 'the AI is not asked for HTML');
   assert.doesNotMatch(r.json.brief, /SecretRegion/, 'data rows left Dixi without being asked for');
   assert.doesNotMatch(r.json.brief, /admin@example\.com/);
   assert.match((await post('/_ai/brief', { ...ASK, sample: true })).json.brief, /SecretRegion/);
   assert.doesNotMatch(r.json.brief, /_batch_id|prev\.sql/);
-  // What a free chat got wrong on 20.12.2026: a total of 5 months against 1 month, 0.2 % everywhere, «1 May», the « » copied into the page.
-  for (const x of [/Never compare a total of several months with one month/, /ONLY on `c\.now` against `c\.before`/, /must not all print as/, /monthly data never reads 1 Dec/]) assert.match(r.json.brief, x);
-  assert.doesNotMatch(r.json.brief, /«All»|«—»|DATA\.prev/);
-  // The function the AI copies: total on «show», one month against one month on the comparison line.
-  const cardRows = new Function(/(function cardRows[\s\S]*?\n\})\n<\/script>/.exec(r.json.brief)[1] + '; return cardRows;')();
-  const M = [['2026-10-01', '2026-10-31', 5], ['2026-11-01', '2026-11-30', 7], ['2026-12-01', '2026-12-19', 3]].map(([month, data_until, n]) => ({ month, data_until, n }));
-  const n = (x) => [x.show, x.now, x.before].map((l) => l.reduce((s, y) => s + y.n, 0));
-  assert.deepEqual(n(cardRows(M, 'month', '')), [15, 7, 5], 'the running month is not compared with a whole one');
-  assert.deepEqual(n(cardRows(M.slice(0, 2), 'month', '')), [12, 7, 5]);
-  assert.deepEqual(n(cardRows(M, 'month', '2026-11-01')), [7, 7, 5]); assert.deepEqual(n(cardRows(M, 'month', '2026-10-01')), [5, 5, 0]);
-  const { decimals, lineAxis } = new Function(/(function decimals[\s\S]*?)\/\/ The rows of the KPI cards/.exec(r.json.brief)[1] + '; return { decimals, lineAxis };')();
-  assert.equal(decimals([0.267, 0.251, 0.258, 0.198], 1), 3); assert.equal(decimals([23.31, 23.13, 22.89], 1), 2);
-  assert.equal(decimals([12.3, 55, 80.4], 1), 1); assert.equal(decimals([0.231], 1), 2); assert.equal(decimals([20801756, 22090001], 0), 0);
-  assert.equal(decimals([], 1), 1); assert.equal(decimals([0, null, 0], 1), 1); assert.equal(decimals([null, 5], 1), 1);
-  const ax = lineAxis([19.81, 26.7, null]); assert.ok(ax.cut && ax.from > 18 && ax.from < 19.81 && ax.to > 26.7 && ax.to < 28);
-  assert.deepEqual([lineAxis([2, 100]).from, lineAxis([2, 100]).cut], [0, false]); assert.equal(lineAxis([-5, -1]).from, -5); assert.ok(lineAxis([7]).from < 7); assert.equal(lineAxis([]).to, 1);
-  assert.equal(cardRows(M, 'month', '').beforeKey, '2026-10-01'); assert.deepEqual(n(cardRows([], 'month', '')), [0, 0, 0]);
   const c = (await post('/_ai/brief', { ...ASK, compare: 'previous_month' })).json.brief;
-  assert.match(c, /DATA\.main against DATA\.prev/); assert.doesNotMatch(c, /cardRows/); assert.match(c, /function lineAxis/); for (const y of [c, r.json.brief]) assert.match(y, /<style>[\s\S]*?\.kpis[\s\S]*?max-width: 639px[\s\S]*?<\/style>\n<span data-dixi="period">/);
+assert.match(c, /"compare": "query:prev"/);
   assert.match(c, /"day"? >= '\{\{prev_from_date\}\}' AND "?day"? < '\{\{prev_to_date\}\}'/); assert.match(c, /===== FILE: queries\/prev\.sql =====/); assert.match(c, /"label": "prev"/);
   assert.equal((await post('/_ai/brief', { ...ASK, want: '' })).status, 422);
   // A layout picked from the list is a request in itself, and wins over a code in the text.
   const saved = (await post('/_dash/save', { name: 'Sales layout', note: 'first version', spec: { title: 'Sales layout', blocks: [{ id: 'b1', chart: 'kpi', title: 'Revenue', w: 4, h: 120 }] } })).json, code = `${saved.code}-v1`;
   const lay = await post('/_ai/brief', { ...ASK, want: '', layout: code });
-  assert.equal(lay.status, 200, lay.text); assert.ok(lay.json.brief.includes(`Draw the charts of layout ${code}`)); assert.ok(lay.json.brief.includes(`The report drawn in layout ${code}.`));
+  assert.equal(lay.status, 200, lay.text); assert.ok(lay.json.brief.includes(`Draw the charts of layout ${code}`)); assert.match(lay.json.brief, /"chart": "kpi",\s+"title": "Revenue"[\s\S]*ask the person/); assert.ok(lay.json.brief.includes(`The report drawn in layout ${code}.`));
   assert.notEqual((await post('/_ai/brief', { ...ASK, layout: 'DB-9999-v1' })).status, 200); assert.equal((await post('/_ai/brief', { ...ASK, want: '', layout: 'x' })).status, 422);
   assert.equal((await post('/_ai/brief', { ...ASK, tables: [{ schema: 'main', table: 'nope' }] })).status, 422);
   assert.ok((await post('/_ai/brief', { ...ASK, window: undefined })).json.ask.some((q) => q.id === 'window'), 'a date rule was chosen for the person');
@@ -123,12 +111,13 @@ test('brief: columns, agreed dates and format — rows only when asked for', asy
 
 test('paste: a new report becomes a preview with real numbers, and only a person publishes it', async () => {
   const { brief, code, title } = (await post('/_ai/brief', ASK)).json;
-  const r = await post('/_ai/paste', { code, title, text: answer(brief), note: 'test' });
+  const r = await post('/_ai/paste', { code, title, text: answer(brief, '', ''), note: 'test' });
   assert.equal(r.status, 200, r.text); assert.equal(r.json.preview, 'daily-sales-preview');
   const s = await built(code); assert.equal(s.phase, 'san-sang', JSON.stringify(s));
   assert.equal((await call('/r/daily-sales', { as: OTHER })).status, 404);
   assert.equal((await post('/_pkg_activate', { id: code, periodOk: true })).status, 200);
-  assert.equal((await call('/r/daily-sales')).status, 200);
+  const page = await call('/r/daily-sales'); assert.equal(page.status, 200);
+  for (const x of [/id="dixi-page"/, /window\.DixiChart|root\.DixiChart/, /id="dixi-model"/, /Revenue by region/]) assert.match(page.text, x);
 });
 
 test('compare: the header names the dates of the report, not the dates it is compared with', async () => {
@@ -166,6 +155,11 @@ test('fix: the request carries the files, and the answer may hold only the file 
   const second = await post('/_ai/paste', { code: 'fix-me', title: 'Fix me', text: only, base });
   assert.equal(second.status, 200, second.text); assert.equal(second.json.version, 'v2'); assert.match(second.json.text, /fixed[\s\S]*|main\.sql/); assert.match(second.json.text, /queries\/main\.sql/);
   assert.equal((await built('fix-me')).phase, 'san-sang');
+  // moving to a declared page: the answer holds spec.json only, and the old page goes with it
+  const spec = JSON.parse(/## spec\.json[\s\S]*?```json\n([\s\S]*?)\n```/.exec(brief)[1]);
+  Object.assign(spec, { model: { metrics: [{ id: 'revenue', name: 'Revenue', formula: 'SUM([revenue])' }] }, page: { blocks: [{ chart: 'hbar', metric: 'revenue', query: 'main', by: 'region' }] } });
+  const moved = await post('/_ai/paste', { code: 'fix-me', title: 'Fix me', text: `===== FILE: spec.json =====\n${JSON.stringify(spec, null, 1)}\n===== END =====`, base });
+  assert.equal(moved.status, 200, moved.text); assert.doesNotMatch(moved.json.text, /builder\//); assert.equal((await built('fix-me')).phase, 'san-sang');
   assert.match((await post('/_ai/fix', { base, want: 'One colour per region in every chart' })).json.message, /What should be different[\s\S]*One colour per region/);
   assert.equal((await post('/_ai/fix', { base })).status, 422);
   assert.match((await post('/_ai/fix', { text: base.slice(0, base.length - 60), error: 'cut off' })).json.message, /Continue exactly where you stopped/);
@@ -201,7 +195,8 @@ test('page check: a page that does not draw, or breaks when a filter changes, sa
 
 test('change: the brief carries the files, the answer becomes a proposal; rights stay as they are', async () => {
   const b = await post('/_ai/brief', { report: 'daily-sales', want: 'Rename the report title to Sales per day' });
-  assert.equal(b.status, 200, b.text); assert.match(b.json.brief, /===== FILE: builder\/report\.html =====/);
+  assert.equal(b.status, 200, b.text); assert.match(b.json.brief, /"blocks": \[/); assert.match(b.json.brief, /write no HTML/);
+  assert.doesNotMatch(b.json.brief, /FILE: builder|ingestInlineGz/, 'a declared page has no HTML to change');
   assert.doesNotMatch(b.json.brief, /SecretRegion/);
   const files = /## The files today\s+```text\n([\s\S]*?===== END =====)/.exec(b.json.brief)[1];
   const r = await post('/_ai/paste', { report: 'daily-sales', text: files.replace('Daily sales', 'Sales per day'), note: 'rename' });

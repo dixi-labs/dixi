@@ -1,6 +1,6 @@
 ---
 name: dixi-build-dashboard
-description: Create or rebuild a Dixi report to the Dixi report standard (filters, charts, layout, number format, type scale, sizes, laptop / tablet / phone, row-level security) — from a dashboard version (DB-0012-v3), a template, or a plain request — write the SQL queries, spec.json and the builder page, send it to Dixi as a preview (create_report for a new report, propose_change for an existing one), check its numbers, then mark the dashboard version built. Use when the user says "Build with AI", pastes a dashboard code like DB-0012 or DB-0012-v3, asks for a new Dixi report or dashboard, asks for a layout or template, or asks that viewers see only their own rows (RLS).
+description: Create or rebuild a Dixi report to the Dixi report standard (filters, charts, layout, number format, type scale, sizes, laptop / tablet / phone, row-level security) — from a dashboard version (DB-0012-v3), a template, or a plain request — write the SQL queries and spec.json, where you declare which chart shows which metric (Dixi draws the page), send it to Dixi as a preview (create_report for a new report, propose_change for an existing one), check its numbers, then mark the dashboard version built. Use when the user says "Build with AI", pastes a dashboard code like DB-0012 or DB-0012-v3, asks for a new Dixi report or dashboard, asks for a layout or template, or asks that viewers see only their own rows (RLS).
 ---
 
 # Building a Dixi report to the standard
@@ -8,17 +8,17 @@ description: Create or rebuild a Dixi report to the Dixi report standard (filter
 A Dixi **dashboard** is a layout drawn in Tools → Dashboard Builder: charts on a 12-column grid, each with
 metric notes (metric · broken down by · filter · format · note). It has a code (`DB-0012`) and numbered versions
 (`DB-0012-v3`). A version's status goes **draft → sent (to AI) → built**. A **report** is what viewers open: a
-package Dixi runs on a schedule (`spec.json` + `queries/*.sql` + `builder/report.html`).
+package Dixi runs on a schedule: `spec.json` + `queries/*.sql`. **You do not write the page.** In `spec.json` → `page` you say
+which chart shows which metric, and Dixi draws it with its own set of charts, so every report looks and reads the same.
 
 You act as the signed-in person, with their rights. Nothing you make is published until a person presses
 **Publish** in Dixi — say so.
 
 ## Build a report (from a version, a template or a plain request)
-0. **Read `references/layout-standard.md` first** — it is the standard for filters, charts, layout, number and date
-   format, type scale, sizes, every screen, data shape and row-level security. Everything below assumes it.
-1. `get_authoring_guide` once per conversation (package format, SQL placeholders, data shape).
+0. **Read `references/layout-standard.md` first**: which chart for which question, comparisons, data shape, row-level security.
+1. `get_authoring_guide` once per conversation (package format, the `page` and `model` blocks, SQL placeholders).
 2. `get_version` with the code (e.g. `dashboard: "DB-0012", version: 3`) and `for_build: true`. This marks the
-   version «sent to AI» so the team sees it is being built.
+   version «sent to AI» so the team sees it is being built. The answer has `page`: the layout as a declared page to start from.
 3. **Charts without a metric (`missingMetric`)**: ask the user, one short list — which metric each one shows,
    or keep it without one. Do not invent metrics. Header, filter and note blocks need none.
    No dashboard version? Agree the 3–5 questions and the audience with the user, pick a layout with
@@ -42,30 +42,28 @@ You act as the signed-in person, with their rights. Nothing you make is publishe
    `"metric": "net_revenue@3"` in `spec.json` → `model.metrics`. If the user wants something else, it is another number: ask,
    give it another name, and say the difference in `"differs"`. Then write the `model` block (get_authoring_guide explains it):
    scope, columns, metrics with their formula, which chart shows which number, and `reconcile` for two queries that must give
-   the same total. In the page every formula is `Dixi.metric(id, rows)` and every ⓘ is `<span data-dixi-info="id"></span>`.
+   the same total. The charts name these metrics by id; Dixi calculates them after every filter and writes every ⓘ.
    `check_metrics` with the files tells you what differs before you send them. Put its choices to the user; do not choose.
 4d. **Replacing a report from another tool** (Power BI, Tableau, Excel…). Call `compare_numbers` with the report code first: it
    gives the old charts, their columns, filters and numbers. Keep in the queries every column those charts are split by, so that
    each old number can be compared. After the preview, call it again and correct the SQL until only differences you can explain
    remain. Never type an old number into the query or the page. The old report can be wrong: say so; the owner accepts it in Dixi.
 4b. **Row-level security.** If the user wants viewers to see only their own rows (region, store, partner…), ask the
-   three questions of `layout-standard.md` §10 — the scope dimension, who sees what (the Owner sets the rules in Dixi
-   after activation), what stays `public` — and shape every query and the `rls` block of `spec.json` as §10 says.
+   three questions of `layout-standard.md` §6 — the scope dimension, who sees what (the Owner sets the rules in Dixi
+   after activation), what stays `public` — and shape every query and the `rls` block of `spec.json` as §6 says.
    Do not add RLS unasked.
 5. Write the package:
-   - one `queries/<label>.sql` per group of metrics that share the same breakdown — aggregate in SQL
-     (a query is capped at 2 million rows), filter dates with the `sql_filter` of step 4a, and give the query
-     `"time"`: the date column of its result (rows grouped by month also return `MAX(date) AS data_until`);
-   - `spec.json` listing those queries and `"builder": "builder/report.html"`;
-   - `builder/report.html`: **start from `references/exec-overview/builder/report.html`** and follow
-     `references/layout-standard.md` (read it before writing the page). Keep the reference's skeleton — `fit()`
-     copied from Dixi (laptop 12 · tablet 6 · phone 2 columns), the tooltip that works on tap, the redraw at the
-     real pixel size — and replace `LAYOUT` (the version's blocks, same order, `w`, `h`, titles, definitions), the
-     model and the renderers. Self-contained: no external scripts, fonts or CSS; data arrives through
-     `ingestInlineGz(list)`.
-   - Before proposing, run the checklist at the end of `layout-standard.md` (no horizontal scroll at 390 / 820 /
-     1366 px, every number with a comparison and a definition, rows level and full).
-6. Run the checklist (§11 of the standard), then send it:
+   - `queries/<label>.sql`: **one query at the finest grain the page needs** (month × region × store) is best: every block reads
+     the same rows, every filter works everywhere, the numbers agree. A second query only for what has another grain. Aggregate
+     in SQL (2 million rows at most, aim for under 50,000), return the parts of every ratio, filter dates with the `sql_filter` of
+     step 4a, and give the query `"time"`: the date column of its result (rows grouped by month also return
+     `MAX(date) AS data_until`, so that Dixi knows whether the last month is complete);
+   - `spec.json` with `queries`, `period`, `model` and `page`. Start from `references/exec-overview/spec.json`. In `page`: the
+     filters, then one block per question — `chart`, `metric`, `query`, `by`, and `compare`. Leave out `w`, `h`, colours, dates
+     and number formats: Dixi fills them in, for laptop, tablet and phone. From a dashboard version keep its `w`, `h`, titles and order.
+   - No `builder`. Write your own `builder/report.html` only when the person asks for something the charts of Dixi cannot draw,
+     and say that this page will not follow later improvements of the set.
+6. Run the checklist (§7 of the standard), then send it:
    - **a new report → `create_report`** with a permanent `code` (lowercase, hyphens — it becomes the link; agree it
      with the user), a `title` and a `note` (what it is for). Admins only. Sending again with the same code while it
      waits makes a new version of it;
@@ -77,13 +75,15 @@ You act as the signed-in person, with their rights. Nothing you make is publishe
 8. When the report exists, `set_dashboard_status` → `status: "built"`, `report: "<report code>"`. The version
    then links to the report.
 
-## The report standard (applies to every page you write)
-`references/layout-standard.md`: 1 content · 2 filters · 3 charts · 4 layout · 5 number and date format · 6 text
-(type scale 12 · 13 · 14 · 16 · 20 · 28 px, nothing under 12) · 7 sizes and spacing · 8 every screen (laptop ≥ 1100 px
-12 columns, tablet 640–1099 px 6, phone < 640 px 2) · 9 data · 10 row-level security · 11 checklist.
-`references/exec-overview/` is the worked example: the dashboard version (`dashboard.json`) and the package built from
-it on the sample table `sample_sales`. When the user asks for "a report like the standard", copy that package and
-adapt it. Do not invent other breakpoints, sizes or colours.
+## The report standard
+`references/layout-standard.md`: 1 content · 2 filters · 3 charts · 4 what Dixi does by itself · 5 data · 6 row-level security ·
+7 checklist. `references/exec-overview/` is the worked example: the dashboard version (`dashboard.json`) and the package built from
+it on the sample table `sample_sales` (one query, ten blocks, no HTML). When the user asks for "a report like the standard", copy
+that package and adapt it.
+
+## Change a report that has its own page
+An older report has `builder/report.html`. For a change of numbers or SQL, keep the page and edit it. When the change is about
+charts or layout, offer to move the report to a declared `page`: same queries, no HTML; tell the person that it will look different.
 
 ## Suggest a layout (no report needed)
 - `list_templates` (filter by `group` — Executive, Sales, Finance, Marketing, Operations, People — or a
@@ -94,7 +94,7 @@ adapt it. Do not invent other breakpoints, sizes or colours.
   `save_version` **without** `dashboard` creates a new dashboard (a draft). Give the user its code.
 - `search_charts` tells which chart type fits which data. Rules of thumb: trend over 6+ periods → line; more
   than ~8 categories or long names → horizontal bar; parts of a whole (2–6) → donut; actual vs target →
-  combo / actual-vs-target bars; exact values to look up → table.
+  actual-vs-target bars (`bullet`); exact values to look up → table.
 - Changing an existing dashboard: `get_version` → edit the spec → `save_version` with `dashboard` and a
   clear `note`. Versions are never overwritten.
 
