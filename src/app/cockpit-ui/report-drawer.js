@@ -278,6 +278,12 @@
       $('#paneSched').appendChild(emBox);
       window.DIXI_EMAIL.render(r.id, emBox);
     }
+    // Alerts on a number (alerts.client.js): admins, like the channels they use.
+    if (S.data.me.isAdmin && !r.isPreview && window.DIXI_ALERTS) {
+      var alBox = document.createElement('div'); alBox.id = 'paneAlerts';
+      $('#paneSched').appendChild(alBox);
+      window.DIXI_ALERTS.render(r.id, alBox);
+    }
 
     // ── Access & status tab
     if (r.quyen) {

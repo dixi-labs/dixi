@@ -1949,6 +1949,7 @@ function page(user) {
 <script src="_models/manage.js"></script>
 <script src="_models/canvas.js"></script>
 <script src="_email.client.js"></script>
+<script src="_alerts.client.js"></script>
 <script src="_compare.client.js"></script>
 <script src="_sources.client.js"></script>
 <script src="_catalog.client.js"></script>
