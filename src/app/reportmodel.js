@@ -21,7 +21,7 @@ const path = require('path');
 const M = require('./query/metric.js');
 
 const MAX_BYTES = 65536, MAX_METRICS = 100;
-const ID = /^[a-z][a-z0-9_]{0,39}$/, LABEL = /^[A-Za-z0-9_-]{1,40}$/;
+const ID = /^[a-z][a-z0-9_]{0,39}$/;
 const TOP = ['tables', 'datasets', 'scope', 'columns', 'metrics', 'visuals', 'reconcile'];
 const FORMATS = ['number', 'money', 'pct'];
 const REF = /^(?:[a-z][a-z0-9_]{0,29}\.)?[a-z][a-z0-9_]{0,39}(?:@\d{1,4})?$/;       // net_revenue@3 · marketing.cac@1 (metrics.js)
@@ -211,7 +211,7 @@ function view(spec, queries, html) {
   const grainOf = (q) => ((m.datasets || {})[q.label] || {}).grain || (q.read && q.read.grain) || null;
   const holding = (cs) => Qs.filter((q) => q.cols && cs.every((c) => q.cols.includes(low(c))));
 
-  const vs = visuals(spec, html).map((v) => {
+  const vs = visuals(spec, html).map((/** @type {any} */ v) => {
     if (!v.queries) { const qs = holding([...new Set(v.metrics.flatMap((id) => comp.columns(id)))]); v.queries = qs.length === 1 ? [qs[0].label] : []; v.unsure = qs.length > 1; }
     return v;
   });

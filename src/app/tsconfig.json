@@ -1,0 +1,10 @@
+{
+  // Type check of the server code. Plain JavaScript stays plain JavaScript: nothing is compiled, only checked.
+  "compilerOptions": {
+    "allowJs": true, "checkJs": true, "noEmit": true, "strict": false,
+    "target": "es2024", "lib": ["es2024"], "module": "nodenext", "moduleResolution": "nodenext",
+    "types": ["node"], "skipLibCheck": true
+  },
+  "include": ["types/server.d.ts", "*.js", "*.mjs", "query/*.js", "cockpit-ui/index.js"],
+  "exclude": ["*.client.js", "node_modules"]
+}

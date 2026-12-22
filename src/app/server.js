@@ -357,6 +357,7 @@ function gopStep(s) {
   return ks.sort().map((k) => `${k.slice(8, 10)}/${k.slice(5, 7)}: ${s.chay[k].step || '…'}`).join(' · ');
 }
 
+/** @returns {Promise<void>} */
 function run(id, ky, args, cwd, env, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -555,7 +556,7 @@ async function buildOne(r, runDate, job) {
       // dixi-query.mjs runs them; .mjs files run as before, only DIXI_CONN + DATABRICKS_* are added.
       // async: a signed-in connection fetches a fresh access token. Its result (and the query's) feeds the Status
       // column of the Connections page (connectors.daDung).
-      let ketNoi = {};
+      let ketNoi = /** @type {any} */ ({});
       try { ketNoi = q.connection ? await connectors.envFor(q.connection) : {}; }
       catch (e) { connectors.daDung(q.connection, false, { report: r.id, error: e.message }); throw e; }
       if (q.connection) note(r.id, `query ${q.label} uses connection «${q.connection}»`);
@@ -1223,7 +1224,7 @@ process.on('uncaughtException', (e) => {
   console.log(`[incident] uncaughtException: ${(e && e.stack) || e}`);
   try { cockpit.ghiKhoi('su-co', `uncaughtException: ${(e && e.message) || e}`); } catch (x) { /* ignore */ }
 });
-process.on('unhandledRejection', (e) => {
+process.on('unhandledRejection', (/** @type {any} */ e) => {
   console.log(`[incident] unhandledRejection: ${(e && e.stack) || e}`);
   try { cockpit.ghiKhoi('su-co', `unhandledRejection: ${(e && e.message) || e}`); } catch (x) { /* ignore */ }
 });

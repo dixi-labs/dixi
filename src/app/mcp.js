@@ -583,7 +583,6 @@ function demLuot(map, id, max, what) {
   map.set(k, n + 1);
 }
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const homNayVN = () => TZ.day(Date.now());
 const bfHomNay = new Map();        // "id|date" → backfills asked through MCP today
 function backfillTool(call, a) {
   canScope(call, 'edit');

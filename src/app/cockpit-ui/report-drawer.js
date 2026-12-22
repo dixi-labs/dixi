@@ -43,7 +43,6 @@
       + '<button data-copytext="' + esc(new URL('r/' + r.id, location.href).href) + '">Copy report link</button>';
 
     // ── tab Data & periods
-    var busy = r.phase === 'dang-dung' || r.phase === 'cho-dung';
     // The estimate comes from `buildSec` of the latest build run — a REAL number, not a hard-coded
     // sentence. It is a single run, so call it "the latest run", not an average: measured on
     // 03.12.2026, the same report varied by up to 35 % between two runs (pnl 302 → 408 seconds),

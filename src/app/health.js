@@ -20,7 +20,6 @@ let so = { alert: { enabled: false, bot: '', chatId: '', topicId: '' }, sent: {}
 const tep = () => path.join(ctx.DATA, 'health.json');
 const NGAY = 86400000;
 const CHAT_RE = /^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
-const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function doc() {
   try {

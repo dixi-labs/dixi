@@ -64,7 +64,7 @@ function configOf(id) {
   if (!r || r.external || !r.dir) return null;
   try {
     const pkg = pkgDirOf(r);
-    const spec = P.mark(JSON.parse(fs.readFileSync(path.join(pkg, 'spec.json'), 'utf8').replace(/^﻿/, '')), (f) => fs.readFileSync(path.join(pkg, f), 'utf8'));
+    const spec = P.mark(JSON.parse(fs.readFileSync(path.join(pkg, 'spec.json'), 'utf8').replace(/^\uFEFF/, '')), (f) => fs.readFileSync(path.join(pkg, f), 'utf8'));
     return hasDirect(spec) ? { r, pkg, spec, ttl: ttlOf(spec) } : null;
   } catch { return null; }
 }
@@ -208,7 +208,7 @@ function dixiLiveFrame(C) {
   var step = function () { return idle() === 1 ? Math.max(every, C.idleEvery || 60) : every; };
   function used() { var was = idle(); usedAt = Date.now(); if (was && every && !document.hidden) poll(false); if (was) render(); }
   var st = { loading: false, err: '', okAt: 0, checkedAt: 0, dataAt: C.dataAt, frameVer: 0, lastPoll: Date.now() };
-  var askState = null, pending = null, reloading = false, chgTimer = 0;
+  var askState = null, pending = null, reloading = false, chgTimer = /** @type {any} */ (0);
   var fr = $('fr');
   var vn = function (ms) { return ms ? new Date(ms + dixiOff(ms)).toISOString().slice(11, 19) : '—'; };
   var ago = function (ms) {
@@ -262,7 +262,7 @@ function dixiLiveFrame(C) {
   var post = function (w, m) { try { w.postMessage(m, '*'); } catch (e) { /* frame gone */ } };
   // Double buffer: the new copy loads in a hidden iframe on top of the old one, gets the viewer's state back, and only
   // then takes its place — the viewer never sees an unfiltered, unsorted or scrolled-to-top table in between.
-  var nx = null, nxVer = 0, swapTimer = 0;
+  var nx = null, nxVer = 0, swapTimer = /** @type {any} */ (0);
   function swap(changed) {
     if (!nx) return;
     clearTimeout(swapTimer);

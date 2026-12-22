@@ -19,7 +19,6 @@
   var seq = 0;
   function pid() { return 'a' + Date.now().toString(36) + (++seq); }
   function blank() { return { sh: { cols: [], rows: [], filters: [], color: [], size: [], label: [], tooltip: [], detail: [] }, mark: 'auto', labels: false, fit: 'width', totals: false, an: [], locals: [] }; }
-  function isM(F, p) { return !!F[p.f] && F[p.f].role === 'm'; }
 
   /** picks = { dims: [{ f, level? }], measures: [{ f, agg? }], filters: [pill], chart?: 'line'|'bar'|'pie'|'table'|'kpi' } */
   function place(F, picks) {
@@ -42,8 +41,10 @@
   }
 
   /* ── the vocabulary ───────────────────────────────────────────────────────────────────────────── */
+  /** @type {[RegExp, string][]} */
   var AGG_WORDS = [[/\b(average|avg|mean)\s+(of\s+)?$/, 'avg'], [/\b(total|sum)\s+(of\s+)?$/, 'sum'], [/\b(max|maximum|highest|largest|biggest)\s+(of\s+)?$/, 'max'],
     [/\b(min|minimum|lowest|smallest)\s+(of\s+)?$/, 'min'], [/\b(distinct|unique)\s+$/, 'countd'], [/\b(number of|count of|count|how many)\s+(distinct\s+|unique\s+)?$/, 'count']];
+  /** @type {[RegExp, string][]} */
   var LEVEL_WORDS = [[/\b(daily|per day|by day|each day|days)\b/, 'day'], [/\b(monthly|per month|by month|each month|months|month by month)\b/, 'month'],
     [/\b(quarterly|per quarter|by quarter|each quarter|quarters)\b/, 'quarter'], [/\b(yearly|annual|annually|per year|by year|each year|years)\b/, 'year']];
   var ROWS_WORDS = /\b(how many|number of|count of|count)\s+(rows|records|orders|transactions|lines|entries)\b|\b(rows|records)\b/;

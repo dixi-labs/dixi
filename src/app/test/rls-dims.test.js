@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
-const fs = require('node:fs'), net = require('node:net'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
 const { checkSpec, cfgFromSpec } = require('../rls.js');
 
 const { removeDir } = require('../atomic.js');

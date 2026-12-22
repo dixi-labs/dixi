@@ -719,6 +719,7 @@ function listPeriods(id) {
 function docPeriods(id) {
   let names = [];
   try { names = fs.readdirSync(periodsDir(id)); } catch { return []; }
+  /** @type {any[]} */
   const ds = names.filter(n => n.endsWith('.html') && VER_RE.test(n.slice(0, -5)))
     .map(n => {
       const d = n.slice(0, -5);
@@ -988,6 +989,7 @@ const pkgStore = (id, v) => path.join(DATA, 'pkg', id, v);
 /** Accept a freshly uploaded package: check it, rename views, record the version, store it, build a preview.
  *  Shared by the browser path (/_upload_pkg) and the API path (/_preview) — one rule set, one place to fix.
  *  Returns { error } if the package is invalid, otherwise { id, version, preview, files, title }. */
+/** @returns {any} */
 function nhanGoi(id, files, o) {
   const loi = ctx.checkPackage(files);
   if (loi) return { error: loi };
@@ -1864,7 +1866,9 @@ function dongMau() {
   let seed = 20261215; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const ch = [['North', 'Riverside'], ['North', 'Old Town'], ['North', 'Hillcrest'], ['Central', 'Midtown'], ['Central', 'Market Sq.'], ['Central', 'Lakeside'], ['South', 'Bayfront'], ['South', 'Southpoint'], ['South', 'Seaview']];
   const ra = [];
-  for (const nam of [2025, 2026]) for (let m = 1; m <= 12; m++) for (const [mien, ten] of ch) for (const [cat, base] of [['Fresh', 21000], ['Grocery', 34000], ['Household', 12000]]) {
+  /** @type {[string, number][]} */
+  const loaiHang = [['Fresh', 21000], ['Grocery', 34000], ['Household', 12000]];
+  for (const nam of [2025, 2026]) for (let m = 1; m <= 12; m++) for (const [mien, ten] of ch) for (const [cat, base] of loaiHang) {
     const rev = Math.round(base * (0.8 + rnd() * 0.4) * (nam === 2026 ? 1.06 : 1));
     ra.push([`${nam}-${String(m).padStart(2, '0')}-01`, mien, 'Harbor Lane ' + ten, cat, rev, Math.round(rev / (18 + rnd() * 8)), Math.round(rev * (0.005 + rnd() * 0.02))]);
   }
@@ -2901,7 +2905,6 @@ function api(req, res, url, user) {
       const tach = tachEmail(b.emails);
       const emails = tach.ok;
       const bo = loai === 'tay' ? tach.bo.length : 0;
-      const truocNhom = nhoms[gid] ? Object.assign({}, nhoms[gid]) : null;
       nhoms[gid] = {
         ten: String(b.ten || gid).trim().slice(0, 80),
         moTa: String(b.moTa || '').trim().slice(0, 200),
@@ -2990,7 +2993,6 @@ function api(req, res, url, user) {
       if ((ctx.ADMINS || []).map(mail).includes(e)) {
         return json(422, { error: `${e} is a built-in admin and cannot be changed here.` });
       }
-      const truoc = adminThem.slice();
       if (b.xoa) adminThem = adminThem.filter((x) => x !== e);
       else if (!adminThem.includes(e)) adminThem = adminThem.concat([e]).slice(0, 50);
       else return json(200, { ok: true, ds: adminThem.slice(), message: `${e} is already an admin.` });
@@ -3157,7 +3159,6 @@ const { CSS, CLIENT } = require('./cockpit-ui/index.js');
 
 
 function page(user) {
-  const name = String(user.email || '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${branding.name()}${branding.sub() ? ' ' + branding.sub() : ''}</title>${branding.faviconTag()}<style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}${CSS}${fitCss('table.t.fit', 1100, 600)}${branding.appCss()}</style><script src="_i18n.js"></script></head><body>
 <header>
@@ -3425,7 +3426,6 @@ module.exports = {
   adminThemList,
   ghiLuot, nhatKyLuot, ghiDung, nhatKyDung, luuModel, modelCua, modelCoKy, ghiKhoi, nhatKyKhoi,
   lockOf, scheduleOf, setSchedule, slotsOn, nextRun, resolveKey, dsBanCu,
-  restorePkg, pkgDirFor,
   listPeriods, activePeriod, newestPeriod, activePath, resolvePath, savePeriod, hasPeriod, periodPath, periodInfo, specOf, freshOf, refreshPlan,
   registerVersion, activePkgDir, activateVersion, versionList, restoreActivePkgs,
   get MAX_PERIODS() { return MAX_PERIODS; },

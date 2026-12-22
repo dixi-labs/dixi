@@ -8,3 +8,7 @@ deploy
 !docs/customer/*.md
 node_modules
 app/node_modules
+# Only for checking the code (npm run check), never needed to run it.
+app/eslint.config.mjs
+app/tsconfig*.json
+app/types

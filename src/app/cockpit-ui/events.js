@@ -114,9 +114,9 @@
       var vNew = ($('#schDateNew') || {}).value || '';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(vNew)) return toast('Select a date first.', true);
       if (vNew < homNayISO()) return toast('This date is in the past.', true);
-      var cu = $$('#schDateList [data-date]').map(function (x) { return x.dataset.date; });
-      if (cu.indexOf(vNew) >= 0) return toast('This date is already in the list.', true);
-      $('#schDateList').innerHTML = chipNgay(cu.concat([vNew]));
+      var daCo = $$('#schDateList [data-date]').map(function (x) { return x.dataset.date; });
+      if (daCo.indexOf(vNew) >= 0) return toast('This date is already in the list.', true);
+      $('#schDateList').innerHTML = chipNgay(daCo.concat([vNew]));
       $('#schDateNew').value = '';
       return;
     }
@@ -281,7 +281,7 @@
     if (actver) {
       var v0 = actver.dataset.actver;
       var idv = S.cur;
-      return fetch('_version_plan?id=' + encodeURIComponent(idv) + '&v=' + encodeURIComponent(v0)).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; }).then(function (j) {
+      return fetch('_version_plan?id=' + encodeURIComponent(idv) + '&v=' + encodeURIComponent(v0)).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; }).then(function (/** @type {any} */ j) {
         confirmBox('<h3>Use package ' + esc(v0) + '?</h3><p class="note">The package is used from the next refresh. The published report does not change until then'
           + (j.rls && j.rls.off ? ', but its rows become visible to everyone immediately' : '') + '.</p>' + canhBaoRls(j), function () {
           post('_version_activate', { id: idv, v: v0, rlsOk: !!j.rls })
@@ -369,10 +369,10 @@
       }, 'Make admin');
     }
     if (t.id === 'nhuXem') {
-      var em = ($('#nhuIn').value || '').trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return toast('Enter an email address.', true);
+      var emNhu = ($('#nhuIn').value || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emNhu)) return toast('Enter an email address.', true);
       $('#nhuRa').innerHTML = '<p class="note">Loading…</p>';
-      return fetch('_nhu?email=' + encodeURIComponent(em))
+      return fetch('_nhu?email=' + encodeURIComponent(emNhu))
         .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
         .then(renderNhu)
         .catch(function (err) { $('#nhuRa').innerHTML = ''; toast(err.message, true); });
@@ -396,9 +396,9 @@
         .then(function (j) { toast(j.message || 'Kind added.'); S.sig = ''; return load(); })
         .catch(function (err) { toast(err.message, true); });
     }
-    var lsua = t.closest('[data-loaisua]');
-    if (lsua) {
-      var chS = lsua.dataset.loaisua;
+    var loaiSua = t.closest('[data-loaisua]');
+    if (loaiSua) {
+      var chS = loaiSua.dataset.loaisua;
       return confirmBox('<h3>Rename kind “' + esc(tenLoai(chS)) + '”</h3>'
         + '<div class="field"><label>Kind name</label><input id="loaiTen2" maxlength="24" value="' + esc(tenLoai(chS)) + '"></div>',
         function () {
@@ -503,7 +503,6 @@
       // Sending `pnl-preview` as is makes it look up `pnl-preview-preview` and return 404.
       var pBase = (S.cur || '').replace(/-preview$/, '');
       var pr = rep(S.cur) || {};
-      var coCo = pr.bytes ? mb(pr.bytes) : '';
       return confirmBox('<h3>Discard preview ' + esc(pr.title || pBase) + '?</h3>'
         + '<p class="note">The uploaded package and its preview will be deleted. The published report is not affected.</p>', function () {
         post('_preview_discard?id=' + encodeURIComponent(pBase), {})

@@ -157,7 +157,7 @@
     return '<ul class="ky-doi" style="margin:8px 0 0;padding-left:18px">' + ds.slice(0, 40).map(function (d) { return '<li style="margin:6px 0;overflow-wrap:anywhere">' + (T[d.kind] ? T[d.kind](d) : esc(d.kind)) + '</li>'; }).join('') + '</ul>' + (ds.length > 40 ? '<p class="note">and ' + (ds.length - 40) + ' more</p>' : '');
   }
   function moPublish(id) {
-    var lay = function (u) { return fetch(u + '?id=' + encodeURIComponent(id)).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; }); };
+    var lay = /** @returns {Promise<any>} */ function (u) { return fetch(u + '?id=' + encodeURIComponent(id)).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; }); };
     // Join keys are usually answered while the preview is being looked at; a first answer can take some seconds.
     var cham = setTimeout(function () { toast('Checking table joins…'); }, 700);
     return Promise.all([lay('_publish_plan'), lay('_reportsources/publish')]).then(function (hai) {

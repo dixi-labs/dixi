@@ -61,6 +61,7 @@
 
   /* ── fictional sample data ─────────────────────────────────────────────── */
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  /** @type {any} rows of mixed text and numbers */
   var SAMPLE = {
     regions: [['North', 412e3], ['South', 368e3], ['East', 297e3], ['West', 251e3], ['Central', 188e3]],
     months: MONTHS.map(function (m, i) { return [m, 820e3 + 60e3 * Math.sin(i / 1.7) + i * 22e3, 760e3 + 50e3 * Math.cos(i / 2.1) + i * 15e3]; }),
@@ -227,7 +228,7 @@
       + text(cx, cy + 14, 'target 80%', { anchor: 'middle', size: 11 }));
   }
   function funnel(o) {
-    var w = o.w, h = o.h, st = [['Visits', 48200], ['Product views', 21900], ['Add to cart', 6400], ['Checkout', 3100], ['Orders', 2240]];
+    var w = o.w, h = o.h, /** @type {[string, number][]} */ st = [['Visits', 48200], ['Product views', 21900], ['Add to cart', 6400], ['Checkout', 3100], ['Orders', 2240]];
     var rh = (h - 8) / st.length, s = '', lw = Math.min(110, w * 0.32);
     st.forEach(function (x, i) {
       var bw = (w - lw - 60) * x[1] / st[0][1], y = 4 + i * rh, cx = lw + (w - lw - 60) / 2;
@@ -238,7 +239,7 @@
     return svg(w, h, s);
   }
   function bullet(o) {
-    var w = o.w, h = o.h, rows = [['North', 0.94], ['South', 1.08], ['East', 0.81], ['West', 1.02], ['Central', 0.73]];
+    var w = o.w, h = o.h, /** @type {[string, number][]} */ rows = [['North', 0.94], ['South', 1.08], ['East', 0.81], ['West', 1.02], ['Central', 0.73]];
     var pad = { l: 64, r: 44 }, rh = (h - 8) / rows.length, s = '', iw = w - pad.l - pad.r, max = 1.2;
     rows.forEach(function (r, i) {
       var y = 4 + i * rh;
@@ -266,6 +267,7 @@
     return svg(w, h, s + text(pad.l + iw / 2, h - 6, 'Sales →', { anchor: 'middle', size: 10 }));
   }
   function rank(o) {
+    /** @type {[string, number][]} */
     var rows = [['Organic oat milk', 48.2e3], ['Sourdough loaf', 41.7e3], ['Free-range eggs', 37.9e3], ['Cold brew coffee', 31.4e3], ['Greek yogurt', 28.8e3], ['Avocado 4-pack', 24.1e3], ['Sparkling water', 19.6e3], ['Granola', 15.2e3]];
     rows = rows.slice(0, Math.max(3, Math.floor((o.h - 4) / 30)));
     return '<ol class="dx-rank">' + rows.map(function (r) {

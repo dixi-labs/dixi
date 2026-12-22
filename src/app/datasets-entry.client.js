@@ -120,7 +120,7 @@
       return;
     }
     // A long list starts with the (up to 3) items this person used last; a short one needs no groups.
-    var gan = S.items.length < 6 || q || loc ? [] : ds.filter(function (t) { return t.myLast && Date.now() - new Date(t.myLast) < 30 * 86400000; })
+    var gan = S.items.length < 6 || q || loc ? [] : ds.filter(function (t) { return t.myLast && Date.now() - new Date(t.myLast).getTime() < 30 * 86400000; })
       .sort(function (a, b) { return a.myLast < b.myLast ? 1 : -1; }).slice(0, 3);
     var con = ds.filter(function (t) { return gan.indexOf(t) < 0; });
     $('#cards').innerHTML = '<div class="lst' + (ds.some(function (t) { return t.canUpload; }) ? '' : ' nomenu') + '">' + (gan.length ? '<div class="lgrp">Recent</div>' + gan.map(hang).join('') + (con.length ? '<div class="lgrp">Others</div>' : '') : '') + con.map(hang).join('') + '</div>';
@@ -364,7 +364,7 @@
     if (/\.csv$/i.test(file.name)) {
       var r2 = new FileReader();
       r2.onload = function () {
-        var lines = String(r2.result).replace(/^﻿/, '').split(/\r?\n/).filter(Boolean);
+        var lines = String(r2.result).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
         var sep = [',', ';', '\t'].sort(function (a, b) { return lines[0].split(b).length - lines[0].split(a).length; })[0];
         var head = lines[0].split(sep).map(function (h) { return h.replace(/^"|"$/g, '').trim(); });
         var mau = (lines[1] || '').split(sep).map(function (h) { return h.replace(/^"|"$/g, '').trim(); });

@@ -247,7 +247,7 @@
   function qs(a) { return a.map(function (q) { return 'query <button type="button" class="ds-lnk" data-dsq="' + esc(q) + '" translate="no">' + esc(q) + '</button>'; }).join(', ').replace(/, (?=[^,]*$)/, ' and '); }
   function notes(d) {
     var h = '';
-    d.joins.slice().sort(function (a, b) { return (b.state === 'dup') - (a.state === 'dup'); }).forEach(function (j) {     // the worst first
+    d.joins.slice().sort(function (a, b) { return Number(b.state === 'dup') - Number(a.state === 'dup'); }).forEach(function (j) {     // the worst first
       var one = short(d, j.one), many = short(d, j.many);
       if (j.state === 'dup') h += '<div class="ds-b bad">' + name(j.oneCols.join(' + ')) + ' has duplicate values in ' + name(one) + (j.examples.length ? ' (for example ' + esc(j.examples.slice(0, 3).join(', ')) + ')' : '') + '. Each duplicate counts the matching rows of ' + name(many) + ' again.</div>';
       if (j.keeps.length && j.drops.length) h += '<div class="ds-b warn">' + name(short(d, j.to)) + ' is joined in two ways. Rows of ' + name(short(d, j.from)) + ' without a match are retained by ' + qs(j.keeps) + ' and excluded by ' + qs(j.drops) + '. Totals may differ.</div>';

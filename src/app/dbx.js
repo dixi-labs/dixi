@@ -53,7 +53,9 @@ function tunnel(host) {
   });
 }
 
-async function call(method, pathname, { headers, body, raw } = {}) {
+/** @param {string} method @param {string} pathname @param {{ headers?: any, body?: any, raw?: any }} [opts] */
+async function call(method, pathname, opts = {}) {
+  const { headers, body, raw } = opts;
   const socket = await tunnel(HOST);
   return new Promise((resolve, reject) => {
     const h = Object.assign({ Host: HOST, Connection: 'close' }, headers || {});

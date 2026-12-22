@@ -4,11 +4,24 @@
  "private": true,
  "scripts": {
   "start": "node server.js",
-  "test": "node --test test/*.test.js"
+  "test": "node --test test/*.test.js",
+  "lint": "eslint .",
+  "typecheck": "tsc -p . && tsc -p tsconfig.browser.json",
+  "check": "npm run lint && npm run typecheck"
  },
  "dependencies": {
   "mssql": "12.8.4",
   "mysql2": "3.26.6",
   "pg": "8.23.1"
+ },
+ "devDependencies": {
+  "@eslint/js": "10.0.1",
+  "@types/mssql": "12.3.2",
+  "@types/node": "22.20.8",
+  "@types/pg": "8.23.1",
+  "eslint": "10.17.0",
+  "espree": "11.2.0",
+  "globals": "17.15.1",
+  "typescript": "7.1.2"
  }
 }

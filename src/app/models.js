@@ -99,7 +99,7 @@ async function khamPha(user, b) {
   const conn = String(b.conn || '');
   if (!ctx.connectors.coTheDung(user, conn)) throw new Error('This connection is not shared with you.');
   if (!ctx.connectors.laSql(conn)) throw new Error('Models support only SQL connections and Dixi tables.');
-  const t = ctx.connectors.loai(conn), k = ctx.connectors.cauHinh(conn), R = ctx.explore;
+  const t = ctx.connectors.loai(conn), R = ctx.explore;
   if (b.kind === 'sql') {
     lintSql(b.sql, t);
     const sql = Q.limit(t, `SELECT * FROM (${String(b.sql).trim().replace(/;\s*$/, '')}) dixi_m`, 50);

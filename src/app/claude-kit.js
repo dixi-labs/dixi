@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const ctx = { isGuest: () => true, origin: () => '' };
+const ctx = /** @type {any} */ ({ isGuest: () => true, origin: () => '' });
 
 function thuMucPlugin() {
   for (const d of [path.join(__dirname, 'claude-plugin'), path.join(__dirname, '..', 'integrations', 'claude-plugin')]) {

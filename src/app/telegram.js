@@ -36,7 +36,6 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const TZ = require('./tz.js');
 const { CSS: CSS_KHUNG, TIP_JS } = require('./dixi-ui.js');   // shared CSS for pages running inside the cockpit frame
-const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escTg = (v) => String(v == null ? '' : v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 // ── encryption (same method and same key as connectors.js) ───────────────────
