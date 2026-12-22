@@ -12,32 +12,47 @@ Thanks for helping! This guide gets you from clone to pull request.
 
 ```bash
 git clone https://github.com/dixi-labs/dixi.git
-cd dixi
-cp .env.example .env
-docker compose up        # or: npm install && npm run dev
+cd dixi/src
+./install.sh --local     # needs Docker; then open https://localhost:8443
 ```
+
+To run the tests you only need Node.js 22, no Docker:
+
+```bash
+cd dixi/src/app
+npm ci
+npm test
+```
+
+If many tests fail with «Dixi did not start» the computer is busy: run fewer files at once with
+`node --test --test-concurrency=4 test/*.test.js`.
 
 ## Project layout
 
 ```
 src/
-  server/        HTTP API, auth, publishing, scheduler
-  connectors/    one folder per data source (BigQuery, Postgres, Sheets…)
-  channels/      delivery channels (email, Telegram…)
-  mcp/           MCP server and tools for AI agents
-  web/           admin app and report viewer
-examples/        demo data and sample reports
-docs/            documentation
+  app/              the Dixi server (Node.js, plain JavaScript)
+    cockpit-ui/     the admin app in the browser, one file per screen
+    builder/        Dashboard Builder and its templates
+    query/          SQL for the semantic layer
+    i18n/           translations of the interface
+    test/           tests
+  deploy/           sign-in proxy settings (Caddy)
+  integrations/     the plugin for Claude
+  samples/          sample reports
+examples/           demo company
+docs/               documentation
 ```
 
-Details: [docs/architecture.md](docs/architecture.md).
+**Not sure where to start?** [docs/architecture.md](docs/architecture.md#want-to-change-something-open-this-file) lists which file to open for
+each screen and feature.
 
 ## Good places to start
 
-- **A new connector** – copy an existing folder in `src/connectors/`, implement `test()`, `listTables()` and `query()`.
+- **A new connector** – `src/app/dixi-connect.mjs` reads the source, `src/app/connectors.js` holds its settings form.
 - **A new delivery channel** – Slack, Microsoft Teams, Zalo…
-- **A report template** – add it under `examples/templates/` with sample data.
-- **Translations** – UI strings live in `src/web/i18n/`.
+- **A dashboard template** – a JSON file in `src/app/builder/templates/`.
+- **Translations** – `src/app/i18n/<language>.json`; the key is the English text on screen.
 - **Docs** – anything that confused you is worth fixing.
 
 Look for issues labelled `good first issue` or `help wanted`.
@@ -45,7 +60,7 @@ Look for issues labelled `good first issue` or `help wanted`.
 ## Pull requests
 
 1. Fork and create a branch: `feat/postgres-ssl`, `fix/rls-preview`.
-2. Add or update tests; run `npm test` and `npm run lint`.
+2. Add or update tests; run `npm test` in `src/app/`.
 3. Keep PRs focused – one change per PR.
 4. Describe *what* and *why*; add screenshots for UI changes.
 5. Sign the Contributor License Agreement when the bot asks (once). See [CLA.md](CLA.md).
