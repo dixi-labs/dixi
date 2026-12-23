@@ -38,7 +38,7 @@ function age({ external, every, period, fresh, today }) {
   const d = fresh ? fresh.behind : n, [ok, warn] = LIMITS[every], state = d <= ok ? 'ok' : d <= warn ? 'warn' : 'old';
   const text = fresh ? (d === 0 ? 'Up to date' : d === 1 ? '1 day behind' : `${d} days behind`) : d === 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days`;
   const tip = fresh ? fresh.text : d === 0 ? `Data is for today · published period ${dmy(period)}` : `Data is ${d} ${d === 1 ? 'day' : 'days'} old · published period ${dmy(period)}`;
-  return { state, days: d, text, tip, every, late: every === 'day' ? n > 14 : state === 'old' };
+  return { state, days: d, text, tip, every, late: every === 'day' ? d > 14 : state === 'old' };
 }
 
 module.exports = { cadence, age };

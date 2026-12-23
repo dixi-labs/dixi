@@ -34,4 +34,5 @@ test('a report Dixi refreshes follows its schedule', () => {
   assert.deepEqual([at('day', '2026-12-22', { behind: 0, text: 't' }).text, at('day', '2026-12-22', { behind: 3, text: 't' }).text, at('day', '2026-12-22', { behind: 3, text: 't' }).state], ['Up to date', '3 days behind', 'warn']);
   assert.deepEqual([at('day', '2026-12-22', { behind: null, empty: true, text: 'x' }).text, at('month', '', null)], ['No data found', null]);
   assert.deepEqual([at('day', '2026-12-10').late, at('day', '2026-12-05').late], [false, true], 'the count of outdated reports still starts after two weeks');
+  assert.deepEqual([at('day', '2026-11-30', { behind: 0, text: 't' }).late, at('day', '2026-12-20', { behind: 1180, text: 't' }).late], [false, true], 'measured from the data when it can be, like the badge');
 });
