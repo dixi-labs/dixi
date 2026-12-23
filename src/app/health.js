@@ -179,6 +179,7 @@ function board() {
   issues.push(...monitorIssues(monitor, Date.now()));
 
   if (ctx.assistant) issues.push(...ctx.assistant.issues());    // the AI provider refuses the key, or the month's money is spent
+  if (ctx.references) issues.push(...ctx.references.issues());  // metrics that no longer match a closed number
   if (ctx.scopes) issues.push(...ctx.scopes.issues());          // the sync of «Data scopes»
   if (ctx.alerts) issues.push(...ctx.alerts.issues());          // alerts that cannot be calculated or sent
 
@@ -370,6 +371,7 @@ function render(d){
       : i.action === 'connections' ? '<button data-top="#connections">Open Connections</button>'
       : i.action === 'data' ? '<button data-top="#data=' + esc(i.id) + '">Open data</button>'
       : i.action === 'activity' ? '<button data-top="#activity=' + esc(i.id) + '">Open activity</button>'
+      : i.action === 'catalog' ? '<button data-top="#catalog">Open Catalog</button>'
       : i.action === 'telegram' ? '<button data-top="#telegram">Open Channels</button>' : '';
     return '<div class="iss sev-' + i.sev + '"><span class="ic">' + (i.sev === 'error' ? '✕' : '!') + '</span><div class="tx"><b>' + esc(i.title) + '</b>'
       + (i.detail ? '<span>' + esc(i.detail) + '</span>' : '') + (i.at ? '<span>' + ago(i.at) + '</span>' : '') + '</div>' + act + '</div>';

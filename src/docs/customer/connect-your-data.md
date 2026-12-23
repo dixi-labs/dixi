@@ -39,7 +39,8 @@ Passwords, keys and tokens are encrypted on the server and never shown again aft
    Reports and models refer to the connection by its ID, so choose an ID that will not need to change.
 3. Choose the **Authentication** method if the type offers several, and fill in the fields (below).
 4. **Test & save.** Dixi runs a small test query and saves the connection only if the test succeeds. **Save anyway** saves a
-   connection that cannot be reached yet (for example while the firewall rule is pending).
+   connection that cannot be reached yet (for example while the firewall rule is pending). When you later change only the name
+   or **Shared with**, the button reads **Save** and nothing is tested.
 5. **Shared with**: the people or groups allowed to use this connection in their reports and models.
 
 ## Each type

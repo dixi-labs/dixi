@@ -58,6 +58,7 @@ const aiChat = require('./ai-chat.js');   // «Build with AI» without a connect
 const claudeKit = require('./claude-kit.js');   // «Build with AI»: /_claude/plugin.zip with this installation's MCP address
 const metrics = require('./metrics.js');       // the catalog of numbers: company definitions and those of each department
 const assistant = require('./assistant.js');   // «Ask» beside a report; the AI is called by ai-gateway.js, with the customer's key
+const references = require('./references.js');  // closed numbers the metrics are compared with every night
 const handbook = require('./handbook.js');     // what people know and the data does not say, for the AI they connect
 const health = require('./health.js');
 const backup = require('./backup.js');         // nightly tar.gz of the data folder, Settings → Backups
@@ -439,7 +440,7 @@ explore.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, chi
   reports: () => REPORTS.filter((r) => !r.preview && state[r.id] && cockpit.activePath(r.id)).map((r) => ({ id: r.id, title: cockpit.titleOf(r.id) || r.title, code: cockpit.codeOf(r.id) })) });
 // Models (the Explore design notes, v4): the semantic layer people explore; queries run with Explore's guards.
 models.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, connectors, explore: explore.runtime,
-  groups: () => cockpit.listGroups(), inGroup: (gid, e) => cockpit.inGroupId(gid, e), shared: scopes.shared, scopeDims: () => scopes.dimNames().map((d) => d.name) });
+  groups: () => cockpit.listGroups(), inGroup: (gid, e) => cockpit.inGroupId(gid, e), shared: scopes.shared, scopeDims: () => scopes.dimNames().map((d) => d.name), changed: (id) => references.modelChanged(id) });
 analyses.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models,
   groups: () => cockpit.listGroups().map((g) => ({ id: g.id, name: g.ten || g.id })), inGroup: (gid, e) => cockpit.inGroupId(gid, e) });
 datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest,
@@ -470,9 +471,10 @@ live.init({ ROOT, WORK, REPORTS, cockpit, rls, datamodel, childEnv, note, vnDate
   heapOf: (id) => { const r = REPORTS.find((x) => x.id === id); return r ? heapOf(r) : undefined; },
   postProcess: (file) => { try { patchReportHtml(file); } catch (e) { console.log(`[live] post-process failed: ${e.message}`); } } });
 branding.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin });
-metrics.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models, connectors, readBody: explore.runtime.readBody,
+metrics.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models, connectors, checks: references, readBody: explore.runtime.readBody,
   canEditAny: (u) => cockpit.editsAny(u), canSee: (u, id) => cockpit.canEdit(u, id),
   reports: () => REPORTS.filter((r) => !r.preview && !r.external && r.dir).map((r) => ({ id: r.id, code: cockpit.codeOf(r.id), title: cockpit.titleOf(r.id) || r.title || r.id })), reportView: (id) => sources.reportView(id) });
+references.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, metrics, models, readBody: explore.runtime.readBody });
 sources.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), metrics, models, REPORTS, cockpit, connectors, runtime: explore.runtime, rls, isAdmin: userIsAdmin, note, vnDate,
   pkgDir: (r) => cockpit.packageOf(r) });
 const mayPublish = (u, id) => userIsAdmin(u) || (process.env.DIXI_EDITOR_PACKAGES === '1' && cockpit.canEdit(u, id));
@@ -519,7 +521,7 @@ alerts.init({
   codeOf: (id) => cockpit.codeOf(id), titleOf: (id) => cockpit.titleOf(id) || ((REPORTS.find((r) => r.id === id) || {}).title || id), link: (id) => telegram.link(id),
   retryMs: process.env.DIXI_ALERT_RETRY_MS ? process.env.DIXI_ALERT_RETRY_MS.split(',').map(Number) : null,
 });
-health.init({ alerts, assistant, DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, cockpit, reports: () => REPORTS, state, telegram, connectors, backup, scopes, slots: (id) => slotsToday(id), checks: (id) => sources.issues(id) });
+health.init({ alerts, assistant, references, DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, cockpit, reports: () => REPORTS, state, telegram, connectors, backup, scopes, slots: (id) => slotsToday(id), checks: (id) => sources.issues(id) });
 // An uncaught error in the main process makes Node EXIT and the pod restart — it really
 // happened 02.12.2026 (a route threw because of a circular reference in JSON.stringify). Eight reports
 // being served must not die because of one broken request: record it, say it loudly, and keep living.
@@ -657,6 +659,7 @@ const server = http.createServer((req, res) => {
   if (sources.api(req, res, url, user)) return;
   if (draftreview.api(req, res, url, user)) return;
   if (metrics.api(req, res, url, user)) return;
+  if (references.api(req, res, url, user)) return;
   if (assistant.api(req, res, url, user)) return;
   if (handbook.api(req, res, url, user)) return;
   if (telegram.api(req, res, url, user)) return;

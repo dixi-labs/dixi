@@ -285,6 +285,7 @@ function page(user) {
 <script src="_compare.client.js"></script>
 <script src="_sources.client.js"></script>
 <script src="_handbook.client.js"></script>
+<script src="_references.client.js"></script>
 <script src="_catalog.client.js"></script>
 <script src="_ai.client.js"></script>
 <script>${TIP_JS}${runtimes.CLIENT}</script>
