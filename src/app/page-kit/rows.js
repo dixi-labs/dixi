@@ -249,6 +249,7 @@
       sign = [t.slice(0, t.indexOf('1')), t.slice(t.indexOf('1') + 1)];
     }
     var fixed = function (v, d, min) { return v.toLocaleString(locale, { minimumFractionDigits: min === undefined ? d : min, maximumFractionDigits: d }); };
+    /** @type {[number, string][]} */
     var UNITS = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
     function compact(a, sig, tick) {
       for (var i = 0; i < UNITS.length; i++) if (a >= UNITS[i][0] * 0.9995) { var x = a / UNITS[i][0], d = Math.max(0, sig - Math.ceil(Math.log10(x + 1e-9) || 1)); return fixed(x, Math.min(3, d), tick ? 0 : undefined) + word(UNITS[i][1]); }

@@ -403,6 +403,8 @@ function proposeChange(call, a) {
   canScope(call, 'edit');
   const r = reportOf(call, a.report, 'edit');
   if (r.external) throw new ToolError(`${r.id} is an uploaded report — it has no package to change.`);
+  const note = String(a.note || '').trim().slice(0, 280);
+  if (note.length < 10) throw new ToolError('"note": why the person wants this change, in one sentence (at least 10 characters). The reviewer reads it next to the list of changes, which Dixi makes itself.');
   const { files, spec } = checkFiles(a.files);
   // Connections: a proposal may only use connections the ACTIVE package of this report already uses. Pointing a
   // query at another connection would let an editor of one report read data they were never given.
@@ -423,11 +425,10 @@ function proposeChange(call, a) {
   const key = `${r.id}|${new Date().toISOString().slice(0, 10)}`;
   const n = proposals.get(key) || 0;
   if (n >= PROPOSALS_PER_DAY) throw new ToolError(`${PROPOSALS_PER_DAY} proposals for ${r.id} today already. Try again tomorrow.`);
-  const note = String(a.note || '').trim().slice(0, 280);
-  const result = ctx.cockpit.receivePackage(r.id, files, { by: call.user.email, title: r.title, note: note ? `via AI: ${note}` : `via AI ("${call.token.name}")` });
+  const result = ctx.cockpit.receivePackage(r.id, files, { by: call.user.email, title: r.title, note: `via AI: ${note}` });
   if (result.error) throw new ToolError(result.error);
   proposals.set(key, n + 1);
-  ctx.note(r.id, `${call.user.email} via AI ("${call.token.name}") proposed package ${result.version}${note ? ': ' + note : ''}. Waiting for activation.`);
+  ctx.note(r.id, `${call.user.email} via AI ("${call.token.name}") proposed package ${result.version}: ${note}. Waiting for activation.`);
   return { report: r.id, version: result.version, preview: result.preview, ...(result.rls_warning ? { rls_warning: `${result.rls_warning} Unless the person asked for that, put the "rls" block back and send the package again.` } : {}), ...checkedPeriod(spec, warnings, files), status: 'Preview is building. Nothing changes for viewers until a person clicks Publish in Dixi.',
     review_in_ui: `Open Dixi → ${r.title} → the pending version ${result.version} → check the preview → Publish.` };
 }
@@ -804,11 +805,27 @@ function reportOrNew(call, code, can) {
   if (rid && isNewPending(rid) && ctx.isAdmin(call.user) && !hasGroups(call)) return { id: rid, title: rid, newPending: true };
   return reportOf(call, code, can);
 }
-function getBuildStatus(call, a) {
+function buildState(call, a) {
   const r = reportOrNew(call, a.report, 'view');
   const pick = (s) => (s ? { phase: s.phase, step: s.step || '', error: s.error || null, built_for: s.builtFor || null,
     built_at: s.builtAt ? new Date(s.builtAt).toISOString() : null, recent_log: (s.log || []).slice(-12) } : null);
   return { report: r.id, live: pick(ctx.state[r.id]), preview: pick(ctx.state[`${r.id}-preview`]) };
+}
+/** The same with the summary of a finished draft. The page of Build with AI asks buildState every second: it does not need the summary. */
+async function getBuildStatus(call, a) { const s = buildState(call, a); return Object.assign(s, { draft_review: await draftReview(call, s.report) }); }
+/** For the assistant that sent a draft: what Dixi found in it, so that it can check its own work before it reports back. The same rule as in the
+ *  UI: people who can edit the report, and the figures only when they see every row. */
+async function draftReview(call, id) {
+  const pv = ctx.state[`${id}-preview`];
+  if (!pv || pv.phase !== 'san-sang' || pv.error || !ctx.review || !ctx.cockpit.canEdit(call.user, id)) return undefined;
+  const x = await ctx.review.review(id, call.user, true).catch(() => null); if (!x) return undefined;
+  const n = x.numbers || {}, show = (d) => ({ number: d.name, query: d.query || undefined, period: d.period || undefined, slice: d.slice || undefined, published: d.from, draft: d.to, change: d.change || undefined, largest: d.largest ? `${d.largest.by} ${d.largest.name}: ${d.largest.from} → ${d.largest.to}` : undefined });
+  return { version: x.v, compared_with: x.base || undefined, new_report: x.isNew || undefined, problem: x.error || undefined,
+    changes: x.changes.slice(0, 60).map((c) => ({ what: c.kind, name: c.name || undefined, field: c.field || undefined, query: c.query || undefined, from: c.from || undefined, to: c.to || undefined, can_alter_numbers: c.level === 'second' })),
+    numbers: n.none ? { not_compared: n.none } : { basis: n.basis === 'columns' ? 'column totals (the report declares no metrics)' : 'declared metrics', changed: n.rows.map(show), changed_but_not_touched: n.other.map(show), unchanged: n.same, added: n.added.map((m) => m.name), removed: n.removed.map((m) => m.name), notes: n.notes,
+      read_at: n.readAt.map((t) => (t ? new Date(t).toISOString() : null)) },
+    approval: x.approval.ask ? { state: 'changes requested', by: x.approval.ask.by, reason: x.approval.ask.reason } : x.approval.ok ? { state: 'approved', by: x.approval.ok.by } : { state: x.approval.needed ? 'needs a second person' : 'one person publishes it' },
+    next: 'Compare this with what the person asked for. A change nobody asked for, or a number that moved more than expected: correct the package and propose it again, or tell the person. «changed_but_not_touched» means the source had other data when the draft was read. Only a person can approve or publish.' };
 }
 
 // The handbook another AI reads before touching a report. Plain text, no secrets, no connection details.
@@ -998,7 +1015,7 @@ const TOOLS = [
       limit: { type: 'integer', minimum: 1, maximum: QUERY_MAX_ROWS }, offset: { type: 'integer', minimum: 0 } }, ['report']),
     annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'get_build_status', scope: 'read', fn: getBuildStatus, title: 'Get build status',
-    description: 'Build phase, current step, error and recent log of the published report and of its preview. Also works with the code of a new report waiting for approval.',
+    description: 'Build phase, current step, error and recent log of the published report and of its preview. For people who can edit the report, a finished preview also comes with draft_review: what the draft changes, which numbers moved, and whether changes were requested. Also works with the code of a new report waiting for approval.',
     inputSchema: S({ report: REPORT }, ['report']), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'get_package', scope: 'edit', fn: getPackage, title: 'Get report package',
     description: 'The files of the active package (spec.json, queries/*.sql, builder/*.html) of a report Dixi builds. Needs Editor access and an edit-scope token.',
@@ -1135,7 +1152,7 @@ const TOOLS = [
     description: 'Send the WHOLE edited package. It becomes a new version waiting for approval and a preview is built; the published report does not change until a person clicks Publish in Dixi. Only spec.json, queries/*.sql (SELECT/WITH) and, for a page that is not declared in spec.json "page", builder/*.html are accepted.',
     inputSchema: S({ report: REPORT,
       files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
-      note: { type: 'string', description: 'What changed and why — shown to the person who reviews it.' } }, ['report', 'files', 'note']),
+      note: { type: 'string', description: 'WHY the person wants this change, in one sentence, at least 10 characters. Do not list what you changed: Dixi lists that itself, with the old and the new numbers.' } }, ['report', 'files', 'note']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
 ];
 
@@ -1171,7 +1188,7 @@ async function handleOne(msg, call) {
           + 'Call get_authoring_guide first: it explains reports, packages (spec.json, queries/*.sql, builder/*.html), the data '
           + 'shape and the workflow. Then list_reports. You can only reach reports this person can reach, with their current role. '
           + (call.token.scope === 'edit'
-            ? 'To change a report: get_package → edit → propose_change (whole file set + a clear note) → get_build_status. '
+            ? 'To change a report: get_package → edit → propose_change (whole file set + a note that says why) → get_build_status, and check its draft_review. '
               + 'A change is only a preview until a person clicks Publish in Dixi — say so to the user. '
             : 'This token is read-only: you can read reports and data but not propose changes. ')
           + 'You cannot activate, delete, or change access, schedules, connections or admins. '
@@ -1233,5 +1250,5 @@ function handle(req, res) {
 }
 
 // The same functions for ai-chat.js (answers pasted from a chat AI): one set of checks, whichever way a package arrives.
-const lib = { plan: planRefresh, describe: describeConnection, create: createReport, propose: proposeChange, package: getPackage, status: getBuildStatus };
+const lib = { plan: planRefresh, describe: describeConnection, create: createReport, propose: proposeChange, package: getPackage, status: buildState };
 module.exports = { init, api, handle, TOOLS, book, origin, lib };

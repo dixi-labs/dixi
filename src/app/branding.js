@@ -53,6 +53,8 @@ function luminance(h) {   // WCAG relative luminance
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 }
 const ink = (h) => (luminance(h) > 0.4 ? '#16123f' : '#ffffff');   // text ON the colour
+/** The kit logo is white, for a dark bar. On a bar with dark text it takes its indigo body and the bar's text colour. */
+const logoOnLight = (sel) => `${sel}{--logo-body:#4C3FE0;--logo-bar:#fff;--logo-text:currentColor}`;
 
 /** CSS layered after the base CSS (and after the kit's theme.css). `frame` = pages inside the app frame (no top bar). */
 function css(frame) {
@@ -73,7 +75,8 @@ function css(frame) {
   out += `header{background:${bg};color:${textInk}${variant === 'light' ? ';border-bottom:1px solid var(--line)' : ''}}`
     + `header .burger{color:inherit}header .search input{background:${soft(12)};color:inherit}`
     + `header .search input::placeholder{color:${soft(65)}}`
-    + `header .avatar{background:${soft(16)};color:inherit;border-color:${soft(30)}}header .logo small{border-color:${soft(40)}}`;
+    + `header .avatar{background:${soft(16)};color:inherit;border-color:${soft(30)}}header .logo small{border-color:${soft(40)}}`
+    + (variant === 'light' || textInk === '#16123f' ? logoOnLight('header') : '');
   return out;
 }
 
@@ -102,7 +105,8 @@ function builderCss() {
   if (!c && !hd) return '';
   const variant = hd || 'color';
   const bg = variant === 'dark' ? (c ? mix(c, '#000000', 0.72) : '#16123f') : variant === 'light' ? '#ffffff' : (c || '#16123f');
-  return `.bar{background:${bg};color:${variant === 'light' ? '#1d2238' : ink(bg)}${variant === 'light' ? ';border-bottom:1px solid #e3e6ef' : ''}}`;
+  return `.bar{background:${bg};color:${variant === 'light' ? '#1d2238' : ink(bg)}${variant === 'light' ? ';border-bottom:1px solid #e3e6ef' : ''}}`
+    + (variant === 'light' || ink(bg) === '#16123f' ? logoOnLight('.bar') : '');
 }
 /** For pages inside the app frame (Connections, Health…): same order, no top bar rules. */
 const frameCss = () => KIT.css + css(true);

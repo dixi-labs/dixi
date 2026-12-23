@@ -10,6 +10,8 @@ Priorities change with feedback – comment in Discussions.
 - Company handbook: approved business rules, sent to every AI that builds reports
 - Row-level security per person and group, preview “view as”
 - MCP server for Claude, ChatGPT and other agents
+- Publish shows what a draft changes, with the old and the new numbers; optional approval by a second person
+- Ask beside a report: answers calculated by Dixi, with your own AI key
 - Move a report from another tool: old numbers compared with the new ones before Publish
 - Alerts on a number, and delivery through Telegram, Slack, Microsoft Teams and email
 - Dataset preview (first rows, row counts) in the report Data tab

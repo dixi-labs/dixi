@@ -74,7 +74,7 @@
   // ── one entry ──
   function facts(x, v) {
     var r = function (a, b) { return b ? '<dt>' + a + '</dt><dd>' + b + '</dd>' : ''; }, m = D.metrics.filter(function (y) { return y.ref === v.metric; })[0];
-    return '<dl class="ct-dl">' + r('Type', kindName(v.kind)) + r('Belongs to', esc(deptName(x.dept))) + r('Sent to AI', v.always ? 'Always' : 'With these tables') + r('Tables', v.tables.length ? '<span translate="no">' + v.tables.map(esc).join('<br>') + '</span>' : '')
+    return '<dl class="ct-dl">' + r('Type', kindName(v.kind)) + r('Belongs to', esc(deptName(x.dept))) + r('Sent to AI', v.always ? 'Always' : 'With these tables') + r('Ask on reports', v.viewers ? 'May be used in answers to people who read reports' : 'Not used') + r('Tables', v.tables.length ? '<span translate="no">' + v.tables.map(esc).join('<br>') + '</span>' : '')
       + r('Dates', v.kind === 'event' ? K.date(v.from) + (v.to === v.from ? '' : ' – ' + K.date(v.to)) : '') + r('Metric', v.metric ? esc(m ? m.name : v.metric) : '') + r('Reason', esc(v.note)) + '</dl>';
   }
   function show(id) { return K.get('_handbook/get?id=' + encodeURIComponent(id)).then(card); }
@@ -109,6 +109,7 @@
       + '<label id="hFromW">First day<input class="ct-in" id="hFrom" type="date" value="' + esc(v.from || '') + '"></label><label id="hToW">Last day<input class="ct-in" id="hTo" type="date" value="' + esc(v.to || '') + '"></label>'
       + '<label class="w" id="hMetricW">Metric<select class="ct-in" id="hMetric"><option value="">Select a metric</option>' + D.metrics.map(function (m) { return '<option value="' + esc(m.ref) + '"' + sel(m.ref, v.metric) + '>' + esc(m.name) + '</option>'; }).join('') + '</select>' + (D.metrics.length ? '' : '<small>No metrics yet. Define one under Metrics first.</small>') + '</label>'
       + '<label class="w">Sent to AI<select class="ct-in" id="hAlways"><option value="1"' + sel(true, v.always) + '>Always</option><option value=""' + sel(false, v.always) + '>Only when the AI looks at one of the tables below</option></select><small id="hWhy"></small></label>'
+      + '<label class="w" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="hViewers"' + (v.viewers ? ' checked' : '') + ' style="margin-top:3px"><span>Can be used to answer viewers<small style="display:block">The Ask assistant beside a report may tell this to everybody who can open the report.</small></span></label>'
       + '<div class="w"><label>Tables<input class="ct-in" id="hTable" list="hbTabs2" placeholder="sales.fact_sales" autocapitalize="off"></label>' + datalist().replace('hbTabs', 'hbTabs2') + '<button type="button" class="ct-lnk" data-hb="addtable" style="margin-top:6px">Add table</button><div class="hb-chips" id="hTables"></div></div>'
       + '<label class="w">Reason<input class="ct-in" id="hNote" maxlength="300" value="' + esc(x && x.draft ? v.note : '') + '"></label></div>'
       + '<div class="ct-err" id="ctErr" role="alert"></div><div class="ct-act"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn' + (mayApprove(x) ? '' : ' primary') + '" id="hSave" data-hb="save" data-id="' + esc(x ? x.id : '') + '">Save draft</button><button type="button" class="btn primary" id="hSaveOk" data-hb="save" data-ok="1" data-id="' + esc(x ? x.id : '') + '">Save and approve</button></div>');
@@ -130,7 +131,7 @@
   }
   function save(t) {
     addTable();
-    var k = el('hKind').value, b = { kind: k, text: el('hText').value, always: !!el('hAlways').value, tables: chosen, note: el('hNote').value };
+    var k = el('hKind').value, b = { kind: k, text: el('hText').value, always: !!el('hAlways').value, viewers: el('hViewers').checked, tables: chosen, note: el('hNote').value };
     if (t.id) b.id = t.id; else b.dept = el('hDept').value;
     if (k === 'event') { b.from = el('hFrom').value; b.to = el('hTo').value; }
     if (k === 'threshold') b.metric = el('hMetric').value;

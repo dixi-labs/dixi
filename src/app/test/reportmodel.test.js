@@ -1,6 +1,7 @@
 // What the numbers of a report mean (reportmodel.js, query/metric.js), the differences found at a refresh (reportchecks.js)
 // and the formulas read from SQL (query/lineage.js). Pure functions.   cd app && node --test test/reportmodel.test.js
 'use strict';
+const CR = require('../changereview.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const RM = require('../reportmodel.js');
@@ -82,11 +83,11 @@ test('the page gets meanings and formulas, never a table name or SQL', () => {
 
 test('two versions: what a reader of the numbers should know', () => {
   const s = (over) => ({ spec: spec(), html: '', queries: Object.keys(SQL).map((l) => { const text = (over && over[l]) || SQL[l]; return { label: l, text, read: L.read(text, 'bigquery') }; }) });
-  assert.deepEqual(RM.diff(s(), s({ trend: '-- a comment\n' + SQL.trend })), []);
-  const d = RM.diff(s(), s({ trend: SQL.trend.replace('SUM(f.net_amount)', 'SUM(f.gross_amount)').replace("f.status = 'completed'", "f.status <> 'cancelled'") }));
+  assert.deepEqual(CR.diff(s(), s({ trend: '-- a comment\n' + SQL.trend })).map((x) => x.kind), ['sql-comment']);
+  const d = CR.diff(s(), s({ trend: SQL.trend.replace('SUM(f.net_amount)', 'SUM(f.gross_amount)').replace("f.status = 'completed'", "f.status <> 'cancelled'") }));
   assert.deepEqual(d.map((x) => x.kind), ['source', 'rows']); assert.equal(d[0].from, 'SUM(fact_sales.net_amount)'); assert.equal(d[0].to, 'SUM(fact_sales.gross_amount)');
   const b = s(); b.spec.model.metrics[2].formula = 'SUM([revenue])'; b.spec.model.metrics.pop(); b.spec.model.metrics[0].formula = 'SUM([revenue]) * 2';
-  assert.deepEqual(RM.diff(s(), b).map((x) => x.kind), ['formula', 'metric-removed']);
+  assert.deepEqual(CR.diff(s(), b).map((x) => x.kind), ['formula', 'metric-removed']);
 });
 
 test('refresh: quiet when all is well, one line when it is not', () => {

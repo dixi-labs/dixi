@@ -78,6 +78,7 @@ function read(b) {
   const always = b.always === true;
   if (!always && !tables.length) throw fail('Select at least one table, or send the entry always.');
   const v = { kind, text, always, tables };
+  if (b.viewers === true) v.viewers = true;             // the assistant beside a report may use it for people who only read (assistant.js)
   if (kind === 'event') {
     const from = String(b.from || ''), to = String(b.to || b.from || '');
     if (!isDay(from) || !isDay(to)) throw fail('An event needs its first and last day.');
@@ -208,7 +209,7 @@ function drop(user, id) {
 // ── reading in Dixi ─────────────────────────────────────────────────────────────────────────────
 function shape(user, it, full) {
   const c = it.current, v = c || it.draft, me = mail(user.email);
-  return Object.assign({ id: it.id, dept: it.dept, status: it.retired ? 'retired' : c ? 'approved' : 'draft', kind: v.kind, text: v.text, always: v.always, tables: v.tables, from: v.from, to: v.to, metric: v.metric,
+  return Object.assign({ id: it.id, dept: it.dept, status: it.retired ? 'retired' : c ? 'approved' : 'draft', kind: v.kind, text: v.text, always: v.always, viewers: !!v.viewers, tables: v.tables, from: v.from, to: v.to, metric: v.metric,
     by: v.by, at: v.at, note: v.note || '', approvedBy: c ? c.approvedBy : '', approvedAt: c ? c.approvedAt : 0, ended: !!c && !it.retired && !isSent(c), old: !!c && !it.retired && Date.now() - c.checkedAt > OLD_DAYS * 86400000,
     draft: it.draft ? Object.assign({}, it.draft, { hints: hints(it.draft) }) : null, retired: it.retired || null, canApprove: mayApprove(user, it.dept), canDrop: !!it.draft && (it.draft.by === me || mayApprove(user, it.dept)) },
   full ? { history: it.history || [] } : {});
@@ -252,6 +253,13 @@ const forFiles = (user, files) => forTables(user, tablesOf(ctx.sources.tablesOfF
 const forBrief = (user, names) => (mayRead(user) ? block(alwaysOnes().concat(ofTables(names)).sort(order)) : '');
 const forBriefFiles = (user, files) => forBrief(user, tablesOf(ctx.sources.tablesOfFiles(files)));
 
+/** For the assistant beside a report, whose readers may not open the handbook: only entries released for them, and only the fact:
+ *  no table names, departments or authors. */
+function forViewers(id) {
+  const names = tablesOf(ctx.sources.tablesOfReport(id)), its = sent().filter((x) => x.current.viewers && (!x.current.tables.length || x.current.tables.some((t) => names.some((n) => sameTable(t, n)))));
+  let out = ''; for (const x of its) { const v = x.current, l = `- ${v.kind}${v.kind === 'event' ? ` ${v.from}${v.to === v.from ? '' : ` to ${v.to}`}` : ''}: ${v.text}\n`; if (out.length + l.length > TABLE_MAX) break; out += l; }
+  return out.trim();
+}
 /** get_handbook: look something up. reports = the reports a limited token reaches ([] = no limit). */
 function lookUp(user, a, reports) {
   if (!mayRead(user)) throw fail('The handbook is for people who can edit a report.');
@@ -309,4 +317,4 @@ function api(req, res, url, user) {
   return true;
 }
 
-module.exports = { init, api, mayRead, forStart, forTables, forModels, forFiles, forBrief, forBriefFiles, lookUp, hasAny: () => sent().length > 0, _lastDay: lastDay, _sameTable: sameTable, _oneLine: oneLine };
+module.exports = { init, api, mayRead, revision: () => book.rev, forViewers, forStart, forTables, forModels, forFiles, forBrief, forBriefFiles, lookUp, hasAny: () => sent().length > 0, _lastDay: lastDay, _sameTable: sameTable, _oneLine: oneLine };

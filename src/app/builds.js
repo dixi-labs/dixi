@@ -18,6 +18,7 @@ const reportpage = require('./reportpage.js');
 const reportchecks = require('./reportchecks.js');
 const lineage = require('./query/lineage.js');
 const sources = require('./sources.js');
+const draftreview = require('./draftreview.js');
 const period = require('./period.js');
 const runlog = require('./runlog.js');
 const alerts = require('./alerts.js');
@@ -306,9 +307,6 @@ module.exports = (server) => {
     job = job || {};
     const periodDay = period.dayPart(runDate);
     const s = state[r.id];
-    // Package used for this build: the activated version (if any), otherwise the package in the app source code.
-    // A preview lives on the temp disk (r.dir is an absolute path).
-    const pkg = cockpit.activePkgDir(r) || (path.isAbsolute(r.dir) ? r.dir : path.join(ROOT, r.dir));
     // A SEPARATE work folder per period. Before 01.12.2026 the whole report shared `WORK/<id>/json`
     // and `/out`, and every build wiped them at BOTH start and end — two periods running in parallel
     // meant the later build deleted the earlier build's query output, or worse, built from mixed data of
@@ -324,6 +322,9 @@ module.exports = (server) => {
     Object.assign(s, { phase: 'dang-dung', startedAt: lv.startedAt, error: '', lastTryDate: vnDate() });
     note(r.id, `started build for ${runDate}`);
     try {
+      // The activated version, else the package in the app source code; a preview has its own folder. A version in use that cannot be
+      // found stops the run: readers keep the last numbers instead of getting those of another version.
+      const pkg = await cockpit.packageForBuild(r);
       const spec = period.mark(JSON.parse(fs.readFileSync(path.join(pkg, 'spec.json'), 'utf8').replace(/^\uFEFF/, '')), (f) => fs.readFileSync(path.join(pkg, f), 'utf8'));
       const readAt = lv.startedAt || Date.now(), cutoffAt = job.asOf || readAt;   // one cut-off for every query of this run
       const rangeFile = (q) => path.join(dir, 'range', `${q.label}.json`);
@@ -470,6 +471,7 @@ module.exports = (server) => {
         buildSec: Math.round((Date.now() - lv.startedAt) / 1000), dataMb: jsonMb, builtPeakMb: lv.peakMb || 0 });
       outcome = 'ok';
       sources.afterPreview(r);                          // a preview: ask the source whether its join keys repeat, before Publish
+      draftreview.afterPreview(r);                      // … and compare its numbers with the published ones
       // «After every refresh» e-mails go out once per period, for the published report only (never for a preview build).
       // With several runs a day only the last one is sent: three e-mails a day is how people stop reading them.
       if (!r.preview && cockpit.activePeriod(r.id) === runDate && mailReport(r.id, job)) { try { email.afterBuild(r.id); } catch (e) { note(r.id, `e-mail: ${e.message}`); } }

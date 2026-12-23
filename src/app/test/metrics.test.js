@@ -126,7 +126,7 @@ test('another calculation under a certified name: not published without a reason
   const wrong = pkg({ trend: "SELECT f.month, SUM(f.cost) AS rev FROM sales f WHERE f.status = 'done' GROUP BY f.month", stores: "SELECT f.store, SUM(f.cost) AS rev FROM sales f WHERE f.status = 'done' GROUP BY f.store" });
   await upload('sales', wrong);
   const p = ok(await call('/_reportsources/publish?id=sales'));
-  assert.equal(p.metrics[0].state, 'differs'); assert.equal(p.metrics[0].block, true); assert.ok(p.changes.some((c) => c.kind === 'source' && c.to === 'SUM(sales.cost)'));
+  assert.equal(p.metrics[0].state, 'differs'); assert.equal(p.metrics[0].block, true); assert.ok(ok(await call('/_draft_review?id=sales')).changes.some((c) => c.kind === 'source' && c.to === 'SUM(sales.cost)'));
   const r = await post('/_pkg_activate', { id: 'sales' }); assert.equal(r.status, 409); assert.equal(r.json.metrics[0].ref, 'net_revenue');
   const m = MODEL(); delete m.metrics[0].metric;                          // no link, but the name says the same
   await upload('sales', Object.assign({}, wrong, { files: wrong.files.map((f) => (f.path === 'spec.json' ? pkg({ model: m }).files[0] : f)) }));

@@ -64,10 +64,33 @@ function receivePackage(id, files, o) {
   // Memory for the build process: the package AUTHOR knows how heavy it is, so let it be declared in
   // spec.json. Capped at 2500 MB — the pod has 4 GB, over-declaring kills the whole app, not just this package.
   const heap = Math.max(0, Math.min(2500, Number(o.heapMb || spec.heapMb) || 0));
-  const pid = ctx.previewFromPkg(id, name, pkgDirFor(id, v), meta, heap);   // 08.12.2026: the preview runs at the package's declared level
-  setPending(id, { v, title: name, heapMb: heap, moi: !ctx.state[id], meta });
+  const pid = openDraft(id, { v, title: name, heapMb: heap, moi: !ctx.state[id], meta });
   const weakens = ctx.rls && ctx.rls.weakens(id, pkgDirFor(id, v));
   return { id, version: v, preview: pid, files: stored.length, title: name, ...(weakens ? { rls_warning: ctx.rls.weakensText(weakens) } : {}) };
+}
+
+/** Build the preview of one version and make it the draft that waits for Publish. The draft it replaces was not published. */
+function openDraft(id, entry) {
+  const old = books.pendingPkg[id];
+  if (old && old.v !== entry.v) markNever(id, old.v);
+  const it = ((books.versions[id] || {}).items || []).find((x) => x.v === entry.v);
+  if (it && it.ok) { delete it.ok; writeJson(versionsFile(), books.versions); }        // opened again as a draft: it is looked at again
+  const pid = ctx.previewFromPkg(id, entry.title, pkgDirFor(id, entry.v), entry.meta, entry.heapMb);   // the preview runs at the package's declared level
+  setPending(id, entry);
+  return pid;
+}
+/** A version that is not published can only reach readers as a draft somebody reviews: build its preview again. → { error } | { preview } */
+async function draftFromVersion(id, v, by) {
+  const it = ((books.versions[id] || {}).items || []).find((x) => x.v === v);
+  if (!it) return { error: 'Version not found.' };
+  if (!(await restorePkg(id, v))) return { error: 'Package file is missing and cannot be restored.' };
+  let spec = {};
+  try { spec = JSON.parse(fs.readFileSync(path.join(pkgDirFor(id, v), 'spec.json'), 'utf8').replace(new RegExp('^' + BOM), '')); } catch (e) { return { error: `Could not read package: ${e.message}` }; }
+  const heap = Math.max(0, Math.min(2500, Number(spec.heapMb) || 0));
+  const now = ctx.REPORTS.find((r) => r.id === id), title = String((now && now.title) || spec.title || id).slice(0, 120);
+  const pid = openDraft(id, { v, title, heapMb: heap, moi: !ctx.state[id], meta: { by, at: Date.now(), version: it.specVersion || v, files: it.files } });
+  ctx.note(id, `${by} opened version ${v} as a draft`);
+  return { preview: pid };
 }
 
 // Labels the app fills in when the uploader wrote nothing. Kept lower-case for comparison.
@@ -75,12 +98,13 @@ const ROUTE_NOTES = ['uploaded from browser', 'uploaded via api', 'tải từ tr
 
 /** Edit the change description of ONE code version already in the ledger. Used for versions uploaded before
  *  the description box existed, and for the API path which has no place to enter it. */
-function setNote(id, v, s) {
+function setNote(id, v, s, by) {
   const dropped = books.versions[id];
   if (!dropped) return 'This report has no version history.';
   const it = (dropped.items || []).find((x) => x.v === v);
   if (!it) return 'Version not found.';
   it.note = String(s || '').trim().slice(0, 300);
+  if (by) it.noteBy = String(by).trim().toLowerCase();
   writeJson(versionsFile(), books.versions);
   return null;
 }
@@ -99,16 +123,48 @@ function registerVersion(id, files, meta) {
   }
   books.versions[id].items.unshift({
     v, dir, at: Date.now(), by: String(meta.by || ''), files: files.length,
-    specVersion: String(meta.specVersion || ''), note: String(meta.note || '').slice(0, 300),
+    specVersion: String(meta.specVersion || ''), note: String(meta.note || '').slice(0, 300), pub: false,
   });
-  books.versions[id].items = books.versions[id].items.slice(0, 20);
+  prune(id, v);
   writeJson(versionsFile(), books.versions);
   return v;
 }
+// ── published or not ─────────────────────────────────────────────────────────
+// `pub` of a version: { at, by } once it was published, false while it never was, absent on a version from before 23.12.2026.
+/** @returns {'published' | 'never' | 'unknown'} */
+function publishedState(id, v) {
+  const s = books.versions[id] || { active: 'src', items: [] };
+  if (v === 'src' || v === s.active) return 'published';
+  const it = (s.items || []).find((x) => x.v === v);
+  if (it && it.pub) return 'published';
+  if ((it && it.pub === false) || (books.pendingPkg[id] || {}).v === v) return 'never';
+  return 'unknown';
+}
+/** A draft that is replaced or discarded: from now on it is known that nobody published it. */
+function markNever(id, v) {
+  const s = books.versions[id], it = s && (s.items || []).find((x) => x.v === v);
+  if (!it || it.pub !== undefined || s.active === v) return;
+  it.pub = false;
+  writeJson(versionsFile(), books.versions);
+}
+const KEEP_VERSIONS = 20;
+/** At most KEEP_VERSIONS in the book. Gone first: the oldest drafts nobody published, then versions from before `pub` existed, then the
+ *  oldest published ones. The version in use, the draft that waits and `newest` always stay: dropping the one in use made the
+ *  next refresh run the package of the first publication, with the old numbers and no warning (found 23.12.2026). */
+function prune(id, newest) {
+  const s = books.versions[id], draft = (books.pendingPkg[id] || {}).v;
+  const rank = { never: 0, unknown: 1, published: 2 };
+  const free = s.items.filter((x) => x.v !== s.active && x.v !== draft && x.v !== newest).reverse()      // oldest first
+    .map((x) => ({ v: x.v, k: rank[publishedState(id, x.v)] })).sort((a, b) => a.k - b.k);
+  const gone = new Set(free.slice(0, Math.max(0, s.items.length - KEEP_VERSIONS)).map((x) => x.v));
+  if (gone.size) s.items = s.items.filter((x) => !gone.has(x.v));
+}
 function versionList(r) {
   const v = books.versions[r.id] || { active: 'src', items: [] };
-  const src = { v: 'src', at: 0, by: '', files: 0, specVersion: specVersionOf(path.join(ctx.ROOT, r.dir)), note: 'Built-in package', dir: path.join(ctx.ROOT, r.dir), builtin: true };
-  const items = v.items.map(it => Object.assign({}, it, { missing: !fs.existsSync(path.join(it.dir, 'spec.json')) }));
+  const src = { v: 'src', at: 0, by: '', files: 0, specVersion: specVersionOf(path.join(ctx.ROOT, r.dir)), note: 'Built-in package', used: 'published', dir: path.join(ctx.ROOT, r.dir), builtin: true };
+  // The figures kept with a version are for people who see every row: only /_reportsources/diff hands them out.
+  const bare = (o) => (o ? Object.assign({}, o, { numbers: undefined }) : undefined);
+  const items = v.items.map(it => Object.assign({}, it, { ok: bare(it.ok), review: bare(it.review), used: publishedState(r.id, it.v), missing: !fs.existsSync(path.join(it.dir, 'spec.json')) }));
   return { active: v.active, items: [src].concat(items) };
 }
 const BOM = String.fromCharCode(0xFEFF);
@@ -128,31 +184,37 @@ function pkgDirWith(id, v, it) {
   return '';
 }
 
-/** builds.js calls this in buildOne: the package for this build. Not on disk → fall back to the
- *  source package FOR THIS RUN, but do NOT clear the choice in the ledger. */
+/** The folder of the version in use. '' = the package in the app source, or the version in use is not on disk: lostVersion() tells
+ *  the two apart, and whoever would calculate with it must ask. The choice in the ledger is never cleared here. */
 function activePkgDir(r) {
   const v = books.versions[r.id];
-  if (!v || v.active === 'src') return '';
-  const it = (v.items || []).find(x => x.v === v.active);
-  if (!it) return '';
-  const dir = pkgDirWith(r.id, v.active, it);
-  if (dir) return dir;
-  // BEFORE 27.11.2026 this wrote `v.active = 'src'` and saved the ledger — i.e. it ERASED the user's
-  // choice for a temporary reason: the pod disk is blank after every deploy. Measured:
-  // One report lost its package choice exactly this way, and the log line
-  // explaining it was wiped at the next startup, so nobody could read it.
-  // Now it only falls back for THIS BUILD; the choice stays in the ledger, and the startup
-  // restore loop (restoreActivePkgs) fetches the package back from the store.
-  ctx.note(r.id, `package ${v.active} is not on the pod disk → this build uses the package in the app source. `
-    + 'The choice is still kept in the ledger; press «Use this version» to fetch the package back from the store.');
-  return '';
+  if (!v || !v.active || v.active === 'src') return '';
+  return pkgDirWith(r.id, v.active, (v.items || []).find(x => x.v === v.active));
+}
+/** The version in use when its package is not on disk, else ''. Until 23.12.2026 such a report was refreshed with the package of its
+ *  first publication: old formulas under a new date. */
+function lostVersion(id) {
+  const v = books.versions[id];
+  return v && v.active && v.active !== 'src' && !activePkgDir({ id }) ? v.active : '';
+}
+/** The folder a report is calculated from. Throws instead of handing out another version. */
+function packageOf(r) {
+  const lost = lostVersion(r.id);
+  if (lost) throw new Error(`The package of version ${lost}, which is in use, is not available. Publish the report again, or choose another version in History.`);
+  return activePkgDir(r) || (path.isAbsolute(r.dir) ? r.dir : path.join(ctx.ROOT, r.dir));
+}
+/** The same for a refresh, which can wait for the package to come back from the store. */
+async function packageForBuild(r) {
+  const lost = lostVersion(r.id);
+  if (lost) await restorePkg(r.id, lost);
+  return packageOf(r);
 }
 
 /** Pick a version as the official package. If the package is not on the pod disk, FETCH IT FROM THE STORE,
  *  do not refuse: the pod disk is wiped on every deploy, while the package is still on the store. Before
  *  27.11.2026 this returned «Version no longer on disk» outright, so after every deploy
  *  no package could be re-selected — even though restorePkg already existed and was used for previews. */
-async function activateVersion(id, v) {
+async function activateVersion(id, v, by) {
   if (!books.versions[id]) return 'This report has no version history.';
   if (v !== 'src') {
     const it = (books.versions[id].items || []).find(x => x.v === v);
@@ -161,6 +223,9 @@ async function activateVersion(id, v) {
       return 'Package file is missing and cannot be restored.';
     }
   }
+  const items = books.versions[id].items || [], now = items.find((x) => x.v === books.versions[id].active), next = items.find((x) => x.v === v);
+  if (now && !now.pub) now.pub = { at: 0, by: '' };                 // readers had it: published, whoever did it and whenever
+  if (next && !next.pub) next.pub = { at: Date.now(), by: String(by || '') };
   books.versions[id].active = v;
   writeJson(versionsFile(), books.versions);
   ctx.note(id, `activated package ${v} — the next build will use it`);
@@ -201,13 +266,20 @@ async function restoreActivePkgs() {
     const v = books.versions[id];
     if (!v || !v.active || v.active === 'src') continue;
     const it = (v.items || []).find(x => x.v === v.active);
-    if (pkgDirWith(id, v.active, it)) continue;
-    (await restorePkg(id, v.active) ? taken : missing).push({ id, v: v.active });
+    if (!pkgDirWith(id, v.active, it)) (await restorePkg(id, v.active) ? taken : missing).push({ id, v: v.active });
+    // Twenty newer drafts used to push the version in use out of the book. Its files are still here: put the line back.
+    if (!it && !lostVersion(id)) {
+      const dir = activePkgDir({ id });
+      v.items = (v.items || []).concat([{ v: v.active, dir, at: Math.round(fs.statSync(path.join(dir, 'spec.json')).mtimeMs), by: '', files: 0, specVersion: specVersionOf(dir), note: '', pub: { at: 0, by: '' } }])
+        .sort((a, b) => Number(String(b.v).slice(1)) - Number(String(a.v).slice(1)));
+      writeJson(versionsFile(), books.versions);
+    }
   }
   return { lay: taken, thieu: missing };
 }
 
 module.exports = {
-  EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, setNote, registerVersion, versionList, pkgDirWith, activePkgDir, activateVersion, deleteVersion,
+  EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, setNote, registerVersion, versionList, pkgDirWith, activePkgDir, lostVersion, packageOf, packageForBuild,
+  publishedState, markNever, draftFromVersion, activateVersion, deleteVersion,
   restoreActivePkgs, CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir,
 };

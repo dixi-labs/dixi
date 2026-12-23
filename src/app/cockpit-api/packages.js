@@ -1,24 +1,25 @@
 'use strict';
 // cockpit-api/packages.js — the code of a report: upload a package, preview, publish, versions.
-// /_publish_plan · /_upload_pkg · /_pkg_activate · /_pkg_files · /_version_plan · /_version_note · /_version_delete · /_version_activate
+// /_publish_plan · /_upload_pkg · /_pkg_activate · /_pkg_approve · /_pkg_request_changes · /_approvals · /_pkg_files · /_version_plan · /_version_note · /_version_delete · /_version_activate · /_version_draft
 const fs = require('fs');
 const path = require('path');
 const PERIOD = require('../period.js');
 const { readBody } = require('../http-util.js');
 const { books, ctx, readJson } = require('../cockpit-core/books.js');
 const { dropFromExternalBook, addToReportsBook, setPending } = require('../cockpit-core/library.js');
-const { codeInUse } = require('../cockpit-core/labels.js');
 const { saveModel, modelOf } = require('../cockpit-core/records.js');
 const { canEdit, canOwn, setOwnerIfNone } = require('../cockpit-core/access.js');
 const {
   CHUNK_MAX, UPLOAD_MAX_RAW, uploadsDir, EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, setNote, versionList, pkgDirWith, activateVersion,
-  deleteVersion,
+  deleteVersion, publishedState, draftFromVersion,
 } = require('../cockpit-core/packages.js');
 const {
   periodPath, periodMeta, listPeriods, activePeriod, savePeriod, periodInfo, lockOf, specOf, hasPeriod, isSnap,
 } = require('../cockpit-core/periods.js');
 const { setSchedule, TIME_RE } = require('../cockpit-core/schedule.js');
 const { refusal } = require('../cockpit-core/limits.js');
+const approvals = require('../cockpit-core/approvals.js');
+const { codeInUse, codeOf } = require('../cockpit-core/labels.js');
 
 module.exports = () => {
   /** Read a whole package folder into [{path, content}] — relative paths, / separators as in a zip. */
@@ -83,7 +84,51 @@ module.exports = () => {
     return false;
   }
 
+  /** The draft the person looked at is still the one that waits, and its preview is complete. → an answer already sent (true) or not. */
+  function refuseStale(id, b, json) {
+    if (!books.pendingPkg[id]) { json(404, { error: 'No package is pending publication.' }); return true; }
+    const other = ctx.review.moved(id, b);
+    if (other) { json(409, { error: other, moved: true }); return true; }
+    return false;
+  }
+
   return ({ req, url, user, admin, json, p }) => {
+    // Settings → Approvals: do changes that can alter numbers need a second person?
+    if (p === '/_approvals' && (req.method === 'GET' || req.method === 'POST')) {
+      if (!admin) { json(403, { error: 'Only admins can change how drafts are approved.' }); return true; }
+      const answer = () => json(200, Object.assign(approvals.setting(), { alone: approvals.withoutSecond().map((id) => ({ id, code: codeOf(id), title: (ctx.findReport(id) || {}).title || id })) }));
+      if (req.method === 'GET') { answer(); return true; }
+      readBody(req).then((b) => {
+        if (!b || typeof b.on !== 'boolean') return json(400, { error: 'Invalid body.' });
+        approvals.setOn(b.on, user.email);
+        console.log(`[cockpit] ${user.email} turned approvals ${b.on ? 'on' : 'off'}`);
+        answer();
+      }).catch((e) => json(500, { error: String((e && e.message) || e) }));
+      return true;
+    }
+    // The second person: «approve» or «request changes». Neither publishes.
+    if (req.method === 'POST' && (p === '/_pkg_approve' || p === '/_pkg_request_changes')) {
+      readBody(req).then((b) => {
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const id = String(b.id || '').toLowerCase();
+        if (!canOwn(user, id)) return json(403, { error: 'Only the report owner or an admin can approve a draft.' });
+        if (!approvals.isOn()) return json(409, { error: 'Approvals are turned off in Settings.' });
+        if (refuseStale(id, b, json)) return;
+        if (!approvals.mayApprove(user, id)) return json(403, { error: 'Someone other than the person who sent this draft must approve it.' });
+        if (p === '/_pkg_request_changes') {
+          const reason = String(b.reason || '').trim();
+          if (reason.length < 5) return json(422, { error: 'Say what should change (at least 5 characters).' });
+          const no = approvals.requestChanges(id, user, reason);
+          return no ? json(422, { error: no }) : json(200, { ok: true, message: 'Changes requested. The draft cannot be published until a new version is sent.' });
+        }
+        const s = ctx.state[`${id}-preview`] || {};
+        if (s.phase !== 'san-sang' || s.error) return json(409, { error: 'The preview is not ready. Approve it when the run is complete.' });
+        const no = approvals.approve(id, user, (({ base: _, ...x }) => x)(ctx.review.record(id) || {}));
+        return no ? json(422, { error: no }) : json(200, { ok: true, message: 'Approved. It can be published now.' });
+      }).catch((e) => json(500, { error: String((e && e.message) || e) }));
+      return true;
+    }
+
     if (req.method === 'GET' && p === '/_publish_plan') {
       const id = String(url.searchParams.get('id') || '').toLowerCase();
       if (!admin && !(EDITOR_PKG && canEdit(user, id))) { json(403, { error: 'Only admins can publish report packages.' }); return true; }
@@ -157,6 +202,9 @@ module.exports = () => {
         if (!b) return json(400, { error: 'Invalid body.' });
         const id = String(b.id || '').toLowerCase();
         if (!admin && !(EDITOR_PKG && canEdit(user, id))) return json(403, { error: 'Only admins can publish report packages.' });
+        if (refuseStale(id, b, json)) return;
+        const seenV = books.pendingPkg[id].v, blocked = approvals.gate(id, user, ctx.review.level(id));
+        if (blocked) return json(blocked.status, blocked);
         const opensMore = books.pendingPkg[id] ? await opensData(id, books.pendingPkg[id].v) : null;
         if (refuseOpenData(opensMore, b, user, id, json)) return;
         // A join whose key repeats on both sides counts rows more than once (sources.js): someone has to say it is intended.
@@ -170,8 +218,12 @@ module.exports = () => {
           if (mismatches.length) { ctx.metrics.logDecision(id, user, reason, mismatches); ctx.note(id, `${user.email} published although ${mismatches.map((x) => x.name).join(', ')} differ from the catalog — ${reason.slice(0, 200)}`); }
           if (joins.length) return json(409, { error: `${joins[0].key} has duplicate values in ${joins[0].one}, so rows of ${joins[0].many} may be counted more than once. Confirm to publish.`, joins: joins });
         }
+        // The questions above take time: a newer draft may have arrived, or somebody may have asked for changes.
+        if (refuseStale(id, b, json)) return;
         const pending = books.pendingPkg[id];
-        if (!pending) return json(404, { error: 'No package is pending publication.' });
+        if (pending.v !== seenV) return json(409, { error: 'The draft changed while you were reviewing it. Open it again.', moved: true });
+        const stillBlocked = approvals.gate(id, user, ctx.review.level(id));
+        if (stillBlocked) return json(stillBlocked.status, stillBlocked);
         const pid = `${id}-preview`;
         if (ctx.state[pid] && ctx.state[pid].phase === 'dang-dung') {
           return json(409, { error: 'The preview is still running. Publish it when the run is complete.' });
@@ -188,6 +240,9 @@ module.exports = () => {
         // have written the package and Dixi cannot know whether it asked.
         const plan = publishPlan(id);
         if (plan.needConfirm && !b.periodOk) return json(409, { error: 'Review the dates this report covers, then confirm.', needPeriod: true, plan: plan });
+        const found = ctx.review.record(id) || { base: '', level: 'second', reasons: [], numbers: null };
+        // Approve and publish in one step: the publisher is the second person.
+        if (approvals.isOn() && found.level === 'second' && !approvals.answers(id).ok) approvals.approve(id, user, { level: found.level, reasons: found.reasons, numbers: found.numbers });
         // When it refreshes from now on, as the person left it in the dialog. Only for a report that starts refreshing with this publish.
         const chosen = plan.starts && b.schedule && typeof b.schedule === 'object' ? b.schedule : null;
         if (chosen && chosen.on !== false && chosen.time && !TIME_RE.test(String(chosen.time))) return json(422, { error: 'Enter the refresh time as HH:MM.' });
@@ -219,11 +274,12 @@ module.exports = () => {
         }
         // A returned string means activation FAILED. This value used to be thrown away, so the package
         // stayed at 'src' while still reporting success — a textbook silent failure.
-        const activateError = await activateVersion(id, pending.v);
+        const activateError = await activateVersion(id, pending.v, user.email);
         if (activateError) {
           ctx.note(id, `activating package ${pending.v} FAILED: ${activateError}`);
           return json(422, { error: `Could not activate package ${pending.v}: ${activateError}` });
         }
+        approvals.published(id, pending.v, user, found);
         if (opensMore && opensMore.off) ctx.rls.turnOff(id, user.email);
 
         // The preview was built with THIS very package, through the same buildOne with the same query set —
@@ -331,7 +387,7 @@ module.exports = () => {
       const id = String(url.searchParams.get('id') || '');
       if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return true; }
       if (!canEdit(user, id)) { json(403, { error: 'You need edit access on this report.' }); return true; }
-      opensData(id, String(url.searchParams.get('v') || '')).then((w) => json(200, { rls: w, mayOpen: canOwn(user, id) })).catch((e) => json(500, { error: e.message }));
+      opensData(id, String(url.searchParams.get('v') || '')).then((w) => json(200, { rls: w, mayOpen: canOwn(user, id), used: publishedState(id, String(url.searchParams.get('v') || '')) })).catch((e) => json(500, { error: e.message }));
       return true;
     }
 
@@ -339,11 +395,11 @@ module.exports = () => {
       readBody(req).then((b) => {
         if (!b) return json(400, { error: 'Invalid body.' });
         const id = String(b.id || ''); const v = String(b.v || '');
-        if (!ctx.state[id]) return json(404, { error: 'No such report.' });
+        if (!ctx.state[id] && !books.pendingPkg[id]) return json(404, { error: 'No such report.' });
         if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
         const mt = String(b.note || '').trim();
         if (mt.length < 5) return json(422, { error: 'Description must be at least 5 characters.' });
-        const err = setNote(id, v, mt);
+        const err = setNote(id, v, mt, user.email);
         if (err) return json(422, { error: err });
         ctx.note(id, `edited description of code version ${v}`);
         json(200, { ok: true, message: 'Description saved.' });
@@ -371,13 +427,36 @@ module.exports = () => {
         const id = String(b.id || ''); const v = String(b.v || '');
         if (!ctx.state[id]) return json(404, { error: 'No such report.' });
         if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
+        // This is the way BACK, not a way around Publish: until 23.12.2026 an editor could use it to put a draft in front of readers.
+        const used = publishedState(id, v), known = v === 'src' || ((books.versions[id] || {}).items || []).some((x) => x.v === v);
+        if (known && used === 'never') return json(409, { error: `${v} was never published. Review it as a draft and publish it.`, never: true });
+        if (known && used === 'unknown') {
+          if (!(admin || EDITOR_PKG)) return json(403, { error: `Dixi has no record that ${v} was published. Only an admin can use it.` });
+          if (b.unknownOk !== true) return json(409, { error: `Dixi has no record that ${v} was published. Confirm that its numbers were reviewed.`, unknown: true });
+        }
         const opensMore = await opensData(id, v);
         if (refuseOpenData(opensMore, b, user, id, json)) return;
-        const err = await activateVersion(id, v);
+        const err = await activateVersion(id, v, user.email);
         if (err) return json(422, { error: err });
         if (opensMore && opensMore.off) ctx.rls.turnOff(id, user.email);
         json(200, { ok: true, active: v, hint: 'Refresh the report to apply it.' });
-      });
+      }).catch((e) => json(500, { error: String((e && e.message) || e) }));
+      return true;
+    }
+
+    // A version nobody published goes through the preview again.
+    if (req.method === 'POST' && p === '/_version_draft') {
+      readBody(req).then(async (b) => {
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const id = String(b.id || ''), v = String(b.v || '');
+        if (!ctx.state[id]) return json(404, { error: 'No such report.' });
+        if (!admin && !(EDITOR_PKG && canEdit(user, id))) return json(403, { error: 'Only admins can open a version as a draft.' });
+        const now = ctx.state[`${id}-preview`];
+        if (now && now.phase === 'dang-dung') return json(409, { error: 'The preview is still running. Try again when the run is complete.' });
+        const r = await draftFromVersion(id, v, user.email);
+        if (r.error) return json(422, { error: r.error });
+        json(200, { ok: true, preview: r.preview, message: `Version ${v} is open as a draft. Review the preview when it is complete, then click Publish.` });
+      }).catch((e) => json(500, { error: String((e && e.message) || e) }));
       return true;
     }
 

@@ -30,6 +30,7 @@ const FILES = [
   'report-drawer.js',
   'upload.js',
   'dialogs.js',
+  'draft-review.js',
   'events.js',
 ];
 const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');

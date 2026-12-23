@@ -1277,6 +1277,6 @@ load();
 }
 
 // statusList: the Health page (health.js) — public view of every connection, no secrets.
-module.exports = { init, api, envFor, TYPES, canUse, listFor, canCreate, isSql: (id) => id === 'dixi' || !!(find(id) && ['databricks', 'bigquery', 'postgres', 'mysql', 'sqlserver', 'snowflake'].includes(find(id).type)),
+module.exports = { init, api, encrypt, decrypt, envFor, TYPES, canUse, listFor, canCreate, isSql: (id) => id === 'dixi' || !!(find(id) && ['databricks', 'bigquery', 'postgres', 'mysql', 'sqlserver', 'snowflake'].includes(find(id).type)),
   typeOf: (id) => (id === 'dixi' ? 'dixi' : (find(id) || {}).type || ''), configOf: (id) => Object.assign({}, (find(id) || {}).config || {}), has: (id) => id === 'dixi' || !!find(id), sheetConnections, sheetAppend, markUsed: wasUsed,
   statusList: () => book.items.map((it) => { const c = publicView(it); return { id: c.id, name: c.name, type: c.type, typeName: c.typeName, lastTest: c.lastTest, lastUse: c.lastUse, oauth: c.oauth, usedBy: c.usedBy, reports: c.reports }; }) };

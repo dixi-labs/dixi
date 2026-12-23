@@ -7,7 +7,7 @@ const filecache = require('../filecache.js');
 const PERIOD = require('../period.js');
 const { ctx, books, readJson, writeJson, VER_RE, snapsFile } = require('./books.js');
 const { canOwn } = require('./access.js');
-const { activePkgDir } = require('./packages.js');
+const { activePkgDir, packageOf } = require('./packages.js');
 
 // Keep few periods: a large report is ~42 MB per copy, and a build also needs a few hundred MB of temp disk for raw JSON.
 const MAX_PERIODS = Math.max(1, Number(process.env.MAX_PERIODS || 3));      // days with data kept per report
@@ -249,10 +249,9 @@ function lockOf(id, d) { const m = d && VER_RE.test(String(d)) ? filecache.json(
 function specOf(id) {
   const r = ctx.REPORTS.find((x) => x.id === id);
   if (!r || r.external || !r.dir) return null;
-  const dir = activePkgDir(r) || (path.isAbsolute(r.dir) ? r.dir : path.join(ctx.ROOT, r.dir));
   // Asked for many times per poll (freshness, schedule, clock): kept until the file changes.
   try {
-    const f = path.join(dir, 'spec.json'), mt = fs.statSync(f).mtimeMs, c = specCache.get(id);
+    const dir = packageOf(r), f = path.join(dir, 'spec.json'), mt = fs.statSync(f).mtimeMs, c = specCache.get(id);
     if (c && c.f === f && c.mt === mt) return c.spec;
     const spec = PERIOD.mark(JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')), (x) => fs.readFileSync(path.join(dir, x), 'utf8'));
     specCache.set(id, { f, mt, spec });

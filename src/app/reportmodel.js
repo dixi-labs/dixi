@@ -1,6 +1,6 @@
 // reportmodel.js — what the numbers of a report mean: the «model» block of spec.json (the report data model design notes, D2, D4).
 //
-// The author (or their AI) writes the block; Dixi never calls an AI. Dixi checks the block, lays it next to what the SQL
+// The author (or their AI) writes the block; nothing here calls an AI. Dixi checks the block, lays it next to what the SQL
 // really does (query/lineage.js) and says where the two differ. The SQL wins: it is what runs.
 //
 //   "model": {
@@ -194,7 +194,6 @@ function visuals(spec, html) {
 }
 
 // ── the block next to the SQL ───────────────────────────────────────────────────────────────────
-const tail = (n) => low(n).split('.').pop();
 const sameTable = (a, b) => { const x = low(a).replace(/[`"[\]]/g, '').split('.'), y = low(b).split('.'), n = Math.min(x.length, y.length); return x.slice(-n).join('.') === y.slice(-n).join('.'); };
 /**
  * queries: [{ label, read: lineage.read() | null, columns: [names measured in the data] }]
@@ -266,45 +265,4 @@ function view(spec, queries, html) {
 const squash = (s) => low(s).replace(/[`"[\]\s]/g, '');
 const bare = (s) => squash(s).replace(/(?:[a-z_][\w-]*\.)+(?=[a-z_])/g, '');        // without the names of tables
 
-// ── what changed between two versions ───────────────────────────────────────────────────────────
-/** a, b: { spec, queries: [{ label, text, read }] } → [{ kind, name, from?, to?, text? }] — what a reader of the numbers should know. */
-function diff(a, b) {
-  const out = [], mm = (s) => new Map(((s.spec.model || {}).metrics || []).map((x) => [x.id, x])), qm = (s) => new Map(s.queries.map((q) => [q.label, q]));
-  const A = mm(a), B = mm(b), qa = qm(a), qb = qm(b);
-  B.forEach((x, id) => {
-    const o = A.get(id);
-    if (!o) return out.push({ kind: 'metric-added', name: x.name, to: x.formula });
-    if (squash(o.formula) !== squash(x.formula)) out.push({ kind: 'formula', name: x.name, from: o.formula, to: x.formula });
-    if (o.name !== x.name) out.push({ kind: 'renamed', name: x.name, from: o.name, to: x.name });
-    if ((o.desc || '') !== (x.desc || '')) out.push({ kind: 'meaning', name: x.name, from: o.desc || '', to: x.desc || '' });
-  });
-  A.forEach((o, id) => { if (!B.has(id)) out.push({ kind: 'metric-removed', name: o.name, from: o.formula }); });
-  const sa = JSON.stringify((a.spec.model || {}).scope || []), sb = JSON.stringify((b.spec.model || {}).scope || []);
-  if (sa !== sb) out.push({ kind: 'scope', name: '', from: ((a.spec.model || {}).scope || []).join(' · '), to: ((b.spec.model || {}).scope || []).join(' · ') });
-  qb.forEach((q, l) => {
-    const o = qa.get(l);
-    if (!o) return out.push({ kind: 'query-added', name: l });
-    const n0 = out.length;
-    if (q.read && q.read.ok && o.read && o.read.ok) {
-      const x = new Map(o.read.outputs.map((c) => [low(c.name), c])), y = new Map(q.read.outputs.map((c) => [low(c.name), c]));
-      y.forEach((c, k) => { const p = x.get(k); if (!p) out.push({ kind: 'column-added', name: c.name, query: l, to: c.expr }); else if (squash(p.expr) !== squash(c.expr)) out.push({ kind: 'source', name: c.name, query: l, from: p.expr, to: c.expr }); });
-      x.forEach((p, k) => { if (!y.has(k)) out.push({ kind: 'column-removed', name: p.name, query: l, from: p.expr }); });
-      const fx = o.read.filters.map((f) => f.text), fy = q.read.filters.map((f) => f.text);
-      const add = fy.filter((f) => !fx.some((g) => squash(g) === squash(f))), gone = fx.filter((f) => !fy.some((g) => squash(g) === squash(f)));
-      if (add.length || gone.length) out.push({ kind: 'rows', name: l, query: l, from: gone.join(' · '), to: add.join(' · ') });
-      const js = (r) => r.joins.map((j) => [j.keeps ? 'keeps' : 'drops', tail(j.left), tail(j.right), j.leftCols.join(), j.rightCols.join()].join('|')).sort().join('\n');
-      const ts = (r) => r.tables.map((t) => t.key).sort().join(', ');
-      if (ts(o.read) !== ts(q.read)) out.push({ kind: 'tables', name: l, query: l, from: ts(o.read), to: ts(q.read) });
-      else if (js(o.read) !== js(q.read)) out.push({ kind: 'joins', name: l, query: l });
-      if (String(o.read.grain || '') !== String(q.read.grain || '')) out.push({ kind: 'grain', name: l, query: l, from: (o.read.grain || []).join(', '), to: (q.read.grain || []).join(', ') });
-    }
-    const bare = (t) => String(t || '').replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ').trim();
-    if (out.length === n0 && bare(o.text) !== bare(q.text)) out.push({ kind: 'sql', name: l, query: l });
-  });
-  qa.forEach((q, l) => { if (!qb.has(l)) out.push({ kind: 'query-removed', name: l }); });
-  if (JSON.stringify(a.spec.period || null) !== JSON.stringify(b.spec.period || null)) out.push({ kind: 'period', name: '' });
-  if (!out.length && ((a.html !== undefined && a.html !== b.html) || JSON.stringify(a.spec.page) !== JSON.stringify(b.spec.page))) out.push({ kind: 'page', name: '' });
-  return out;
-}
-
-module.exports = { GUIDE, GUIDE_DECLARED, check, has, forPage, template, view, visuals, titles, diff, squash, FORMATS };
+module.exports = { GUIDE, GUIDE_DECLARED, check, has, forPage, template, view, visuals, titles, squash, FORMATS };

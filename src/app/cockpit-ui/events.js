@@ -296,13 +296,20 @@
       var idv = S.cur;
       return fetch('_version_plan?id=' + encodeURIComponent(idv) + '&v=' + encodeURIComponent(v0)).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; }).then(function (/** @type {any} */ j) {
         confirmBox('<h3>Use package ' + esc(v0) + '?</h3><p class="note">The package is used from the next refresh. The published report does not change until then'
-          + (j.rls && j.rls.off ? ', but its rows become visible to everyone immediately' : '') + '.</p>' + rlsWarning(j), function () {
-          post('_version_activate', { id: idv, v: v0, rlsOk: !!j.rls })
+          + (j.rls && j.rls.off ? ', but its rows become visible to everyone immediately' : '') + '.</p>' + (j.used === 'unknown' ? '<div class="callout">Dixi has no record that this version was published. Check its numbers before you use it.</div>' : '') + rlsWarning(j), function () {
+          post('_version_activate', { id: idv, v: v0, rlsOk: !!j.rls, unknownOk: j.used === 'unknown' })
             .then(function (k) { toast('Now using ' + k.active + '. ' + (k.hint || '')); if (window.DIXI_RLS) window.DIXI_RLS.reset(idv); return load(); })
             .catch(function (err) { toast(err.message, true); });
         });
         if (j.rls) { $('#mYes').disabled = true; if ($('#pbRls')) $('#pbRls').onchange = function () { $('#mYes').disabled = !this.checked; }; }
       });
+    }
+    var draftver = t.closest('[data-draftver]');
+    if (draftver) {
+      var draftV = draftver.dataset.draftver, did = S.cur, waiting = !!rep(did + '-preview');
+      return confirmBox('<h3>Open ' + esc(draftV) + ' as a draft?</h3><p class="note">This version was never published. Dixi builds its preview; readers see it only after you click Publish.</p>' + (waiting ? '<div class="callout">It replaces the draft that is waiting now.</div>' : ''), function () {
+        post('_version_draft', { id: did, v: draftV }).then(function (k) { toast(k.message); S.sig = ''; return load(); }).catch(function (err) { toast(err.message, true); });
+      }, 'Open as draft');
     }
     var qbo = t.closest('[data-qbo]');
     if (qbo) { S.ds.splice(Number(qbo.dataset.qbo), 1); S.qDenMo = null; renderQuyen(); return saveGrants(); }
@@ -480,7 +487,8 @@
     var dv = t.closest('[data-doiver]');
     if (dv) {
       return fetch('_reportsources/diff?id=' + encodeURIComponent((S.cur || '').replace(/-preview$/, '')) + '&v=' + encodeURIComponent(dv.dataset.doiver)).then(function (x) { return x.json().then(function (j) { if (!x.ok) throw new Error(j.error || 'HTTP ' + x.status); return j; }); })
-        .then(function (j) { confirmBox('<h3>Changes in ' + esc(j.v) + '</h3>' + (j.first ? '<p class="note">This is the earliest available version.</p>' : '<p class="note">Compared with ' + esc(j.to) + '</p>' + (j.changes.length ? changesList(j.changes) : '<p>No changes that affect the figures.</p>')), null, '', 'Close'); })
+        .then(function (j) { confirmBox('<h3>Changes in ' + esc(j.v) + '</h3>' + (j.first ? '<p class="note">This is the earliest available version.</p>' : '<p class="note">Compared with ' + esc(j.to) + '</p>' + (j.changes.length ? changeGroups(j.changes) : '<p>Nothing changed.</p>'))
+          + (j.review ? '<h4>When it was published</h4><p class="note">Sent by <span translate="no">' + esc(j.review.sent) + '</span>' + (j.review.approved ? ' · approved by <span translate="no">' + esc(j.review.approved) + '</span>' : '') + ' · published by <span translate="no">' + esc(j.review.by) + '</span> · ' + esc(whenText(j.review.at)) + '</p>' + numbersHtml(j.review.numbers) : ''), null, '', 'Close'); $('#mBox').className = 'box wide'; })
         .catch(function (er) { toast(er.message, true); });
     }
     var download = t.closest('[data-taiver]');
@@ -524,6 +532,8 @@
           .catch(function (err) { toast(err.message, true); });
       }, 'Discard preview');
     }
+    var approve = t.closest('[data-rvok]'); if (approve) return approveDraft(approve.dataset.rvok);
+    var askChanges = t.closest('[data-rvask]'); if (askChanges) return askForChanges(askChanges.dataset.rvask);
     var failedDraft = t.closest('[data-drafterr]');
     if (failedDraft) return openDrawer(failedDraft.dataset.drafterr, 'data');
     if (t.id === 'kichHoatPkg' || t.closest('[data-kichhoat]')) {

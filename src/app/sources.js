@@ -21,6 +21,7 @@ const P = require('./period.js');
 const RM = require('./reportmodel.js');
 const M = require('./query/metric.js');
 const CK = require('./reportchecks.js');
+const CR = require('./changereview.js');
 const { PII } = require('./models.js');
 
 let ctx = null;            // { DATA, REPORTS, cockpit, connectors, runtime, rls, isAdmin, pkgDir, note, vnDate }
@@ -60,6 +61,13 @@ function definitions(html) {
   return out;
 }
 function readPackage(r, dir) { dir = dir || ctx.pkgDir(r); return readWith((f) => fs.readFileSync(path.join(dir, f), 'utf8')); }
+/** The same with a fingerprint of every file, to compare two versions: a script or a library has no other description. */
+function readWhole(r, dir) {
+  dir = dir || ctx.pkgDir(r);
+  const files = {}, walk = (d, at) => fs.readdirSync(d, { withFileTypes: true }).forEach((x) => { if (x.isDirectory()) walk(path.join(d, x.name), `${at}${x.name}/`); else files[at + x.name] = crypto.createHash('sha1').update(fs.readFileSync(path.join(d, x.name))).digest('hex'); });
+  walk(dir, '');
+  return Object.assign(readPackage(r, dir), { files });
+}
 /** The same from files that are not on disk yet (a package an AI is about to send). */
 function readFilesOf(files) { return readWith((f) => { const x = files.find((y) => y.path === f); if (!x) throw new Error(`${f} is missing`); return x.content; }); }
 function readWith(readFile) {
@@ -220,18 +228,24 @@ async function folder(r, v) {
   return (await ctx.cockpit.restorePkg(r.id, v)) ? ctx.cockpit.pkgDirFor(r.id, v) : '';
 }
 /** What version `v` changed against `to` (the version before it when not given). */
+/** Compared with the version readers had when it was published (the figures shown next to it are from then), else with the one before it in the list. */
 async function compareVersions(r, v, to) {
-  const ds = ctx.cockpit.versionList(r).items.filter((x) => !x.builtin).map((x) => x.v), i = ds.indexOf(v), target = to || ds[i + 1];
+  const ds = ctx.cockpit.versionList(r).items.filter((x) => !x.builtin).map((x) => x.v), i = ds.indexOf(v), was = ((ctx.cockpit.approvals.itemOf(r.id, v) || {}).review || {}).against, target = to || (ds.includes(was) ? was : ds[i + 1]);
   if (i < 0) throw new Error('Version not found in this report.');
   if (!target) return { v, to: '', changes: [], first: true };
   const [a, b] = [await folder(r, target), await folder(r, v)];
   if (!a || !b) throw new Error('One of the two packages is no longer available.');
-  return { v, to: target, changes: RM.diff(readPackage(r, a), readPackage(r, b)) };
+  return { v, to: target, changes: CR.diff(readWhole(r, a), readWhole(r, b)) };
+}
+/** The draft of a report against the version readers have: { a, b, changes }. */
+function draftChanges(id) {
+  const a = readWhole(ctx.REPORTS.find((x) => x.id === id)), b = readWhole(ctx.REPORTS.find((x) => x.id === `${id}-preview`));
+  return { a, b, changes: CR.diff(a, b) };
 }
 
 // ── Publish: everything a person should read before saying yes ──────────────────────────────────
 async function preparePublish(id) {
-  const r = ctx.REPORTS.find((x) => x.id === `${id}-preview`), out = { joins: await beforePublish(id), checks: [], personal: [], metrics: [], changes: null, described: true };
+  const r = ctx.REPORTS.find((x) => x.id === `${id}-preview`), out = { joins: await beforePublish(id), checks: [], personal: [], metrics: [], described: true };
   if (!r) return out;
   const g = readPackage(r), period = ctx.cockpit.activePeriod(r.id), model = ctx.cockpit.modelOf(r.id, period) || null, v = viewOf(g, model), current = ctx.REPORTS.find((x) => x.id === id && !x.external && x.dir);
   out.described = v.described;
@@ -254,7 +268,6 @@ async function preparePublish(id) {
   out.personal = [...colsOf(g, model)].filter((c) => PII.test(c) && !groupColSet.has(c));                   // asked once, when the column first appears
   const sets = ((model && model.tep) || []).flatMap((t) => (t.bo || []).map((b) => b.dong || 0)).reduce((a, b) => a + b, 0), mb = Math.round(((ctx.cockpit.listPeriods(r.id).find((x) => x.date === period) || {}).bytes || 0) / 1048576);
   if (mb > 25 || sets > 200000) addCheck('heavy', `Large page: ${sets.toLocaleString('en-US')} rows${mb > 1 ? `, ${mb} MB` : ''}`, 'The page may load slowly on mobile devices. Aggregate the data further in the SQL.');
-  if (lastGroup) out.changes = RM.diff(lastGroup, g);
   if (ctx.metrics && v.described) out.metrics = ctx.metrics.review(v).filter((x) => x.state !== 'ok');
   return out;
 }
@@ -370,7 +383,7 @@ function api(req, res, url, user) {
   }
   if (req.method === 'GET' && p === '/_reportsources/diff') {
     const r = stateOf(baseOf(url.searchParams.get('id'))); if (!r) return true;
-    compareVersions(r, String(url.searchParams.get('v') || ''), String(url.searchParams.get('to') || '')).then((x) => json(200, x)).catch((e) => json(422, { error: e.message }));
+    compareVersions(r, String(url.searchParams.get('v') || ''), String(url.searchParams.get('to') || '')).then((x) => json(200, Object.assign(x, { review: publishedAs(r.id, x.v) }))).catch((e) => json(422, { error: e.message }));
     return true;
   }
   if (req.method === 'POST' && p === '/_reportsources/accept') {
@@ -399,7 +412,13 @@ function api(req, res, url, user) {
 /** Differences after a refresh that nobody has looked at: the mark on the report's row (owners and editors) and Health. */
 const openIssues = (id) => CK.open(id);
 
-module.exports = { init, api, usersOfColumns, afterPreview, beforePublish, preparePublish, reportView,
+/** Who sent, approved and published a version, and the figures they had in front of them. */
+function publishedAs(id, v) {
+  const A = ctx.cockpit.approvals, x = (A.itemOf(id, v) || {}).review; if (!x) return null;
+  return { sent: A.nameOf(x.sent), approved: x.approved ? A.nameOf(x.approved) : '', by: x.by ? A.nameOf(x.by) : '', at: x.at, level: x.level, numbers: x.numbers };
+}
+
+module.exports = { init, api, usersOfColumns, afterPreview, beforePublish, preparePublish, draftChanges, reportView,
   /** The numbers of a package next to its SQL and to the catalog, before anything is built. */
   lookAt(files) { const v = viewOf(readFilesOf(files), null); return { described: v.described, warnings: v.warnings.map((w) => w.text), catalog: v.described && ctx.metrics ? ctx.metrics.review(v).filter((x) => x.state !== 'ok') : [] }; },
   // For the handbook (handbook.js): which tables an answer is about.

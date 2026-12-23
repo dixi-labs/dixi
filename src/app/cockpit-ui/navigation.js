@@ -67,7 +67,7 @@
     if (section === 'nhom') renderGroups();
     if (section === 'bo') renderSets();
     if (section === 'lich') renderSchedules();
-    if (section === 'settings') { renderSettings(); drawBackup(); drawBranding(); }
+    if (section === 'settings') { renderSettings(); drawBackup(); drawBranding(); if (window.DIXI_ASSISTANT) window.DIXI_ASSISTANT.settings($('#aiWrap'), { admin: !!(S.data && S.data.me && S.data.me.isAdmin), toast: toast, confirm: confirmBox }); }
     // Frame page: load on first open.
     var f = document.querySelector('[data-view="' + section + '"] iframe.khung-f');
     if (f) { if (!f.getAttribute('src')) f.setAttribute('src', f.dataset.src); fitFrame(); }

@@ -60,7 +60,7 @@ function emptyTrash() {
   const cutoff = Date.now() - TRASH_DAYS * 86400000;
   const expired = books.trash.filter((x) => x.at < cutoff);
   if (!expired.length) return;
-  for (const x of expired) { try { fs.rmSync(trashDir(x.id), { recursive: true, force: true }); if (ctx.compare) ctx.compare.forget(x.id); } catch (e) { /* ignore */ } }
+  for (const x of expired) { try { fs.rmSync(trashDir(x.id), { recursive: true, force: true }); if (ctx.compare) ctx.compare.forget(x.id); if (ctx.assistant) ctx.assistant.forget(x.id); } catch (e) { /* ignore */ } }
   setTrash(books.trash.filter((x) => x.at >= cutoff));
   console.log(`[cockpit] trash: erased ${expired.length} item(s) older than ${TRASH_DAYS} days`);
 }

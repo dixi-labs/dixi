@@ -66,6 +66,7 @@
       meta.push('<span title="Last updated">' + esc(fmtDM(vnISO(r.builtAt).slice(0, 10)))
         + ' ' + esc(clock(r.builtAt)) + '</span>');
     }
+    if (r.approval && !r.error) meta.push('<span class="badge ' + (r.approval === 'approved' ? 'b-ok' : 'b-warn') + '">' + { you: 'Waiting for your approval', other: 'Waiting for approval', approved: 'Approved', changes: 'Changes requested' }[r.approval] + '</span>');
     // Build duration is an admin concern — it is already in the Manage panel, so dropped here.
     if (r.error) {
       var friendly = friendlyError(r.error);
@@ -81,6 +82,8 @@
     if (r.ready) right.push('<a class="btn primary" id="open-' + esc(r.id) + '" href="r/' + esc(r.id) + (r.snap ? '?period=' + esc(r.activePeriod) : '') + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>');
     // A draft whose last run failed has nothing to publish: the same place opens the reason.
     if (r.choKichHoat) right.push(r.error ? '<button class="btn" data-drafterr="' + esc(r.id) + '">View error</button>'
+      : r.approval === 'changes' ? '<button class="btn" data-drafterr="' + esc(r.id) + '">Changes requested</button>'
+      : r.approval === 'you' && !S.data.env.mayPackage ? '<button class="btn primary" data-drafterr="' + esc(r.id) + '">Review</button>'
       : !S.data.env.mayPackage ? '<span class="note">Waiting for an admin to publish</span>'
       : '<button class="btn primary" data-kichhoat="' + esc(r.id.replace(/-preview$/, '')) + '">Publish</button>');
     // Secondary actions go into one button, so the right column has the same height on every row.

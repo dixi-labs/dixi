@@ -7,6 +7,7 @@ const exportx = require('../exportx.js');
 const brandmark = require('../brandmark.js');
 const rls = require('../rls.js');
 const live = require('../live.js');
+const assistant = require('../assistant.js');
 
 module.exports = (server) => {
   const {
@@ -99,6 +100,8 @@ module.exports = (server) => {
       res.writeHead(302, { location: `${encodeURIComponent(m[1])}${q.size ? '?' + q : ''}`, 'cache-control': 'no-store' });
       return res.end();
     }
+    // Reports with the assistant open inside Dixi's page with the Ask button; the report itself is asked for again with ?ask=0.
+    if (assistant.frames(user, m[1], url.searchParams)) return send(200, 'text/html; charset=utf-8', assistant.framePage(m[1], url.search));
     // A live report (today's numbers) opens in the live frame: Dixi's own page with the status bar, the report in an
     // iframe below (?frame=1 = the iframe's own request, served as usual below). Must come BEFORE the sandbox header.
     if (!url.searchParams.has('frame') && live.wants(m[1], String(url.searchParams.get('period') || ''))) {
@@ -165,7 +168,7 @@ module.exports = (server) => {
         // Reports are 17–42 MB. They used to be served raw + no-store: every reopen downloaded
         // all those bytes again. Now: ETag by (size, modification time) so the next time returns 304, and use the
         // precompressed copy if there is one (compressed in the background after the first open, see ensureGz — never blocks someone waiting).
-        const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${brandmark.on() ? '-b' : ''}"`;   // -b: holds the badge
+        const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${brandmark.on() ? '-b2' : '-2'}"`;   // the tail after the file, with or without the badge
         const cacheHdr = 'private, max-age=0, must-revalidate';
         const t0 = Date.now();
         const period = wantedPeriod;

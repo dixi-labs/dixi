@@ -14,7 +14,7 @@
 //
 // What leaves Dixi is only what the person copies: table and column names, the entries of the company handbook that always
 // apply or are about these tables (handbook.js), plus a few sample rows ONLY when they tick it.
-// The server itself never calls an AI.
+// Nothing here calls an AI: the person sends the text. The one place where the server calls one is ai-gateway.js.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -252,7 +252,7 @@ function paste(user, b) {
   inspect(r);
   dropCompareDates(r.files);
   const text = join(r.files);                     // the page sends this back as `base`, so the next answer may hold the changed files only
-  const wantNote = String(b.note || '').trim().slice(0, 250), note = wantNote.length >= 5 ? wantNote : `Answer pasted from a chat AI${wantNote ? ': ' + wantNote : ''}`;
+  const wantNote = String(b.note || '').trim().slice(0, 250), note = wantNote.length >= 10 ? wantNote : `Answer pasted from a chat AI${wantNote ? ': ' + wantNote : ''}`;
   if (b.report) return Object.assign(M.propose(call, { report: b.report, files: r.files, note }), { text });
   return Object.assign(M.create(call, { code: slug(b.code || b.title), title: b.title, files: r.files, note }), { text });
 }
