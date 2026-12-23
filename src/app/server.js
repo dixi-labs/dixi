@@ -432,7 +432,7 @@ const isAdminUser = userIsAdmin;
 connectors.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, childEnv, isAdmin: userIsAdmin, usedBy: reportsUsingConnection, reportsOf: reportsOnConnection,
   isGuest: isGuest, listGroups: () => cockpit.listGroups(), inGroup: (gid, e) => cockpit.inGroupId(gid, e),
   // «editors» (default of DIXI_CONNECTIONS_BY): people who can edit at least one report may add their team's connections.
-  isEditor: (u) => REPORTS.some((r) => !r.preview && cockpit.canEdit(u, r.id)) });
+  isEditor: (u) => cockpit.editsAny(u) });
 explore.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, childEnv, isAdmin: userIsAdmin, isGuest: isGuest, connectors, models,
   // A report's own data as a source: reports this person can edit, read from the file they may open (RLS included).
   canEdit: (u, id) => cockpit.canEdit(u, id), fileFor: (u, id, period) => fileForUser(u, id, period), datasets: (f) => exportx.datasets(f),
@@ -471,7 +471,7 @@ live.init({ ROOT, WORK, REPORTS, cockpit, rls, datamodel, childEnv, note, vnDate
   postProcess: (file) => { try { patchReportHtml(file); } catch (e) { console.log(`[live] post-process failed: ${e.message}`); } } });
 branding.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin });
 metrics.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models, connectors, readBody: explore.runtime.readBody,
-  canEditAny: (u) => REPORTS.some((r) => !r.preview && cockpit.canEdit(u, r.id)), canSee: (u, id) => cockpit.canEdit(u, id),
+  canEditAny: (u) => cockpit.editsAny(u), canSee: (u, id) => cockpit.canEdit(u, id),
   reports: () => REPORTS.filter((r) => !r.preview && !r.external && r.dir).map((r) => ({ id: r.id, code: cockpit.codeOf(r.id), title: cockpit.titleOf(r.id) || r.title || r.id })), reportView: (id) => sources.reportView(id) });
 sources.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), metrics, models, REPORTS, cockpit, connectors, runtime: explore.runtime, rls, isAdmin: userIsAdmin, note, vnDate,
   pkgDir: (r) => cockpit.packageOf(r) });
@@ -479,8 +479,8 @@ const mayPublish = (u, id) => userIsAdmin(u) || (process.env.DIXI_EDITOR_PACKAGE
 draftreview.init({ WORK, ROOT, REPORTS, state, cockpit, sources, rls, childEnv, note, mayPublish });
 sharelinks.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, live, isAdmin: userIsAdmin, reports: () => REPORTS });
 // «Make report draft» (v4, A3): a dashboard whose charts come from models → a report package → Reports › Drafts.
-dashReport.init({ models, connectors, explore: explore.runtime, rls, isAdmin: userIsAdmin, receivePackage: cockpit.receivePackage, codeInUse: cockpit.codeInUse,
-  mayPublish });
+dashReport.init({ models, connectors, explore: explore.runtime, rls, isAdmin: userIsAdmin, receivePackage: cockpit.receivePackage, codeInUse: cockpit.codeInUse, owns: (u, id) => cockpit.canOwn(u, id),
+  refused: (u, id) => (mayPublish(u, id) ? '' : isTrusted(id) ? `${id} is a trusted report (runs without the sandbox): only an admin can change its page.` : cockpit.draftRefused(u, id)) });
 dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, draftReport: dashReport.draft,
   // «Mark built»: the report a dashboard version became — found by its code (A004) or id, only if this person can open it.
   findReport: (u, key) => {

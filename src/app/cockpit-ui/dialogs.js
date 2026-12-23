@@ -9,7 +9,7 @@
   function openAi(layout) {
     confirmBox('<h3>Build with AI</h3><div id="aiHop"></div>', null, '', 'Close');
     $('#mBox').className = 'box wide';
-    window.DIXI_AI.open($('#aiHop'), { reports: S.data.reports || [], isAdmin: !!S.data.me.isAdmin, mayPackage: !!S.data.env.mayPackage, layout: typeof layout === 'string' ? layout : '',
+    window.DIXI_AI.open($('#aiHop'), { reports: S.data.reports || [], mayNew: !!S.data.env.mayDraft, mayPackage: !!S.data.env.mayPackage, layout: typeof layout === 'string' ? layout : '',
       account: openConnections });
   }
   /** «Move from another tool» (compare.client.js): the old report's numbers next to the new ones. No id = choose or start one. */
@@ -175,10 +175,10 @@
     return '<ul class="ky-doi" style="margin:8px 0 0;padding-left:18px">' + ds.slice(0, 40).map(function (d) { return '<li style="margin:6px 0;overflow-wrap:anywhere">' + (T[d.kind] ? T[d.kind](d) : esc(d.kind)) + '</li>'; }).join('') + '</ul>' + (ds.length > 40 ? '<p class="note">and ' + (ds.length - 40) + ' more</p>' : '');
   }
   /** Published: what people see now, and the two things to do next. */
-  function published(id, isNew, k) {
-    var r = rep(id) || {};
+  function published(id, isNew, k, owner) {
+    var r = rep(id) || {}, same = function (a, b) { return String(a).toLowerCase() === String(b).toLowerCase(); };
     confirmBox('<h3>' + esc(r.title || codeOf(id)) + ' is published</h3><p>' + (k.mang ? '' : 'The first refresh is running. The report opens when it is complete. ')
-      + (isNew ? 'Only you and the admins can open it until you share it.' : 'Everyone with access now sees this version.') + '</p>'
+      + (isNew ? (owner && !same(owner, S.data.me.email) ? '<span translate="no">' + esc(owner) + '</span> is the owner. Only the owner and the admins can open it until it is shared.' : 'Only you and the admins can open it until you share it.') : 'Everyone with access now sees this version.') + '</p>'
       + (r.sched ? '<p class="note">' + (r.next ? 'Next refresh: ' + esc(fmtD(r.next.date)) + ' ' + esc(r.next.time) + '.' : 'No automatic refresh.') + '</p>' : ''), null, '', 'Close');
     var box = $('#mNo').parentNode;
     if (r.canOwn) box.insertAdjacentHTML('beforeend', '<button class="btn' + (isNew ? ' primary' : '') + '" id="pdShare">Share</button>');
@@ -201,6 +201,7 @@
           + (j.preview ? '<tr><td>This preview</td><td>' + esc(j.preview) + '</td></tr>' : '') + '</tbody></table>'
           + '<p class="note">Example: run at the current time</p>' + describeAll(t.example.queries);
       }
+      if (j.isNew && j.owner && j.owner !== String(S.data.me.email).toLowerCase()) h += '<p class="note"><span>Report owner after publishing:</span> <b translate="no">' + esc(j.owner) + '</b>. <span>The owner shares the report with others.</span></p>';
       // From now on Dixi refreshes it by itself: say when, and let the person change it here.
       var st = j.starts;
       if (st) h += '<div class="pb-lich"><label class="check"><input type="checkbox" id="pbLich" checked> <span>' + (st.on === 'monthly' ? 'Refresh on the 1st of every month at' : 'Refresh every day at') + '</span></label> '
@@ -234,7 +235,7 @@
           .then(function (k) {
             if (window.DIXI_RLS) window.DIXI_RLS.reset(id);
             closeDrawer(); S.sig = '';
-            return load().then(function () { go('catalog'); published(id, !!j.isNew, k); });
+            return load().then(function () { go('catalog'); published(id, !!j.isNew, k, j.owner); });
           })
           .catch(function (err) { toast(err.message, true); });
       }, approves ? 'Approve and publish' : 'Publish');

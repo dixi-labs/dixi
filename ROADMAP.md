@@ -11,6 +11,7 @@ Priorities change with feedback – comment in Discussions.
 - Row-level security per person and group, preview “view as”
 - MCP server for Claude, ChatGPT and other agents
 - Publish shows what a draft changes, with the old and the new numbers; optional approval by a second person
+- Editors send new reports as drafts: SQL that only reads and a page. An admin sees what it reads and publishes it
 - Ask beside a report: answers calculated by Dixi, with your own AI key
 - Move a report from another tool: old numbers compared with the new ones before Publish
 - Alerts on a number, and delivery through Telegram, Slack, Microsoft Teams and email

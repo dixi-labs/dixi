@@ -55,6 +55,8 @@
     if (kindInfo.ma) meta.push('<span class="badge b-mute" title="Kind">' + esc(kindInfo.ten) + '</span>');
     if (r.phase !== 'san-sang') meta.push(phaseBadge(r));
     if (r.isPreview) meta.push('<span class="badge b-warn" title="Not published">Draft</span>');
+    var sender = r.isPreview && r.preview && r.preview.by || '';
+    if (sender && sender.toLowerCase() !== String(S.data.me.email).toLowerCase()) meta.push('<span>Sent by <span translate="no">' + esc(sender) + '</span></span>');
     // "Manual upload" says exactly what to do to update it, while "built elsewhere"
     // only describes where it comes from — people browsing the list don't need that.
     if (r.external) meta.push('<span class="badge b-brand" title="Updated by uploading a new file">Manual</span>');

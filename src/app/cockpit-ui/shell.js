@@ -270,7 +270,7 @@
       + navGroup('Sharing',
         // People has three tabs: People, By report (the old Access page), Admins (granting admin stays apart).
         (adm ? navBtn('people', 'person', 'People', '') + navBtn('nhom', 'users', 'Groups', (d.nhoms || []).length) : '')
-        + ((adm || mine.some(function (r) { return r.canOwn; })) && d.env.share !== false ? navBtn('shares', 'link', 'Share links', '') : ''))
+        + ((adm || mine.some(function (r) { return r.canOwn && !r.isPreview; })) && d.env.share !== false ? navBtn('shares', 'link', 'Share links', '') : ''))
       + navGroup('System',
         (adm ? navBtn('health', 'pulse', 'Health', hn ? '<span class="n-bad">' + hn + '</span>' : '')
           + navBtn('usage', 'chart', 'Usage', '') : '')

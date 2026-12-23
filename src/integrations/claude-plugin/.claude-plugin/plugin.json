@@ -1,6 +1,6 @@
 {
   "name": "dixi",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Connect Claude to Dixi (usedixi.com): read your reports and their data, propose report changes that a person approves in Dixi, create new reports as previews, and build reports to the Dixi report standard.",
   "author": { "name": "Dixi", "url": "https://usedixi.com" },
   "homepage": "https://usedixi.com",

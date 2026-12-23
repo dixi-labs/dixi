@@ -103,6 +103,7 @@ function compare(id, f, x) {
 function afterPreview(r) {
   if (!r || !r.preview) return;
   const id = r.id.replace(/-preview$/, '');
+  try { ctx.cockpit.tellDraft(id); } catch (e) { ctx.note(r.id, `the admins were not told: ${e.message}`); }
   Promise.resolve().then(() => numbers(id)).catch((e) => ctx.note(r.id, `numbers not compared: ${e.message}`));
 }
 
@@ -114,13 +115,21 @@ function whyOf(it) {
   const raw = String((it || {}).note || '').trim(), ai = /^via AI\b/.test(raw);
   return { why: ROUTE_NOTE.test(raw) ? '' : raw.replace(/^via AI: /, ''), ai };
 }
+/** What a new report reads: nobody has looked at its SQL yet, so whoever publishes it can do that here. */
+function readsOf(id, v) {
+  try {
+    const dir = ctx.cockpit.pkgDirFor(id, v), spec = JSON.parse(fs.readFileSync(path.join(dir, 'spec.json'), 'utf8').replace(/^\uFEFF/, ''));
+    return (spec.queries || []).map((q) => ({ query: String(q.label || ''), connection: String(q.connection || ''),
+      text: (q.file ? fs.readFileSync(path.join(dir, path.normalize(q.file)), 'utf8') : [q.url, q.spreadsheetId, q.path, q.range].filter(Boolean).join('\n')).slice(0, 20000) }));
+  } catch { return []; }
+}
 /** Everything the person may see about the waiting draft; the figures come from `figures`. */
 function assemble(id, user, f, figures) {
   const A = ctx.cockpit.approvals, v = f.draft.split('@')[0], it = A.itemOf(id, v) || {}, w = whyOf(it), sender = A.senderOf(id), on = A.isOn(), said = A.answers(id), me = mail(user.email);
   const second = on && f.level === 'second', mine = me === sender;
   return {
     id, v, base: f.base.split('@')[0], seen: { v: f.draft, base: f.base }, at: it.at || 0, sender: A.nameOf(sender), ai: w.ai, why: w.why, whyBy: it.noteBy && it.noteBy !== sender ? A.nameOf(it.noteBy) : '',
-    isNew: f.isNew, converted: f.converted, error: f.error, level: f.level, changes: f.changes || [],
+    isNew: f.isNew, reads: f.isNew ? readsOf(id, v) : undefined, converted: f.converted, error: f.error, level: f.level, changes: f.changes || [],
     numbers: seesAll(user, id) ? figures : none('Numbers are not shown because row-level security limits the rows you can see.'),
     approval: { on, needed: second && !said.ok, mine, mayApprove: on && A.mayApprove(user, id), mayPublish: ctx.mayPublish(user, id),
       ok: said.ok ? { by: A.nameOf(said.ok.by), at: said.ok.at } : null, ask: on && said.ask ? { by: A.nameOf(said.ask.by), at: said.ask.at, reason: said.ask.reason } : null,

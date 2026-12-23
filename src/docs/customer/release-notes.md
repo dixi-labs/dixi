@@ -13,7 +13,8 @@ Read this before every upgrade: what changed, and whether a backup is required f
   draft cannot be published.
 - **Use this version** accepts only versions that were published before. For one that never was, admins get **Open as draft**. Dixi does not know
   whether a version uploaded before this upgrade was published; an admin can confirm it.
-- An AI assistant has to say why a change is wanted when it sends a draft. Update the Dixi plugin for Claude to 1.5.0.
+- **The owner of a new report is the person who sent it**, no longer the person who published it.
+- An AI assistant has to say why a change is wanted when it sends a draft. Update the Dixi plugin for Claude to 1.6.0.
 - **Request access.** People who open a report they cannot see, or who see no report yet, can ask for access. The report owner (or an admin) answers
   at the top of the Reports page. With `DIXI_SMTP_*` set, the owner also receives an email, and so does the person once access is given.
 - **Data freshness follows the pace of the report.** A monthly report uploaded by hand shows its month, e.g. **Nov 2026**, and counts as outdated only
@@ -31,6 +32,10 @@ Read this before every upgrade: what changed, and whether a backup is required f
   that way, check that **Sharing** has a **Row-level security** card.
 - **Links in live reports.** A link to another report or period now opens in the whole page. Before, it opened inside the report frame and could
   ask people to sign in again.
+- **Editors can send new reports.** Anyone who can edit at least one report can build a new one with Build with AI, a connected AI or **Make report
+  draft**, without being an admin. Such a draft holds only SQL that reads and a page, and uses only connections the person may use. An admin
+  reviews its SQL and publishes it; the sender becomes the owner. People who are admins only to build reports can become editors again. Uploading
+  a package that runs code on the server stays limited to admins (`DIXI_EDITOR_PACKAGES`).
 - **Approvals.** Off after the upgrade: **Settings → Approvals**. When on, a draft that can alter numbers needs a second person: the report owner
   or an admin, other than whoever sent it. They approve it or request changes. See `user-guide.md`.
 - **AI assistant.** People ask questions beside a report and get a short answer with the calculation behind it. Dixi calculates every number from

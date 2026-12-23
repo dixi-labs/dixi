@@ -10,7 +10,7 @@
 //
 // Nothing here is a second, softer way in: the package goes through the same functions as the MCP tools create_report /
 // propose_change (mcp.js — read-only SQL, allowed paths, connections, the "period" block, daily limits), with the same
-// rights (a new report: admins; a change: editors of that report). Nothing is published until a person presses Activate.
+// rights (a new report: admins and everybody who can edit a report; a change: editors of that report). An admin publishes.
 //
 // What leaves Dixi is only what the person copies: table and column names, the entries of the company handbook that always
 // apply or are about these tables (handbook.js), plus a few sample rows ONLY when they tick it.

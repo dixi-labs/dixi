@@ -34,6 +34,13 @@
     var heavy = ds.filter(function (d) { return d.level === 'second'; }), light = ds.filter(function (d) { return d.level !== 'second'; });
     return (heavy.length ? '<h4 class="rv-warn">Check carefully: this change can alter numbers</h4>' + changesList(heavy) : '') + (light.length ? '<h4>Appearance only</h4>' + changesList(light) : '');
   }
+  /** A new report: each query with its connection and its SQL. */
+  function readsHtml(ds) {
+    var names = {}; ds.forEach(function (q) { if (q.connection) names[q.connection] = 1; });
+    return ds.length ? '<h4>What it reads</h4>' + (Object.keys(names).length ? '<p style="margin:4px 0"><span>Connections:</span> <b translate="no">' + esc(Object.keys(names).join(', ')) + '</b></p>' : '')
+      + ds.map(function (q) { return !q.text ? '<p style="margin:4px 0"><span>Query</span> <code translate="no">' + esc(q.query) + '</code> · <span class="note">reads everything the connection returns</span></p>'
+        : '<details class="rv-sql"><summary>Query <code translate="no">' + esc(q.query) + '</code></summary><pre translate="no">' + esc(q.text) + '</pre></details>'; }).join('') : '';
+  }
   /** The whole summary. `edit` = with a box for the reason when nobody gave one. */
   function reviewHtml(x, edit) {
     var a = x.approval, h = '<p class="note"><b translate="no">' + esc(x.v) + '</b> · sent by <span translate="no">' + esc(x.sender) + '</span>' + (x.ai ? ' via AI' : '') + ' · ' + esc(whenText(x.at)) + '</p>';
@@ -41,7 +48,7 @@
     h += '<h4>Why</h4>' + (x.why ? '<p style="overflow-wrap:anywhere;margin:4px 0"><span translate="no">“' + esc(x.why) + '”</span> <span class="note">' + (x.whyBy ? 'written by <span translate="no">' + esc(x.whyBy) + '</span>' : 'written by the sender') + '</span></p>'
       : '<p class="note">No reason given.</p>' + (edit ? '<div class="field"><input class="btn" style="width:100%;box-sizing:border-box;cursor:text" id="rvWhy" maxlength="280" aria-label="Reason for the change" placeholder="Why is this change made?"></div>' : ''));
     if (x.error) h += '<div class="callout loi">' + esc(x.error) + '</div>';
-    else if (x.isNew) h += '<p class="note">This is a new report.</p>';
+    else if (x.isNew) h += '<p class="note">This is a new report. Only the sender and the admins can open the draft.</p>' + readsHtml(x.reads || []);
     else if (x.converted) h += '<h4 class="rv-warn">Check carefully: this change can alter numbers</h4><p class="note">The published report is an uploaded file. This draft replaces it with a report that Dixi refreshes.</p>';
     else h += x.changes.length ? changeGroups(x.changes) : '<p>Nothing changed compared with the published version.</p>';
     if (!x.isNew) h += '<h4>Numbers</h4><div id="rvNums">' + numbersHtml(x.numbers) + '</div>';

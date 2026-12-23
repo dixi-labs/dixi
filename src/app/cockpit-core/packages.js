@@ -4,7 +4,9 @@
 const fs = require('fs');
 const path = require('path');
 const { ctx, books, writeJson, versionsFile } = require('./books.js');
-const { setPending } = require('./library.js');
+const { mail } = require('../http-util.js');
+const { setPending, inTrash } = require('./library.js');
+const { canEdit, mayDraft } = require('./access.js');
 
 // Uploading a prebuilt copy: the pod gateway blocks ~1 MB per request, so it must be chunked.
 const CHUNK_MAX = 1024 * 1024;              // cap for ONE chunk reaching the app (client sends ~800 KB)
@@ -69,6 +71,28 @@ function receivePackage(id, files, o) {
   return { id, version: v, preview: pid, files: stored.length, title: name, ...(weakens ? { rls_warning: ctx.rls.weakensText(weakens) } : {}) };
 }
 
+/** Why this person may not send a draft under this code ('' = they may). For the ways that accept no code for the server: an AI
+ *  assistant, an answer pasted from a chat, a dashboard. */
+function draftRefused(user, id) {
+  if (ctx.isAdmin(user)) return '';
+  if (ctx.state[id]) return canEdit(user, id) ? '' : `You need Editor access on ${id} to do this.`;
+  if (!mayDraft(user)) return 'Only an admin, or a person who can edit at least one report, can create a new report. Ask an admin for Editor access.';
+  if (books.pendingPkg[id]) return canEdit(user, id) ? '' : `Code ${id.toUpperCase()} is already used by a draft that waits for an admin. Pick another code.`;
+  // Access, versions and row rules are kept under the code. A code somebody else used would bring their readers along, or show their files.
+  const past = ((books.versions[id] || {}).items || []).some((x) => x.pub !== false || mail(x.by) !== mail(user.email));
+  return past || inTrash(id) || books.grantBook[id] || books.acl[id] ? `Code ${id.toUpperCase()} was used by another report before. Pick another code.` : '';
+}
+
+/** The preview of a new report is ready and an Editor sent it: the admins are told, once per draft. Without SMTP it waits in Drafts. */
+function tellDraft(id) {
+  const p = books.pendingPkg[id];
+  if (!p || !p.moi || p.told || !p.owner || !ctx.notifyMail || ctx.isAdmin({ email: p.owner })) return;
+  setPending(id, Object.assign({}, p, { told: true }));
+  const note = String((((books.versions[id] || {}).items || []).find((x) => x.v === p.v) || {}).note || '').replace(/^via AI: /, '').slice(0, 300);
+  ctx.notifyMail((ctx.ADMINS || []).concat(books.addedAdmins), { subject: `New report to review: ${p.title}`, button: 'Open the drafts', path: '#drafts',
+    lines: [`${p.owner} sent a new report as a draft: ${p.title}.`, note ? `Why: ${note}` : '', 'Only the sender and the admins can open it. Review it, then publish or discard it.'] });
+}
+
 /** Build the preview of one version and make it the draft that waits for Publish. The draft it replaces was not published. */
 function openDraft(id, entry) {
   const old = books.pendingPkg[id];
@@ -76,7 +100,9 @@ function openDraft(id, entry) {
   const it = ((books.versions[id] || {}).items || []).find((x) => x.v === entry.v);
   if (it && it.ok) { delete it.ok; writeJson(versionsFile(), books.versions); }        // opened again as a draft: it is looked at again
   const pid = ctx.previewFromPkg(id, entry.title, pkgDirFor(id, entry.v), entry.meta, entry.heapMb);   // the preview runs at the package's declared level
-  setPending(id, entry);
+  // The owner of a new report is whoever sent it first, also when somebody else corrects it. told = the admins got their mail (tellDraft).
+  const first = old && old.moi ? old : null;
+  setPending(id, entry.moi ? Object.assign({ owner: (first && first.owner) || mail(entry.meta.by) }, first && first.told ? { told: true } : {}, entry) : entry);
   return pid;
 }
 /** A version that is not published can only reach readers as a draft somebody reviews: build its preview again. → { error } | { preview } */
@@ -279,7 +305,7 @@ async function restoreActivePkgs() {
 }
 
 module.exports = {
-  EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, setNote, registerVersion, versionList, pkgDirWith, activePkgDir, lostVersion, packageOf, packageForBuild,
+  EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, draftRefused, tellDraft, setNote, registerVersion, versionList, pkgDirWith, activePkgDir, lostVersion, packageOf, packageForBuild,
   publishedState, markNever, draftFromVersion, activateVersion, deleteVersion,
   restoreActivePkgs, CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir,
 };

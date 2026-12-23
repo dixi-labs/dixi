@@ -1,5 +1,5 @@
 // ai.client.js — «Build with AI» (server side: mcp.js, claude-kit.js, ai-chat.js). UI text is English.
-//   DIXI_AI.open(element, { reports, isAdmin, layout, account }) — BUILD a report, every time: with the AI that is already
+//   DIXI_AI.open(element, { reports, mayNew, mayPackage, layout, account }) — BUILD a report, every time: with the AI that is already
 //     connected (a prompt to copy), or with any chat (Dixi writes a brief, the person pastes the answer back).
 //   DIXI_AI.setup(element) — CONNECT an AI, once: one tab per assistant. Shown in Account → AI access.
 // Setting up and building are kept apart on purpose: side by side, people who wanted a report were reading connector steps.
@@ -81,11 +81,11 @@
   function sel(id, ds, val) { return '<select id="' + id + '">' + ds.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === val ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; }
   function f(id, label, inner, more) { return '<div class="field" style="flex:1;min-width:170px' + (more || '') + '"><label for="' + id + '">' + label + '</label>' + inner + '</div>'; }
   var TEXTAREA_CSS = 'width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface);color:var(--text);font:inherit';
-  var WHO_BUILDS = 'Only an admin can add a new report. Editors can change a report that Dixi refreshes.';
+  var WHO_BUILDS = 'To build a report, you need Editor access to at least one report. Ask an admin.';
   function editable() { return (o.reports || []).filter(function (r) { return !r.isPreview && !r.external && r.canManage; }); }
   /** New report or a change: shared by both ways of building. */
   function splitKinds(ds) {
-    return o.isAdmin && ds.length ? '<p style="margin:0 0 10px"><span class="seg" role="group" aria-label="Action"><button type="button" data-aikind="new" aria-pressed="' + (V.kind === 'new') + '">New report</button><button type="button" data-aikind="change" aria-pressed="' + (V.kind === 'change') + '">Change a report</button></span></p>' : '';
+    return o.mayNew && ds.length ? '<p style="margin:0 0 10px"><span class="seg" role="group" aria-label="Action"><button type="button" data-aikind="new" aria-pressed="' + (V.kind === 'new') + '">New report</button><button type="button" data-aikind="change" aria-pressed="' + (V.kind === 'change') + '">Change a report</button></span></p>' : '';
   }
   function describe(ds) {
     var isNew = V.kind === 'new';
@@ -142,7 +142,7 @@
     return 'Build a new Dixi report. ' + askText + (l ? 'Use layout ' + l + ' from Dixi Dashboard builder. ' : '') + 'Ask me about anything that is unclear, such as the data to use and the dates it covers. Send it to Dixi as a draft for me to review.';
   }
   function minePane() {
-    var ds = editable(), allowed = o.isAdmin || ds.length, label = V.noi.map(function (t) { return t.name; }), app = {}, ownReports = (o.reports || []).filter(function (x) { return !x.isPreview; })[0];
+    var ds = editable(), allowed = o.mayNew || ds.length, label = V.noi.map(function (t) { return t.name; }), app = {}, ownReports = (o.reports || []).filter(function (x) { return !x.isPreview; })[0];
     V.noi.forEach(function (t) { var k = assistantFor(t.name); if (k) app[k] = 1; });
     var buttons = Object.keys(app).map(function (k, i) { return linkHtml(k, 'aiPrompt', !i); }).join('');
     var H = '<p class="note" style="margin:10px 0 12px">Connected: <b>' + esc(label.filter(function (x, i) { return label.indexOf(x) === i; }).slice(0, 3).join(', ')) + '</b></p>';
@@ -150,7 +150,7 @@
     if (allowed) H += splitKinds(ds) + describe(ds)
       + '<div class="field"><label for="aiPrompt">Prompt for your AI</label><textarea id="aiPrompt" rows="4" readonly style="' + TEXTAREA_CSS + ';background:var(--surface-2)"></textarea></div>'
       + '<p style="margin:0;display:flex;gap:8px;flex-wrap:wrap">' + buttons + '<button type="button" class="btn sm' + (buttons ? '' : ' primary') + '" data-aicopy="aiPrompt">' + (buttons ? 'Copy only' : 'Copy prompt') + '</button></p>'
-      + note('Paste the prompt into your AI and answer its questions. The draft then appears in Reports → Drafts. Check it there and click Publish.');
+      + note('Paste the prompt into your AI and answer its questions. The draft then appears in Reports → Drafts. Check it there' + (o.mayPackage ? ' and click Publish.' : '. An admin publishes it.'));
     var askText = ['Which Dixi reports can I open? Tell me in one line what each one shows.', 'In the Dixi report «' + (ownReports ? ownReports.title : 'Weekly sales') + '», what changed since the previous period? Quote the numbers and the period.'];
     return H + (allowed ? more('Ask about your reports instead', asks('m', askText)) : note('AI can answer questions about the reports you can open. ' + WHO_BUILDS) + asks('m', askText));
   }
@@ -268,7 +268,7 @@
         showError(t, m); remember(t, { error: 'The SQL ran and the data arrived, but the page fails while drawing:\n' + (d.errors || []).join('\n') }).catch(function () { /* shown above */ });
         return;
       }
-      t.innerHTML = '<p><b>The preview is ready.</b> The page and its filters work. Check the figures, then click Publish in Reports → Drafts. Viewers cannot see the report until it is published.</p>'
+      t.innerHTML = '<p><b>The preview is ready.</b> The page and its filters work. ' + (o.mayPackage ? 'Check the figures, then click Publish in Reports → Drafts.' : 'Check the figures. The draft waits in Reports → Drafts until an admin publishes it.') + ' Viewers cannot see the report until it is published.</p>'
         + (d.wide ? '<div class="callout">The page is wider than this window and scrolls horizontally. It may be difficult to read on a phone.</div>' : '');
     };
     // The page runs in a sandbox without an origin, so the sender is recognised by its window. Its text is shown escaped.
@@ -282,7 +282,7 @@
       + '<span><button type="button" class="btn' + (way === 'connect' ? ' primary' : '') + '" data-aiway="' + way + '">' + buttons + '</button></span></div>';
   }
   function homePane() {
-    var allowed = o.isAdmin || editable().length;
+    var allowed = o.mayNew || editable().length;
     return '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">'
       + (V.tat ? '' : choiceCard('connect', 'Recommended · set up once', 'Connect your AI', 'Claude, ChatGPT or another AI reads your data, builds the draft and sends it to Dixi. It has the same access as you.', 'How to connect'))
       + (allowed ? choiceCard('any', 'Free · no setup', 'Use any AI chat', 'Dixi writes a brief. Paste it into ChatGPT, Gemini or another chat, then paste the answer here.', 'Start') : '') + '</div>'
@@ -290,10 +290,10 @@
   }
   function draw(way) {
     V.way = way; clearTimeout(timer); V.kq = null; V.goc = ''; V.luot++;
-    var changeHtml = way === 'mine' ? (o.isAdmin || editable().length ? '<button type="button" class="lk" data-aiway="any">Use any AI chat instead</button> · ' : '') + '<button type="button" class="lk" data-aiway="connect">Connection settings</button>'
+    var changeHtml = way === 'mine' ? (o.mayNew || editable().length ? '<button type="button" class="lk" data-aiway="any">Use any AI chat instead</button> · ' : '') + '<button type="button" class="lk" data-aiway="connect">Connection settings</button>'
       : way === 'any' && V.noi.length ? '<button type="button" class="lk" data-aiway="mine">Use your connected AI instead</button>'
       : way === 'any' && !V.tat ? 'Your AI can do this without copying and pasting: <button type="button" class="lk" data-aiway="connect">connect it once</button>' : '';
-    el.innerHTML = '<p class="note" style="margin-top:0">AI builds a draft. Viewers cannot see it until ' + (o.mayPackage && !o.isAdmin ? 'an editor' : 'an admin') + ' clicks <b>Publish</b>.' + (changeHtml ? '<br>' + changeHtml : '') + '</p>'
+    el.innerHTML = '<p class="note" style="margin-top:0">AI builds a draft. Viewers cannot see it until ' + (o.mayPackage ? 'you publish it' : 'an admin publishes it') + '.' + (changeHtml ? '<br>' + changeHtml : '') + '</p>'
       + (way === 'mine' ? minePane() : way === 'any' ? chatPane() : homePane());
     if (q('#aiLay')) napLayout();
     if (q('#aiPrompt')) q('#aiPrompt').value = buildPrompt();
@@ -302,8 +302,8 @@
   function keepInputs() { if (q('#aiWant')) V.want = q('#aiWant').value; if (q('#aiRep')) V.rep = q('#aiRep').value; }
   function open(box, opt) {
     el = box; o = opt || {}; clearTimeout(timer);
-    var ds = editable(), allowed = o.isAdmin || ds.length;
-    V = { luot: 0, kq: null, kind: o.isAdmin || !ds.length ? 'new' : 'change', want: '', rep: '', layout: o.layout || '', layouts: [], napLay: false, noi: [], tat: false, way: '' };
+    var ds = editable(), allowed = o.mayNew || ds.length;
+    V = { luot: 0, kq: null, kind: o.mayNew || !ds.length ? 'new' : 'change', want: '', rep: '', layout: o.layout || '', layouts: [], napLay: false, noi: [], tat: false, way: '' };
     var mine = V, saved = ''; try { saved = localStorage.getItem('dixi-ai-way') || ''; } catch (e) { /* private window */ }
     el.innerHTML = '<p class="note">Loading…</p>';
     // Connected = an app that signed in, or a token that was used at least once. Those people never see the set-up again.
