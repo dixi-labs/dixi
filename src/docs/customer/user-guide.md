@@ -13,8 +13,8 @@ This guide has two pages: the first for everyone who **reads** reports, the seco
 | On the row | Meaning |
 |---|---|
 | `A001`, `A002` … | The report's code. It never changes and can be used as a reference in messages. |
-| **Today** … | Data freshness: green is current, amber and red are older. Point to the badge to see the exact age. |
-| Date picker | The data period. Older periods remain available (the last 24 of each report). |
+| **Today** … | Data freshness: green is current, amber and red are older. A weekly or monthly report shows its period instead, e.g. **Nov 2026**. Point to the badge to see the exact age. |
+| Date picker | The data period, on a report with **Snapshots**. Any other report always opens its latest data. |
 | **Open** | Opens the report in a new tab, for the selected period. |
 | **⋯** | **Print / PDF** and **Download data (Excel)**, for the selected period. |
 
@@ -40,7 +40,7 @@ link and, in some cases, the data as an Excel file. The link requires you to sig
 
 | Problem | What to do |
 |---|---|
-| A report a colleague mentioned is not in your list | Ask its owner (or your Dixi administrator) to share it with you. Access can have an end date and may have expired. |
+| A report a colleague mentioned is not in your list | Open the link you were sent and click **Request access**: the request goes to the report owner. Without a link, ask its owner or your Dixi administrator. Access can have an end date and may have expired. |
 | The numbers appear outdated | Check the freshness badge and the date picker: an older period may be selected. |
 | The report says “No data access” or shows an error | Inform the report's owner: the data source needs attention. |
 
@@ -71,7 +71,8 @@ link and, in some cases, the data as an Excel file. The link requires you to sig
 - **Add to dashboard** puts the view on a dashboard. The dashboard shows live numbers. In **View** mode, click a chart to
   filter the others, or click **↓** to drill down.
 - **Create a report from a dashboard:** Dashboard Builder → **Versions** → **Make report draft** (admins). The report embeds the
-  numbers the charts need, so readers can also filter and drill down. Check the preview, then click **Publish** in Reports.
+  numbers the charts need, so readers can also filter and drill down. Check the preview, then click **Publish** in Reports. The dialog
+  shows when the report will refresh; change the time or turn it off there.
 
 You see only the models, fields and rows the model owner shared with you. Contact the model owner if an item is missing.
 
@@ -123,14 +124,23 @@ Data · Activity · History**.
 version**): choose the `.html` file, set the **Data period** (for a monthly report, the first day of the month),
 then click **Upload**. Select **Overwrite existing period** only to replace a period that is already published.
 
+**Snapshots.** By default a report keeps only its **latest** data: each refresh or upload replaces the previous one, and its link has no
+date in it. The report owner can turn on **Overview → Snapshots** to keep a version of each period, which readers then pick by date:
+
+- One version per day: a second refresh of the same day replaces the first.
+- One version per run, when the schedule has several times a day and **every run** is kept (Schedule tab). For a report uploaded as a
+  file, enter a **Time** with the date.
+- Turning Snapshots off deletes nothing. Earlier versions stay in **Overview** until you delete them. An old link that names a date no longer kept opens
+  the latest data.
+
 **Refresh a report connected to a data source.** **⋯ → Refresh data**, or **Overview → Refresh…**:
 
 - **Latest data** reads all data available to date and replaces today's version.
-- **One past date** requires the **last** day the data should cover; the first day is determined by the report (for example the
+- **One past date** (reports with Snapshots only) requires the **last** day the data should cover; the first day is determined by the report (for example the
   1st of that month). Dixi shows the dates each query will read and the period it replaces before the refresh runs.
   Only the report owner can replace a past period, and a reason is required. The replaced version is kept for 30 days under
   **Periods → Replaced versions**, with **Restore**.
-- **Multiple past dates** refreshes every day between two dates, one at a time. Use it to build the history of a new report, or
+- **Multiple past dates** (reports with Snapshots only) refreshes every day between two dates, one at a time. Use it to build the history of a new report, or
   after a correction at the source. Dixi shows the number of runs, the estimated duration and the dates skipped. Progress and
   **Stop** are in **Overview**.
 - A source that holds only the current state (stock on hand, a Google Sheet) cannot be refreshed for a past date.
@@ -152,10 +162,12 @@ preview, then click **Publish**. **History** keeps every package version; **Use 
 - **Copy report link** gives the address to send. It opens only for people with access.
 - **Access until** grants access for a limited time (a consultant, an audit) and ends it automatically.
 - **Recent access changes** lists each change and its author.
+- **Access requests** from people who cannot open the report appear at the top of **Reports**: **Allow viewing** or **Decline**. With row-level
+  security, add a rule for the person as well; without one they see no data.
 Groups are recommended over individual people: a new team member then only needs to be added to the group.
 
 **Schedule.** **Schedule** tab: **Daily**, **Weekly**, **Monthly** or **Specific dates**, and the run times (**+ Add a
-time** for several a day), then **Save schedule**. With several runs a day, choose whether every run is kept as a separate
+time** for several a day), then **Save schedule**. With several runs a day on a report with Snapshots, choose whether every run is kept as a separate
 version (for example 10:00 and 15:00 in the period list) or the last run replaces the earlier ones. **Today** shows which
 runs are complete, being retried or missed. **Pause all** stops the schedule without deleting it. Under **E-mail this report**,
 **+ Schedule email** sends the report after each refresh or on fixed days: the link only, the data as Excel, or

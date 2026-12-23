@@ -72,10 +72,33 @@ module.exports = (server) => {
     }).catch((e) => send(422, 'application/json', JSON.stringify({ error: String(e.message || e).slice(0, 300) })));
   }
 
+  /** The «No access» page: a button that asks the owner. Who that is stays unsaid, and so does the title of the report. */
+  function noAccess(user, id) {
+    const back = '<a class="btn" href="../" target="_top">Back to the list</a>', asked = cockpit.askedAccess(user, id);
+    const h = '<h1>You do not have access to this report</h1>';
+    if (server.isGuest(user)) return `${h}<p class="sub">Sign in, or ask the report owner for access.</p>${back}`;
+    if (asked) return `${h}<p class="sub">${asked.declined ? 'Your request was declined. You can ask again after 7 days.' : `Request sent on ${esc(vnStamp(asked.at).slice(0, 10).split('-').reverse().join('/'))}. You can open the report as soon as the owner allows it.`}</p>${back}`;
+    return `${h}<p class="sub">Your request goes to the report owner, with your email address.</p>
+<form id="rq"><input id="rqNote" maxlength="300" placeholder="Message (optional)" aria-label="Message (optional)" style="display:block;width:100%;max-width:420px;box-sizing:border-box;padding:8px 10px;border:1px solid #c7d0df;border-radius:7px;font:inherit;font-size:14px"><button id="rqGo">Request access</button>${back.replace('class="btn"', 'class="btn" style="background:#fff;color:#16233b;border:1px solid #c7d0df"')}</form><p class="sub" id="rqMsg" role="status" style="margin-top:12px"></p>
+<script>document.getElementById('rq').addEventListener('submit', function (e) {
+  e.preventDefault(); var b = document.getElementById('rqGo'), m = document.getElementById('rqMsg'); b.disabled = true;
+  fetch('../_access_request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '${id}', note: document.getElementById('rqNote').value }) })
+    .then(function (r) { return r.json(); }).then(function (j) { if (j.error) throw new Error(j.error); location.reload(); })
+    .catch(function (x) { m.textContent = x.message; b.disabled = false; });
+});</script>`;
+  }
+
   // /r/<id>: who may open it, which file they get (all rows, or only theirs) and how it travels (304, gzip).
   function openReport({ req, res, url, user, send }, m) {
     // View permission: a preview uses the original report's permissions.
-    if (!cockpit.canView(user, m[1].replace(/-preview$/, ''))) return send(403, 'text/html; charset=utf-8', page('No access', '<h1>You do not have access to this report</h1><p class="sub">Ask the report owner for access.</p><a class="btn" href="../" target="_top">Back to the list</a>', 0));
+    if (!cockpit.canView(user, m[1].replace(/-preview$/, ''))) return send(403, 'text/html; charset=utf-8', page('No access', noAccess(user, m[1].replace(/-preview$/, '')), 0));
+    // A link from when this report still kept that period: it now has one copy, the latest, and an address without a period.
+    const asked = String(url.searchParams.get('period') || '');
+    if (asked && !cockpit.isSnap(m[1]) && cockpit.activePeriod(m[1]) && [cockpit.activePeriod(m[1]), ''].includes(cockpit.resolveKey(m[1], asked))) {
+      const q = new URLSearchParams(url.searchParams); q.delete('period');
+      res.writeHead(302, { location: `${encodeURIComponent(m[1])}${q.size ? '?' + q : ''}`, 'cache-control': 'no-store' });
+      return res.end();
+    }
     // A live report (today's numbers) opens in the live frame: Dixi's own page with the status bar, the report in an
     // iframe below (?frame=1 = the iframe's own request, served as usual below). Must come BEFORE the sandbox header.
     if (!url.searchParams.has('frame') && live.wants(m[1], String(url.searchParams.get('period') || ''))) {

@@ -4,6 +4,7 @@
 // dixi-query.mjs counts a few things (compute), and after the build the engine compares them (judge).
 //
 //   while building    the same row twice at the query's level of detail · two queries that should give one total do not
+//   from the 1st run  a column of numbers with no value in any row (a source column that was renamed or removed)
 //   after a refresh   far fewer rows or a far smaller total than usual · a closed month that changed · rows that lost their
 //                     region, store… (a new shop the list does not know yet)
 //
@@ -37,9 +38,13 @@ function planFor(spec, q, read) {
 /** Counted in the query's own process, on its rows. */
 function compute(rows, p) {
   const n = rows.length;
-  if (n > MAX_ROWS) return { rows: n, big: true };
   const first = rows[0] || {}, name = new Map(Object.keys(first).map((k) => [low(k), k])), real = (c) => name.get(low(c));
-  const out = { rows: n };
+  // Columns without a single value. Stops at the first value found, so it costs one pass only for the empty ones.
+  const blank = Object.keys(first).filter((c) => rows.every((r) => r[c] === null || r[c] === undefined || r[c] === ''));
+  const numbers = p.sums.map(real).filter((c) => blank.includes(c));
+  /** @type {Record<string, any>} */
+  const out = Object.assign({ rows: n, blank }, numbers.length ? { noNumbers: numbers } : {});
+  if (n > MAX_ROWS) return Object.assign(out, { big: true });
   const g = (p.grain || []).map(real);
   if (n && g.length && g.every(Boolean)) {
     const seen = new Set(), ex = []; let dup = 0;
@@ -96,10 +101,20 @@ function judge(spec, run, runs) {
   for (const l of Object.keys(S)) {
     const s = S[l], ps = past.map((r) => Object.assign({ key: r.key }, r.stats[l])).filter((x) => x.rows !== undefined), p1 = ps[0];
     if (s.dup) out.push({ code: `dup:${l}`, kind: 'dup', build: true, level: s.dup, queries: [l], title: `Query "${l}" returns ${fmt(s.dup)} duplicate rows`, detail: `Expected one row per ${s.grain.map(lab).join(', ')}. Duplicates include ${s.dupEx.join('; ')}. Totals count these rows more than once.` });
+    // Needs no history: a metric that is empty in every row is wrong on the first run too. Other columns only when they had values before.
+    const gone = (s.noNumbers || []).concat(p1 && p1.rows && p1.blank ? (s.blank || []).filter((c) => !p1.blank.includes(c) && !(s.noNumbers || []).includes(c) && !(c in (s.empty || {}))) : []);
+    for (const c of gone) out.push({ code: `blank:${l}:${c}`, kind: 'blank', build: true, level: 100, queries: [l], title: `${lab(c)} has no values`,
+      detail: `Column "${c}" of query "${l}" is empty in ${s.rows === 1 ? 'the only row' : `all ${fmt(s.rows)} rows`}. The column may have been renamed or removed in the source.` });
+    // Before there are enough runs to know what is usual, only a fall to nothing is reported.
+    if (p1 && ps.length < NEED) {
+      if (p1.rows && !s.rows) out.push({ code: `rows:${l}`, kind: 'rows', level: 100, queries: [l], title: `Query "${l}" returned no rows`, detail: `${fmt(p1.rows)} rows on ${when(p1)}. The source may not be fully loaded.` });
+      else for (const c of Object.keys(s.sums || {})) if (!gone.includes(c) && !s.sums[c] && p1.sums && p1.sums[c] > 0) out.push({ code: `sum:${l}:${c}`, kind: 'rows', level: 100, queries: [l], title: `${lab(c)} is zero`, detail: `${fmt(p1.sums[c])} in query "${l}" on ${when(p1)}, 0 in this run.` });
+    }
     if (ps.length >= NEED) {
       const min = Math.min(...ps.slice(0, PREV).map((x) => x.rows));
       if (min >= 10 && s.rows < min * DROP) out.push({ code: `rows:${l}`, kind: 'rows', level: pct(s.rows, min), queries: [l], title: `Query "${l}" returned significantly fewer rows than usual`, detail: `${fmt(s.rows)} rows in this run; at least ${fmt(min)} in each of the last ${Math.min(PREV, ps.length)} runs. The source may not be fully loaded.` });
       else for (const c of Object.keys(s.sums || {})) {
+        if (gone.includes(c)) continue;
         const vs = ps.slice(0, PREV).map((x) => x.sums && x.sums[c]).filter((v) => typeof v === 'number'), w = vs.length >= NEED ? Math.min(...vs) : 0;
         if (w > 0 && s.sums[c] < w * DROP) out.push({ code: `sum:${l}:${c}`, kind: 'rows', level: pct(s.sums[c], w), queries: [l], title: `${lab(c)} is significantly lower than usual`, detail: `${fmt(s.sums[c])} in query "${l}" in this run; at least ${fmt(w)} in each of the last ${vs.length} runs.` });
       }

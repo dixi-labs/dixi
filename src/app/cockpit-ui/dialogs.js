@@ -69,10 +69,11 @@
     $('#mBox').setAttribute('aria-label', 'Refresh data');
     $('#mBox').innerHTML = '<h3>Refresh ' + esc(r.title || id) + '</h3>'
       + '<label class="check"><input type="radio" name="kyRf" value="" checked> <span>Latest data</span></label>'
-      + '<label class="check"><input type="radio" name="kyRf" value="1"> <span>One past date</span>'
+      // Only a report with snapshots keeps past dates.
+      + '<div' + (r.snap ? '' : ' hidden') + '><label class="check"><input type="radio" name="kyRf" value="1"> <span>One past date</span>'
       + '<input type="date" class="btn" id="rfNgay" max="' + esc(S.data.env.today) + '" aria-label="Last day of the data" disabled></label>'
       + '<label class="check" style="flex-wrap:wrap"><input type="radio" name="kyRf" value="n"> <span>Multiple past dates</span>'
-      + '<input type="date" class="btn" id="rfTu" max="' + esc(S.data.env.today) + '" aria-label="First date" disabled> <span>→</span> <input type="date" class="btn" id="rfDen" max="' + esc(S.data.env.today) + '" aria-label="Last date" disabled></label>'
+      + '<input type="date" class="btn" id="rfTu" max="' + esc(S.data.env.today) + '" aria-label="First date" disabled> <span>→</span> <input type="date" class="btn" id="rfDen" max="' + esc(S.data.env.today) + '" aria-label="Last date" disabled></label></div>'
       + '<div id="rfTin" aria-live="polite"></div>'
       + '<div class="actions" style="margin-top:16px;justify-content:flex-end"><button class="btn" id="rfNo">Cancel</button><button class="btn primary" id="rfYes" disabled>Refresh</button></div>';
     $('#modal').classList.add('on');
@@ -98,7 +99,7 @@
           if (j.reads) h += '<p class="note">Data to read</p>' + describeAll(j.reads);
           if (j.warning) h += '<div class="callout">' + esc(j.warning) + '</div>';
           if (j.replaces) h += '<p class="note"><span>Replaces period</span> <b>' + esc(fmtD(j.replaces.period)) + '</b>, <span>refreshed</span> ' + esc(clock(j.replaces.builtAt)) + ' ' + esc(fmtDM(vnISO(j.replaces.builtAt).slice(0, 10))) + '.</p>';
-          else h += '<p class="note"><span>Adds period</span> <b>' + esc(fmtD(j.period)) + '</b>.</p>';
+          else if (r.snap) h += '<p class="note"><span>Adds period</span> <b>' + esc(fmtD(j.period)) + '</b>.</p>';
           if ((j.others || []).length) h += '<p class="note"><span>Scheduled versions of that day are not affected:</span> ' + esc(j.others.join(', ')) + '.</p>';
           if (j.past && j.replaces) h += '<p class="note">The replaced version is retained for 30 days.</p><div class="field"><label for="rfLyDo">Reason for replacement</label><input id="rfLyDo" maxlength="200" placeholder="e.g. returns for that day were corrected in the source"></div>';
         }
@@ -163,6 +164,17 @@
       'query-added': function (d) { return 'New query ' + c(d.name); }, 'query-removed': function (d) { return 'Query ' + c(d.name) + ' removed'; }, sql: function (d) { return 'SQL of query ' + c(d.name) + ' changed'; }, period: function () { return 'Dates covered by the report changed'; }, page: function () { return 'Only the page changed. The calculations are unchanged.'; } };
     return '<ul class="ky-doi" style="margin:8px 0 0;padding-left:18px">' + ds.slice(0, 40).map(function (d) { return '<li style="margin:6px 0;overflow-wrap:anywhere">' + (T[d.kind] ? T[d.kind](d) : esc(d.kind)) + '</li>'; }).join('') + '</ul>' + (ds.length > 40 ? '<p class="note">and ' + (ds.length - 40) + ' more</p>' : '');
   }
+  /** Published: what people see now, and the two things to do next. */
+  function published(id, isNew, k) {
+    var r = rep(id) || {};
+    confirmBox('<h3>' + esc(r.title || codeOf(id)) + ' is published</h3><p>' + (k.mang ? '' : 'The first refresh is running. The report opens when it is complete. ')
+      + (isNew ? 'Only you and the admins can open it until you share it.' : 'Everyone with access now sees this version.') + '</p>'
+      + (r.sched ? '<p class="note">' + (r.next ? 'Next refresh: ' + esc(fmtD(r.next.date)) + ' ' + esc(r.next.time) + '.' : 'No automatic refresh.') + '</p>' : ''), null, '', 'Close');
+    var box = $('#mNo').parentNode;
+    if (r.canOwn) box.insertAdjacentHTML('beforeend', '<button class="btn' + (isNew ? ' primary' : '') + '" id="pdShare">Share</button>');
+    if (r.ready) box.insertAdjacentHTML('beforeend', '<a class="btn' + (isNew && r.canOwn ? '' : ' primary') + '" id="pdOpen" href="r/' + esc(id) + '" target="_blank" rel="noopener">Open report</a>');
+    if ($('#pdShare')) $('#pdShare').onclick = function () { closeDialog(); openDrawer(id, 'acl'); };
+  }
   function openPublish(id) {
     var fetchJson = /** @returns {Promise<any>} */ function (u) { return fetch(u + '?id=' + encodeURIComponent(id)).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; }); };
     // Join keys are usually answered while the preview is being looked at; a first answer can take some seconds.
@@ -177,11 +189,16 @@
           + (t.compare ? '<tr><td>Compared with</td><td>' + esc(t.compare) + '</td></tr>' : '')
           + (j.preview ? '<tr><td>This preview</td><td>' + esc(j.preview) + '</td></tr>' : '') + '</tbody></table>'
           + '<p class="note">Example: run at the current time</p>' + describeAll(t.example.queries);
-        if (j.isNew && t.suggest && t.suggest.times) h += '<label class="check"><input type="checkbox" id="pbLich" checked> <span>' + (t.suggest.on === 'monthly' ? 'Refresh on the 1st of every month at' : 'Refresh every day at') + '</span> ' + esc(t.suggest.times.join(', '))
-          + (t.suggest.times.length > 1 ? ' <span class="note">' + (t.suggest.keep === 'day' ? '(the last run replaces earlier runs)' : '(every run is retained)') + '</span>' : '') + '</label>';
       }
+      // From now on Dixi refreshes it by itself: say when, and let the person change it here.
+      var st = j.starts;
+      if (st) h += '<div class="pb-lich"><label class="check"><input type="checkbox" id="pbLich" checked> <span>' + (st.on === 'monthly' ? 'Refresh on the 1st of every month at' : 'Refresh every day at') + '</span></label> '
+        + (st.times.length > 1 ? '<span>' + esc(st.times.join(', ')) + '</span> <span class="note">' + (st.keep === 'day' ? '(the last run replaces earlier runs)' : '(every run is retained)') + '</span>'
+          : '<input type="time" class="btn" id="pbGio" required value="' + esc(st.times[0]) + '" aria-label="Refresh time">') + '<div class="note" id="pbLichTin">Other days and times: Schedule tab.</div></div>';
       if (j.compare) h += '<div class="callout ' + (!j.compare.ok ? 'loi' : j.compare.none || !j.compare.compared ? '' : 'info') + '"><b>Compared with the old report</b><p style="margin:6px 0 0">' + esc(j.compare.line) + '</p>' + (j.compare.text ? '<p style="margin:6px 0 0">' + esc(j.compare.text) + '</p>' : '') + '<p style="margin:6px 0 0"><button class="lnk" type="button" id="pbSo">Open the comparison</button></p></div>';
-      (j.warnings || []).forEach(function (w) { h += '<div class="callout">' + esc(w) + '</div>'; });
+      if ((j.warnings || []).length) h += '<div class="callout">' + j.warnings.map(function (w, i) { return '<p style="margin:' + (i ? '6px' : '0') + ' 0 0">' + esc(w) + '</p>'; }).join('')
+        + ((j.fixes || []).length ? '<details style="margin-top:8px"><summary>How to correct this (for the author of the report)</summary><p class="note" id="pbSua" style="white-space:pre-line;overflow-wrap:anywhere">' + esc(j.fixes.join('\n')) + '</p>'
+          + '<button class="btn sm" type="button" id="pbChep">Copy for the AI assistant</button></details>' : '') + '</div>';
       var K = both[1], mismatches = (K.metrics || []).filter(function (x) { return x.block; }), notices = (K.metrics || []).filter(function (x) { return !x.block && x.state !== 'variant'; });
       if ((K.changes || []).length) h += '<details class="callout"><summary><b>' + (K.changes.length === 1 ? '1 change' : K.changes.length + ' changes') + '</b></summary>' + changesList(K.changes) + '</details>';
       (K.checks || []).forEach(function (c) { h += '<div class="callout"><b>' + esc(c.title) + '</b>' + (c.detail ? '<p style="margin:6px 0 0">' + esc(c.detail) + '</p>' : '') + '</div>'; });
@@ -202,10 +219,26 @@
         b.rlsOk = !!j.rls;
         b.personalOk = (K.personal || []).length > 0;
         post('_pkg_activate', b)
-          .then(function (k) { toast(k.message || 'Published.'); if (window.DIXI_RLS) window.DIXI_RLS.reset(id); closeDrawer(); S.sig = ''; return load(); })
+          .then(function (k) {
+            if (window.DIXI_RLS) window.DIXI_RLS.reset(id);
+            closeDrawer(); S.sig = '';
+            return load().then(function () { go('catalog'); published(id, !!j.isNew, k); });
+          })
           .catch(function (err) { toast(err.message, true); });
       }, 'Publish');
-      if ($('#pbLich')) { b.useSuggested = true; $('#pbLich').onchange = function () { b.useSuggested = this.checked; }; }
+      if (st) {
+        var timeIn = $('#pbGio'), readSchedule = function () {
+          var on = $('#pbLich').checked;
+          b.schedule = { on: on }; if (on && timeIn && timeIn.value) b.schedule.time = timeIn.value;
+          if (timeIn) timeIn.disabled = !on;
+          $('#pbLichTin').textContent = on ? 'Other days and times: Schedule tab.' : 'No automatic refresh. Set one later in the Schedule tab.';
+        };
+        $('#pbLich').onchange = readSchedule; if (timeIn) timeIn.oninput = readSchedule; readSchedule();
+      }
+      if ($('#pbChep')) $('#pbChep').onclick = function () {
+        var text = $('#pbSua').textContent;
+        (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast('Copied.'); }, function () { window.prompt('Copy this text:', text); });
+      };
       var reasonIn = $('#pbLyDo'); if (reasonIn) reasonIn.oninput = function () { b.metricsReason = reasonIn.value; checkReady(); };
       var recheck = ['#pbRls', '#pbOk', '#pbLap', '#pbCaNhan'].map(function (k) { return $(k); }).filter(Boolean);       // every tick is needed
       var checkReady = function () { $('#mYes').disabled = (!!j.compare && !j.compare.ok) || (!!j.rls && !j.mayOpen) || (mismatches.length > 0 && !(reasonIn && reasonIn.value.trim().length >= 5)) || recheck.some(function (o) { return !o.checked; }); };

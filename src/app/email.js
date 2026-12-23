@@ -121,6 +121,22 @@ function mailText({ from, to, subject, text, html, attachments }) {
   return h.join('\r\n') + '\r\n' + p.join('\r\n');
 }
 
+/** A short message from Dixi itself (an access request, its answer), one mail per person. Without SMTP nothing happens: whoever
+ *  calls this also shows it on a page. message = { subject, lines, button, path }; path = the address after the public one. */
+async function notify(to, message) {
+  const c = mailConfig(), base = ctx.publicUrl(), lines = message.lines.filter(Boolean), colour = branding.color() || '#344fa2';
+  if (!c) return;
+  const text = lines.concat(base ? [`${message.button}: ${base}${message.path}`] : [], ['', brandmark.emailText()]).join('\n');
+  const html = '<div style="font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#1b2030;max-width:560px">' + lines.map((l) => `<p>${escH(l)}</p>`).join('')
+    + (base ? `<p><a href="${escH(base + message.path)}" style="display:inline-block;background:${colour};color:${branding.ink(colour)};text-decoration:none;padding:10px 16px;border-radius:8px">${escH(message.button)}</a></p>` : '')
+    + brandmark.emailHtml() + '</div>';
+  const subject = message.subject.replace(/[\r\n]+/g, ' ').slice(0, 200);
+  for (const one of [...new Set(to.map(mail))].filter((e) => /^[^\s@<>]+@[^\s@<>]+$/.test(e)).slice(0, 20)) {
+    let error = ''; try { await smtp(c, one, mailText({ from: c.from, to: one, subject, text, html, attachments: [] })); } catch (e) { error = e.message; }
+    appendLog({ kind: 'notice', to: one, subject, ok: !error, error });
+  }
+}
+
 // ── schedule ─────────────────────────────────────────────────────────────────────────────────────
 const localDate = (ms) => new Date(TZ.toLocal(ms));
 const isoDayOf = (d) => d.toISOString().slice(0, 10);
@@ -172,7 +188,7 @@ async function send(j, reason, onlyTo) {
     if (!recipients.ok.length) return recordResult(j, { ok: false, error: 'No recipient can view this report.', skipped: recipients.bo }, reason, t0);
     const code = ctx.codeOf(j.report) || j.report, title = ctx.titleOf(j.report) || j.report, period = ctx.periodOf(j.report) || '';
     const publicBase = ctx.publicUrl();
-    const link = publicBase ? `${publicBase}r/${encodeURIComponent(j.report)}${period ? '?period=' + encodeURIComponent(period) : ''}` : '';
+    const link = publicBase ? `${publicBase}r/${encodeURIComponent(j.report)}${period && ctx.isSnap(j.report) ? '?period=' + encodeURIComponent(period) : ''}` : '';
     const rls = ctx.rlsOn(j.report);
     const attached = [];
     let note = '';
@@ -322,4 +338,4 @@ function api(req, res, url, user) {
   return true;
 }
 
-module.exports = { init, api, afterBuild, status: () => ({ configured: !!mailConfig() }), _mailText: mailText, _smtp: smtp };
+module.exports = { init, api, notify, afterBuild, status: () => ({ configured: !!mailConfig() }), _mailText: mailText, _smtp: smtp };

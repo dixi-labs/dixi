@@ -357,14 +357,15 @@
     // An empty file input does NOT mean nothing was picked: when this drawer redraws the input loses the file
     // but S.up still holds it. Order: file just picked → remembered file.
     var f = (inp && inp.files && inp.files[0]) || (S.up && S.up.id === S.cur && S.up.file) || null;
-    var period = $('#upPeriod') ? $('#upPeriod').value : '';
+    var period = $('#upPeriod') ? $('#upPeriod').value : '', snap = !!(rep(S.cur) || {}).snap;
     if (!f) return toast('Select an .html file first.', true);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(period)) return toast('Select a data period first.', true);
+    if (snap && $('#upTime') && $('#upTime').value) period += 'T' + $('#upTime').value.replace(':', '').slice(0, 4);
     // If the period already has a build, say clearly that it is about to be REPLACED. The server can overwrite as usual —
     // what was missing is that nobody asked, so users thought they had to pick another period.
     var overwrite = $('#upGhiDe') && $('#upGhiDe').checked;
     var have = ((rep(S.cur) || {}).periods || []).some(function (p) { return p.date === period; });
-    if (have && !overwrite) {
+    if (snap && have && !overwrite) {
       S.up = Object.assign({}, S.up || {}, { id: S.cur, phase: 'hong', period: period,
         msg: 'Period ' + fmtD(period) + ' already exists. Select "Overwrite existing period" or a different period.' });
       paintUp();

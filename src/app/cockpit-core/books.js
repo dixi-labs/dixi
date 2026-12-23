@@ -34,6 +34,7 @@ const books = {
   heaps: {},                    // memory cap (MB) set by an admin, over what the package declares in spec.json; missing = follow the package
   versions: {},                 // package versions per report and which one is active (packages.js)
   sched: {},                    // run schedule per report (schedule.js)
+  snaps: {},                    // { <report>: { on, by, at } }: does it keep its periods, or only the latest data (periods.js isSnap)
   // ── names and kinds (labels.js) ──
   codes: {},                    // display code (A001…) per report; the technical key `id` never changes
   kindBook: {},                 // what each kind means; admins add kinds without a new build
@@ -108,7 +109,9 @@ const externalFile = () => path.join(books.DATA, 'external.json');
 const trashFile = () => path.join(books.DATA, 'trash.json');
 const pendingFile = () => path.join(books.DATA, 'pending.json');
 const titlesFile = () => path.join(books.DATA, 'titles.json');
+const snapsFile = () => path.join(books.DATA, 'snapshots.json');
 const heapsFile = () => path.join(books.DATA, 'heaps.json');
+const asksFile = () => path.join(books.DATA, 'access-requests.json');
 const profilesFile = () => path.join(books.DATA, 'profiles.json');
 const codesFile = () => path.join(books.DATA, 'codes.json');
 const groupsFile = () => path.join(books.DATA, 'groups.json');
@@ -229,7 +232,9 @@ const LEDGERS = [
   { file: 'kinds.json', name: 'kindBook', empty: {}, join: 'replace', shape: (v) => Object.assign({}, DEFAULT_KINDS, normalizeKinds(v)) },
   { file: 'tags.json', name: 'kindOfBook', empty: {}, join: 'replace', shape: normalizeKindOf },
   { file: 'heaps.json', name: 'heaps', empty: {}, join: 'merge' },
+  { file: 'snapshots.json', name: 'snaps', empty: {}, join: 'merge' },
   { file: 'profiles.json', name: 'profiles', empty: {}, join: 'merge' },
+  { file: 'access-requests.json', name: 'asks', empty: {}, join: 'replace' },
 ];
 const BOOKS = LEDGERS.map((l) => l.file);
 
@@ -259,7 +264,7 @@ function applyBooks(stored) {
 
 module.exports = {
   ctx, connect, books, BOOKS, loadBooks, applyBooks, DATE_RE, VER_RE, EMAIL_RE, readJson, writeJson, markReady, storeBook, aclFile, versionsFile,
-  schedFile, externalFile, trashFile, pendingFile, titlesFile, heapsFile, profilesFile, codesFile, groupsFile, setsFile, grantsFile, visitsFile,
+  schedFile, externalFile, trashFile, pendingFile, titlesFile, heapsFile, snapsFile, asksFile, profilesFile, codesFile, groupsFile, setsFile, grantsFile, visitsFile,
   addedAdminsFile, opensFile, buildsFile, bootsFile, kindsFile, kindOfFile, modelFile, reportsBookFile, OPEN_ROWS, BUILD_ROWS, BUILDS_PER_REPORT,
   MAX_BOOTS, DEFAULT_KINDS, KIND_ID_RE, LETTER_TO_ID, kindSlug, pruneModels,
 };

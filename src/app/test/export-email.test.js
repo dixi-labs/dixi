@@ -63,6 +63,7 @@ test('email: SMTP conversation, authentication, one recipient, attachment', asyn
   const received = [];
   const srv = net.createServer((s) => {
     let data = false, buf = '', msg = '';
+    s.on('error', () => {});                      // Windows resets the socket after QUIT
     s.write('220 fake ESMTP\r\n');
     s.on('data', (d) => {
       buf += d.toString('utf8');
@@ -93,4 +94,32 @@ test('email: SMTP conversation, authentication, one recipient, attachment', asyn
   await assert.rejects(email._smtp(c, 'b@example.com', raw), /unknown user/);
   await assert.rejects(email._smtp(Object.assign({}, c, { pass: 'wrong' }), 'a@example.com', raw), /Mail server/);
   srv.close();
+});
+
+test('email: a notice of Dixi itself reaches each person once; without SMTP nothing is sent', async () => {
+  const got = [];
+  const srv = net.createServer((s) => {
+    let data = false, msg = '';
+    s.on('error', () => {});                      // Windows resets the socket after QUIT
+    s.write('220 fake ESMTP\r\n');
+    s.on('data', (d) => d.toString('utf8').split('\r\n').forEach((l) => {
+      if (data) { if (l === '.') { data = false; got.push(msg); s.write('250 queued\r\n'); } else msg += l + '\n'; return; }
+      if (!l) return;
+      if (/^DATA/i.test(l)) { data = true; msg = ''; s.write('354 go\r\n'); } else if (/^QUIT/i.test(l)) { s.write('221 bye\r\n'); s.end(); } else s.write('250 ok\r\n');
+    }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const was = Object.assign({}, process.env), DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-n-'));
+  email.init({ DATA, publicUrl: () => 'https://dixi.example.com/', isAdmin: () => false });
+  const message = { subject: 'Access request: A001\r\nBcc: x@example.com', lines: ['ana@example.com requests access.', 'Message: <b>now</b>'], button: 'Open Dixi', path: '' };
+  try {
+    delete process.env.DIXI_SMTP_HOST;
+    await email.notify(['lead@example.com'], message); assert.equal(got.length, 0);
+    Object.assign(process.env, { DIXI_SMTP_HOST: '127.0.0.1', DIXI_SMTP_PORT: String(srv.address().port), DIXI_SMTP_FROM: 'Dixi <dixi@example.com>' });
+    await email.notify(['Lead@example.com', 'lead@example.com', 'not an address'], message);
+    assert.equal(got.length, 1);
+    assert.doesNotMatch(got[0], /^Bcc:/m, 'a line break in a title adds no header');
+    const text = [...got[0].matchAll(/base64\n\n([A-Za-z0-9+/=\n]+)/g)].map((m) => Buffer.from(m[1], 'base64').toString('utf8')).join('\n') + got[0];
+    assert.match(text, /https:\/\/dixi\.example\.com\//); assert.match(text, /&lt;b&gt;now/);
+  } finally { process.env = was; srv.close(); }
 });

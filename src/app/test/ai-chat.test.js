@@ -120,6 +120,27 @@ test('paste: a new report becomes a preview with real numbers, and only a person
   for (const x of [/id="dixi-page"/, /window\.DixiChart|root\.DixiChart/, /id="dixi-model"/, /Revenue by region/]) assert.match(page.text, x);
 });
 
+test('rows per person: every brief explains the "rls" block, and an answer written from it limits the rows', async () => {
+  const { brief } = (await post('/_ai/brief', { ...ASK, title: 'Own region', want: 'Revenue per day. Each manager sees only their own region.' })).json;
+  const part = /## Who sees which rows\n([\s\S]*?)\n## /.exec(brief)[1];
+  assert.match(part, /sees every row, unless/); assert.match(part, /ASK first/); assert.match(part, /"public"/); assert.doesNotMatch(part, /@/);
+  // The example of the brief, taken as it stands, is a block Dixi accepts.
+  const rls = JSON.parse(`{${/```json\n([\s\S]*?)\n```/.exec(part)[1]}}`).rls, two = JSON.parse(`{${/match both\): (.*)\.$/m.exec(part)[1]}}`).rls;
+  for (const r of [rls, two]) assert.equal(require('../rls.js').checkSpec({ queries: [{ label: 'main', file: 'queries/main.sql' }], rls: r }), '');
+  const text = answer(brief, '', '').replace('"queries": [', `"rls": ${JSON.stringify(rls)},\n "queries": [`);
+  const r = await post('/_ai/paste', { code: 'own-region', title: 'Own region', text });
+  assert.equal(r.status, 200, r.text); assert.equal((await built('own-region')).phase, 'san-sang');
+  assert.equal((await post('/_pkg_activate', { id: 'own-region', periodOk: true })).status, 200);
+  const rules = (await call('/_rls?id=own-region')).json; assert.equal(rules.dimension, 'region', JSON.stringify(rules).slice(0, 300));
+  // Asked for later: in the open chat (fix) and for a published report (change). A repair leaves the block alone.
+  const base = r.json.text;
+  const later = (await post('/_ai/fix', { base, want: 'Each manager sees only their own region' })).json.message;
+  assert.match(later, /## Who sees which rows/); assert.match(later, /"rls"[^\n]*unless the change is about them/);
+  const repair = (await post('/_ai/fix', { base, error: 'no such column: regio' })).json.message;
+  assert.doesNotMatch(repair, /## Who sees which rows/); assert.match(repair, /"rls", labels and connections in spec\.json as they are\./);
+  assert.match((await post('/_ai/brief', { report: 'daily-sales', want: 'Each manager sees only their own region' })).json.brief, /## Who sees which rows/);
+});
+
 test('compare: the header names the dates of the report, not the dates it is compared with', async () => {
   const { brief } = (await post('/_ai/brief', { ...ASK, title: 'Compared', compare: 'previous_month' })).json, now = /"day"? >= '\{\{from_date[^`]+/.exec(brief)[0], f = now[0] === '"' ? now : '"' + now;
   const sql = `SELECT day, region, revenue FROM sales WHERE ${f.replace(/^"+/, '"')}`;

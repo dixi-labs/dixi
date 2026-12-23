@@ -1,22 +1,40 @@
 'use strict';
 // cockpit-api/periods.js — the data of a report: refresh, schedule, upload, lock, delete and restore periods.
-// /_refresh_plan · /_rebuild · /_stop · /_backfill · /_schedule · /_upload_period · /_period_activate · /_period_lock · /_period_delete · /_period_restore · /_runlog
+// /_snapshot · /_refresh_plan · /_rebuild · /_stop · /_backfill · /_schedule · /_upload_period · /_period_activate · /_period_lock · /_period_delete · /_period_restore · /_runlog
 const fs = require('fs');
 const path = require('path');
 const datamodel = require('../datamodel.js');
 const PERIOD = require('../period.js');
 const { readBody } = require('../http-util.js');
-const { books, ctx, DATE_RE, readJson, writeJson } = require('../cockpit-core/books.js');
+const { books, ctx, DATE_RE, VER_RE, readJson, writeJson } = require('../cockpit-core/books.js');
 const { saveModel } = require('../cockpit-core/records.js');
 const { canEdit, canOwn } = require('../cockpit-core/access.js');
 const { CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir } = require('../cockpit-core/packages.js');
 const {
-  periodPath, periodMeta, periodCache, listPeriods, activePeriod, savePeriod, removePeriod, restoreOldBuild, lockOf, specOf, refreshPlan, hasPeriod,
+  periodPath, periodMeta, periodCache, listPeriods, activePeriod, savePeriod, removePeriod, restoreOldBuild, lockOf, specOf, refreshPlan, hasPeriod, isSnap, setSnap,
 } = require('../cockpit-core/periods.js');
 const { TIME_RE, MAX_DATES, exactDates, setSchedule } = require('../cockpit-core/schedule.js');
 
 module.exports = () => {
   return ({ req, res, url, user, json, p }) => {
+    // Keep the periods of this report, or only its latest data.
+    if (req.method === 'POST' && p === '/_snapshot') {
+      readBody(req).then((b) => {
+        const id = String((b && b.id) || '');
+        if (!ctx.state[id] || /-preview$/.test(id)) return json(404, { error: 'No such report.' });
+        if (!canOwn(user, id)) return json(403, { error: 'Only the report owner can do this.' });
+        if (typeof b.on !== 'boolean') return json(422, { error: '"on" must be true or false.' });
+        // A past date finishing after the switch would become «the latest data».
+        if (!b.on && ((ctx.backfill.info(id) || {}).running || ctx.runsNow().some((j) => j.id === id))) return json(409, { error: 'A refresh is in progress. Wait until it finishes, or stop it, then turn snapshots off.' });
+        if (b.on !== isSnap(id)) {
+          setSnap(id, b.on, user.email);
+          ctx.note(id, `${user.email} turned snapshots ${b.on ? 'on: a version is kept for each period' : 'off: only the latest data is kept from now on'}`);
+        }
+        json(200, { ok: true, on: isSnap(id), message: b.on ? 'Snapshots on. Each period is retained as its own version.' : 'Snapshots off. Only the latest data is kept from the next refresh.' });
+      }).catch((e) => json(500, { error: String(e.message || e) }));
+      return true;
+    }
+
     if (req.method === 'GET' && p === '/_refresh_plan') {
       const id = String(url.searchParams.get('id') || ''), d = String(url.searchParams.get('date') || '');
       if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return true; }
@@ -35,7 +53,7 @@ module.exports = () => {
         if (b.run_date && !DATE_RE.test(String(b.run_date))) return json(422, { error: 'Data period must be YYYY-MM-DD.' });
         const plan = refreshPlan(user, id, String(b.run_date || '')), rd = plan.period;
         if (!plan.allowed) return json(/owner/.test(plan.why) ? 403 : 422, { error: plan.why });
-        if (hasPeriod(id, rd) && !b.overwrite) return json(409, { error: `Period ${rd} already exists. Select "Overwrite" to refresh it again.` });
+        if (isSnap(id) && hasPeriod(id, rd) && !b.overwrite) return json(409, { error: `Period ${rd} already exists. Select "Overwrite" to refresh it again.` });
         const ok = ctx.enqueue(id, { runDate: rd, by: user.email, giu: plan.applies && plan.past && plan.replaces ? { by: user.email, reason: String(b.reason || '') } : null });
         ctx.note(id, `${user.email} requested a build of period ${rd}${b.overwrite ? ' (overwrite)' : ''}${b.reason ? ` — reason: ${String(b.reason).slice(0, 200)}` : ''}`);
         json(200, { ok: true, message: ok ? `Refresh queued for period ${rd}.`
@@ -118,17 +136,17 @@ module.exports = () => {
     if (req.method === 'POST' && p === '/_upload_period') {
       if (!canEdit(user, String(url.searchParams.get('id') || ''))) { json(403, { error: 'You need edit access on this report.' }); return true; }
       const id = String(url.searchParams.get('id') || '');
-      const period = String(url.searchParams.get('period') || '');
+      const snap = isSnap(id), period = String(url.searchParams.get('period') || '') || (snap ? '' : ctx.vnDate());
       const seq = Number(url.searchParams.get('seq'));
       const total = Number(url.searchParams.get('total'));
       const sha = String(url.searchParams.get('sha256') || '').toLowerCase();
       if (!ctx.state[id]) { json(404, { error: 'No report with that code.' }); return true; }
-      if (!DATE_RE.test(period)) { json(422, { error: 'Period must be YYYY-MM-DD.' }); return true; }
+      if (!(snap ? VER_RE : DATE_RE).test(period)) { json(422, { error: snap ? 'Period must be YYYY-MM-DD, or YYYY-MM-DDTHHMM for a version of one hour.' : 'Period must be YYYY-MM-DD.' }); return true; }
       // Overwriting a period being served has consequences: people viewing that period will see different
       // content. Still allowed, but it must be said — and blocked at the FIRST chunk, before receiving
       // any byte, so no half-written file is left on disk.
       if (seq === 1 && lockOf(id, period)) { json(409, { error: `Period ${period} is locked. Unlock it first to replace it.` }); return true; }
-      if (seq === 1 && hasPeriod(id, period) && url.searchParams.get('overwrite') !== '1') {
+      if (snap && seq === 1 && hasPeriod(id, period) && url.searchParams.get('overwrite') !== '1') {
         json(409, { error: `Period ${period} already exists. Select "Overwrite existing period" or a different period.`, daCo: true });
         return true;
       }
@@ -214,6 +232,7 @@ module.exports = () => {
         const id = String(b.id || ''); const d = String(b.period || '');
         if (!ctx.state[id] || !hasPeriod(id, d)) return json(404, { error: 'No such period.' });
         if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
+        if (!isSnap(id)) return json(409, { error: 'This report shows its latest data. Turn on Snapshots to publish another period.' });
         ctx.state[id].activePeriod = d;
         ctx.note(id, `${user.email} made period ${d} the published version`);
         json(200, { ok: true, active: d });

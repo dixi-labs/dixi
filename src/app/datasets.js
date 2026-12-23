@@ -715,6 +715,16 @@ function init(c) {
   console.log(`[datasets] ${book.items.length} tables${DatabaseSync ? '' : ' — node:sqlite missing, feature off'}`);
 }
 
+/** Columns this save takes out of the table while a report or a model reads them → the question to ask, or null. The SQL column
+ *  stays (syncTable), so the old query keeps running without an error, on empty values: nobody would notice. */
+function columnsInUse(code, removed) {
+  if (!removed.length || !ctx.usersOf) return null;
+  let users = []; try { users = ctx.usersOf(code, removed); } catch (e) { console.log(`[datasets] ${code}: could not check who reads the removed columns: ${e.message}`); }
+  if (!users.length) return null;
+  const cols = [...new Set(users.flatMap((x) => x.columns))];
+  return { error: `${cols.map((c) => `"${c}"`).join(', ')} ${cols.length === 1 ? 'is' : 'are'} used by ${users.slice(0, 5).map((x) => x.name + (x.kind === 'model' ? ' (model)' : '')).join(', ')}${users.length > 5 ? ` and ${users.length - 5} more` : ''}. New data will have no values for ${cols.length === 1 ? 'this column' : 'these columns'}, so those figures will be empty.`,
+    needColumns: true, columns: cols, usedBy: users };
+}
 // ── API ─────────────────────────────────────────────────────────────────────────
 const csvO = (v) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 function publicSet(ds, u) {
@@ -855,6 +865,9 @@ function api(req, res, url, user) {
           if (x && x.type.toUpperCase() !== SQL_TYPE[c.type]) return json(400, { error: `Column "${c.name}" contains data of another type. Clear the table or add a new column.` });
         }
       }
+      const stays = new Set(next.columns.map((c) => c.name.toLowerCase()));
+      const inUse = existing && !b.columnsOk ? columnsInUse(existing.code, existing.columns.map((c) => c.name).filter((n) => !stays.has(n.toLowerCase()))) : null;
+      if (inUse) return json(409, inUse);
       next.by = existing ? existing.by : by; next.at = existing ? existing.at : Date.now();
       if (existing) Object.assign(next, { updatedBy: by, updatedAt: Date.now() });
       syncTable(next);
@@ -960,6 +973,10 @@ function api(req, res, url, user) {
           }
         }
       }
+      // Questions taken out by this save (not those already out): their columns stop receiving answers.
+      const wasOut = new Set(existing ? removedQuestions(existing).map((q) => q.column) : []);
+      const inUse = existing && !b.columnsOk ? columnsInUse(existing.code, form.removed.filter((n) => !wasOut.has(n))) : null;
+      if (inUse) return json(409, inUse);
       let code = existing ? existing.code : '';
       if (!code) {
         const base = (plainText(form.title).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1') || 'form').slice(0, 34);

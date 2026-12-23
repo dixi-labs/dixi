@@ -3006,5 +3006,22 @@
  "of the total. No rows in the months before.": "của tổng. Các tháng trước không có dòng nào.",
  "of the total, usually {} to {}.": "của tổng, thường từ {} đến {}.",
  "usually {} to {} a week.": "thường từ {} đến {} mỗi tuần.",
- "usually {} to {} on the same weekday.": "thường từ {} đến {} vào cùng thứ đó."
+ "usually {} to {} on the same weekday.": "thường từ {} đến {} vào cùng thứ đó.",
+ "Snapshots": "Lưu theo kỳ",
+ "Keeps a version of each period": "Giữ một phiên bản cho mỗi kỳ",
+ ": keep a version of each period": ": giữ một phiên bản cho mỗi kỳ",
+ "One version per day, or one per run when several runs a day are scheduled (Schedule tab). Readers can choose a period.": "Mỗi ngày một phiên bản, hoặc mỗi lượt chạy một phiên bản khi lịch có nhiều lượt trong ngày (tab Lịch). Người xem chọn được kỳ.",
+ "Off: a refresh replaces the data, and the report link always opens the latest.": "Đang tắt: mỗi lần làm mới sẽ thay dữ liệu cũ, và đường dẫn báo cáo luôn mở bản mới nhất.",
+ "Off: a refresh replaces the data, and the report link always opens the latest. Earlier versions stay until you delete them.": "Đang tắt: mỗi lần làm mới sẽ thay dữ liệu cũ, và đường dẫn báo cáo luôn mở bản mới nhất. Các phiên bản cũ vẫn còn cho tới khi bạn xoá.",
+ "Each run replaces the previous one. To keep every run, turn on Snapshots in the Overview tab.": "Mỗi lượt chạy thay lượt trước. Để giữ từng lượt, bật Lưu theo kỳ ở tab Tổng quan.",
+ "The latest data cannot be deleted": "Không thể xoá dữ liệu mới nhất",
+ "With a time, the file is a separate version of that day. Without one, there is one file per day.": "Có giờ: tệp là một phiên bản riêng trong ngày. Không có giờ: mỗi ngày một tệp.",
+ "Replaces the current file.": "Thay tệp hiện tại.",
+ "Snapshots on. Each period is retained as its own version.": "Đã bật Lưu theo kỳ. Mỗi kỳ được giữ thành một phiên bản riêng.",
+ "Snapshots off. Only the latest data is kept from the next refresh.": "Đã tắt Lưu theo kỳ. Từ lần làm mới sau chỉ giữ dữ liệu mới nhất.",
+ "This report keeps only its latest data. Turn on Snapshots to keep past dates.": "Báo cáo này chỉ giữ dữ liệu mới nhất. Bật Lưu theo kỳ để giữ các ngày trước.",
+ "A refresh is in progress. Wait until it finishes, or stop it, then turn snapshots off.": "Đang có lượt làm mới. Chờ chạy xong hoặc dừng lại, rồi tắt Lưu theo kỳ.",
+ "This report shows its latest data. Turn on Snapshots to publish another period.": "Báo cáo này hiển thị dữ liệu mới nhất. Bật Lưu theo kỳ để xuất bản kỳ khác.",
+ "This report keeps only its latest data. Leave the period empty, or turn on Snapshots first.": "Báo cáo này chỉ giữ dữ liệu mới nhất. Để trống kỳ, hoặc bật Lưu theo kỳ trước.",
+ "Period must be YYYY-MM-DD, or YYYY-MM-DDTHHMM for a version of one hour.": "Kỳ phải có dạng YYYY-MM-DD, hoặc YYYY-MM-DDTHHMM cho phiên bản theo giờ."
 }

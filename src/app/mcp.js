@@ -727,7 +727,7 @@ async function planRefresh(call, a) {
     if (m === 'closed_period' && win && !['day', 'month'].includes(win)) problems.push('closed_period works with window "day" (yesterday) or "month" (last month).');
     if (m === 'so_far' && !win) ask.push({ id: 'window', question: 'From which day should each run count?', options: ['day: today only', 'week: since Monday', 'month: since the 1st', 'quarter', 'year: since 1 January', '7_days', '30_days', '12_months', 'all: everything'], recommended: 'month' });
     if (m === 'current_state') win = 'state';
-    if (!runs) ask.push({ id: 'runs', question: 'How often should it refresh, and what happens to the earlier version of the same day?', options: ['once_a_day: one version per day', 'several_keep: several times a day, every run kept', 'several_replace: several times a day, the last one counts', 'on_open: always fresh when somebody opens it'], recommended: 'once_a_day' });
+    if (!runs) ask.push({ id: 'runs', question: 'How often should it refresh, and what happens to the earlier version of the same day?', options: ['once_a_day: once a day', 'several_keep: several times a day, every run kept', 'several_replace: several times a day, the last one counts', 'on_open: always fresh when somebody opens it'], recommended: 'once_a_day' });
     if (!compare && m !== 'current_state') ask.push({ id: 'compare', question: 'Compared with what? The comparison stops at the same point of the earlier period.', options: ['none', 'previous_day', 'previous_week', 'previous_month', 'previous_year'], recommended: { day: 'previous_week', week: 'previous_week', month: 'previous_month', year: 'previous_year', '12_months': 'previous_year' }[win] });
     const runTime = a.times !== undefined ? a.times : a.time_of_day ? [a.time_of_day] : null, severalRuns = runs === 'several_keep' || runs === 'several_replace';
     if (severalRuns && (!runTime || P.times(runTime).length < 2)) ask.push({ id: 'times', question: 'At what times of the day should it run?', options: ['e.g. 10:00, 15:00 and 20:00'] });
@@ -779,7 +779,7 @@ function rebuild(call, a) {
   }
   if (!built.allowed) throw new ToolError(built.why);
   const exists = ctx.cockpit.hasPeriod(r.id, rd);
-  if (exists && !a.overwrite) throw new ToolError(`Period ${rd} already exists. Pass overwrite: true to rebuild it (owner only).`);
+  if (exists && !a.overwrite && ctx.cockpit.isSnap(r.id)) throw new ToolError(`Period ${rd} already exists. Pass overwrite: true to rebuild it (owner only).`);
   if (exists && !ctx.cockpit.canOwn(call.user, r.id)) throw new ToolError(`Rebuilding an existing period replaces what people see — only the report owner can do it.`);
   countUse(buildsToday, r.id, PROPOSALS_PER_DAY, 'builds through AI');
   const ok = ctx.enqueue(r.id, { runDate: rd, by: call.user.email, giu: built.applies && built.past && built.replaces ? { by: call.user.email, reason: String(a.reason || '') } : null });
@@ -861,7 +861,8 @@ PERSON, shows real dates as examples, and returns the block for spec.json. creat
   Dixi measures them and shows how far the data really goes.
 - Optional "suggest": { "times": ["10:00", "15:00"], "on": "daily" | "monthly", "keep": "run" | "day" } — offered to the person who
   publishes. keep "run" = every run of a day stays as its own version (2026-12-19T1000) and stands for its scheduled time;
-  "day" = the last run counts. Failed runs are tried again by Dixi.
+  "day" = the last run counts. A report keeps only its latest data unless its Owner turns on Snapshots (Overview tab); "run" turns
+  them on at publishing. Past dates can only be refreshed on a report with Snapshots. Failed runs are tried again by Dixi.
 - Optional "tz" (IANA name): only when the report follows another place's clock. Days, cut-offs and run times then follow it.
 - Optional top-level "log": up to 12 numbers written down at every run, to compare 10:00 with 15:00 or with yesterday:
   [{ "id": "revenue", "name": "Revenue", "query": "kpi", "column": "revenue", "fn": "sum" | "avg" | "min" | "max" | "count" |

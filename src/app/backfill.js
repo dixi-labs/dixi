@@ -16,6 +16,7 @@ function plan(user, id, from, to, replace) {
   const c = ctx.cockpit, spec = c.specOf(id), refuse = (why) => ({ allowed: false, why, dates: [], existing: [], dropped: [] });
   if (!P.KEY_RE.test(String(from)) || !P.KEY_RE.test(String(to)) || isNaN(Date.parse(from)) || isNaN(Date.parse(to))) return refuse('Select a start date and an end date.');
   if (!P.applies(spec)) return refuse('This report does not read a connection. Past dates cannot be refreshed.');
+  if (!c.isSnap(id)) return refuse('This report keeps only its latest data. Turn on Snapshots to keep past dates.');
   const h = P.history(spec);
   if (h === false) return refuse('Past dates cannot be refreshed: the source provides only its current state.');
   if (h === null) return refuse('No reporting period is defined for this report, so past dates could show today\'s numbers. Add the "period" block to its package.');

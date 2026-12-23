@@ -7,6 +7,7 @@ const AREAS = [
   require('./packages.js'),
   require('./periods.js'),
   require('./access.js'),
+  require('./requests.js'),
   require('./people.js'),
   require('./workspaces.js'),
   require('./resources.js'),

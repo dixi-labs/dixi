@@ -202,3 +202,34 @@ test('Usage: the refreshes of a period', async () => {
   assert.equal(r.daily.length, 7); assert.equal(r.reports.reduce((n, x) => n + x.runs, 0), r.runs);
   assert.ok(r.reports.every((x) => !/-preview$/.test(x.id) && x.title));
 });
+
+test('a column a report reads: asked before it is removed, and an empty metric is reported from the first run', async () => {
+  const cols = [S('day'), S('store'), N('amount')];
+  await table('takings', cols, 'day,store,amount\n2026-12-01,N1,100\n2026-12-01,S1,50\n');
+  const files = [
+    { path: 'spec.json', content: JSON.stringify({ title: 'Takings', builder: 'builder/report.html', queries: [{ label: 'by_store', connection: 'dixi', file: 'queries/by_store.sql' }] }) },
+    { path: 'queries/by_store.sql', content: 'SELECT store, SUM(amount) AS total FROM takings GROUP BY store' }, { path: 'builder/report.html', content: PAGE }];
+  await upload('takings-rep', { note: 'takings by store, for the test', title: 'Takings', files });
+  assert.equal((await post('/_pkg_activate', { id: 'takings-rep', periodOk: true })).status, 200);
+  const look = async () => (await call('/_cockpit')).json.reports.find((x) => x.id === 'takings-rep').look;
+  assert.deepEqual(await look(), []);
+
+  // Renamed: «amount» goes, «takings_amount» comes.
+  const next = { code: 'takings', name: 'takings', mode: 'replace', columns: [S('day'), S('store'), N('takings_amount')] };
+  const ask = await post('/_datasets/save', next);
+  assert.equal(ask.status, 409, ask.text); assert.equal(ask.json.needColumns, true);
+  assert.deepEqual(ask.json.columns, ['amount']); assert.deepEqual(ask.json.usedBy.map((x) => [x.kind, x.id]), [['report', 'takings-rep']]);
+  assert.match(ask.json.error, /"amount" is used by .*Takings/);
+  assert.equal((await call('/_datasets')).json.items.find((x) => x.code === 'takings').columns[2].name, 'amount', 'nothing was saved');
+  // A column no report reads goes without a question.
+  assert.equal((await post('/_datasets/save', Object.assign({}, next, { columns: [S('store'), N('amount')] })).then((r) => r.text)), '{"ok":true}');
+  assert.equal((await post('/_datasets/save', Object.assign({}, next, { columnsOk: true }))).status, 200);
+
+  await fill('takings', 'day,store,takings_amount\n2026-12-02,N1,70\n2026-12-02,S1,30\n');
+  assert.equal((await post('/_rebuild?id=takings-rep', { overwrite: true })).status < 300, true);
+  let seen = [];
+  for (let i = 0; i < 150 && !seen.length; i++) { await sleep(200); seen = await look(); }
+  assert.deepEqual(seen, ['total has no values']);
+  const health = JSON.stringify((await call('/_health/board')).json);
+  assert.match(health, /total has no values/);
+});

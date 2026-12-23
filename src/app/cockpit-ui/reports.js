@@ -31,7 +31,9 @@
       return { khoa: ds.join(', '), ten: ds.join(', '), uu: '1' + ds.join(', ') };
     },
     tuoi: function (r) {
-      var n = ageDays(r.activePeriod);
+      var n = ageDays(r.activePeriod), a = r.age;
+      // Monthly, weekly: «older than a week» is what they are; what matters is whether this is the latest one.
+      if (a && a.every !== 'day' && n > 2) return a.state === 'ok' ? { khoa: 'm', ten: 'Latest month or week', uu: '1' } : { khoa: 'd', ten: 'Older than a week', uu: '4' };
       if (n === null) return { khoa: 'x', ten: 'Never refreshed', uu: '0' };
       if (n === 0) return { khoa: 'a', ten: 'Today', uu: '1' };
       if (n <= 2) return { khoa: 'b', ten: 'Within 2 days', uu: '2' };
@@ -56,6 +58,7 @@
     // "Manual upload" says exactly what to do to update it, while "built elsewhere"
     // only describes where it comes from — people browsing the list don't need that.
     if (r.external) meta.push('<span class="badge b-brand" title="Updated by uploading a new file">Manual</span>');
+    if (r.snap && !r.isPreview) meta.push('<span class="badge b-mute" title="Keeps a version of each period">Snapshots</span>');
     var sc = schedChip(r); if (sc) meta.push(sc);
     var lc = liveChip(r); if (lc) meta.push(lc);
     // At the end of the sub-line everyone reads it as the last update — so drop the word "Updated".
@@ -70,12 +73,12 @@
     }
 
     var right = [ageBadge(r)];
-    if (r.periods && r.periods.length) {
+    if (r.snap && r.periods && r.periods.length) {
       right.push('<select class="sel" data-period="' + esc(r.id) + '" title="Data period">'
         + periodPicker(r.periods, r.activePeriod) + '</select>');
     }
     // With no build yet, the left-hand badge already says so; don't repeat it.
-    if (r.ready) right.push('<a class="btn primary" id="open-' + esc(r.id) + '" href="r/' + esc(r.id) + '?period=' + esc(r.activePeriod) + '' + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>');
+    if (r.ready) right.push('<a class="btn primary" id="open-' + esc(r.id) + '" href="r/' + esc(r.id) + (r.snap ? '?period=' + esc(r.activePeriod) : '') + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>');
     // A draft whose last run failed has nothing to publish: the same place opens the reason.
     if (r.choKichHoat) right.push(r.error ? '<button class="btn" data-drafterr="' + esc(r.id) + '">View error</button>'
       : !S.data.env.mayPackage ? '<span class="note">Waiting for an admin to publish</span>'
@@ -84,9 +87,9 @@
     var busy = r.phase === 'dang-dung' || r.phase === 'cho-dung';
     // Print / PDF and the data as Excel are for EVERY reader (15.12.2026: viewers had no way to reach them — they
     // lived only in the Manage panel). Both follow the period picked on the row.
-    var openLink = r.ready ? '<a href="r/' + esc(r.id) + '?period=' + esc(r.activePeriod) + '&print=1" id="print-' + esc(r.id) + '" target="_blank" rel="noopener"'
+    var openLink = r.ready ? '<a href="r/' + esc(r.id) + (r.snap ? '?period=' + esc(r.activePeriod) + '&' : '?') + 'print=1" id="print-' + esc(r.id) + '" target="_blank" rel="noopener"'
         + ' title="Opens the report and the print dialog. Select Save as PDF to create a PDF file.">' + ic('doc') + 'Print / PDF</a>'
-        + '<button data-xlsx="' + esc(r.id) + '" data-xperiod="' + esc(r.activePeriod || '') + '" id="xl-' + esc(r.id) + '" title="Report data, one sheet per dataset">' + ic('download') + 'Download data (Excel)</button>' : '';
+        + '<button data-xlsx="' + esc(r.id) + '" data-xperiod="' + esc(r.snap && r.activePeriod || '') + '" id="xl-' + esc(r.id) + '" title="Report data, one sheet per dataset">' + ic('download') + 'Download data (Excel)</button>' : '';
     var manageHtml = r.canManage ? (r.external
           ? '<button data-upnew="' + esc(r.id) + '">' + ic('refresh') + 'Upload new version</button>'
           : '<button data-refresh="' + esc(r.id) + '"' + (busy ? ' disabled' : '') + '>' + ic('refresh') + 'Refresh data</button>')
@@ -145,8 +148,33 @@
           + (b.xong ? '' : '<div class="note" style="margin:2px 0 4px">' + esc(b.mo) + '</div>' + b.nut) + '</li>';
       }).join('') + '</ol></div>';
   }
+  /** Access requests waiting for this person (cockpit-core/requests.js), above the list. A request without a report comes from
+   *  somebody who sees nothing yet: the admin chooses the report. Not redrawn while a report is being chosen. */
+  function renderAsks() {
+    var box = $('#askCard'), ds = (S.data.asks || []); if (!box) return;
+    if (!ds.length || S.view !== 'catalog') { box.innerHTML = ''; S.asksDrawn = ''; return; }
+    var mark = JSON.stringify(ds); if (S.asksDrawn === mark) return;
+    S.asksDrawn = mark;
+    var own = (S.data.reports || []).filter(function (r) { return r.canOwn && !r.isPreview; });
+    box.innerHTML = '<div class="card" style="margin-bottom:14px"><h3 style="margin:0 0 6px">Access requests</h3>' + ds.map(function (a) {
+      var r = a.id && rep(a.id);
+      return '<div data-ask="' + esc(a.email) + '" data-askid="' + esc(a.id) + '" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:220px"><b translate="no">' + esc(a.name || a.email) + '</b>'
+        + (a.name ? ' <span class="note" translate="no">' + esc(a.email) + '</span>' : '') + '<div class="note">' + (a.id ? esc(codeOf(a.id) + ' · ' + (r ? r.title : a.id)) : 'No report yet') + ' · ' + esc(fmtDM(vnISO(a.at).slice(0, 10)))
+        + (a.note ? '</div><div>“' + esc(a.note) + '”' : '') + '</div></div>'
+        + (a.id ? '' : '<select class="sel btn" data-askrep aria-label="Report"><option value="">Select a report…</option>' + own.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(codeOf(x.id) + ' · ' + x.title) + '</option>'; }).join('') + '</select>')
+        + '<button class="btn sm primary" data-asky="1">Allow viewing</button><button class="btn sm" data-asky="">Decline</button></div>';
+    }).join('') + '</div>';
+  }
+  /** The empty list of somebody without access: say so, and let them ask. */
+  function emptyForNewcomer(d) {
+    if (d.me.isGuest) return 'No reports are available.';
+    if (d.asked) return d.asked.declined ? 'No reports are shared with you yet. Your request was declined. You can ask again after 7 days.'
+      : 'No reports are shared with you yet. Request sent on ' + esc(fmtD(vnISO(d.asked.at).slice(0, 10))) + '. Reports appear here as soon as an admin allows it.';
+    return 'No reports are shared with you yet. If you were sent a link to a report, open it to request access to that report.'
+      + '<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input class="btn" id="askNote" maxlength="300" style="cursor:text;min-width:260px" placeholder="Which reports do you need? (optional)" aria-label="Which reports do you need? (optional)"><button class="btn primary" id="askGo">Request access</button></div>';
+  }
   function renderCatalog() {
-    renderStart();
+    renderStart(); renderAsks();
     var d = S.data, q = S.q;
     // The kind filter choice is remembered across visits — people who mostly view Analysis don't pick it again.
     if (S.loai === undefined) {
@@ -205,7 +233,7 @@
       // v40 added the code where rows are drawn but forgot two other places that read the report identity.
       return !q || (r.title + ' ' + r.id + ' ' + codeOf(r.id)).toLowerCase().indexOf(q) >= 0;
     }));
-    var stale = rows.filter(function (r) { var n = ageDays(r.activePeriod); return n === null || n > 14; }).length;
+    var stale = rows.filter(function (r) { return !r.age || r.age.late; }).length;
     // "keep the latest N periods" is already in the Manage panel; not repeated here.
     var tools = wantTools && !q ? toolSan(d) : [];
     // One big card per tool: icon, name, what it is for, how many things it holds, one main action.
@@ -233,8 +261,10 @@
     if (!rows.length && tools.length) {
       $('#list').innerHTML = toolsHtml;
     } else if (!rows.length) {
+      // What is being typed in the request survives the redraw every ten seconds.
+      var typed = $('#askNote'); if (typed && noneYet && !d.asked) return;
       $('#list').innerHTML = '<div class="empty">' + (wantPreview ? 'No drafts.' : wantTools ? 'No tools match.' : noneYet ? (d.me.isAdmin ? 'No reports yet. Add a report or build one with AI.'
-        : 'No reports are shared with you yet. Ask an admin or the owner of a report for access.') : 'No reports match.') + '</div>';
+        : emptyForNewcomer(d)) : !S.q && !S.loai && !d.reports.some(function (r) { return !r.isPreview; }) ? 'No published reports yet. Review and publish a report in Drafts.' : 'No reports match.') + '</div>';
     } else if (!by) {
       $('#list').innerHTML = tools.length ? toolsHtml + '<div class="list">' + rows.map(rowHtml).join('') + '</div>' : rows.map(rowHtml).join('');
     } else {

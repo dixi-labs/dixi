@@ -15,9 +15,9 @@ const {
   deleteVersion,
 } = require('../cockpit-core/packages.js');
 const {
-  periodPath, periodMeta, listPeriods, activePeriod, savePeriod, periodInfo, lockOf, specOf, hasPeriod,
+  periodPath, periodMeta, listPeriods, activePeriod, savePeriod, periodInfo, lockOf, specOf, hasPeriod, isSnap,
 } = require('../cockpit-core/periods.js');
-const { setSchedule } = require('../cockpit-core/schedule.js');
+const { setSchedule, TIME_RE } = require('../cockpit-core/schedule.js');
 const { refusal } = require('../cockpit-core/limits.js');
 
 module.exports = () => {
@@ -39,13 +39,17 @@ module.exports = () => {
   /** What the person who publishes has to agree with: the rule in words, with today's dates as the example. */
   function publishPlan(id) {
     const pending = books.pendingPkg[id], pid = `${id}-preview`, spec = pending && (specOf(pid) || null);
-    if (!pending || !PERIOD.applies(spec)) return { applies: false };
+    if (!pending) return { applies: false };
+    // A report that starts refreshing with this publish (new, or uploaded by hand until now): when, unless the person says otherwise.
+    const isNew = !ctx.state[id], first = isNew || books.external.some((e) => e.id === id), wish = (spec && spec.suggest) || {};
+    const starts = first ? { on: wish.on === 'monthly' ? 'monthly' : 'daily', times: (wish.times || []).length ? wish.times : [ctx.REBUILD_AT], keep: wish.keep || '' } : null;
+    if (!PERIOD.applies(spec)) return { applies: false, isNew, starts };
     const current = ctx.state[id] ? specOf(id) : null, i = periodInfo(pid, activePeriod(pid));
     const declaredNow = PERIOD.declared(spec), changed = declaredNow && JSON.stringify([spec.period, spec.queries.map((q) => [q.label, q.window])])
       !== JSON.stringify([current && current.period, ((current && current.queries) || []).map((q) => [q.label, q.window])]);
     let html = '';
     try { html = spec.builder ? fs.readFileSync(path.join(pkgDirFor(id, pending.v), spec.builder), 'utf8') : ''; } catch { /* the default page */ }
-    const w = PERIOD.warnings(spec, html), m = i && i.main;
+    const tips = PERIOD.advice(spec, html), w = tips.map((x) => x.say), m = i && i.main;
     if (m && i.dataUntil && m.to && i.dataUntil.slice(0, 10) > m.to.slice(0, 10)) w.push(`The preview contains dates after the expected range (up to ${i.dataUntil}).`);
     // Dates found before the range (or the stretch it is compared with) mean the SQL does not read what the package says.
     if (i && declaredNow) spec.queries.forEach((q) => {
@@ -54,7 +58,7 @@ module.exports = () => {
       if (t && t.t < freq) w.push(`Query "${q.label}" returned dates from ${x.dataFrom}, earlier than its declared range.`);
     });
     if (i && PERIOD.behind(i) > 2) w.push(`The latest date in the source is ${i.dataUntil}.`);
-    return { applies: true, declared: declaredNow, isNew: !ctx.state[id], needConfirm: !!changed, summary: PERIOD.summary(spec, 0, i), preview: i ? i.text : '', warnings: w };
+    return { applies: true, declared: declaredNow, isNew, starts, fixes: tips.map((x) => x.fix), needConfirm: !!changed, summary: PERIOD.summary(spec, 0, i), preview: i ? i.text : '', warnings: w };
   }
 
   /** Version `v` of a report compared with row-level security as it works today → { text, off, … } when it opens rows, else null. */
@@ -184,7 +188,10 @@ module.exports = () => {
         // have written the package and Dixi cannot know whether it asked.
         const plan = publishPlan(id);
         if (plan.needConfirm && !b.periodOk) return json(409, { error: 'Review the dates this report covers, then confirm.', needPeriod: true, plan: plan });
-        const suggested = b.useSuggested && plan.summary && plan.summary.suggest;
+        // When it refreshes from now on, as the person left it in the dialog. Only for a report that starts refreshing with this publish.
+        const chosen = plan.starts && b.schedule && typeof b.schedule === 'object' ? b.schedule : null;
+        if (chosen && chosen.on !== false && chosen.time && !TIME_RE.test(String(chosen.time))) return json(422, { error: 'Enter the refresh time as HH:MM.' });
+        const suggested = !chosen && b.useSuggested && plan.summary && plan.summary.suggest;
 
         // This code is currently a Manual report → promote it in place to an app-built report.
         // Skip this step and enqueue() ignores it (there is a line blocking external reports) and
@@ -224,7 +231,7 @@ module.exports = () => {
         // 15–20 minutes of queries to get what already sits on disk, so carry it straight over.
         const stP = ctx.state[pid] || {};
         let added = 0, firstPeriod = '';
-        for (const p of listPeriods(pid)) {                 // newest first: the first period becomes the active version
+        for (const p of isSnap(id) ? listPeriods(pid) : listPeriods(pid).filter((x) => x.date === activePeriod(pid))) {                 // newest first: the first period becomes the active version
           const file = periodPath(pid, p.date);
           if (!fs.existsSync(file)) continue;
           if (lockOf(id, p.date)) { ctx.note(id, `period ${p.date} is locked: the preview's version was not carried over`); continue; }
@@ -253,6 +260,12 @@ module.exports = () => {
         // The new package may label its periods by the last day of data (yesterday, last month): older than a period the old
         // package left behind, so «newest wins» would keep serving the old page.
         if (added && ctx.state[id] && hasPeriod(id, firstPeriod) && PERIOD.untilOf(specOf(id)) !== 'now') ctx.state[id].activePeriod = firstPeriod;
+        if (chosen) {
+          const s = plan.starts, off = { enabled: false }, rule = { enabled: true, times: chosen.time ? [String(chosen.time)] : s.times };
+          setSchedule(id, chosen.on === false ? { daily: off, weekly: off, monthly: off }
+            : Object.assign(s.keep ? { keep: s.keep } : {}, s.on === 'monthly' ? { daily: off, weekly: off, monthly: Object.assign({ doms: [1] }, rule) } : { daily: rule, weekly: off, monthly: off }));
+          ctx.note(id, `${user.email} published it ${chosen.on === false ? 'without a schedule' : `with a ${s.on} refresh at ${rule.times.join(', ')}`}`);
+        }
         if (suggested && suggested.times) {
           const rule = { enabled: true, times: suggested.times }, off = { enabled: false };
           setSchedule(id, Object.assign(suggested.keep ? { keep: suggested.keep } : {}, suggested.on === 'monthly' ? { daily: off, weekly: off, monthly: Object.assign({ doms: [1] }, rule) } : { daily: rule, weekly: off, monthly: off }));

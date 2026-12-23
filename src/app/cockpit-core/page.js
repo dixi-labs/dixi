@@ -57,6 +57,7 @@ function page(user) {
         <button class="btn" id="addRep" style="display:none" data-addrep>＋ Add report</button>
         <button class="btn primary" id="aiOpen" style="display:none" title="Build a report with Claude, ChatGPT, Gemini or another AI assistant">✦ Build with AI</button>
       </div>
+      <div id="askCard"></div>
       <div id="startCard"></div>
       <div class="list" id="list"><div class="empty">Loading…</div></div>
     </section>

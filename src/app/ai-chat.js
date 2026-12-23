@@ -114,6 +114,17 @@ const RULES_TEXT = ['## Rules', '',
   '- SQL: one SELECT or WITH statement per file, in the dialect named above. No INSERT / UPDATE / DELETE / CREATE. Use only the tables and columns listed; never invent one.',
   '- Aggregate in SQL by the columns the page shows or filters by; aim for under 20,000 rows. Return the parts of a ratio (revenue and orders), never the ratio.',
   '- If something essential is unclear (which column is revenue, what counts as an order), ASK first, in plain sentences without files; I answer, then you send the files. Do not guess.'];
+/** Who sees which rows. Without this part an AI has no way to know the "rls" block exists, and a report meant for regional managers
+ *  would show every region to everyone. */
+const ROWS_TEXT = ['## Who sees which rows', '',
+  'Everyone who can open the report sees every row, unless spec.json has an "rls" block. Add the block when I ask that people see only their own region, store, team or similar, and only then. If I ask for it and no column fits, or more than one does, ASK first.', '',
+  '```json', '"rls": { "dimension": "region", "datasets": { "main": "region" } }', '```', '',
+  '- "dimension" is a short name for what limits the rows. "datasets" gives, for each query, the column of its result that holds it.',
+  '- Every query label of the report is in "datasets". A query everyone may see in full goes in "public": ["<label>"] instead; tell me which one, and never put totals over all rows there unless I asked for them.',
+  '- Each query in "datasets" returns that column in every row and groups by it. Dixi removes the rows a person may not see before it sends the page, so totals are added up in the page from the rows that are left.',
+  '- Two limits at once (a row must match both): "rls": { "dimensions": ["region", "category"], "datasets": { "main": { "region": "region", "category": "category" } } }.',
+  '- Do not write who sees what (names, e-mail addresses, values): I set that in Dixi. A person without a rule sees no rows.',
+  ''];
 /** The handbook as a part of a brief; nothing when it has nothing to say. */
 const handbookPart = (text) => (text ? [text, ''] : []);
 async function briefNew(user, b) {
@@ -169,7 +180,7 @@ async function briefNew(user, b) {
     '```json', JSON.stringify(spec, null, 1), '```', '',
     '## What the numbers mean', '', 'The "model" block of spec.json:', '', '```text', RM.GUIDE_DECLARED, '```', '',
     '## The page', '', 'The "page" block of spec.json. Write no HTML.', '', '```text', RP.GUIDE, '```', '',
-    ...RULES_TEXT, '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql', ...(ss ? ['queries/prev.sql'] : [])]), '');
+    ...ROWS_TEXT, ...RULES_TEXT, '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql', ...(ss ? ['queries/prev.sql'] : [])]), '');
   return { brief: L.join('\n'), code: slug(b.code || title), title, examples: plan.examples, problems: plan.problems, sample: !!n };
 }
 /** Files → the marked text a chat can read and Dixi can read back. */
@@ -195,8 +206,8 @@ function fix(user, b) {
   if (!files.length) return { message: ['Dixi could not use your reply:', '', '```text', error || want, '```', '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql'])].join('\n') + '\n' };
   return { message: [error ? '# Fix a Dixi report' : '# Change a Dixi report', '',
     'Below are all files of a data report. Dixi runs the SQL, draws the page with the result and shows me a preview. You cannot run anything: you write the files, I paste them into Dixi.', '',
-    ...(error ? ['## What went wrong', '', '```text', error, '```', '', 'Fix this, and check the rest of the page for the same kind of mistake. Change nothing else.'] : ['## What should be different', '', want, '', 'Change nothing else.']), '',
-    ...RULES_TEXT.filter((x) => !/ASK first/.test(x)).map((x) => x.replace('in the dialect named above', 'in the dialect the files already use').replace('the tables and columns listed', 'the tables and columns in the files')), ...rulesFor(files), '- Keep "period", "suggest", "rls", labels and connections in spec.json as they are.', '',
+    ...(error ? ['## What went wrong', '', '```text', error, '```', '', 'Fix this, and check the rest of the page for the same kind of mistake. Change nothing else.'] : ['## What should be different', '', want, '', 'Change nothing else.', '', ...ROWS_TEXT]), '',
+    ...RULES_TEXT.filter((x) => !/ASK first/.test(x)).map((x) => x.replace('in the dialect named above', 'in the dialect the files already use').replace('the tables and columns listed', 'the tables and columns in the files')), ...rulesFor(files), `- Keep "period", "suggest", "rls", labels and connections in spec.json as they are${error ? '' : ' unless the change is about them'}.`, '',
     ...handbookPart(ctx.handbook.forBriefFiles(user, files)), '## The files today', '', '```text', join(files), '```', '', ...ANSWER_FORMAT(files.map((f) => f.path), true), ''].join('\n') };
 }
 function briefChange(user, b) {
@@ -209,7 +220,7 @@ function briefChange(user, b) {
   if (declared) isPlain.push('## The "page" block', '', '```text', RP.GUIDE, '```', '');
   const L = [`# Change a Dixi report: ${g.report}`, '',
     'Below are all files of a working data report. Dixi runs the SQL, draws the page with the result and keeps it fresh. Make the change I ask for and nothing else. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.', '',
-    '## What should change', '', want, '', ...isPlain, ...RULES_TEXT, ...rulesFor(g.files),
+    '## What should change', '', want, '', ...isPlain, ...ROWS_TEXT, ...RULES_TEXT, ...rulesFor(g.files),
     '- Keep "period", "suggest", "rls", labels and connections in spec.json as they are unless the change is about them.', '', ...handbookPart(ctx.handbook.forBriefFiles(user, g.files)), '## The files today', '', '```text'];
   L.push(join(g.files), '```', '', ...ANSWER_FORMAT(g.files.map((f) => f.path), true), '');
   return { brief: L.join('\n'), report: g.report };

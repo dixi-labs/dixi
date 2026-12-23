@@ -128,6 +128,7 @@ main{padding:20px 24px 48px;max-width:1320px;margin:0;min-width:0}   /* min-widt
 .chon-i{display:flex;gap:8px;align-items:center;width:100%;text-align:left;padding:6px;border:0;background:none;border-radius:6px;cursor:pointer;color:var(--text);font:inherit}
 .chon-i:hover{background:var(--surface)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+.pb-lich{margin:10px 0}.pb-lich .check{display:inline-flex}
 .empty{padding:40px 16px;text-align:center;color:var(--muted)}
 .scrim{position:fixed;inset:0;background:rgba(10,14,25,.4);opacity:0;pointer-events:none;transition:.2s;z-index:30}
 .scrim.on{opacity:1;pointer-events:auto}

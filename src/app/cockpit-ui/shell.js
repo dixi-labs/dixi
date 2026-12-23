@@ -62,17 +62,15 @@
     renderSets();                       // everyone has the Workspaces page, not only admins
     if (d.me.isAdmin) { renderAclPage(); renderAdmins(); renderSettings(); }
     if (S.view === 'trash') renderTrash();
-    // First draw: if the address has #connections / #telegram (opening /connections directly also redirects here), go to that page.
+    // First draw: the page the address stands for (navigation.js), else the start page of this person.
     if (!S.hashXong) {
       S.hashXong = true;
-      var h = { '#connections': 'conn', '#telegram': 'tele', '#shares': 'shares', '#entry': 'entry', '#portal': 'entry', '#forms': 'entry', '#health': 'health', '#channels': 'tele', '#uploads': 'entry', '#people': 'people', '#access': 'acl', '#scopes': 'scopes', '#usage': 'usage', '#schedules': 'lich', '#explore': 'explore', '#catalog': 'metrics' }[location.hash] || (/^#(explore|analysis)=/.test(location.hash) ? 'explore' : '');
-      var ownsReport = (d.reports || []).some(function (r) { return r.canOwn; });
-      var cc = d.env.tools || {};
       // #form=<code>: a form link for signed-in colleagues — open Data entry straight on that form.
       var mf = /^#form=([a-z0-9_]+)$/.exec(location.hash);
-      if (mf && cc.entry) { var fr = document.querySelector('[data-view="entry"] iframe'); if (fr) fr.setAttribute('src', 'entry#fill=' + mf[1]); h = 'entry'; }
-      // #explore / #explore=<view>: anyone signed in (the page itself says what they may explore — models shared with them).
-      if (h && (d.me.isAdmin || (h === 'shares' && ownsReport) || (h === 'entry' && cc.entry) || (h === 'metrics' && cc.metrics) || h === 'explore')) go(h);
+      if (mf && (d.env.tools || {}).entry) {
+        var fr = document.querySelector('[data-view="entry"] iframe'); if (fr) fr.setAttribute('src', 'entry#fill=' + mf[1]);
+        go('entry', 'replace');
+      }
       // From the ⓘ of a report: «See where it comes from» → the Data tab, on that number.
       else if (/^#data=/.test(location.hash)) {
         var md = /^#data=([a-z0-9-]+)(?::([a-z0-9_]+))?$/.exec(location.hash);
@@ -85,11 +83,10 @@
         if (rep(startCode) && rep(startCode).canManage) openDrawer(startCode, 'act'); else toast('You need edit access on this report.', true);
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
       }
-      else if (location.hash === '#account' && !d.me.isGuest) go('account');
       else if (/^#ai(=DB-\d+-v\d+)?$/.test(location.hash) && !d.me.isGuest) {   // «Build with AI», linked from the builder with the layout to draw
         openAi(location.hash.slice(4)); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
       } else if (location.hash === '#ai-connect' && !d.me.isGuest) openConnections();
-      else if (!h && d.me.profile && d.me.profile.start && d.me.profile.start !== S.view) go(d.me.profile.start);
+      else goToAddress('replace');
     }
   }
 

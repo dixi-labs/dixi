@@ -63,14 +63,6 @@
     var m = (S.data && S.data.maMap) || {};
     return m[g] || g.toUpperCase();
   }
-  /** "Today" / "Yesterday" / "5 days ago" — easier to read than "Period 2026-11-18 · 0 days". */
-  function periodAge(period) {
-    var n = ageDays(period);
-    if (n === null) return '';
-    if (n === 0) return 'Today';
-    if (n === 1) return 'Yesterday';
-    return n + ' days';                     // the label color already says old or fresh
-  }
   // Single-color line icons, drawn directly in SVG. No emoji (each machine renders differently) and
   // no external icon set — the app runs in a sandbox with no internet access.
   var ICON = {
