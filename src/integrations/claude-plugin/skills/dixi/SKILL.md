@@ -36,6 +36,13 @@ Dixi publishes data reports. Each report has a permanent link and every refresh 
   certifies it in Dixi → Catalog. Ask what it means, who owns it, and whether it is for everyone or for one department.
 - A department cannot define a company metric again. It uses it, builds on it, or says how its own number differs.
 
+## The company handbook
+- Answers may carry a `handbook` part: facts people here approved and the data does not say (names they use, rows that do not count,
+  days with broken data, the fiscal year, what is good or bad). Follow it when you write a query or explain a number, and name the
+  entry that decided it («without training shops, H-03»). If the person explicitly asks for something else, do that and say so.
+- `get_handbook` looks things up by word, table or date: a word that is no column, or a day with odd numbers. Before the first
+  number of a conversation, read the entries that always apply (`get_authoring_guide` or `get_handbook`).
+
 ## Changing a report
 - Only for reports built by Dixi, and only with an edit-scope connection and the Editor role.
 - `get_package` → edit → `propose_change` with the WHOLE file set and a clear note (what and why).

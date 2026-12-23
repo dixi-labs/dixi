@@ -21,7 +21,7 @@ const TIMEOUT_MS = 60_000;
 const MAX_GROUPS = 2000;   // aggregated rows shown
 const MAX_ROWS = 1000;     // raw rows shown («look at the rows»)
 const CACHE_MS = 10 * 60_000;
-const PER_MIN = 30, AT_ONCE = 2;
+const PER_MIN = Math.max(1, Number(process.env.DIXI_EXPLORE_PER_MIN) || 30), AT_ONCE = 2;       // queries a person may start: per minute, at the same time
 
 function init(c) { ctx = c; }
 
@@ -126,7 +126,7 @@ function toCache(key, val) { if (cache.size > 500) cache.delete(cache.keys().nex
 const running = new Map(), recentRuns = new Map();   // email → running count / timestamps in the last minute
 function takeRun(e) {
   const ts = (recentRuns.get(e) || []).filter((t) => Date.now() - t < 60_000);
-  if (ts.length >= PER_MIN) return 'Query limit reached (30 per minute). Try again in one minute.';
+  if (ts.length >= PER_MIN) return 'Query limit reached (' + PER_MIN + ' per minute). Try again in one minute.';
   if ((running.get(e) || 0) >= AT_ONCE) return 'Two of your queries are already running. Wait until one is complete.';
   ts.push(Date.now()); recentRuns.set(e, ts); running.set(e, (running.get(e) || 0) + 1);
   return '';

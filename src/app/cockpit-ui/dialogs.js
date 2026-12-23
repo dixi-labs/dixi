@@ -9,7 +9,7 @@
   function openAi(layout) {
     confirmBox('<h3>Build with AI</h3><div id="aiHop"></div>', null, '', 'Close');
     $('#mBox').className = 'box wide';
-    window.DIXI_AI.open($('#aiHop'), { reports: S.data.reports || [], isAdmin: !!S.data.me.isAdmin, layout: typeof layout === 'string' ? layout : '',
+    window.DIXI_AI.open($('#aiHop'), { reports: S.data.reports || [], isAdmin: !!S.data.me.isAdmin, mayPackage: !!S.data.env.mayPackage, layout: typeof layout === 'string' ? layout : '',
       account: openConnections });
   }
   /** «Move from another tool» (compare.client.js): the old report's numbers next to the new ones. No id = choose or start one. */

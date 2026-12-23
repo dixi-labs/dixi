@@ -57,14 +57,62 @@ link and, in some cases, the data as an Excel file. The link requires you to sig
   gross profit*, and press Enter. The fields are added to the shelves, where you can change them.
 - **Click a bar or a cell** to keep only that value, exclude it, drill down, view the underlying rows, or use **Explain…** to see why
   it differs from the previous one.
+- **Several marks at once:** drag a frame around bars, points or cells, or Ctrl-click them (on a phone: tap a mark → **Select several
+  marks**). The bar under the chart then offers **Keep only**, **Exclude**, **Group…** and **Compare**, either with everything else in the
+  view or with a second selection. Compare shows which fields make the difference, with the share of each value in both groups.
+  A selection that is not a block becomes a field named **Selection**, which the filter uses. Esc clears the selection.
+- **PNG** downloads the chart as an image, with its title, filters and legend, on white. In a dashboard (**View** mode) and in reports
+  made from one, point at a chart and click **⤓** in its corner. **CSV** downloads the numbers.
 - **▾ on a field** changes the aggregation, the date level, the sort, or adds a quick table calculation.
-- **Share** copies a link to the view; people who open it see only the rows they are permitted to see.
+- **Create calculated field** makes a new field: a group such as `IF [Net sales] >= 500 THEN "Large" ELSE "Small" END`, or a measure such
+  as `SUM([Gross profit]) / SUM([Net sales])`. See `calculated-fields.md`.
+- **Save** (or Ctrl+S) keeps your views under a name, as an **analysis**. It opens on any device from the **Analyses** tab. See below.
+- **Share** copies a link to a view you have not saved, or shares a saved analysis. People see only the rows they are permitted to see.
 - **Add to dashboard** puts the view on a dashboard. The dashboard shows live numbers. In **View** mode, click a chart to
   filter the others, or click **↓** to drill down.
 - **Create a report from a dashboard:** Dashboard Builder → **Versions** → **Make report draft** (admins). The report embeds the
   numbers the charts need, so readers can also filter and drill down. Check the preview, then click **Publish** in Reports.
 
 You see only the models, fields and rows the model owner shared with you. Contact the model owner if an item is missing.
+
+### Treemap, box plot, map and dual axis
+
+Select the fields, then the chart in **Show Me**. The same charts are in the **Marks** list.
+
+| Chart | Use it for | How it reads your fields |
+|---|---|---|
+| **Treemap** | Shares of many values | Area = Size. Values of the Color field stay together. Values that are empty, zero or below zero are not drawn, and the chart says how many. |
+| **Box plot** | How values spread, and which stand out | One box per value on Columns, one point per value on Detail (such as a day). The box is the middle half with the median; the whiskers reach the furthest values within 1.5 times its height. Points beyond them are orange. Above 200 points per box only those are drawn. |
+| **Map** | Where values are | Needs number fields named latitude and longitude (or lat, lng) in the model. Points only: there is no background map and no country or province shapes. |
+| **Dual axis** | Two measures of different size, such as sales and orders | Two measures on Rows: columns on the left axis, a line on the right axis (points when Columns is not a date). Both axes have zero at the same height. Average and target lines belong to the left axis. |
+
+On a dual axis, the point where the line crosses the columns has no meaning: it depends on the two scales.
+
+### Worth a look
+
+An empty view of a model lists up to 6 points that fall outside their own usual range: a day without rows, a day or a week far from the
+ones before, or a value (such as a store) whose share of the last complete month changed, stopped or is new. **Open** draws the point in its
+history. **Explain…** also shows which fields moved.
+
+- A day is compared with the same weekday of the 8 weeks before, a week with the 12 weeks before, and a share with the 12 months before.
+  The last day of the data is left out, because it may still be filling up. In a season the last week can be listed although it is expected.
+- It is arithmetic, not AI, and says nothing about the cause. Holidays that move between years are not taken into account.
+- It needs a date field and at least 28 days of data. Up to 2 measures that add up and 3 text fields with at most 60 values are checked.
+- It sends up to 5 queries per model every 4 hours, shared by people who see the same rows. The model owner can turn it off:
+  **Models → the model → Restrictions → Worth a look**.
+
+### Saved analyses
+
+- An analysis holds all view tabs of one model (up to 20). It stores **how you look at the data, not the numbers**: opening it asks the
+  source again. To keep the numbers of a day, make a report.
+- A dot next to the name means **unsaved changes**. They stay in this browser until you click **Save**, or **▾ → Discard changes**.
+- **▾** next to Save: save a copy, rename, **Versions** (the last 20 saves, with a **Restore** button) and share.
+- **Share…** lets people, groups or all signed-in users **view** or **edit**. It does not share the model: Dixi tells you who cannot open
+  the analysis yet, so that you can ask the model owner first.
+- **Two people editing:** if somebody saved after you opened the analysis, your save is not applied. Save yours as a copy, or open theirs.
+- **Values outside a person's scope** (row-level security) are removed from filters and groups before the analysis is sent to them. Such a
+  person saves changes as a copy. Names that you type, such as the name of a view, are shown to everyone the analysis is shared with.
+- **Delete** (Analyses → ⋯) moves it to the trash for 30 days.
 
 ## Page 2: Managing reports (editors and owners)
 
@@ -99,7 +147,9 @@ preview, then click **Publish**. **History** keeps every package version; **Use 
 
 **Share.** **Sharing** tab:
 - **General access:** *Only people added*, or *Everyone at* your organization.
-- **Add a person or group**, then a role: **Viewer** (reads), **Editor** (updates and shares), **Report owner**.
+- **Add a person or group**, then a role: **Viewer** (reads), **Editor** (refreshes, schedules and
+  uploads new periods), **Report owner** (also shares and renames). Only an admin adds a new report or publishes a package.
+- **Copy report link** gives the address to send. It opens only for people with access.
 - **Access until** grants access for a limited time (a consultant, an audit) and ends it automatically.
 - **Recent access changes** lists each change and its author.
 Groups are recommended over individual people: a new team member then only needs to be added to the group.
@@ -127,6 +177,31 @@ a report, without writing SQL, and **Compare** a figure with its source table, g
 
 **Move a report from another tool.** **Add report → Move from another tool** compares the numbers of the old report with the new one
 before it is published. For a report that is already in Dixi: **Overview → Compare with the old report**. See `move-a-report.md`.
+
+**The company handbook.** **Catalog → Handbook** holds what people at your company know and the data does not say, so that every AI
+connected to Dixi knows it too. Each entry holds one fact:
+
+| Type | Example |
+|---|---|
+| Term | “Express” stores are shops smaller than 200 m². |
+| Convention | The fiscal year starts on 1 April. |
+| Exclusion | Training shops do not count in sales figures, unless the person asks for them. |
+| Event | 3 to 4 November 2026: the tills were offline and most sales are missing. |
+| Threshold | Shrinkage of a shop above 2 % of net sales is bad. |
+
+- **Write:** anyone who can edit a report clicks **New entry** and saves a draft. **Approve:** an admin approves entries of the
+  company; an owner of a department approves the entries of that department. An AI receives approved entries only. A changed entry
+  is a new draft, and the approved text stays in use until the new one is approved.
+- **Sent to AI:** **Always**, or only when the AI looks at one of the tables you select. Send exclusions always: an AI that reads
+  only the sales table does not see an entry about the store list.
+- **What AI receives** shows the exact text for a table. Entries sent always may take 4,000 characters together, and those of one table
+  2,000. Beyond that Dixi refuses the approval and names the longest entry; nothing is shortened without your knowledge.
+- Events are sent until 13 months after their last day. After that an AI finds them only when it searches those dates.
+- **Retire** an entry that is no longer true. An entry nobody has checked for 12 months is marked **Check again**.
+- People who only read reports do not see the handbook. AI assistants outside your company receive its text when a person connects
+  them or copies a request into a chat, so do not enter personal data or unannounced plans.
+- Formulas belong in **Catalog → Metrics**, where Dixi checks reports against them. The handbook informs the AI; it does not check
+  whether a report follows an entry.
 
 **Recommended practices**
 

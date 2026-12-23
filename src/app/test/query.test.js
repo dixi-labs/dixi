@@ -83,14 +83,13 @@ test('formula language: parses, explains mistakes in words, and never yields fre
   const res = S.resolver(MODEL);
   const ast = Q.parse('ROUND(SUM([Gross profit]) / SUM([Net sales]) * 100, 1) - [Shrinkage %]', res);
   assert.deepEqual(Q.columnsOf(ast).sort(), ['gross_profit', 'net_sales', 'shrinkage']);
-  const sql = Q.toSql(ast, (fn, col) => `${fn.toUpperCase()}("${col}")`);
-  assert.match(sql, /NULLIF\(SUM\("net_sales"\), 0\)/);
+  assert.match(S.compileView('postgres', {}, MODEL, { measures: [{ expr: 'ROUND(SUM([Gross profit]) / SUM([Net sales]) * 100, 1) - [Shrinkage %]' }] }).sql, /NULLIF\(SUM\("net_sales"\), 0\)/);
   const bad = [
     ['SUM([Region])', /requires a numeric field\. Use COUNTD\(\[Region\]\)/],
     ['[Net sales] * 2', /Wrap \[Net sales\] in an aggregation/],
     ['SUM([Customer phone])', /No field \[Customer phone\]/],              // hidden column: not even its name resolves
     ['SUM([Net sales]); DROP TABLE x', /Unexpected/],
-    ["SUM([Net sales]) + 'a'", /Unexpected/],
+    ["SUM([Net sales]) + 'a'", /CONCAT/],
     ['SLEEP(5)', /Unknown function/],
     ['SUM([Proposed thing])', /No field/],                                // proposals are not usable until approved
     ['SUM([Gross margin %])', /already aggregated/],

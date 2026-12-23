@@ -187,7 +187,7 @@
         var k = mid + '|' + JSON.stringify(spec);
         if (!QCACHE[k]) QCACHE[k] = queued(function () {
           return fetch('../_models/query', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mid, spec: spec }) })
-            .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; } return j.rows || []; }); });
+            .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; } var rows = j.rows || []; rows.note = j.note; return rows; }); });
         }).catch(function (e) { delete QCACHE[k]; throw e; });
         return QCACHE[k];
       },

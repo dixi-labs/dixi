@@ -525,6 +525,9 @@ async function queryDixi(c, req) {
   if (!c.config.path || !fs.existsSync(c.config.path)) throw new Error('No Dixi tables. Create one in Data entry.');
   const db = new DatabaseSync(c.config.path, { readOnly: true });
   try {
+    // SQLite changes the case of A–Z only: «ĐÀ NẴNG» would stay as it is in LOWER(), and a search for it would find nothing.
+    db.function('lower', { deterministic: true }, (v) => (v === null ? null : String(v).toLowerCase()));
+    db.function('upper', { deterministic: true }, (v) => (v === null ? null : String(v).toUpperCase()));
     const st = db.prepare(sql);
     const rows = st.all();
     const columnName = typeof st.columns === 'function' ? st.columns().map((x) => x.name) : Object.keys(rows[0] || {});

@@ -34,7 +34,7 @@ const fail = (m) => { const e = new Error(m); e.user = true; return e; };
 function pubOf(m) {
   return { id: m.id, name: m.name, version: m.version,
     fields: m.columns.filter((c) => !c.hidden).map((c) => ({ name: c.name, label: c.label, type: c.type, role: c.role, agg: c.agg, format: c.format, drill: c.drill })),
-    calcs: (m.calcs || []).filter((c) => c.status === 'approved' || c.status === 'proposed').map((c) => ({ name: c.name, expr: c.expr, format: c.format, status: c.status })) };
+    calcs: (m.calcs || []).filter((c) => c.status === 'approved' || c.status === 'proposed').map((c) => ({ name: c.name, expr: c.expr, def: c.def, format: c.format, status: c.status })) };
 }
 /** What the page and the server both work out from the blocks of one model: their specs and the extra grain columns. */
 function plan(pub, blocks, rlsCol) {
@@ -54,8 +54,8 @@ function plan(pub, blocks, rlsCol) {
 /** The numbers of one model's charts for spec.json «model»: the page already calculates with these very formulas (grain.js). */
 function figures(pub, g, blocks, label, scopeOut) {
   const lab = (n) => (pub.fields.find((f) => f.name === n) || {}).label || n;
-  g.dims.forEach((d) => { scopeOut.columns[d.name] = { label: lab(d.col) + (d.level ? ` (${d.level})` : ''), use: 'filter' }; });
-  g.measures.forEach((m) => { scopeOut.columns[m.name] = { label: m.col ? `${lab(m.col)} (${{ sum: 'sum', cnt: 'count', min: 'lowest', max: 'highest' }[m.fn] || m.fn})` : 'Number of rows' }; });
+  g.dims.forEach((d) => { scopeOut.columns[d.name] = { label: (d.label || lab(d.col)) + (d.level ? ` (${d.level})` : ''), use: 'filter' }; });
+  g.measures.forEach((m) => { scopeOut.columns[m.name] = { label: m.col ? `${m.label || (m.row ? 'Calculated value' : lab(m.col))} (${{ sum: 'sum', cnt: 'count', min: 'lowest', max: 'highest' }[m.fn] || m.fn})` : 'Number of rows' }; });
   // filters every chart of this model shares are applied at the source: readers should know which rows are left out
   (g.pushed || []).forEach((f) => {
     const v = (f.values || []).map((x) => (f.level ? E.levelLabel(x, f.level) : x === null ? '(empty)' : x)).join(', ');
@@ -66,7 +66,7 @@ function figures(pub, g, blocks, label, scopeOut) {
     const S = W.norm(b.view.state), F = W.fields(pub, S), P = W.plans(F, S); if (!P) continue;
     const re = g.rewrite(P.plan.spec), ids = [];
     P.use.forEach((p) => {
-      const k = P.plan.mi[p.id]; if (k === undefined) return;
+      const k = P.plan.mi[p.id]; if (k === undefined || p.cmp || p.over) return;          // a comparison is not a number of its own
       const formula = M.text(re.measures[k].ast), name = W.pname(F, p).slice(0, 80);
       let x = scopeOut.metrics.find((y) => y.formula === formula && y.name === name);
       if (!x) {
@@ -104,7 +104,7 @@ async function build(user, d, n, sp) {
     try { g = G.design(pub, P.specs, { extraDims: P.extra }); } catch (e) { throw fail(`Model "${m.name}": ${e.message}`); }
     const src = G.sourceSpec(g), t = ctx.connectors.typeOf(m.source.conn), k = ctx.connectors.configOf(m.source.conn);
     let c;
-    try { c = Q.compileView(t, k, m, src.spec, { scope: null, grain: true, names: src.names, relPh: true }); }
+    try { c = Q.compileView(t, k, m, src.spec, { scope: null, grain: true, names: src.names, relPh: true, utcMin: ctx.models.utcMin ? ctx.models.utcMin() : 0 }); }
     catch (e) {
       if (/needs a filter on/.test(e.message)) throw fail(`The model "${m.name}" requires a date filter on "${(m.columns.find((x) => x.name === m.dateFilter) || {}).label || m.dateFilter}". A report reads each model once for all its charts. Apply the same date filter (e.g. Last 12 months) to every chart on this model.`);
       throw fail(`Model "${m.name}": ${e.message}`);
@@ -114,7 +114,7 @@ async function build(user, d, n, sp) {
     if (!probe.ok) throw fail(`Model "${m.name}": the source did not respond to the size check. ${String(probe.error || '').slice(0, 300)}`);
     const rows = Number((Object.values((probe.rows || [])[0] || {}))[0]) || 0;
     if (rows > MAX_ROWS) {
-      const cols = g.dims.map((x) => (pub.fields.find((f) => f.name === x.col) || {}).label || x.col);
+      const cols = g.dims.map((x) => (pub.fields.find((f) => f.name === x.col) || {}).label || x.label || 'a calculated field');
       throw fail(`Model "${m.name}": the report would embed ${rows.toLocaleString('en-US')} rows (at most ${MAX_ROWS.toLocaleString('en-US')}). The data contains one row per ${cols.join(' × ')}. Remove a detailed field (e.g. a drill level or a count of distinct values), apply a shorter date filter, or split the dashboard.`);
     }
     const label = (`m${i + 1}_${slug(m.name)}`).slice(0, 20).replace(/_+$/, '');
@@ -152,7 +152,7 @@ async function build(user, d, n, sp) {
 function page(layout) {
   const rd = (...p) => fs.readFileSync(path.join(__dirname, ...p), 'utf8').replace(/<\/script/gi, '<\\/script');
   const V = require('./viz/viz.js');
-  const parts = { ENGINE: rd('query', 'engine.js'), GRAIN: rd('query', 'grain.js'), VIZ: rd('viz', 'viz.js'), VIEW: rd('viz', 'view.js'), LAYOUTJS: rd('builder', 'layout.js'),
+  const parts = { ENGINE: rd('query', 'engine.js'), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), VIZ: rd('viz', 'viz.js'), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), LAYOUTJS: rd('builder', 'layout.js'),
     BOARD: rd('viz', 'board.js'), CSS: V.CSS, LAYOUT: JSON.stringify(layout).replace(/</g, '\\u003c'), TITLE: String(layout.title).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) };
   // The template itself is read as is — only what goes INSIDE its <script> tags is escaped.
   return fs.readFileSync(path.join(__dirname, 'viz', 'report.html'), 'utf8').replace(/\/\*@(\w+)@\*\/|@@(\w+)@@/g, (all, a, b) => { const k = a || b; return k in parts ? parts[k] : all; });

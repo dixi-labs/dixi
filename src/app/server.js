@@ -28,6 +28,7 @@ const telegram = require('./telegram.js');     // sends reports to Telegram on a
 const connectors = require('./connectors.js'); // data connections: Databricks, BigQuery, Google Sheets, URL (12.12.2026)
 const explore = require('./explore.js');
 const models = require('./models.js');
+const analyses = require('./analyses.js');   // saved analyses of Explore: views under a name, shared, with versions
 const dashReport = require('./dash-report.js');   // dashboard → report package (Make report draft)
 const exportx = require('./exportx.js');
 const branding = require('./branding.js');    // Settings → Branding: app name, organization, colour, logo, favicon
@@ -55,6 +56,7 @@ const dashboards = require('./dashboards.js');
 const aiChat = require('./ai-chat.js');   // «Build with AI» without a connector: brief to copy, answer to paste (/_ai/…)
 const claudeKit = require('./claude-kit.js');   // «Build with AI»: /_claude/plugin.zip with this installation's MCP address
 const metrics = require('./metrics.js');       // the catalog of numbers: company definitions and those of each department
+const handbook = require('./handbook.js');     // what people know and the data does not say, for the AI they connect
 const health = require('./health.js');
 const backup = require('./backup.js');         // nightly tar.gz of the data folder, Settings → Backups
 const startup = require('./startup.js');       // once the server listens: read the store back, decide what to refresh
@@ -434,11 +436,13 @@ explore.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, chi
 // Models (the Explore design notes, v4): the semantic layer people explore; queries run with Explore's guards.
 models.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, connectors, explore: explore.runtime,
   groups: () => cockpit.listGroups(), inGroup: (gid, e) => cockpit.inGroupId(gid, e), shared: scopes.shared, scopeDims: () => scopes.dimNames().map((d) => d.name) });
+analyses.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models,
+  groups: () => cockpit.listGroups().map((g) => ({ id: g.id, name: g.ten || g.id })), inGroup: (gid, e) => cockpit.inGroupId(gid, e) });
 datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest,
   groups: () => cockpit.listGroups(), inGroup: (gid, email) => cockpit.inGroupId(gid, email),
   // Forms → «Save to Google Sheet»: which connections can add rows, and the call that adds them (connectors.js).
   sheetConnections: () => connectors.sheetConnections(), sheetAppend: connectors.sheetAppend });
-mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics, compare });
+mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics, handbook, compare });
 compare.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, REPORTS, rls, note, parseFile: datasets.readFile });
 oauth.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), mcp, isGuest: isGuest });
 runlog.init({ WORK });
@@ -498,7 +502,8 @@ email.init({
 });
 backup.init({ WORK, isAdmin: userIsAdmin });
 claudeKit.init({ isGuest: isGuest, origin: () => mcp.origin() });
-aiChat.init({ mcp, dashboards, isGuest: isGuest, isAdmin: userIsAdmin });
+handbook.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), metrics, sources, today: vnDate, readBody: explore.runtime.readBody });
+aiChat.init({ mcp, dashboards, handbook, isGuest: isGuest, isAdmin: userIsAdmin });
 alerts.init({
   DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, telegram, reports: () => REPORTS.filter((r) => !r.preview),
   specOf: (id) => cockpit.specOf(id), fileOf: (id, key) => cockpit.resolvePath(id, key), activePeriod: (id) => cockpit.activePeriod(id), rlsOn: (id) => rls.isOn(id),
@@ -539,7 +544,7 @@ const workspacePage = require('./server-routes/workspace.js')({
   userIsAdmin, REPORTS, esc, vnDate, page,
 });
 const report = require('./server-routes/report.js')({
-  SANDBOX_CSP, canSandbox, REPORTS, esc, vnStamp, state, note, fileForUser, PHASE, page,
+  SANDBOX_CSP, canSandbox, REPORTS, esc, vnStamp, state, note, fileForUser, PHASE, page, slotsToday,
 });
 const preview = require('./server-routes/preview.js')({
   WORK, REPORTS, RENAMES, previewId, state, findReport, userIsAdmin,
@@ -548,7 +553,7 @@ const store = require('./server-routes/store.js')({
   WORK, REPORTS, vnStamp, state, newState, note, addReportFromStore, BOOT_AT, isAdminUser,
 });
 
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('referrer-policy', 'same-origin');
@@ -632,6 +637,7 @@ http.createServer((req, res) => {
   if (connectors.api(req, res, url, user)) return;
   if (explore.api(req, res, url, user)) return;
   if (models.api(req, res, url, user)) return;
+  if (analyses.api(req, res, url, user)) return;
   if (email.api(req, res, url, user)) return;
   if (datasets.api(req, res, url, user)) return;
   if (mcp.api(req, res, url, user)) return;
@@ -641,6 +647,7 @@ http.createServer((req, res) => {
   if (scopes.api(req, res, url, user)) return;
   if (sources.api(req, res, url, user)) return;
   if (metrics.api(req, res, url, user)) return;
+  if (handbook.api(req, res, url, user)) return;
   if (telegram.api(req, res, url, user)) return;
   if (alerts.api(req, res, url, user)) return;
   if (compare.api(req, res, url, user)) return;
@@ -653,6 +660,8 @@ http.createServer((req, res) => {
   if (branding.api(req, res, url, user)) return;
   if (cockpit.api(req, res, url, user)) return;
   send(404, 'text/plain', 'not found');
-}).listen(PORT, () => startup({
+});
+require('./shutdown.js').onStop(server, () => building().so > 0);
+server.listen(PORT, () => startup({
   PORT, WORK, REBUILD_AT, REPORTS, TREE, previewId, vnDate, vnStamp, state, newState, note, newestPeriod, enqueue, tick, addReportFromStore,
 }));

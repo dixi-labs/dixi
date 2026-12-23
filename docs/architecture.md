@@ -69,7 +69,8 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | Colours, spacing, layout | `cockpit-ui/cockpit.css` | – |
 | Connections, Channels, Share links, Health | – (each is its own page) | `connectors.js`, `telegram.js`, `sharelinks.js`, `health.js` |
 | Data entry (uploads and forms) | `datasets-entry.client.js`, `datasets-formfill.client.js` | `datasets.js` |
-| Explore, Models, Catalog | `explore*.client.js`, `models.client.js`, `catalog.client.js` | `explore.js`, `models.js`, `metrics.js`, `query/` |
+| Explore, Models, Catalog | `explore*.client.js`, `models.client.js`, `catalog.client.js` | `explore.js`, `models.js`, `analyses.js` (saved analyses), `metrics.js`, `query/` |
+| Company handbook (*Catalog → Handbook*) | `handbook.client.js` | `handbook.js` |
 | Dashboard Builder | `builder/` | `dashboards.js`, `dash-report.js` |
 
 ### Features

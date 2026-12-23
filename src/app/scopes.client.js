@@ -439,7 +439,7 @@
           var hit = meant(k, v); if (!hit) return;                    // several match: the list stays open
           if ((S.add.v[k] || []).indexOf(hit) < 0) toggle(k, hit); S.pk = { k: '', q: '' }; draw(); var i = document.getElementById('pk-' + k); if (i) i.focus();
         } else if (e.key === 'ArrowDown' && S.pk.k !== k) { e.preventDefault(); openList(k);
-        } else if (e.key === 'Escape') { S.pk = { k: '', q: '' }; t.blur(); draw(); }
+        } else if (e.key === 'Escape') { e.preventDefault(); S.pk = { k: '', q: '' }; t.blur(); draw(); }
         else if (e.key === 'Backspace' && !t.value && (S.add.v[k] || []).length) { S.add.v[k].pop(); draw(); }
       } else if (e.key === 'Enter' && t.id === 'scChk') { e.preventDefault(); DO.checkgo(); } else if (e.key === 'Enter' && t.id === 'scMore') { e.preventDefault(); DO.more(); }
     });

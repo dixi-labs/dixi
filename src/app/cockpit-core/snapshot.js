@@ -11,7 +11,7 @@ const {
   hasVisited, visitorList,
 } = require('./access.js');
 const { listSets } = require('./workspaces.js');
-const { versionList } = require('./packages.js');
+const { EDITOR_PKG, versionList } = require('./packages.js');
 const { MAX_PERIODS, listPeriods, activePeriod, activePath, oldBuilds, specOf, freshOf } = require('./periods.js');
 const { scheduleOf, nextRun } = require('./schedule.js');
 const { appVersion, updateInfo } = require('./limits.js');
@@ -88,6 +88,7 @@ function snapshot(user) {
     env: {
       rebuildAt: ctx.REBUILD_AT, maxPeriods: MAX_PERIODS, ephemeral: books.EPHEMERAL, today: ctx.vnDate(),
       connBy: String(process.env.DIXI_CONNECTIONS_BY || 'editors').trim().toLowerCase(),   // who may add connections (connectors.js)
+      mayPackage: admin || EDITOR_PKG,                 // who may upload and publish report packages
       loai: books.kindBook,
       // Number of builds in flight and memory reserved — so the cockpit page can say why a
       // report is waiting instead of leaving people to guess.

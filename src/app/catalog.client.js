@@ -1,6 +1,7 @@
 // catalog.client.js — the Catalog page (server side: metrics.js, sources.js «tablesFor»).
 //   Metrics  one definition for the whole company, and the numbers each department keeps for itself: meaning, formula, versions
 //   Tables   which report and which model reads a table or a column, and what can change with it
+//   Handbook what people know and the data does not say (handbook.client.js)
 //   Review   numbers that do not agree with the catalog, and definitions that repeat each other
 (function () {
   'use strict';
@@ -39,22 +40,26 @@
   function render(el) {
     css(); root = el;
     if (!S.d) el.innerHTML = '<p class="note">Loading the catalog…</p>';
-    load().then(draw).catch(function (e) { el.innerHTML = '<div class="ct-e">' + esc(e.message) + '</div>'; });
+    load().then(draw).then(function () { return window.DIXI_HANDBOOK.waiting(KIT); }).catch(function (e) { el.innerHTML = '<div class="ct-e">' + esc(e.message) + '</div>'; });
   }
   function load() { return get('_metrics/list').then(function (d) { S.d = d; return d; }); }
   function todo() { return S.d.conflicts.length + S.d.reports.filter(function (x) { return x.state !== 'link'; }).length; }
   function draw() {
-    var n = todo(), T = [['metrics', 'Metrics', ''], ['tables', 'Tables', ''], ['review', 'Review', n ? ' ' + n : '']];
+    var n = todo(), T = [['metrics', 'Metrics', ''], ['tables', 'Tables', ''], ['handbook', 'Handbook', S.hb ? ' ' + S.hb : ''], ['review', 'Review', n ? ' ' + n : '']];
     root.innerHTML = '<div class="ct-bar"><div class="ct-tabs" role="tablist" aria-label="Catalog">' + T.map(function (t) { return '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '"><span>' + t[1] + '</span>' + t[2] + '</button>'; }).join('') + '</div><span class="ct-sp"></span>'
-      + (S.tab === 'metrics' ? (S.d.isAdmin ? '<button type="button" class="btn" data-depts>Departments</button>' : '') + '<button type="button" class="btn primary" data-new>New metric</button>' : '') + '</div><div id="ctBody"></div>';
+      + (S.tab === 'metrics' ? (S.d.isAdmin ? '<button type="button" class="btn" data-depts>Departments</button>' : '') + '<button type="button" class="btn primary" data-new>New metric</button>' : S.tab === 'handbook' ? '<button type="button" class="btn" data-hb="preview">What AI receives</button><button type="button" class="btn primary" data-hb="new">New entry</button>' : '') + '</div><div id="ctBody"></div>';
     root.onclick = click; root.oninput = input; root.onchange = input;
     body();
   }
   function body() {
     if (S.tab === 'metrics') $('#ctBody').innerHTML = metrics();
     else if (S.tab === 'review') $('#ctBody').innerHTML = review();
+    else if (S.tab === 'handbook') window.DIXI_HANDBOOK.open(KIT).catch(function (e) { $('#ctBody').innerHTML = '<div class="ct-e">' + esc(e.message) + '</div>'; });
     else { $('#ctBody').innerHTML = '<p class="note">Analyzing report SQL…</p>'; tables(); }
   }
+  // What the Handbook tab borrows from this page: requests, the dialog, and the place to draw in.
+  var KIT = { esc: esc, get: get, toast: toast, day: day, dialog: dialog, body: function () { return $('#ctBody'); }, active: function () { return S.tab === 'handbook' && !!$('#ctBody'); },
+    date: function (iso) { return String(iso).split('-').reverse().join('/'); }, close: function () { document.getElementById('ctDlg').close(); }, count: function (n) { S.hb = n; var b = $('[data-tab=handbook]'); if (b) b.innerHTML = '<span>Handbook</span>' + (n ? ' ' + n : ''); } };
   function st(m) {
     return m.status === 'certified' ? '<span class="badge b-ok">Certified</span>' : m.status === 'replaced' ? '<span class="badge b-mute">Replaced</span>' : '<span class="badge b-warn">Draft</span>';
   }
@@ -82,6 +87,7 @@
   function dialog(html) {
     var dl = document.getElementById('ctDlg') || document.body.appendChild(document.createElement('dialog')); dl.id = 'ctDlg'; dl.className = 'ct-d'; dl.innerHTML = html;
     dl.onclick = function (e) { if (e.target === dl) return dl.dataset.form ? null : dl.close(); click(e); };
+    dl.onchange = dl.oninput = null;                       // of the form shown before this one
     delete dl.dataset.form; if (!dl.open) dl.showModal(); dl.scrollTop = 0;
     return dl;
   }
@@ -209,12 +215,14 @@
   // ── events ──
   function input(e) {
     var t = e.target;
+    if (S.tab === 'handbook') return window.DIXI_HANDBOOK.input(e);
     if (t.id === 'ctQ' || t.id === 'ctTier') { if (t.id === 'ctQ') S.q = t.value; else S.tier = t.value; var q = S.q.trim().toLowerCase(); $('#ctList').innerHTML = list(S.d.metrics.filter(function (m) { return (S.tier === '*' || m.dept === S.tier) && (!q || (m.ref + ' ' + m.name + ' ' + m.desc + ' ' + m.aliases.join(' ')).toLowerCase().indexOf(q) >= 0); })); }
     if (t.id === 'ctTq') { S.tq = t.value; S.col = null; $('#ctTabs').innerHTML = tableList(); }
   }
   function click(e) {
     var b = e.target.closest('button'); if (!b || b.disabled) return; var t = b.dataset, dl = document.getElementById('ctDlg');
-    if (t.tab) { S.tab = t.tab; draw(); $('[data-tab="' + t.tab + '"]').focus(); }
+    if (t.hb) window.DIXI_HANDBOOK.click(t);
+    else if (t.tab) { S.tab = t.tab; draw(); $('[data-tab="' + t.tab + '"]').focus(); }
     else if (t.ref) show(t.ref).catch(function (x) { toast(x.message, true); });
     else if (t.new !== undefined) form(null);
     else if (t.edit) get('_metrics/get?ref=' + encodeURIComponent(t.edit)).then(form);

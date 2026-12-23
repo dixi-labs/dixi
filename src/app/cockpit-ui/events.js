@@ -165,7 +165,7 @@
       }
       var missingFreq = ['daily', 'weekly', 'monthly', 'dates'].filter(function (k) { return body[k].enabled && !body[k].times.length; })[0];
       if (missingFreq) return toast('Set at least one run time for the ' + missingFreq + ' schedule.', true);
-      if (!$('#schKeep').hidden) body.keep = $('#schKeep input:checked').value;
+      if (!$('#schKeep').hidden) body.keep = ($('#schKeep input:checked') || { value: 'run' }).value;
       return post('_schedule', body).then(function (j) {
         toast(j.enabled
           ? 'Schedule saved: ' + describeSchedule(j)
@@ -511,6 +511,8 @@
           .catch(function (err) { toast(err.message, true); });
       }, 'Discard preview');
     }
+    var failedDraft = t.closest('[data-drafterr]');
+    if (failedDraft) return openDrawer(failedDraft.dataset.drafterr, 'data');
     if (t.id === 'kichHoatPkg' || t.closest('[data-kichhoat]')) {
       var kid = t.id === 'kichHoatPkg' ? (S.cur || '').replace(/-preview$/, '') : t.closest('[data-kichhoat]').dataset.kichhoat;
       return openPublish(kid);
@@ -604,7 +606,11 @@
     if (t.id === 'runBtn') return openRefresh(S.cur);
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { closeDrawer(); $('#modal').classList.remove('on'); $('#nav').classList.remove('on'); }
+    // Escape closes one layer: an open list inside the panel handles it first (preventDefault), then the dialog, then the panel.
+    if (e.key === 'Escape' && !e.defaultPrevented) {
+      if ($('#modal').classList.contains('on')) $('#modal').classList.remove('on');
+      else { closeDrawer(); $('#nav').classList.remove('on'); }
+    }
     if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); $('#q').focus(); }
     // Enter in «Check a person's access» / «Add a person or group» = press the button next to it.
     if (e.key === 'Enter' && e.target && (e.target.id === 'nhuIn' || e.target.id === 'qIn')) {

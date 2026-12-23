@@ -1,5 +1,5 @@
 // compare.js — «Move from another tool»: the numbers of the old report next to the numbers of the new one, before anybody has to
-// trust the new one (docs/Chuyen-bao-cao-thiet-ke.md; the matching itself is query/reconcile.js).
+// trust the new one (the report migration design notes; the matching itself is query/reconcile.js).
 //
 // A person exports the data of each chart from the old tool (Excel or CSV) or types a single number. Dixi suggests which column
 // is which, the person confirms, and every number is compared with the report file itself (exportx.datasets): the numbers people

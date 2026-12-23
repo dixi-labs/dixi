@@ -10,7 +10,7 @@ const live = require('../live.js');
 
 module.exports = (server) => {
   const {
-    SANDBOX_CSP, canSandbox, REPORTS, esc, vnStamp, state, note, fileForUser, PHASE, page,
+    SANDBOX_CSP, canSandbox, REPORTS, esc, vnStamp, state, note, fileForUser, PHASE, page, slotsToday,
   } = server;
 
   const logServe = (o) => cockpit.logOpen(o);
@@ -99,6 +99,15 @@ module.exports = (server) => {
             + `<p class="sub">The link points to period ${esc(wantedPeriod)}. The latest period is ${esc(periodList[0])}.</p>`
             + `<a class="btn" href="?period=${encodeURIComponent(periodList[0])}">Open period ${esc(periodList[0])}</a> `
             + `<a class="btn" href="../" target="_top">Back to the list</a>`, 0));
+        }
+        // The last run failed and there is no earlier version to show: say so, waiting alone does not help.
+        const failed = state[m[1]];
+        if (failed.phase === 'loi') {
+          const retry = slotsToday(m[1]).filter((x) => x.st === 'retry' && x.next).map((x) => x.next).sort()[0];
+          return send(200, 'text/html; charset=utf-8', page('Refresh failed',
+            `<h1>The last refresh failed</h1><p class="sub">There is no data to show yet. ${retry ? `Dixi tries again at ${esc(vnStamp(retry).slice(11, 16))}.` : 'Ask the report owner to correct it.'}</p>`
+            + (cockpit.canEdit(user, m[1].replace(/-preview$/, '')) && failed.error ? `<p class="err">${esc(String(failed.error).slice(0, 300))}</p>` : '')
+            + '<a class="btn" href="../" target="_top">Back to the list</a>', 60));
         }
         // Empty `step`: do not print a middle dot in the sentence: «Ready · .» looks like an error.
         const step = String(state[m[1]].step || '');

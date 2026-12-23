@@ -24,3 +24,8 @@ test('cockpit-ui: no function is defined twice — the later file would silently
   for (const f of ui.FILES) for (const m of fs.readFileSync(path.join(DIR, f), 'utf8').matchAll(/^ {2}(?:async )?function ([\w$]+)/gm)) (at[m[1]] = at[m[1]] || []).push(f);
   assert.deepEqual(Object.entries(at).filter(([, files]) => files.length > 1), []);
 });
+
+test('cockpit-ui: a hidden field is not shown, and Save works when no «several runs per day» choice is ticked', () => {
+  assert.match(fs.readFileSync(path.join(DIR, 'cockpit.css'), 'utf8'), /\.field\[hidden\]\{display:none\}/);
+  assert.doesNotMatch(ui.CLIENT, /\$\('#schKeep input:checked'\)\.value/, 'nothing ticked = null: Save stopped without a message');
+});

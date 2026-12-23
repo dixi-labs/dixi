@@ -65,8 +65,8 @@
     // First draw: if the address has #connections / #telegram (opening /connections directly also redirects here), go to that page.
     if (!S.hashXong) {
       S.hashXong = true;
-      var h = { '#connections': 'conn', '#telegram': 'tele', '#shares': 'shares', '#entry': 'entry', '#portal': 'entry', '#forms': 'entry', '#health': 'health', '#channels': 'tele', '#uploads': 'entry', '#people': 'people', '#access': 'acl', '#scopes': 'scopes', '#usage': 'usage', '#schedules': 'lich', '#explore': 'explore', '#catalog': 'metrics' }[location.hash] || (/^#explore=/.test(location.hash) ? 'explore' : '');
-      var ownsReport = (d.reports || []).some(function (r) { return r.canManage; });
+      var h = { '#connections': 'conn', '#telegram': 'tele', '#shares': 'shares', '#entry': 'entry', '#portal': 'entry', '#forms': 'entry', '#health': 'health', '#channels': 'tele', '#uploads': 'entry', '#people': 'people', '#access': 'acl', '#scopes': 'scopes', '#usage': 'usage', '#schedules': 'lich', '#explore': 'explore', '#catalog': 'metrics' }[location.hash] || (/^#(explore|analysis)=/.test(location.hash) ? 'explore' : '');
+      var ownsReport = (d.reports || []).some(function (r) { return r.canOwn; });
       var cc = d.env.tools || {};
       // #form=<code>: a form link for signed-in colleagues — open Data entry straight on that form.
       var mf = /^#form=([a-z0-9_]+)$/.exec(location.hash);
@@ -273,7 +273,7 @@
       + navGroup('Sharing',
         // People has three tabs: People, By report (the old Access page), Admins (granting admin stays apart).
         (adm ? navBtn('people', 'person', 'People', '') + navBtn('nhom', 'users', 'Groups', (d.nhoms || []).length) : '')
-        + ((mine.length || adm) && d.env.share !== false ? navBtn('shares', 'link', 'Share links', '') : ''))
+        + ((adm || mine.some(function (r) { return r.canOwn; })) && d.env.share !== false ? navBtn('shares', 'link', 'Share links', '') : ''))
       + navGroup('System',
         (adm ? navBtn('health', 'pulse', 'Health', hn ? '<span class="n-bad">' + hn + '</span>' : '')
           + navBtn('usage', 'chart', 'Usage', '') : '')

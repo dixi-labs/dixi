@@ -81,6 +81,7 @@
   function sel(id, ds, val) { return '<select id="' + id + '">' + ds.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === val ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; }
   function f(id, label, inner, more) { return '<div class="field" style="flex:1;min-width:170px' + (more || '') + '"><label for="' + id + '">' + label + '</label>' + inner + '</div>'; }
   var TEXTAREA_CSS = 'width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface);color:var(--text);font:inherit';
+  var WHO_BUILDS = 'Only an admin can add a new report. Editors can change a report that Dixi refreshes.';
   function editable() { return (o.reports || []).filter(function (r) { return !r.isPreview && !r.external && r.canManage; }); }
   /** New report or a change: shared by both ways of building. */
   function splitKinds(ds) {
@@ -151,7 +152,7 @@
       + '<p style="margin:0;display:flex;gap:8px;flex-wrap:wrap">' + buttons + '<button type="button" class="btn sm' + (buttons ? '' : ' primary') + '" data-aicopy="aiPrompt">' + (buttons ? 'Copy only' : 'Copy prompt') + '</button></p>'
       + note('Paste the prompt into your AI and answer its questions. The draft then appears in Reports → Drafts. Check it there and click Publish.');
     var askText = ['Which Dixi reports can I open? Tell me in one line what each one shows.', 'In the Dixi report «' + (ownReports ? ownReports.title : 'Weekly sales') + '», what changed since the previous period? Quote the numbers and the period.'];
-    return H + (allowed ? more('Ask about your reports instead', asks('m', askText)) : note('AI can answer questions about the reports you can open. Building a report requires Editor access.') + asks('m', askText));
+    return H + (allowed ? more('Ask about your reports instead', asks('m', askText)) : note('AI can answer questions about the reports you can open. ' + WHO_BUILDS) + asks('m', askText));
   }
   function showError(box, m) { box.innerHTML = '<div class="callout" style="white-space:pre-wrap">' + esc(m) + '</div>'; }
   function opts(s, ds, blank) { s.innerHTML = (blank ? '<option value="">' + blank + '</option>' : '') + ds.map(function (x) { return '<option value="' + esc(x[0]) + '">' + esc(x[1]) + '</option>'; }).join(''); s.disabled = !ds.length; }
@@ -159,7 +160,7 @@
     var n = q('#aiRieng'), useSample = V.kind === 'new' && q('#aiSample').checked;
     n.className = useSample ? 'callout' : 'note';
     n.textContent = useSample ? 'The brief will contain 3 real rows from each table. They are sent to the provider of the chat you paste the brief into. Do not include them if the data is sensitive.'
-      : V.kind === 'change' ? 'No data rows are sent. The brief contains the SQL and the page of the report.' : 'No data rows are sent. The brief contains table and column names only.';
+      : V.kind === 'change' ? 'No data rows are sent. The brief contains the SQL and the page of the report, and the entries of the company handbook that always apply or are about its tables.' : 'No data rows are sent. The brief contains table and column names, and the entries of the company handbook that always apply or are about these tables.';
   }
   function napConn() {
     var turn = ++V.luot, box = q('#aiLoi');
@@ -285,14 +286,14 @@
     return '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">'
       + (V.tat ? '' : choiceCard('connect', 'Recommended · set up once', 'Connect your AI', 'Claude, ChatGPT or another AI reads your data, builds the draft and sends it to Dixi. It has the same access as you.', 'How to connect'))
       + (allowed ? choiceCard('any', 'Free · no setup', 'Use any AI chat', 'Dixi writes a brief. Paste it into ChatGPT, Gemini or another chat, then paste the answer here.', 'Start') : '') + '</div>'
-      + (allowed ? '' : note('Building a report requires Editor access. With a connected AI, you can ask questions about the reports you can open.'));
+      + (allowed ? '' : note(WHO_BUILDS + ' With a connected AI, you can ask questions about the reports you can open.'));
   }
   function draw(way) {
     V.way = way; clearTimeout(timer); V.kq = null; V.goc = ''; V.luot++;
     var changeHtml = way === 'mine' ? (o.isAdmin || editable().length ? '<button type="button" class="lk" data-aiway="any">Use any AI chat instead</button> · ' : '') + '<button type="button" class="lk" data-aiway="connect">Connection settings</button>'
       : way === 'any' && V.noi.length ? '<button type="button" class="lk" data-aiway="mine">Use your connected AI instead</button>'
       : way === 'any' && !V.tat ? 'Your AI can do this without copying and pasting: <button type="button" class="lk" data-aiway="connect">connect it once</button>' : '';
-    el.innerHTML = '<p class="note" style="margin-top:0">AI builds a draft. Viewers cannot see it until an editor clicks <b>Publish</b>.' + (changeHtml ? '<br>' + changeHtml : '') + '</p>'
+    el.innerHTML = '<p class="note" style="margin-top:0">AI builds a draft. Viewers cannot see it until ' + (o.mayPackage && !o.isAdmin ? 'an editor' : 'an admin') + ' clicks <b>Publish</b>.' + (changeHtml ? '<br>' + changeHtml : '') + '</p>'
       + (way === 'mine' ? minePane() : way === 'any' ? chatPane() : homePane());
     if (q('#aiLay')) napLayout();
     if (q('#aiPrompt')) q('#aiPrompt').value = buildPrompt();

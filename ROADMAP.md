@@ -6,6 +6,8 @@ Priorities change with feedback – comment in Discussions.
 - One-command install with demo data (`docker compose up`)
 - Connectors: BigQuery, Databricks, Snowflake, PostgreSQL, MySQL, SQL Server, Google Sheets, Excel 365, CSV/JSON from a URL, uploaded files
 - Semantic layer: metrics, dimensions, relationships
+- Explore: drag-and-drop analysis on the semantic layer, with calculated fields, comparisons over time and saved analyses
+- Company handbook: approved business rules, sent to every AI that builds reports
 - Row-level security per person and group, preview “view as”
 - MCP server for Claude, ChatGPT and other agents
 - Move a report from another tool: old numbers compared with the new ones before Publish

@@ -76,7 +76,10 @@
     }
     // With no build yet, the left-hand badge already says so; don't repeat it.
     if (r.ready) right.push('<a class="btn primary" id="open-' + esc(r.id) + '" href="r/' + esc(r.id) + '?period=' + esc(r.activePeriod) + '' + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>');
-    if (r.choKichHoat) right.push('<button class="btn primary" data-kichhoat="' + esc(r.id.replace(/-preview$/, '')) + '">Publish</button>');
+    // A draft whose last run failed has nothing to publish: the same place opens the reason.
+    if (r.choKichHoat) right.push(r.error ? '<button class="btn" data-drafterr="' + esc(r.id) + '">View error</button>'
+      : !S.data.env.mayPackage ? '<span class="note">Waiting for an admin to publish</span>'
+      : '<button class="btn primary" data-kichhoat="' + esc(r.id.replace(/-preview$/, '')) + '">Publish</button>');
     // Secondary actions go into one button, so the right column has the same height on every row.
     var busy = r.phase === 'dang-dung' || r.phase === 'cho-dung';
     // Print / PDF and the data as Excel are for EVERY reader (15.12.2026: viewers had no way to reach them — they
@@ -158,9 +161,10 @@
     var wantPreview = S.view === 'preview';
     var wantTools = S.view === 'tools';
     $('#catTitle').textContent = wantTools ? 'Tools' : 'Reports';
-    if ($('#nhomTheo')) $('#nhomTheo').style.display = wantTools ? 'none' : '';
+    var noneYet = !(d.reports || []).length;         // nothing to group, sort or search: a new installation, or a person without access
+    if ($('#nhomTheo')) $('#nhomTheo').style.display = wantTools || noneYet ? 'none' : '';
     // Sorting, «Sync from storage» and «Add report» belong to Reports: Tools reuses this view but has none of them.
-    if ($('#sort')) $('#sort').style.display = wantTools ? 'none' : '';
+    if ($('#sort')) $('#sort').style.display = wantTools || noneYet ? 'none' : '';
     if ($('#addRep')) $('#addRep').style.display = !wantTools && d.me.isAdmin ? '' : 'none';
     if ($('#aiOpen')) $('#aiOpen').style.display = !wantTools && !d.me.isGuest ? '' : 'none';
     if ($('#catMore')) $('#catMore').style.display = !wantTools && d.me.isAdmin && d.env.luuBen ? '' : 'none';
@@ -229,7 +233,8 @@
     if (!rows.length && tools.length) {
       $('#list').innerHTML = toolsHtml;
     } else if (!rows.length) {
-      $('#list').innerHTML = '<div class="empty">' + (wantPreview ? 'No drafts.' : wantTools ? 'No tools match.' : 'No reports match.') + '</div>';
+      $('#list').innerHTML = '<div class="empty">' + (wantPreview ? 'No drafts.' : wantTools ? 'No tools match.' : noneYet ? (d.me.isAdmin ? 'No reports yet. Add a report or build one with AI.'
+        : 'No reports are shared with you yet. Ask an admin or the owner of a report for access.') : 'No reports match.') + '</div>';
     } else if (!by) {
       $('#list').innerHTML = tools.length ? toolsHtml + '<div class="list">' + rows.map(rowHtml).join('') + '</div>' : rows.map(rowHtml).join('');
     } else {
