@@ -1,5 +1,6 @@
 // A page that is declared in spec.json («page»): what is refused, what Dixi fills in, and the numbers each chart gets.
 'use strict';
+const CR = require('../changereview.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -76,7 +77,7 @@ test('the Data tab learns from the blocks which chart shows which metric', () =>
   const s = spec([B({ chart: 'gauge', compare: 'metric:target' }), B({ chart: 'hbar', by: 'region', compare: 'query:prev' })]);
   assert.deepEqual(RP.visuals(s), { 'gauge-revenue': { title: 'Revenue', query: 'sales', metrics: ['revenue', 'target'] }, 'hbar-revenue-region': { title: 'Revenue by region', query: ['sales', 'prev'], metrics: ['revenue'] } });
   const v = RM.view(s, [], ''); assert.deepEqual(v.visuals.map((x) => x.title), ['Revenue', 'Revenue by region']); assert.equal(v.metrics[0].calculated, true);
-  assert.equal(RM.diff({ spec: s, queries: [] }, { spec: spec([B()]), queries: [] })[0].kind, 'page');
+  assert.equal(CR.diff({ spec: s, queries: [] }, { spec: spec([B()]), queries: [] })[0].kind, 'chart-added');
 });
 
 test('columns: a block that names a column its query does not return stops the build', () => {

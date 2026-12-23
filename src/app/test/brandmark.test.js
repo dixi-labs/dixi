@@ -27,13 +27,29 @@ test('the badge is on by default and links to the Dixi site', () => {
 
 test('DIXI_POWERED_BY=off removes the badge', () => {
   process.env.DIXI_POWERED_BY = 'off';
-  try { assert.equal(bm.on(), false); assert.equal(bm.tail().length, 0); } finally { delete process.env.DIXI_POWERED_BY; }
+  try { assert.equal(bm.on(), false); assert.equal(bm.tail().includes('Powered by'), false); assert.equal(bm.withTail(Buffer.from('x')).toString(), 'x'); } finally { delete process.env.DIXI_POWERED_BY; }
+});
+
+test('the tail holds the badge, and the script that opens links of a framed report in the whole page', () => {
+  assert.ok(bm.tail().includes(bm.TAIL));
+  const js = bm.tail().toString().match(/<script>(.*?)<\/script>/)[1];
+  const click = (href, over, framed = true) => {
+    let on = null; const a = Object.assign({ href, target: '', hasAttribute: () => false }, over), self = {};
+    new Function('self', 'top', 'location', 'document', js)(self, framed ? {} : self, new URL('https://dixi.example.com/r/stores?ask=0'), { addEventListener: (n, fn) => { on = fn; } });
+    if (on) on({ target: { closest: () => a } });
+    return [a.target, a.href];
+  };
+  assert.deepEqual(click('https://dixi.example.com/r/costs?period=2026-11-30&ask=0'), ['_top', 'https://dixi.example.com/r/costs?period=2026-11-30']);
+  assert.deepEqual(click('https://dixi.example.com/r/stores?ask=0#table'), ['', 'https://dixi.example.com/r/stores?ask=0#table'], 'a jump within the page stays');
+  assert.equal(click('https://example.org/', { target: '_blank' })[0], '_blank');
+  assert.equal(click('mailto:finance@example.com')[0], '');
+  assert.equal(click('https://dixi.example.com/r/costs', {}, false)[0], '', 'not in a frame: nothing changes');
 });
 
 test('the .gz holds file + badge in one member; a .gz of the bare file is refused', async () => {
   const gz = f + '.gz';
   await new Promise((ok, fail) => { const out = fs.createWriteStream(gz); bm.gzipTo(f, out); out.on('finish', ok); out.on('error', fail); });
-  assert.deepEqual(zlib.gunzipSync(fs.readFileSync(gz)), Buffer.concat([fs.readFileSync(f), bm.TAIL]));
+  assert.deepEqual(zlib.gunzipSync(fs.readFileSync(gz)), Buffer.concat([fs.readFileSync(f), bm.tail()]));
   assert.equal(bm.gzOk(gz, fs.statSync(f)), true);
   // A copy made before the badge (or with the switch the other way) must not be served.
   fs.writeFileSync(gz, zlib.gzipSync(fs.readFileSync(f)));
@@ -48,5 +64,5 @@ test('the plain stream sends the file then the badge', async () => {
     w.on('finish', ok);
     bm.pipeTo(f, w);
   });
-  assert.deepEqual(Buffer.concat(parts), Buffer.concat([fs.readFileSync(f), bm.TAIL]));
+  assert.deepEqual(Buffer.concat(parts), Buffer.concat([fs.readFileSync(f), bm.tail()]));
 });

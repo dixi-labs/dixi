@@ -154,14 +154,24 @@
       + (j.mayOpen ? '<label class="check"><input type="checkbox" id="pbRls"> <b>I confirm that everyone who can open this report may see these rows</b></label>'
         : '<p class="note">Only the report owner can allow this.</p>');
   }
-  /** What a package changed, in words (reportmodel.diff). */
+  /** What a package changed, in words (changereview.diff). */
   function changesList(ds) {
     var c = function (x) { return '<code translate="no">' + esc(x) + '</code>'; }, b = function (x) { return '<b>' + esc(x) + '</b>'; }, from = function (d) { return '<br><span class="note">from</span> ' + c(d.from || '(none)') + '<br><span class="note">to</span> ' + c(d.to || '(none)'); };
     var T = { 'metric-added': function (d) { return 'New metric ' + b(d.name) + ': ' + c(d.to); }, 'metric-removed': function (d) { return 'Metric removed: ' + b(d.name); }, formula: function (d) { return 'Formula of ' + b(d.name) + from(d); },
+      'metric-setting': function (d) { return ({ format: 'Number format', good: 'Good direction', compare: 'Comparison', owner: 'Owner', metric: 'Catalog metric', differs: 'Stated difference from the catalog' }[d.field] || 'Setting') + ' of ' + b(d.name) + from(d); },
+      'column-setting': function (d) { return ({ use: 'Use', source: 'Stated source', notAcross: '“Not additive” rule' }[d.field] || 'Setting') + ' of column ' + b(d.name) + from(d); }, label: function (d) { return 'Label or description of column ' + c(d.name); },
+      model: function (d) { return 'Data model: ' + ({ tables: 'tables', datasets: 'datasets', reconcile: 'totals that must agree' }[d.field] || esc(d.field)) + ' changed'; },
+      connection: function (d) { return 'Query ' + c(d.name) + ' reads another connection' + from(d); }, mode: function (d) { return d.from === d.to ? 'Caching of query ' + c(d.name) + ' changed' : 'Query ' + c(d.name) + (d.to === 'direct' ? ' now reads the source when the report is opened' : ' now reads the source only on refresh'); },
+      'time-column': function (d) { return 'Date column of query ' + c(d.name) + from(d); }, window: function (d) { return 'Dates read by query ' + c(d.name) + from(d); }, 'sql-comment': function (d) { return 'Only comments or spacing in the SQL of query ' + c(d.name); },
+      rls: function (d) { return 'Row-level security' + from(d); }, title: function (d) { return 'Title: ' + b(d.from || '(none)') + ' is now ' + b(d.to || '(none)'); }, memory: function () { return 'Memory limit changed'; }, order: function (d) { return d.field === 'charts' ? 'Order of the charts changed' : 'Order of the metrics changed'; },
+      'chart-added': function (d) { return 'New chart ' + b(d.name); }, 'chart-removed': function (d) { return 'Chart removed: ' + b(d.name); }, 'chart-look': function (d) { return 'Display of chart ' + b(d.name) + ' <span class="note">(' + esc(d.field) + ')</span>'; },
+      'chart-numbers': function (d) { return 'Chart ' + b(d.name) + ' shows other data <span class="note">(' + esc(d.field) + ')</span>' + from(d); }, 'page-text': function (d) { return 'Text of the page changed' + (d.from || d.to ? from(d) : ''); }, 'page-look': function () { return 'Text or styles of the page changed'; },
+      'page-setting': function (d) { return 'Page setting <span class="note">(' + esc(d.field) + ')</span>' + from(d); }, 'page-code': function () { return 'Code of the page changed'; }, 'page-kind': function () { return 'The page is built in another way'; },
+      file: function (d) { return (d.from && d.to ? 'File changed: ' : d.to ? 'File added: ' : 'File removed: ') + c(d.name); }, other: function (d) { return 'Other settings changed: ' + c(d.name); },
       renamed: function (d) { return 'Renamed: ' + b(d.from) + ' is now ' + b(d.to); }, meaning: function (d) { return 'Definition of ' + b(d.name) + ' changed'; }, scope: function (d) { return 'Data included in the report' + from(d); },
       source: function (d) { return 'Calculation of ' + b(d.name) + ' changed in query ' + c(d.query) + from(d); }, rows: function (d) { return 'Row filter of query ' + c(d.name) + ' changed' + from(d); }, 'column-added': function (d) { return 'New column ' + c(d.name) + ' in query ' + c(d.query); }, 'column-removed': function (d) { return 'Column ' + c(d.name) + ' removed from query ' + c(d.query); },
       tables: function (d) { return 'Tables read by query ' + c(d.name) + ' changed' + from(d); }, joins: function (d) { return 'Table joins of query ' + c(d.name) + ' changed'; }, grain: function (d) { return 'Meaning of one row in query ' + c(d.name) + ' changed' + from(d); },
-      'query-added': function (d) { return 'New query ' + c(d.name); }, 'query-removed': function (d) { return 'Query ' + c(d.name) + ' removed'; }, sql: function (d) { return 'SQL of query ' + c(d.name) + ' changed'; }, period: function () { return 'Dates covered by the report changed'; }, page: function () { return 'Only the page changed. The calculations are unchanged.'; } };
+      'query-added': function (d) { return 'New query ' + c(d.name); }, 'query-removed': function (d) { return 'Query ' + c(d.name) + ' removed'; }, sql: function (d) { return 'SQL of query ' + c(d.name) + ' changed'; }, period: function () { return 'Dates covered by the report changed'; } };
     return '<ul class="ky-doi" style="margin:8px 0 0;padding-left:18px">' + ds.slice(0, 40).map(function (d) { return '<li style="margin:6px 0;overflow-wrap:anywhere">' + (T[d.kind] ? T[d.kind](d) : esc(d.kind)) + '</li>'; }).join('') + '</ul>' + (ds.length > 40 ? '<p class="note">and ' + (ds.length - 40) + ' more</p>' : '');
   }
   /** Published: what people see now, and the two things to do next. */
@@ -176,13 +186,14 @@
     if ($('#pdShare')) $('#pdShare').onclick = function () { closeDialog(); openDrawer(id, 'acl'); };
   }
   function openPublish(id) {
-    var fetchJson = /** @returns {Promise<any>} */ function (u) { return fetch(u + '?id=' + encodeURIComponent(id)).then(function (x) { return x.ok ? x.json() : {}; }).catch(function () { return {}; }); };
+    // Nothing here may fail quietly: a dialog that lacks the summary would read as «nothing to see».
+    var fetchJson = /** @returns {Promise<any>} */ function (u) { return fetch(u + '?id=' + encodeURIComponent(id)).then(function (x) { return x.json().catch(function () { return {}; }).then(function (j) { if (!x.ok) throw new Error(j.error || 'HTTP ' + x.status); return j; }); }); };
     // Join keys are usually answered while the preview is being looked at; a first answer can take some seconds.
-    var slowTimer = setTimeout(function () { toast('Checking table joins…'); }, 700);
-    return Promise.all([fetchJson('_publish_plan'), fetchJson('_reportsources/publish')]).then(function (both) {
+    var slowTimer = setTimeout(function () { toast('Comparing the draft with the published version…'); }, 700);
+    return Promise.all([fetchJson('_publish_plan'), fetchJson('_reportsources/publish').catch(function (e) { return { failed: e.message }; }), loadReview(id, true)]).then(function (both) {
       clearTimeout(slowTimer);
-      var j = both[0], joins = both[1].joins || [];
-      var t = j.summary, h = '<h3>Publish ' + esc(codeOf(id)) + '?</h3><p class="note">The preview becomes the published report.</p>' + rlsWarning(j);
+      var j = both[0], joins = both[1].joins || [], R = both[2], A = R.approval;
+      var t = j.summary, h = '<h3>Publish ' + esc(codeOf(id)) + '?</h3><p class="note">The preview becomes the published report.</p>' + reviewHtml(R, true) + (both[1].failed ? '<div class="callout">' + esc(both[1].failed) + '</div>' : '') + rlsWarning(j);
       if (t) {
         h += '<table class="t ky-doc"><tbody><tr><td>Data per run</td><td>' + esc(t.reads) + '</td></tr>'
           + '<tr><td>Past dates</td><td>' + esc(t.pastDates) + '</td></tr>'
@@ -200,7 +211,6 @@
         + ((j.fixes || []).length ? '<details style="margin-top:8px"><summary>How to correct this (for the author of the report)</summary><p class="note" id="pbSua" style="white-space:pre-line;overflow-wrap:anywhere">' + esc(j.fixes.join('\n')) + '</p>'
           + '<button class="btn sm" type="button" id="pbChep">Copy for the AI assistant</button></details>' : '') + '</div>';
       var K = both[1], mismatches = (K.metrics || []).filter(function (x) { return x.block; }), notices = (K.metrics || []).filter(function (x) { return !x.block && x.state !== 'variant'; });
-      if ((K.changes || []).length) h += '<details class="callout"><summary><b>' + (K.changes.length === 1 ? '1 change' : K.changes.length + ' changes') + '</b></summary>' + changesList(K.changes) + '</details>';
       (K.checks || []).forEach(function (c) { h += '<div class="callout"><b>' + esc(c.title) + '</b>' + (c.detail ? '<p style="margin:6px 0 0">' + esc(c.detail) + '</p>' : '') + '</div>'; });
       if (K.sql && K.described === false) h += '<p class="note">The metrics of this report have no definitions for viewers to consult. The Data tab provides a request for an AI assistant to add them.</p>';
       notices.forEach(function (c) { h += '<p class="note">' + esc(c.text) + '</p>'; });
@@ -212,20 +222,25 @@
           + (k.examples.length ? ' (for example ' + esc(k.examples.join(', ')) + ')' : '') + '. Each duplicate counts the matching rows of <b translate="no">' + esc(k.many) + '</b> again.</p>'; }).join('') + '</div>'
         + '<label class="check"><input type="checkbox" id="pbLap"> <b>I have checked the figures and confirm that this is intended</b></label>';
       if (j.needConfirm) h += '<label class="check"><input type="checkbox" id="pbOk"> <b>I confirm that this report should cover these dates</b></label>';
-      var b = { id: id };
+      var b = { id: id, v: R.seen.v, base: R.seen.base }, approves = A.needed && A.mayApprove, locked = !!A.ask || (A.needed && !A.mayApprove);
+      if (A.on && A.mayApprove && !A.ask && R.level === 'second') h += '<p><button class="lnk" type="button" id="pbAsk">Request changes instead…</button></p>';
       confirmBox(h, function () {
+        var why = String(b.why || '').trim(); delete b.why;
         b.periodOk = !!j.needConfirm;
         b.joinsOk = joins.length > 0;
         b.rlsOk = !!j.rls;
         b.personalOk = (K.personal || []).length > 0;
-        post('_pkg_activate', b)
+        (why.length >= 5 ? post('_version_note', { id: id, v: R.v, note: why }) : Promise.resolve()).then(function () { return post('_pkg_activate', b); })
           .then(function (k) {
             if (window.DIXI_RLS) window.DIXI_RLS.reset(id);
             closeDrawer(); S.sig = '';
             return load().then(function () { go('catalog'); published(id, !!j.isNew, k); });
           })
           .catch(function (err) { toast(err.message, true); });
-      }, 'Publish');
+      }, approves ? 'Approve and publish' : 'Publish');
+      $('#mBox').className = 'box wide';
+      if ($('#rvWhy')) $('#rvWhy').oninput = function () { b.why = this.value; };
+      if ($('#pbAsk')) $('#pbAsk').onclick = function () { askForChanges(id, R.seen); };
       if (st) {
         var timeIn = $('#pbGio'), readSchedule = function () {
           var on = $('#pbLich').checked;
@@ -241,9 +256,13 @@
       };
       var reasonIn = $('#pbLyDo'); if (reasonIn) reasonIn.oninput = function () { b.metricsReason = reasonIn.value; checkReady(); };
       var recheck = ['#pbRls', '#pbOk', '#pbLap', '#pbCaNhan'].map(function (k) { return $(k); }).filter(Boolean);       // every tick is needed
-      var checkReady = function () { $('#mYes').disabled = (!!j.compare && !j.compare.ok) || (!!j.rls && !j.mayOpen) || (mismatches.length > 0 && !(reasonIn && reasonIn.value.trim().length >= 5)) || recheck.some(function (o) { return !o.checked; }); };
+      var checkReady = function () { $('#mYes').disabled = locked || (!!j.compare && !j.compare.ok) || (!!j.rls && !j.mayOpen) || (mismatches.length > 0 && !(reasonIn && reasonIn.value.trim().length >= 5)) || recheck.some(function (o) { return !o.checked; }); };
       if ($('#pbSo')) $('#pbSo').onclick = function () { openMove(id); };
-      if (recheck.length || j.rls || mismatches.length || j.compare) { checkReady(); recheck.forEach(function (o) { o.onchange = checkReady; }); }
+      if (recheck.length || j.rls || mismatches.length || j.compare || locked) { checkReady(); recheck.forEach(function (o) { o.onchange = checkReady; }); }
+    }).catch(function (e) {
+      clearTimeout(slowTimer);
+      confirmBox('<h3>Publish ' + esc(codeOf(id)) + '?</h3><div class="callout loi"><b>The summary of this draft could not be loaded</b><p style="margin:6px 0 0">' + esc(e.message) + '</p></div><p class="note">It cannot be published without the summary. Try again.</p>', function () {}, 'Publish', 'Close');
+      $('#mYes').disabled = true;
     });
   }
 

@@ -177,6 +177,7 @@
   function renderSettings() {
     if (!$('#setWrap') || !S.data) return;
     $('#setWrap').innerHTML = licenseCard() + extCards() + '<div class="card" id="bkCard">' + (S.bkHtml || '<h3>Backups</h3><p class="note">Loading…</p>') + '</div>'
+      + '<div class="card" id="apCard"><h3>Approvals</h3><p class="note">Loading…</p></div>'
       // ── Report kinds: adding a kind is everyday work, not worth a code change and a new deploy.
       + '<div class="card"><h3>Report kinds</h3>'
       + '<p class="note" style="margin-top:0">To set the kind of a report, click ✎ next to its name in Manage.</p>'
@@ -197,6 +198,7 @@
       + '<input class="btn" style="flex:1;min-width:200px" id="loaiTen" maxlength="24" placeholder="New kind name" aria-label="Kind name">'
       + '<button class="btn primary" id="loaiThem">Add kind</button></div>'
       + '</div>';
+    drawApprovals();
   }
 
   function openDrawer(id, tab) {

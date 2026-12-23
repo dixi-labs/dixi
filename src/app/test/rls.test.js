@@ -138,10 +138,14 @@ test('a package that makes limited rows public is stopped the same way', async (
 });
 
 test('going back to an old version without row-level security asks too', async () => {
-  const v = (await call('/_version_plan?id=' + ID + '&v=v2')).json;          // v2 = the package of the second test
+  assert.match((await post('/_version_activate', { id: ID, v: 'v2', rlsOk: true })).json.error, /never published/);      // v2 = the package of the second test
+  await upload('back', pkg(null)); assert.equal((await publish({ id: 'back' })).status, 200);
+  await upload('back', pkg(RLS)); assert.equal((await publish({ id: 'back' })).status, 200);
+  await share('back');
+  const v = (await call('/_version_plan?id=back&v=v1')).json;
   assert.equal(v.rls.off, true);
-  assert.equal((await post('/_version_activate', { id: ID, v: 'v2' })).status, 409);
-  assert.equal((await post('/_version_activate', { id: ID, v: 'v2', rlsOk: true }, EDITOR)).status, 403);
+  assert.equal((await post('/_version_activate', { id: 'back', v: 'v1' })).status, 409);
+  assert.equal((await post('/_version_activate', { id: 'back', v: 'v1', rlsOk: true }, EDITOR)).status, 403);
   assert.equal((await call('/_version_plan?id=' + ID + '&v=v1')).json.rls, null);
   assert.equal((await post('/_version_activate', { id: ID, v: 'v1' })).status, 200);
   assert.deepEqual(await sees(NORTH), ['n-mark', 'hello']);

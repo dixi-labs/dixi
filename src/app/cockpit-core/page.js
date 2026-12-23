@@ -144,6 +144,7 @@ function page(user) {
     <section class="view" data-view="settings">
       <div class="toolbar"><h1>Settings</h1><span class="spacer"></span></div>
       <div id="setWrap"></div>
+      <div class="card" id="aiWrap"></div>
       <div class="card" id="brWrap"></div>
     </section>
 
@@ -280,6 +281,7 @@ function page(user) {
 <script src="_models/canvas.js"></script>
 <script src="_email.client.js"></script>
 <script src="_alerts.client.js"></script>
+<script src="_assistant.settings.js"></script>
 <script src="_compare.client.js"></script>
 <script src="_sources.client.js"></script>
 <script src="_handbook.client.js"></script>

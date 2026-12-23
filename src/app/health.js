@@ -122,6 +122,8 @@ function board() {
     // Told once, and gone with the next run of a normal length: a lasting slowdown does not send a message every day.
     if (time.slow) issues.push({ key: `report:${r.id}:slow`, sev: 'warn', kind: 'report', id: r.id, title: `${code} · ${title} — ${time.slow.running ? 'refresh is taking longer than usual' : 'last refresh was slow'}`, detail: row.time.slow, at: time.slow.at, action: 'activity' });
     if (status === 'error') issues.push({ key: `report:${r.id}:error`, sev: 'error', kind: 'report', id: r.id, title: `${code} · ${title} — last run failed`, detail: why, at: row.lastRun && row.lastRun.at, action: isBuilt ? 'run' : 'open' });
+    const lost = isBuilt && c.lostVersion ? c.lostVersion(r.id) : '';
+    if (lost) issues.push({ key: `report:${r.id}:package`, sev: 'error', kind: 'report', id: r.id, title: `${code} · ${title} — package not available`, detail: `The files of version ${lost}, which is in use, cannot be found. Readers keep the last numbers; refreshes fail. Publish the report again, or choose another version in History.`, action: 'open' });
     if (status === 'late') issues.push({ key: `report:${r.id}:late`, sev: 'warn', kind: 'report', id: r.id, title: `${code} · ${title} — data is late`, detail: why, action: 'run' });
     const addIssue = (kind, day, detail) => issues.push({ key: `report:${r.id}:${kind}`, sev: 'warn', kind: 'report', id: r.id, title: `${code} · ${title} — ${day}`, detail, action: 'run' });
     // «once:» = something that happened and stays so: told one time, never announced as resolved when the day ends.
@@ -176,6 +178,7 @@ function board() {
   try { monitor = JSON.parse(fs.readFileSync(path.join(ctx.DATA, 'monitor.json'), 'utf8')); } catch (e) { monitor = e.code === 'ENOENT' ? null : { issues: [] }; }
   issues.push(...monitorIssues(monitor, Date.now()));
 
+  if (ctx.assistant) issues.push(...ctx.assistant.issues());    // the AI provider refuses the key, or the month's money is spent
   if (ctx.scopes) issues.push(...ctx.scopes.issues());          // the sync of «Data scopes»
   if (ctx.alerts) issues.push(...ctx.alerts.issues());          // alerts that cannot be calculated or sent
 

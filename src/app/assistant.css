@@ -1,0 +1,48 @@
+/* The page around a report with the Ask assistant (assistant.js framePage). */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+:root{--ink:#0f172a;--mut:#5b6880;--line:#e2e8f0;--soft:#f5f7fb;--accent:#344fa2;--on-accent:#fff;--link:var(--accent);--field:#c3ccda;--bg:#fff;--err:#b42318;color-scheme:light}
+/* Reports follow the light or dark setting of the device, so the panel beside them does too. */
+@media (prefers-color-scheme:dark){:root{--ink:#e6e9f0;--mut:#9aa4b8;--line:#2b3040;--soft:#1d2130;--link:#9db2f5;--field:#434a5e;--bg:#14161f;--err:#ff9c8f;color-scheme:dark}}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer}
+.ask-top{flex:none;display:flex;align-items:center;gap:12px;padding:6px 14px;border-bottom:1px solid var(--line)}
+.ask-top h1{flex:1;min-width:0;margin:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ask-btn,.ask-go{border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);border-radius:8px;padding:6px 16px;font-weight:600}
+.ask-btn[aria-expanded=true]{background:transparent;color:var(--link)}
+.ask-go:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.ask-main{flex:1;min-height:0;display:flex}
+.ask-main iframe{flex:1;min-width:0;width:100%;height:100%;border:0;display:block}
+.ask-panel{flex:none;width:420px;max-width:45vw;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+.ask-head{flex:none;padding:12px 16px 10px;border-bottom:1px solid var(--line)}
+.ask-head div{display:flex;align-items:center;gap:8px}.ask-head h2{flex:1;margin:0;font-size:15px}
+.ask-x{border:0;background:none;font-size:20px;line-height:1;padding:4px 8px;border-radius:6px}.ask-x:hover{background:var(--soft)}
+.ask-scope,.ask-note{margin:2px 0 0;font-size:12px;color:var(--mut);overflow-wrap:anywhere}
+.ask-list{flex:1;min-height:0;overflow:auto;padding:14px 16px;overscroll-behavior:contain}
+.ask-sugg{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin-top:10px}
+.ask-chip{border:1px solid var(--line);background:none;border-radius:10px;padding:7px 12px;text-align:left}.ask-chip:hover{border-color:var(--link)}.ask-chip:disabled{opacity:.6;cursor:default}
+.ask-q{margin:18px 0 8px auto;width:fit-content;max-width:88%;background:var(--soft);border-radius:12px;padding:8px 12px;overflow-wrap:anywhere}
+.ask-list .ask-q:first-child{margin-top:0}
+.ask-text{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.ask-err{color:var(--err)}
+.ask-tbl{overflow-x:auto;margin:10px 0 0;border:1px solid var(--line);border-radius:8px}
+.ask-tbl table{border-collapse:collapse;width:100%;font-size:13px}
+.ask-tbl th,.ask-tbl td{padding:5px 10px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.ask-tbl th{font-weight:600;color:var(--mut);background:var(--soft)}
+.ask-tbl .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ask-tbl tr:last-child td{border-bottom:0}.ask-tbl .t td{font-weight:600}
+.ask-how{margin:8px 0 0;font-size:12px;color:var(--mut)}.ask-how summary{cursor:pointer}.ask-how p{margin:4px 0 0;overflow-wrap:anywhere}
+.ask-act{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;align-items:center}
+.ask-lnk{border:0;background:none;padding:2px 0;color:var(--link);font-size:13px;text-decoration:underline;text-underline-offset:2px}
+.ask-fb{display:flex;gap:8px;margin-top:8px}.ask-fb input{flex:1;min-width:0;font:inherit;color:inherit;background:none;border:1px solid var(--field);border-radius:8px;padding:6px 10px}
+.ask-form{flex:none;border-top:1px solid var(--line);padding:10px 16px 12px}
+.ask-form div{display:flex;gap:8px;align-items:flex-end}
+.ask-form textarea{flex:1;min-width:0;font:inherit;color:inherit;background:none;border:1px solid var(--field);border-radius:10px;padding:8px 12px;resize:none;height:58px}
+.ask-wait{color:var(--mut)}
+@media (max-width:760px){
+.ask-form textarea,.ask-fb input{font-size:16px}
+.ask-panel{position:fixed;left:0;right:0;bottom:0;width:auto;max-width:none;height:78dvh;border-left:0;border-top:1px solid var(--line);border-radius:14px 14px 0 0;box-shadow:0 -10px 30px rgba(15,23,42,.18);z-index:5}
+}
+@media print{.ask-top,.ask-panel{display:none!important}}

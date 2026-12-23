@@ -12,7 +12,7 @@
 //
 // Book: <DATA>/compare/<report>.json, one file per report, plus the .xlsx record of every published version.
 // Who: people who can edit the report. The old numbers are about everyone's rows, so people limited by row-level security never
-// see them. Dixi never calls an AI: «Fix with AI» writes a request the person sends.
+// see them. Nothing here calls an AI: «Fix with AI» writes a request the person sends.
 'use strict';
 const fs = require('fs');
 const path = require('path');

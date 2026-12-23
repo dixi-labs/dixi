@@ -90,7 +90,7 @@ module.exports = async (server) => {
     }
     for (const x of restored.thieu) {
       console.log(`[app] selected package ${x.id}/${x.v} is NOT in the store`);
-      if (state[x.id]) note(x.id, `startup: package ${x.v} is not in the store — builds will use the package in the app source code`);
+      if (state[x.id]) note(x.id, `startup: package ${x.v} is not in the store — refreshes stop until it is published again`);
     }
   } catch (e) {
     console.log(`[app] restoring the active package FAILED: ${e.message}`);

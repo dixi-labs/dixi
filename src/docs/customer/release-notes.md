@@ -8,6 +8,12 @@ Read this before every upgrade: what changed, and whether a backup is required f
   the previous one. To keep a version per day, or per run, turn on **Overview → Snapshots** on the report. Reports whose schedule was
   set to keep every run start with it on. The upgrade deletes no existing period: earlier ones stay in **Overview** until somebody
   deletes them. **After the upgrade, turn it on for every report whose readers need earlier periods.** See `user-guide.md`.
+- **Publish shows what a draft changes.** The dialog now starts with the sender's reason, every change by name, and the numbers of the
+  published version next to those of the draft. The page of the draft shows the same to its editors. If the summary cannot be loaded, the
+  draft cannot be published.
+- **Use this version** accepts only versions that were published before. For one that never was, admins get **Open as draft**. Dixi does not know
+  whether a version uploaded before this upgrade was published; an admin can confirm it.
+- An AI assistant has to say why a change is wanted when it sends a draft. Update the Dixi plugin for Claude to 1.5.0.
 - **Request access.** People who open a report they cannot see, or who see no report yet, can ask for access. The report owner (or an admin) answers
   at the top of the Reports page. With `DIXI_SMTP_*` set, the owner also receives an email, and so does the person once access is given.
 - **Data freshness follows the pace of the report.** A monthly report uploaded by hand shows its month, e.g. **Nov 2026**, and counts as outdated only
@@ -15,11 +21,22 @@ Read this before every upgrade: what changed, and whether a backup is required f
 - **Publish says what happens next.** For a new report the dialog states when it will refresh and lets you change the time or turn the schedule
   off. After publishing: **Open report** and **Share**.
 - **Every page has its own address.** Reload stays on the open page, and Back and Forward move between pages.
+- **An editor could put an unpublished version in use** with **History → Use this version**, without the checks of Publish.
+- **After 20 newer drafts, a refresh used the package of the first publication**: old calculations, no warning. The version in use is now
+  never dropped. If its package is missing, the refresh fails with a message, readers keep the last numbers, and **Health** lists the report.
 - **Figures that become empty.** A report now shows **Check figures**, from its first refresh, when a column its metrics use has no values. In Data
   entry, removing or renaming a column that a report or model reads asks for confirmation and names them.
 - **Build with AI: who sees which rows.** The brief you copy into a chat now explains row-level security to the AI. Before, a request such as
   “each manager sees only their own region” could come back as a report that shows all rows to everyone who can open it. For a report built
   that way, check that **Sharing** has a **Row-level security** card.
+- **Links in live reports.** A link to another report or period now opens in the whole page. Before, it opened inside the report frame and could
+  ask people to sign in again.
+- **Approvals.** Off after the upgrade: **Settings → Approvals**. When on, a draft that can alter numbers needs a second person: the report owner
+  or an admin, other than whoever sent it. They approve it or request changes. See `user-guide.md`.
+- **AI assistant.** People ask questions beside a report and get a short answer with the calculation behind it. Dixi calculates every number from
+  the rows the person may see; the AI only selects the calculation and writes the sentences. It uses your own account with Claude, OpenAI or a
+  compatible server in your network. It is off until an admin connects a provider under **Settings → AI assistant** and a report owner turns it on
+  for a report. Handbook entries are used only when marked **Can be used to answer viewers**. Read `ai-assistant.md` first.
 - **Company handbook.** **Catalog → Handbook**: short entries about what the data does not say (names in use, conventions, rows that do not
   count, events, thresholds). People with edit access write drafts; admins and department owners approve them. Every AI connected to Dixi
   receives the approved entries, also in the requests copied into a chat. An empty handbook changes nothing. See `user-guide.md`.

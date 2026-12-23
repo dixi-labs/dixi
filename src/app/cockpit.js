@@ -18,6 +18,7 @@ const path = require('path');
 const { jsonTo, mail } = require('./http-util.js');
 const { ctx, connect, books, BOOKS, loadBooks, applyBooks, markReady } = require('./cockpit-core/books.js');
 const access = require('./cockpit-core/access.js');
+const approvals = require('./cockpit-core/approvals.js');
 const labels = require('./cockpit-core/labels.js');
 const library = require('./cockpit-core/library.js');
 const packages = require('./cockpit-core/packages.js');
@@ -60,7 +61,7 @@ function api(req, res, url, user) {
 
 const { canView, canEdit, canOwn, roleText, visibleReports, setAcl, grantsOf, visitorList, addedAdminsList } = access;
 const { externalList, setExternal, reportsBookList, setReportsBook, inTrash } = library;
-const { pkgDirFor, restorePkg, receivePackage, registerVersion, activePkgDir, activateVersion, versionList, restoreActivePkgs } = packages;
+const { pkgDirFor, restorePkg, receivePackage, registerVersion, activePkgDir, lostVersion, packageOf, packageForBuild, activateVersion, versionList, restoreActivePkgs } = packages;
 const { logOpen, openLog, logBuild, buildLog, saveModel, modelOf, modelPeriods, logBoot, bootLog } = records;
 const { scheduleOf, setSchedule, slotsOn, nextRun } = schedule;
 const {
@@ -83,14 +84,14 @@ module.exports = {
   grantsOf,                                         // access list of a report (rls.js: whom the shared table reaches)
   visitorList,                                   // people who have signed in — rls.js pre-warms their views
   pendingList: () => Object.keys(books.pendingPkg).map((id) => Object.assign({ id }, books.pendingPkg[id])),
-  dropPending: (id) => library.setPending(id, null),
+  dropPending: (id) => { packages.markNever(id, (books.pendingPkg[id] || {}).v); library.setPending(id, null); },
   titleOf: (id) => books.titles[id] || '',
   heapSetOf: (id) => Number(books.heaps[id]) || 0,
   addedAdminsList,
   logOpen, openLog, logBuild, buildLog, saveModel, modelOf, modelPeriods, logBoot, bootLog,
   lockOf, scheduleOf, setSchedule, slotsOn, nextRun, resolveKey, oldBuilds,
   isSnap, listPeriods, activePeriod, newestPeriod, activePath, resolvePath, savePeriod, hasPeriod, periodPath, periodInfo, specOf, freshOf, refreshPlan,
-  registerVersion, activePkgDir, activateVersion, versionList, restoreActivePkgs,
+  approvals, registerVersion, activePkgDir, lostVersion, packageOf, packageForBuild, activateVersion, versionList, restoreActivePkgs,
   get MAX_PERIODS() { return periods.MAX_PERIODS; },
   get EPHEMERAL() { return books.EPHEMERAL; },
 };

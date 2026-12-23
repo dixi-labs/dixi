@@ -117,6 +117,8 @@ function translate(expr) {
 const refsOf = (v) => (v.kind === 'derived' ? [...new Set(E.columnsOf(translate(v.expr)))] : []);
 
 const currentVersion = (it) => it.versions.filter((v) => v.status === 'certified').pop() || null;
+/** Is «net_revenue@3» a definition somebody certified? For people who may not open the catalog: a yes or no, nothing else. */
+function isCertified(ref) { const [r, n] = String(ref || '').split('@'), it = Object.hasOwn(book.items, r) ? book.items[r] : null, v = it && it.versions.find((x) => x.n === Number(n)); return !!v && ['certified', 'earlier'].includes(v.status); }
 const newest = (it) => it.versions[it.versions.length - 1];
 const statusOf = (it) => (it.replacedBy ? 'replaced' : currentVersion(it) ? 'certified' : 'draft');
 
@@ -478,4 +480,4 @@ const nameOf = (ref) => (Object.hasOwn(book.items, ref) ? book.items[ref].name :
 const names = () => Object.values(book.items).filter((x) => !x.replacedBy).map((x) => ({ ref: x.ref, name: x.name })).sort((a, b) => (a.name < b.name ? -1 : 1));
 const called = (text) => { const t = plainText(text), it = t && Object.values(book.items).find((x) => !x.replacedBy && namesOf(x).includes(t)); return it ? it.ref : ''; };
 
-module.exports = { init, api, mayRead, departments, nameOf, names, called, list, get, save, certify, promote, saveDept, review, query, sql, usage, forget, logDecision, certifies, _canonText: canonText, _canonRow: canonRow };
+module.exports = { init, api, isCertified, mayRead, departments, nameOf, names, called, list, get, save, certify, promote, saveDept, review, query, sql, usage, forget, logDecision, certifies, _canonText: canonText, _canonRow: canonRow };

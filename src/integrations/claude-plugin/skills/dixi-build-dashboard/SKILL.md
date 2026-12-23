@@ -70,7 +70,7 @@ You act as the signed-in person, with their rights. Nothing you make is publishe
    - **a new report → `create_report`** with a permanent `code` (lowercase, hyphens — it becomes the link; agree it
      with the user), a `title` and a `note` (what it is for). Admins only. Sending again with the same code while it
      waits makes a new version of it;
-   - **an existing report → `propose_change`** with the whole file set and a note.
+   - **an existing report → `propose_change`** with the whole file set and a note that says why.
    Either way it is a **preview**: nobody sees it until a person clicks Publish in Dixi (Reports → Drafts). Say so.
 7. Follow `get_build_status` until the preview is ready (phase `san-sang`; `loi` = read the log, fix, send again).
    Check a few numbers with `query_report_data` and `preview: true` against a total you can explain, and tell the

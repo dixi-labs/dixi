@@ -56,7 +56,7 @@ const ttlOf = (spec) => Math.min(...(spec.queries || []).filter(isDirect).map((q
 const hasDirect = (spec) => !!(spec && Array.isArray(spec.queries) && spec.queries.some(isDirect));
 
 function pkgDirOf(r) {
-  return ctx.cockpit.activePkgDir(r) || (path.isAbsolute(r.dir) ? r.dir : path.join(ctx.ROOT, r.dir));
+  return ctx.cockpit.packageOf(r);
 }
 /** { r, pkg, spec, ttl } for a report whose ACTIVE package has direct queries, else null. */
 function configOf(id) {

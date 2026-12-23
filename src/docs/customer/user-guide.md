@@ -153,7 +153,25 @@ final, for numbers that have been reported: it cannot be refreshed, replaced or 
 **Key figures by run** (when the package writes a log) shows the main figures of every run side by side, with the change
 from the same run on the previous day, and a .csv download.
 A change to the calculations requires a new package: **Update report package → Upload new package**, check the
-preview, then click **Publish**. **History** keeps every package version; **Use this version** restores an earlier one.
+preview, then click **Publish**. **History** keeps every package version; **Use this version** goes back to one that was
+published before. A version that never was opens as a draft instead.
+
+**Before you publish.** The Publish dialog and the page of the draft show, in this order:
+- **Why:** the words of the sender, who may be an AI assistant.
+- **What changed.** *Check carefully* lists what can alter numbers: formulas, SQL, filters, connections, dates, row-level security, number format,
+  page code. *Appearance only* lists titles, texts, order, size and chart types.
+- **Numbers:** every metric in the published version and in the draft, for the latest complete period and the period that differs most, with the item that
+  moved most. Only dates that both versions have are compared. *Different, but not touched by this change* means the source had other data when the
+  draft was read; both times are shown. The figures come from the data in the two report files, so a page with code of its own may
+  show others. Report files over 80 MB are not compared, and the dialog says so.
+People whose rows are limited by row-level security see the changes, not the numbers.
+
+**Approvals** (admins, **Settings → Approvals**, off by default). When on, a draft that can alter numbers needs a second person: the report owner or an
+admin, other than whoever sent it. An owner who cannot publish has **Approve** on the page of the draft; an admin gets **Approve and publish**.
+**Request changes** blocks the draft until a new version is sent; the sender and their AI assistant can read the reason. An approval ends when a new draft
+arrives or another version is published. New reports, appearance changes and going back to a published version need one person. **History** shows who sent,
+approved and published each version, and **View changes** the numbers they saw. Settings names the reports for which nobody else could approve. The setting
+prevents mistakes; it does not stop an admin who turns it off.
 
 **Share.** **Sharing** tab:
 - **General access:** *Only people added*, or *Everyone at* your organization.

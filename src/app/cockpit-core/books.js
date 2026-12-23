@@ -109,6 +109,7 @@ const externalFile = () => path.join(books.DATA, 'external.json');
 const trashFile = () => path.join(books.DATA, 'trash.json');
 const pendingFile = () => path.join(books.DATA, 'pending.json');
 const titlesFile = () => path.join(books.DATA, 'titles.json');
+const approvalsFile = () => path.join(books.DATA, 'approvals.json');
 const snapsFile = () => path.join(books.DATA, 'snapshots.json');
 const heapsFile = () => path.join(books.DATA, 'heaps.json');
 const asksFile = () => path.join(books.DATA, 'access-requests.json');
@@ -233,6 +234,7 @@ const LEDGERS = [
   { file: 'tags.json', name: 'kindOfBook', empty: {}, join: 'replace', shape: normalizeKindOf },
   { file: 'heaps.json', name: 'heaps', empty: {}, join: 'merge' },
   { file: 'snapshots.json', name: 'snaps', empty: {}, join: 'merge' },
+  { file: 'approvals.json', name: 'approvals', empty: { on: false, log: [] }, join: 'replace' },
   { file: 'profiles.json', name: 'profiles', empty: {}, join: 'merge' },
   { file: 'access-requests.json', name: 'asks', empty: {}, join: 'replace' },
 ];
@@ -264,7 +266,7 @@ function applyBooks(stored) {
 
 module.exports = {
   ctx, connect, books, BOOKS, loadBooks, applyBooks, DATE_RE, VER_RE, EMAIL_RE, readJson, writeJson, markReady, storeBook, aclFile, versionsFile,
-  schedFile, externalFile, trashFile, pendingFile, titlesFile, heapsFile, snapsFile, asksFile, profilesFile, codesFile, groupsFile, setsFile, grantsFile, visitsFile,
+  schedFile, externalFile, trashFile, pendingFile, titlesFile, heapsFile, snapsFile, asksFile, approvalsFile, profilesFile, codesFile, groupsFile, setsFile, grantsFile, visitsFile,
   addedAdminsFile, opensFile, buildsFile, bootsFile, kindsFile, kindOfFile, modelFile, reportsBookFile, OPEN_ROWS, BUILD_ROWS, BUILDS_PER_REPORT,
   MAX_BOOTS, DEFAULT_KINDS, KIND_ID_RE, LETTER_TO_ID, kindSlug, pruneModels,
 };

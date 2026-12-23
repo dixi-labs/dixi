@@ -20,7 +20,14 @@ const TAIL = Buffer.from('\n<style>#__dixi_pb{position:fixed;right:10px;bottom:1
   + '@media print{#__dixi_pb{position:fixed;opacity:1;box-shadow:none}}</style>'
   + `<a id="__dixi_pb" href="${SITE}" target="_blank" rel="noopener" title="Made with Dixi — reports and dashboards">`
   + '<i aria-hidden="true"></i>Powered by <b>Dixi</b></a>\n');
-const EMPTY = Buffer.alloc(0);
+// A report inside Dixi's own frame (live.js, assistant.js) is sandboxed: the browser treats a link in it as coming from another site
+// and leaves out the sign-in. So a link opens in the whole page, as it does when the report stands alone. Links with a target of
+// their own, links within the page and pages outside a frame are left alone.
+const LINKS = Buffer.from('\n<script>(function(){if(self===top||!/\\/r\\/[^\\/]+$/.test(location.pathname))return;document.addEventListener("click",function(e){'
+  + 'var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!a||a.target||a.hasAttribute("download"))return;try{u=new URL(a.href)}catch(x){return}'
+  + 'if(!/^https?:$/.test(u.protocol)||(u.hash&&u.host===location.host&&u.pathname===location.pathname&&u.search===location.search))return;'
+  + 'if(u.host===location.host){u.searchParams.delete("ask");u.searchParams.delete("frame");a.href=u.href}a.target="_top"},true)})()</script>\n');
+const TAILS = { on: Buffer.concat([LINKS, TAIL]), off: LINKS };
 
 // On unless DIXI_POWERED_BY is off / 0 / false / no. With no extension loaded nothing can veto the switch.
 let warned = false;
@@ -30,7 +37,7 @@ function on() {
   if (!warned) { warned = true; console.log('[dixi] DIXI_POWERED_BY=off is not allowed by an installed extension — «Powered by Dixi» stays on'); }
   return true;
 }
-const tail = () => (on() ? TAIL : EMPTY);
+const tail = () => (on() ? TAILS.on : TAILS.off);
 
 // Does this .gz hold exactly <file> + the current tail, and is it newer than the file?
 function gzOk(gz, st) {
@@ -64,7 +71,7 @@ function pipeTo(f, res, extra) {
   r.on('end', () => res.end(t));
   r.pipe(res, { end: false });
 }
-// Whole file in memory (print view, e-mail attachment).
+// Whole file in memory (print view, e-mail attachment): never in a frame, so the badge alone.
 const withTail = (buf) => (on() ? Buffer.concat([buf, TAIL]) : buf);
 
 // E-mail: the closing line, html and text.

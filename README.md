@@ -146,9 +146,10 @@ Then connect Claude, ChatGPT or any MCP client and ask it to build a report: see
 - **Right people, right rows** – row-level security per person or group; each reader receives only their own rows, filtered on the server.
 - **Auto-refresh** – scheduled data from BigQuery, PostgreSQL, MySQL, SQL Server, Google Sheets, CSV and more. Connections are read-only.
 - **Alerts where people already are** – a message in Slack, Microsoft Teams or Telegram when a number crosses a limit, checked after every refresh.
-- **AI-native, human-approved** – an MCP server lets agents read the model and propose reports; nothing goes live until someone reviews it.
+- **AI-native, human-approved** – an MCP server lets agents read the model and propose reports; nothing goes live until someone reviews it. Publish shows every change and the old numbers next to the new ones; with **Approvals** on, a change that can alter numbers needs a second person.
+- **Ask beside a report** – readers ask in their own language. Dixi calculates every number from the rows they may see; the AI only picks the calculation and writes the sentence. Uses your own key for Claude, OpenAI or a server in your network, and is off until you turn it on. [How it works](src/docs/customer/ai-assistant.md)
 - **Move a report without losing trust in the numbers** – export the old report's data from Power BI, Tableau, Looker or Excel; Dixi compares it with the AI-built one, number by number, and holds Publish until every difference is corrected or accepted with a reason. [How it works](src/docs/customer/move-a-report.md)
-- **Self-hosted** – runs on your own servers with Docker Compose; your data never leaves your infrastructure.
+- **Self-hosted** – runs on your own servers with Docker Compose; your data stays on your infrastructure. If you turn on the optional AI assistant, [this is what it sends](src/docs/customer/ai-assistant.md#what-leaves-your-server).
 - **No per-viewer fees** – add as many readers as you like.
 
 ## How Dixi compares

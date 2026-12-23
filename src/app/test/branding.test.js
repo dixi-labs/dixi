@@ -30,6 +30,11 @@ test('a saved colour sets the brand variables for light and dark, and the top ba
   assert.match(c, /prefers-color-scheme:dark/);
   assert.match(c, /header\{background:#ffd84d;color:#16123f\}/, 'a pale colour gets dark text in the top bar');
   assert.doesNotMatch(br.css(true), /header\{/, 'pages inside the app frame have no top bar');
+  assert.match(c, /header\{--logo-body:#4C3FE0/, 'the white Dixi logo would vanish on a pale bar');
+  assert.match(br.builderCss(), /\.bar\{--logo-body:#4C3FE0/);
+  fs.writeFileSync(path.join(DATA, 'branding.json'), JSON.stringify({ color: '#0e7c66', header: 'color' }));
+  br.init({ DATA, isAdmin: () => true });
+  assert.doesNotMatch(br.css(false), /--logo-body/, 'on a dark bar the logo stays white');
 });
 
 test('the logo is shown as an image, never inlined as markup', () => {

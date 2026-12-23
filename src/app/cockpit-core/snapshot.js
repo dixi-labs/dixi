@@ -32,7 +32,7 @@ function snapshot(user) {
       id: r.id, ma: codeOf(r.id), title: r.title, preview: r.preview || null, isPreview: !!r.preview,
       external: !!r.external,
       goDuoc: !!(r.external || books.reportsBook.some((e) => e.id === r.id)),   // reports declared in reports.json cannot
-      choKichHoat: !!(r.preview && books.pendingPkg[baseId]),
+      choKichHoat: !!(r.preview && books.pendingPkg[baseId]), draftV: r.preview ? (books.pendingPkg[baseId] || {}).v || '' : undefined,
       ghiChu: r.external ? String((books.external.filter((e) => e.id === r.id)[0] || {}).note || '') : '',
       phase: s.phase || 'chua-dung', phaseText: ctx.PHASE[s.phase] || '', step: s.step || '', error: s.error || '',
       // Since v78 each build PERIOD has its own record (state[id].chay[period]), because two periods of the same
@@ -58,6 +58,7 @@ function snapshot(user) {
       canOwn: canOwn(user, baseId),
     };
     out.vaiText = ROLE_NAMES[out.vai] || '';
+    if (out.choKichHoat && out.canManage && ctx.review) { try { out.approval = ctx.review.badge(baseId, user); } catch { out.approval = 'other'; } }
     // Old or not depends on how often the report comes (age.js); a draft is judged like the report it will be.
     out.age = AGE.age({ external: out.external, every: AGE.cadence(out.external, out.external ? null : scheduleOf(baseId), out.periods.map((p) => p.day)), period: out.activePeriod, fresh: out.fresh, today: ctx.vnDate() });
     // Memory cap (08.12.2026): level in force, level set by an admin, app default — only admins see/change it.

@@ -45,9 +45,12 @@ Dixi publishes data reports. Each report has a permanent link and every refresh 
 
 ## Changing a report
 - Only for reports built by Dixi, and only with an edit-scope connection and the Editor role.
-- `get_package` → edit → `propose_change` with the WHOLE file set and a clear note (what and why).
+- `get_package` → edit → `propose_change` with the WHOLE file set and a `note` that says WHY the person wants the change, in one
+  sentence. Leave out what you changed: Dixi lists that itself, next to the old and the new numbers.
 - A proposal is a preview. Tell the person plainly: nothing changes for viewers until someone presses
   Publish in Dixi. Check progress with `get_build_status`.
+- When the preview is ready, read `draft_review` in `get_build_status`: every change you made, the numbers that moved, and whether
+  a reviewer requested changes. Correct anything nobody asked for before you report back. Only people approve and publish.
 - Charts are declared in `spec.json` → `page` (which chart shows which metric); Dixi draws them. An older report has its own
   `builder/*.html`: keep it unless the person wants the page changed.
 - Only `spec.json`, `queries/*.sql` (SELECT/WITH only) and `builder/*.html` can be sent. Reuse the

@@ -111,6 +111,7 @@
       : '<div class="card" style="border-color:var(--brand)"><h3>Preview ready</h3>'
         + '<p class="note" style="margin-top:0">Open and review the preview. Publishing makes it the live report.</p>'
         + (d.env.mayPackage ? '<button class="btn primary" id="kichHoatPkg">Publish</button>' : '<p class="note" style="margin:0">An admin publishes it.</p>') + '</div>'
+        + (r.canManage ? '<div class="card" id="rvBox"><h3>What this draft changes</h3><p class="note">Loading…</p></div>' : '')
       : '';
     // The way to discard a test build. Drawn for EVERY test build, NOT tucked into activateBox:
     // that box only shows while a package awaits publishing, and a broken 0-byte build — the one most
@@ -163,6 +164,7 @@
       + (r.coSo && !r.isPreview ? '<div class="card" id="soChay"><h3>Key figures by run</h3><p class="note">Loading…</p></div>' : '')
       + upCard + dropPreviewBox;
     if (r.coSo && !r.isPreview) drawRunLog(r);
+    if ($('#rvBox')) drawReview(r);
 
     drawModel(r);                       // Data model tab: fetched separately via /_datamodel, cached per (report, period)
 
@@ -180,16 +182,19 @@
         // «Use this version» or «Download .zip» fetches it automatically.
         return '<tr><td><b>' + esc(it.specVersion || it.v) + '</b>' + (act ? ' <span class="badge b-ok">In use</span>' : '')
           + (it.missing ? ' <span class="badge b-mute">archived</span>' : '')
+          + (it.used === 'never' ? ' <span class="badge b-mute">Never published</span>' : '')
           + (i === 1 && !it.builtin ? ' <span class="badge b-mute">Latest upload</span>' : '')
           + (!it.builtin && !withNote(it.note) ? ' <span class="badge b-warn" title="Click ✎ Note to add a description">No description</span>' : '')
           + '<br><span class="note">' + (it.builtin ? 'Built-in'
             : esc(it.v) + ' · ' + esc(fmtD(vnISO(it.at).slice(0, 10))) + ' ' + esc(vnISO(it.at).slice(11, 16))
-              + ' · ' + esc(String(it.by).split('@')[0])) + '</span>'
+              + ' · ' + (it.review ? 'sent by ' : '') + esc(String(it.by).split('@')[0])
+              + (it.review && it.review.approved ? ' · approved by ' + esc(it.review.approved.split('@')[0]) : '') + (it.review && it.review.by ? ' · published by ' + esc(it.review.by.split('@')[0]) : '')) + '</span>'
           + (withNote(it.note)
             ? '<br><span class="note" style="color:var(--text)">' + esc(it.note) + '</span>'
             : '') + '</td>'
           + '<td><div class="actions" style="justify-content:flex-end">'
-          + (act ? '' : '<button class="btn sm" data-actver="' + esc(it.v) + '">Use this version</button>')
+          + (act ? '' : it.used === 'never' ? (d.env.mayPackage && it.v !== (d.reports.filter(function (x) { return x.id === r.id + '-preview'; })[0] || {}).draftV ? '<button class="btn sm" data-draftver="' + esc(it.v) + '">Open as draft</button>' : '')
+            : it.used === 'unknown' && !d.env.mayPackage ? '' : '<button class="btn sm" data-actver="' + esc(it.v) + '">Use this version</button>')
           + (it.builtin ? '' : '<button class="btn sm" data-doiver="' + esc(it.v) + '">View changes</button>')
           + '<button class="btn sm" data-taiver="' + esc(it.v) + '">Download .zip</button>'
           + (it.builtin ? '' : '<button class="btn sm" data-ghiver="' + esc(it.v) + '" title="Edit description">✎ Note</button>')
@@ -339,6 +344,12 @@
         + '<b>Report owner</b>: also edits access, deletes periods, renames.<br>'
         + 'Admins have full access.</p></details>';
       renderQuyen();
+      // «Ask on this report» (assistant-settings.client.js): the owner turns the assistant on, once an admin has set it up.
+      if (canEditGrants && !r.isPreview && window.DIXI_ASSISTANT) {
+        var askBox = document.createElement('div'); askBox.id = 'paneAsk';
+        $('#paneAcl').insertBefore(askBox, $('#paneAcl').children[2] || null);
+        window.DIXI_ASSISTANT.report(r.id, askBox);
+      }
       // Row-level security card (rls.client.js) — only owners can read the rules; it renders nothing when the report has no RLS.
       if (canEditGrants && window.DIXI_RLS) {
         var rlsBox = document.createElement('div');

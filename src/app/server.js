@@ -43,6 +43,7 @@ const live = require('./live.js');             // «direct» queries: refresh fr
 const reportpage = require('./reportpage.js');    // a page declared in spec.json («page»), drawn by Dixi
 const reportmodel = require('./reportmodel.js');  // what the numbers of a report mean (spec.json «model»)
 const reportchecks = require('./reportchecks.js'); // are the numbers still right: repeated rows, totals that differ, closed months that moved
+const draftreview = require('./draftreview.js');   // before Publish: what a draft changes, which numbers move, who approves
 const sources = require('./sources.js');       // the Data tab of a report: tables, joins, SQL, definitions (the report data model design notes)
 const alerts = require('./alerts.js');         // a message when a number crosses a limit
 const compare = require('./compare.js');       // «Move from another tool»: old numbers against new ones, before Publish
@@ -56,6 +57,7 @@ const dashboards = require('./dashboards.js');
 const aiChat = require('./ai-chat.js');   // «Build with AI» without a connector: brief to copy, answer to paste (/_ai/…)
 const claudeKit = require('./claude-kit.js');   // «Build with AI»: /_claude/plugin.zip with this installation's MCP address
 const metrics = require('./metrics.js');       // the catalog of numbers: company definitions and those of each department
+const assistant = require('./assistant.js');   // «Ask» beside a report; the AI is called by ai-gateway.js, with the customer's key
 const handbook = require('./handbook.js');     // what people know and the data does not say, for the AI they connect
 const health = require('./health.js');
 const backup = require('./backup.js');         // nightly tar.gz of the data folder, Settings → Backups
@@ -114,7 +116,8 @@ const REPORTS = JSON.parse(fs.readFileSync(path.join(ROOT, 'reports.json'), 'utf
 // build (this app's image contained another app's reports.json, 17/11/2026) → after deploying, compare this hash with the build machine.
 function treeHash() {
   const files = {};
-  const walk = (d) => { for (const n of fs.readdirSync(d).sort()) { const f = path.join(d, n); const st = fs.statSync(f);
+  // node_modules is left out: package-lock.json, which is in the hash, names every version. Reading its thousands of files held the start up.
+  const walk = (d) => { for (const n of fs.readdirSync(d).sort()) { if (n === 'node_modules') continue; const f = path.join(d, n); const st = fs.statSync(f);
     if (st.isDirectory()) walk(f); else files[path.relative(ROOT, f).split(path.sep).join('/')] = crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); } };
   walk(ROOT);
   const combined = crypto.createHash('sha256').update(Object.keys(files).sort().map(k => `${k}:${files[k]}\n`).join('')).digest('hex');
@@ -319,7 +322,7 @@ cockpit.init({
     healthSeen = { at: Date.now(), n };
     return n;
   },
-  enqueue, stopBuild, runsNow, note, newState, findReport, rls, sources, metrics, compare, checks: reportchecks,
+  enqueue, stopBuild, runsNow, note, newState, findReport, rls, sources, metrics, compare, assistant, review: draftreview, checks: reportchecks,
   addFromStore: (e) => addReportFromStore(e),   // Trash → Restore of an app-built report
   // External reports added/removed at runtime, not via reports.json and without redeploying.
   addExternal: (id, title) => {
@@ -445,7 +448,7 @@ datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin:
   sheetConnections: () => connectors.sheetConnections(), sheetAppend: connectors.sheetAppend,
   // Asked before a column is removed: the reports and models that read it (sources.js).
   usersOf: (code, cols) => sources.usersOfColumns(code, cols) });
-mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics, handbook, compare });
+mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics, handbook, compare, review: draftreview });
 compare.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, REPORTS, rls, note, parseFile: datasets.readFile });
 oauth.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), mcp, isGuest: isGuest });
 runlog.init({ WORK });
@@ -471,11 +474,13 @@ metrics.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: 
   canEditAny: (u) => REPORTS.some((r) => !r.preview && cockpit.canEdit(u, r.id)), canSee: (u, id) => cockpit.canEdit(u, id),
   reports: () => REPORTS.filter((r) => !r.preview && !r.external && r.dir).map((r) => ({ id: r.id, code: cockpit.codeOf(r.id), title: cockpit.titleOf(r.id) || r.title || r.id })), reportView: (id) => sources.reportView(id) });
 sources.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), metrics, models, REPORTS, cockpit, connectors, runtime: explore.runtime, rls, isAdmin: userIsAdmin, note, vnDate,
-  pkgDir: (r) => cockpit.activePkgDir(r) || (path.isAbsolute(r.dir) ? r.dir : path.join(ROOT, r.dir)) });
+  pkgDir: (r) => cockpit.packageOf(r) });
+const mayPublish = (u, id) => userIsAdmin(u) || (process.env.DIXI_EDITOR_PACKAGES === '1' && cockpit.canEdit(u, id));
+draftreview.init({ WORK, ROOT, REPORTS, state, cockpit, sources, rls, childEnv, note, mayPublish });
 sharelinks.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, live, isAdmin: userIsAdmin, reports: () => REPORTS });
 // «Make report draft» (v4, A3): a dashboard whose charts come from models → a report package → Reports › Drafts.
 dashReport.init({ models, connectors, explore: explore.runtime, rls, isAdmin: userIsAdmin, receivePackage: cockpit.receivePackage, codeInUse: cockpit.codeInUse,
-  mayPublish: (u, id) => userIsAdmin(u) || (process.env.DIXI_EDITOR_PACKAGES === '1' && cockpit.canEdit(u, id)) });
+  mayPublish });
 dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, draftReport: dashReport.draft,
   // «Mark built»: the report a dashboard version became — found by its code (A004) or id, only if this person can open it.
   findReport: (u, key) => {
@@ -506,6 +511,7 @@ email.init({
 backup.init({ WORK, isAdmin: userIsAdmin });
 claudeKit.init({ isGuest: isGuest, origin: () => mcp.origin() });
 handbook.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), metrics, sources, today: vnDate, readBody: explore.runtime.readBody });
+assistant.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, metrics, handbook, fileForUser, isAdmin: userIsAdmin, isGuest: isGuest, note, today: vnDate, look: branding, exists: (id) => !!state[id] && !/-preview$/.test(id) });
 aiChat.init({ mcp, dashboards, handbook, isGuest: isGuest, isAdmin: userIsAdmin });
 alerts.init({
   DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, telegram, reports: () => REPORTS.filter((r) => !r.preview),
@@ -513,7 +519,7 @@ alerts.init({
   codeOf: (id) => cockpit.codeOf(id), titleOf: (id) => cockpit.titleOf(id) || ((REPORTS.find((r) => r.id === id) || {}).title || id), link: (id) => telegram.link(id),
   retryMs: process.env.DIXI_ALERT_RETRY_MS ? process.env.DIXI_ALERT_RETRY_MS.split(',').map(Number) : null,
 });
-health.init({ alerts, DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, cockpit, reports: () => REPORTS, state, telegram, connectors, backup, scopes, slots: (id) => slotsToday(id), checks: (id) => sources.issues(id) });
+health.init({ alerts, assistant, DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, cockpit, reports: () => REPORTS, state, telegram, connectors, backup, scopes, slots: (id) => slotsToday(id), checks: (id) => sources.issues(id) });
 // An uncaught error in the main process makes Node EXIT and the pod restart — it really
 // happened 02.12.2026 (a route threw because of a circular reference in JSON.stringify). Eight reports
 // being served must not die because of one broken request: record it, say it loudly, and keep living.
@@ -649,7 +655,9 @@ const server = http.createServer((req, res) => {
   if (rls.api(req, res, url, user)) return;
   if (scopes.api(req, res, url, user)) return;
   if (sources.api(req, res, url, user)) return;
+  if (draftreview.api(req, res, url, user)) return;
   if (metrics.api(req, res, url, user)) return;
+  if (assistant.api(req, res, url, user)) return;
   if (handbook.api(req, res, url, user)) return;
   if (telegram.api(req, res, url, user)) return;
   if (alerts.api(req, res, url, user)) return;

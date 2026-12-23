@@ -42,9 +42,9 @@ function page() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>Dixi</title><style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F7F7FB;color:#16123F;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-main{max-width:420px;padding:24px;text-align:center}svg{height:48px}p{margin:14px 0 0;color:#6B6790}b{color:#16123F}
-@media(prefers-color-scheme:dark){body{background:#12151d;color:#e6e8ef}p{color:#9aa3b5}b{color:#e6e8ef}}</style></head><body><main>
-<svg viewBox="0 0 64 64" role="img" aria-label="Dixi"><path d="M20 6H32A23 23 0 0 1 32 52H24L10 61V16Q10 6 20 6Z" fill="#7B70FF"/><rect x="18" y="34" width="6" height="9" rx="2" fill="#fff"/><rect x="28" y="27" width="6" height="16" rx="2" fill="#fff"/><rect x="38" y="19" width="6" height="24" rx="2" fill="#FF6A3D"/></svg>
+main{max-width:420px;padding:24px;text-align:center}svg{height:48px}p{margin:14px 0 0;color:#6B6790}b{color:#16123F}.m{fill:#4C3FE0}.k{fill:#fff}
+@media(prefers-color-scheme:dark){body{background:#12151d;color:#e6e8ef}p{color:#9aa3b5}b{color:#e6e8ef}.m{fill:#fff}.k{fill:#4C3FE0}}</style></head><body><main>
+<svg viewBox="0 0 64 64" role="img" aria-label="Dixi"><path d="M22 8H32A24 24 0 0 1 32 56H4Q12 52 12 42V18Q12 8 22 8Z" class="m"/><rect x="19" y="34" width="7" height="12" rx="2" class="k"/><rect x="29" y="26" width="7" height="20" rx="2" class="k"/><rect x="39" y="18" width="7" height="28" rx="2" fill="#FF6A3D"/></svg>
 <p id="t" role="status"><b>Opening Dixi…</b></p><noscript><p>This page needs JavaScript. Please turn it on and reload.</p></noscript></main>
 <script>(function(){
 var C=${JSON.stringify(puzzle())},B=${BITS},vi=/^vi/i.test(navigator.language||''),T=document.getElementById('t');
