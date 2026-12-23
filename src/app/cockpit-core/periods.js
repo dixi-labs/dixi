@@ -7,6 +7,7 @@ const filecache = require('../filecache.js');
 const PERIOD = require('../period.js');
 const { ctx, books, readJson, writeJson, VER_RE, snapsFile } = require('./books.js');
 const { canOwn } = require('./access.js');
+const samples = require('./samples.js');
 const { activePkgDir, packageOf } = require('./packages.js');
 
 // Keep few periods: a large report is ~42 MB per copy, and a build also needs a few hundred MB of temp disk for raw JSON.
@@ -264,7 +265,8 @@ const specCache = new Map();
 function freshOf(id) {
   const i = periodInfo(id, activePeriod(id)), n = PERIOD.behind(i);
   if (i && i.empty) return { behind: null, empty: true, text: i.text };      // refreshed today, and there was nothing to read
-  return n === null ? null : { behind: n, text: i.text };
+  // The sample table never grows: measured against today it would turn red, and be the first thing a new customer sees in Health.
+  return n === null || id === samples.LIVE ? null : { behind: n, text: i.text };
 }
 /** Before a refresh: which dates each query will read, what it replaces, and whether it makes sense at all.
  *  The same answer feeds the Refresh dialog, the /_rebuild check and the MCP tool. `date` empty = the latest numbers. */

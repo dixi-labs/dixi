@@ -5,7 +5,7 @@
 // Source folder: /app/help in the image (Dockerfile copies docs/customer there), ../docs/customer in a checkout.
 // Every signed-in person and the live-demo guest may read them: they hold no data, only how to set Dixi up.
 // The Markdown renderer covers what these documents use — headings, paragraphs, lists (nested), tables, fenced
-// code, block quotes, bold / italic / code / links — and escapes everything else.
+// code, block quotes, bold / italic / code / links, pictures of the img/ folder — and escapes everything else.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +13,28 @@ const path = require('path');
 const DIRS = [path.join(__dirname, 'help'), path.join(__dirname, '..', 'docs', 'customer')];
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,60}$/;
 const HIDDEN = new Set(['readme']);   // the folder's index holds our own release checklist
+const PIC_RE = /^img\/[a-z0-9][a-z0-9-]{0,60}\.png$/;
+// The index follows what a person came to do, not the alphabet. A guide that is missing here still shows, under «More».
+/** @type {[string, [string, string][]][]} */
+const GROUPS = [
+  ['Start here', [['first-report', 'An AI writes a report from sample data, you publish it, and two people open one link and see different numbers.']]],
+  ['For readers', [['user-guide', 'Open, filter, print and download reports. Page 2 is for people who manage them.']]],
+  ['For report builders', [
+    ['move-a-report', 'Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones.'],
+    ['metrics-catalog', 'Agree on one definition of revenue for every report.'],
+    ['calculated-fields', 'New fields in Explore: groups, ranges, ratios, last year.']]],
+  ['Data and access', [
+    ['connect-your-data', 'Databases, Google Sheets, Excel files and forms.'],
+    ['data-scopes', 'Which rows each person sees, once for all reports.'],
+    ['slack-teams', 'Send alerts and report links to a channel.'],
+    ['ai-assistant', 'Let readers ask questions beside a report, with your own AI key.']]],
+  ['Install and run', [
+    ['try-locally', 'On a Mac, a Windows PC or a test server.'],
+    ['install', 'Requirements, sign-in, upgrade, backup.'],
+    ['sign-in-connections', 'Register “Sign in with Microsoft / Google / Databricks”.'],
+    ['release-notes', 'What changed in each version.']]],
+  ['Tiếng Việt', [['vi-xem-bao-cao', 'Dành cho người xem báo cáo.'], ['vi-lam-bao-cao', 'Dành cho người làm và phát hành báo cáo.']]],
+];
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function dir() { return DIRS.find((d) => { try { return fs.statSync(d).isDirectory(); } catch (e) { return false; } }) || ''; }
@@ -22,6 +44,13 @@ function list() {
   return fs.readdirSync(d).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3))
     .filter((n) => NAME_RE.test(n) && !HIDDEN.has(n)).sort()
     .map((n) => { const m = /^#\s+(.+)$/m.exec(fs.readFileSync(path.join(d, n + '.md'), 'utf8')); return { name: n, title: m ? m[1].trim() : n }; });
+}
+
+/** The documents by task: [{ title, items: [{ name, title, about }] }]. */
+function groups() {
+  const have = new Map(list().map((d) => [d.name, d]));
+  const out = GROUPS.map(([title, items]) => ({ title, items: items.filter(([n]) => have.has(n)).map(([n, about]) => { const d = have.get(n); have.delete(n); return Object.assign({ about }, d); }) }));
+  return out.concat([{ title: 'More', items: [...have.values()].map((d) => Object.assign({ about: '' }, d)) }]).filter((g) => g.items.length);
 }
 
 const slug = (s) => s.toLowerCase().replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -37,6 +66,7 @@ function inline(s) {
   const put = (h) => '\u0000' + (keep.push(h) - 1) + '\u0000';
   s = s.replace(/`([^`]+)`/g, (x, c) => put('<code>' + esc(c) + '</code>'));
   s = esc(s);
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (x, alt, u) => (PIC_RE.test(u) ? put('<img src="' + u + '" alt="' + alt + '" loading="lazy">') : alt));
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (x, t, u) => { const h = safeUrl(u.replace(/&amp;/g, '&')); return h ? put('<a href="' + esc(h) + '"' + (/^https?:/i.test(h) ? ' target="_blank" rel="noopener"' : '') + '>') + t + put('</a>') : t; });
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<em>$2</em>');
   return s.replace(/\u0000(\d+)\u0000/g, (x, i) => keep[+i]);
@@ -101,28 +131,39 @@ function render(md) {
   return out.join('\n');
 }
 
-function shell(title, body, back) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Dixi help</title><script src="_i18n.js"></script>
+function shell(title, body, back, lang) {
+  return `<!doctype html><html lang="${lang || 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Dixi help</title><script src="_i18n.js"></script>
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{font-family:system-ui,'Segoe UI',sans-serif;margin:0;background:#f5f7fb;color:#16233b;line-height:1.55}
 main{max-width:860px;margin:0 auto;padding:24px 18px 60px}.top{display:flex;gap:16px;font-size:14px;margin-bottom:18px}.top a{color:#4C3FE0;text-decoration:none}.top a:hover{text-decoration:underline}
 h1{font-size:26px;margin:0 0 12px}h2{font-size:20px;margin:34px 0 10px;padding-top:6px;border-top:1px solid #dfe5ef}h3{font-size:16.5px;margin:24px 0 8px}
 a{color:#4C3FE0}code{background:#eceaf9;border-radius:4px;padding:1px 5px;font-size:.92em}pre{background:#0f1b33;color:#d7e3ff;font-size:13px;padding:12px 14px;border-radius:8px;overflow:auto}pre code{background:none;padding:0;color:inherit}
 .tw{overflow-x:auto;margin:10px 0 14px}table{border-collapse:collapse;background:#fff;font-size:14px;min-width:100%}th,td{border:1px solid #dfe5ef;padding:7px 10px;text-align:left;vertical-align:top}th{background:#eef1f7}
-blockquote{margin:12px 0;padding:8px 14px;background:#fff;border-left:4px solid #7B70FF;border-radius:0 8px 8px 0}li{margin:3px 0}ul.docs{list-style:none;padding:0}ul.docs li{background:#fff;border:1px solid #dfe5ef;border-radius:10px;padding:12px 16px;margin:8px 0}</style>
+blockquote{margin:12px 0;padding:8px 14px;background:#fff;border-left:4px solid #7B70FF;border-radius:0 8px 8px 0}li{margin:3px 0}img{display:block;max-width:100%;height:auto;margin:14px 0;border:1px solid #dfe5ef;border-radius:8px}ul.docs{list-style:none;padding:0}ul.docs span{display:block;color:#56657f;font-size:14px}h2.g{border:0;font-size:17px;margin:26px 0 6px;padding:0}ul.docs li{background:#fff;border:1px solid #dfe5ef;border-radius:10px;padding:12px 16px;margin:8px 0}</style>
 </head><body><main><div class="top"><a href="${esc(back)}" target="_top">← Back to Dixi</a>${title === 'Help' ? '' : '<a href="./">All guides</a>'}</div>${body}</main></body></html>`;
 }
 
 /** GET help/ and help/<name>. Returns true when it answered. */
 function serve(req, res, url) {
   const m = /^\/help(?:\/([^/]*))?$/.exec(url.pathname);
+  const pic = /^\/help\/(img\/[^/]+)$/.exec(url.pathname);
+  if (pic && req.method === 'GET') {
+    const file = PIC_RE.test(pic[1]) && dir() ? path.join(dir(), pic[1]) : '';
+    let data = null; try { data = file ? fs.readFileSync(file) : null; } catch (e) { /* no such picture */ }
+    res.writeHead(data ? 200 : 404, data ? { 'content-type': 'image/png', 'cache-control': 'private, max-age=3600' } : { 'content-type': 'text/plain' });
+    res.end(data || 'not found'); return true;
+  }
   if (!m || req.method !== 'GET') return false;
   const send = (code, html) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(html); };
   if (m[1] === undefined) { res.writeHead(301, { location: 'help/' }); res.end(); return true; }
   let name = '';
   try { name = decodeURIComponent(m[1] || '').toLowerCase(); } catch (e) { name = '\u0000'; }
   if (!name) {
-    const items = list().map((d) => '<li><a href="' + esc(d.name) + '">' + inline(d.title) + '</a></li>').join('');
-    send(200, shell('Help', '<h1>Help</h1><ul class="docs">' + (items || '<li>No guides in this installation.</li>') + '</ul>', '../'));
+    const items = groups().map((g) => { const vi = g.title === 'Tiếng Việt';
+      return '<section' + (vi ? ' id="vi" lang="vi" translate="no"' : '') + '><h2 class="g">' + esc(g.title) + '</h2><ul class="docs">'
+        + g.items.map((d) => '<li><a href="' + esc(d.name) + '">' + inline(d.title) + '</a>' + (d.about ? '<span>' + esc(d.about) + '</span>' : '') + '</li>').join('') + '</ul></section>'; }).join('');
+    // Somebody who reads Dixi in Vietnamese finds the Vietnamese guides first.
+    const first = '<script>(function(){var v=document.getElementById("vi");if(v&&window.DIXI_I18N&&DIXI_I18N.lang==="vi")v.parentNode.insertBefore(v,document.querySelector("section"));})()</script>';
+    send(200, shell('Help', '<h1>Help</h1>' + (items ? items + first : '<p>No guides in this installation.</p>'), '../'));
     return true;
   }
   const d = dir();
@@ -132,8 +173,8 @@ function serve(req, res, url) {
   }
   const md = fs.readFileSync(path.join(d, name + '.md'), 'utf8');
   const t = /^#\s+(.+)$/m.exec(md);
-  send(200, shell(t ? t[1].trim() : name, render(md), '../'));
+  send(200, shell(t ? t[1].trim() : name, render(md), '../', name.startsWith('vi-') ? 'vi' : ''));
   return true;
 }
 
-module.exports = { serve, render, list };
+module.exports = { serve, render, list, groups };

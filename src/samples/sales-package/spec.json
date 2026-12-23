@@ -1,0 +1,43 @@
+{
+  "title": "Harbor Lane — Sales by region (sample)",
+  "version": "sample-2",
+  "period": { "window": "all", "until": "now", "history": true, "compare": "none" },
+  "suggest": { "times": ["07:00"], "on": "daily" },
+  "queries": [
+    { "label": "main", "connection": "dixi", "file": "queries/main.sql", "time": "month" }
+  ],
+  "rls": { "dimension": "region", "datasets": { "main": "region" } },
+  "model": {
+    "scope": ["All stores and categories of the sample table (fictional data)"],
+    "columns": {
+      "month": { "label": "Month", "use": "breakdown" },
+      "region": { "label": "Region", "desc": "Sales region of the store", "use": "filter" },
+      "store": { "label": "Store", "use": "breakdown" },
+      "category": { "label": "Category", "use": "filter" },
+      "revenue": { "label": "Revenue" },
+      "orders": { "label": "Orders" },
+      "shrinkage": { "label": "Shrinkage" }
+    },
+    "metrics": [
+      { "id": "revenue", "name": "Revenue", "formula": "SUM([revenue])", "format": "money", "good": "up", "desc": "Sum of revenue" },
+      { "id": "orders", "name": "Orders", "formula": "SUM([orders])", "format": "number", "good": "up", "desc": "Sum of orders" },
+      { "id": "aov", "name": "Average order value", "formula": "SUM([revenue]) / SUM([orders])", "format": "money", "good": "up", "desc": "Revenue per order" },
+      { "id": "shrink_rate", "name": "Shrinkage rate", "formula": "SUM([shrinkage]) / SUM([revenue])", "format": "pct", "good": "down", "desc": "Shrinkage as a share of revenue" }
+    ]
+  },
+  "page": {
+    "subtitle": "Harbor Lane Market · fictional data",
+    "currency": "USD",
+    "filters": ["region", "category"],
+    "blocks": [
+      { "chart": "kpi", "metric": "revenue", "query": "main", "compare": "previous_year" },
+      { "chart": "kpi", "metric": "orders", "query": "main", "compare": "previous_year" },
+      { "chart": "kpi", "metric": "aov", "query": "main", "compare": "previous_year" },
+      { "chart": "kpi", "metric": "shrink_rate", "query": "main", "compare": "previous_year" },
+      { "chart": "line", "metric": "revenue", "query": "main", "by": "month", "compare": "previous_year" },
+      { "chart": "donut", "metric": "revenue", "query": "main", "by": "category", "period": "latest" },
+      { "chart": "hbar", "metric": "revenue", "query": "main", "by": "store", "period": "latest" },
+      { "chart": "table", "metrics": ["revenue", "orders", "aov", "shrink_rate"], "query": "main", "by": ["store", "region"], "period": "latest" }
+    ]
+  }
+}

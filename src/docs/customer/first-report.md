@@ -26,6 +26,8 @@ On **Reports**, in the **Get started** card, click **Load samples**.
 Dixi adds four sample reports and a table named `sample_sales`: two years of monthly sales for 9 stores in 3 regions. Open a
 sample report to see what a finished one looks like.
 
+![The Get started card on the Reports page, with the Load samples button](img/first-report-start.png)
+
 ## 2. Describe the report
 
 1. Click **Build with AI**, then **Start** under **Use any AI chat**.
@@ -52,6 +54,8 @@ sample report to see what a finished one looks like.
 
 Then click **Generate brief**.
 
+![Build with AI: the description and the data are filled in](img/first-report-describe.png)
+
 The last sentence of the request is what makes this report different for each reader. The brief tells the AI how to declare it: a
 small `rls` block in the report that says *limit the rows by the column `region`*. The AI does not decide who sees which region. You do,
 in step 5.
@@ -69,6 +73,8 @@ A yellow message says that the newest month is some time ago. This is expected: 
 Dixi checks the files, runs the query and shows the preview. If something is wrong, Dixi says what, and **writes the message to send
 back to the AI**. To change something you do not like, describe it under **Requested change** and take the new request to the same chat.
 
+![The preview inside the dialog: three figures and the first chart](img/first-report-preview.png)
+
 > No AI at hand, or do you want exactly the numbers of this guide? Paste [the answer at the end of this page](#an-answer-you-can-paste).
 
 ## 4. Check it, then publish
@@ -79,6 +85,8 @@ Nobody but you has seen the report so far. Look at the numbers first: the total 
 2. Read the dates the report will cover, select **I confirm that this report should cover these dates**, and click **Publish**.
 
 Leave **Refresh every day at 07:00** selected. From now on Dixi runs the query every morning by itself. The AI is no longer involved.
+
+![The Publish dialog: why, what it reads, the dates and the daily refresh](img/first-report-publish.png)
 
 The list may mark the report as behind. It compares the last date in the data with today, and the sample data has stopped.
 
@@ -96,12 +104,16 @@ In the message that follows **Publish**, click **Share**. Later, click the repor
 
 Changes are saved as you make them.
 
+![The Sharing tab: Ana is limited to North, Ben to South](img/first-report-sharing.png)
+
 ## 6. Open it as Ana, then as Ben
 
 Click the eye next to Ana's rule. Dixi answers: *ana@example.com sees 72 / 216 rows of main · region: North*.
 
 Click **Open as this person**. The page shows $5.10M and three stores, and a label at the bottom left says **Your data: region North**,
 so that nobody takes a partial total for the company total. Close it and do the same for Ben: $5.00M, three other stores.
+
+![One link on two phones: Ana sees $5.10M for the North, Ben sees $5.00M for the South](img/first-report-two-people.png)
 
 This is the page that Ana and Ben receive. **Copy report link** gives you the one address to send to both.
 
@@ -188,7 +200,7 @@ Dixi accepts this text in step 3 as it is. It is also a good example of how smal
 SELECT month, region, store,
        SUM(revenue) AS revenue,
        SUM(orders)  AS orders,
-       MAX(month)   AS data_until
+       MIN(date(MAX(month), '+1 month', '-1 day'), date('now')) AS data_until
 FROM "sample_sales"
 WHERE "month" >= '{{from_date}}' AND "month" < '{{to_date}}'
 GROUP BY month, region, store

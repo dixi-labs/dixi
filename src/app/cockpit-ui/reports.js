@@ -137,9 +137,9 @@
     var isSample = function (r) { return /^sample-/.test(r.id); };
     var ownRows = rs.filter(function (r) { return !isSample(r); });
     var steps = [
-      { xong: rs.some(isSample) || ownRows.length > 0, ten: 'Explore sample reports', mo: 'Fictional data: three completed reports, one report that refreshes automatically, and a table for Explore.', nut: '<button class="btn sm" id="stSamples">Load samples</button>' },
+      { xong: rs.some(isSample) || ownRows.length > 0, ten: 'Explore sample reports', mo: 'Fictional data: three finished reports, one that refreshes and shows each person only their region, and a table for Explore.', nut: '<button class="btn sm" id="stSamples">Load samples</button>' },
       { xong: S.connN > 0, ten: 'Connect your data', mo: 'Databricks, BigQuery, Postgres, SQL Server, Snowflake, Google Sheets, Excel 365…', nut: '<button class="btn sm" data-go="conn">Open Connections</button>' },
-      { xong: ownRows.length > 0, ten: 'Build your first report with AI', mo: 'Describe the report to Claude, ChatGPT or another AI assistant, review the preview, then publish it.', nut: '<button class="btn sm" id="stAi">Build with AI</button>' },
+      { xong: ownRows.length > 0, ten: 'Build your first report with AI', mo: 'Describe the report to Claude, ChatGPT or another AI assistant, review the preview, then publish it.', nut: '<button class="btn sm" id="stAi">Build with AI</button> <a class="lk" href="help/first-report" target="_blank" rel="noopener">Step-by-step guide</a>' },
       { xong: ownRows.some(function (r) { return (r.quyen || []).some(function (g) { return g.vai !== 'chu'; }); }), ten: 'Share the report with your team', mo: 'Viewers are free of charge. Add people or groups on the Sharing tab of the report.', nut: ownRows.length ? '<button class="btn sm" data-stopen="' + esc(ownRows[0].id) + '" data-sttab="acl">Open Sharing</button>' : '' },
       { xong: ownRows.some(function (r) { return r.sched && r.sched.enabled; }), ten: 'Schedule refresh and delivery', mo: 'Refresh the report automatically and email it to its viewers.', nut: ownRows.length ? '<button class="btn sm" data-stopen="' + esc(ownRows[0].id) + '" data-sttab="sched">Open Schedule</button>' : '' },
     ];
