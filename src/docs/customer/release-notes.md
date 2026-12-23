@@ -26,6 +26,7 @@ Read this before every upgrade: what changed, and whether a backup is required f
 - **Help is ordered by task**, and `first-report.md` has pictures. New guides in Vietnamese: `vi-xem-bao-cao.md` for readers and
   `vi-lam-bao-cao.md` for people who build reports.
 - **Every page has its own address.** Reload stays on the open page, and Back and Forward move between pages.
+- **An AI did not know that a metric covered only part of the rows.** `query_metrics` now says so when row-level security limits the person.
 - **An editor could put an unpublished version in use** with **History → Use this version**, without the checks of Publish.
 - **After 20 newer drafts, a refresh used the package of the first publication**: old calculations, no warning. The version in use is now
   never dropped. If its package is missing, the refresh fails with a message, readers keep the last numbers, and **Health** lists the report.
@@ -36,6 +37,11 @@ Read this before every upgrade: what changed, and whether a backup is required f
   that way, check that **Sharing** has a **Row-level security** card.
 - **Links in live reports.** A link to another report or period now opens in the whole page. Before, it opened inside the report frame and could
   ask people to sign in again.
+- **Sharing a connection no longer tests it.** Changing only the name or **Shared with** saves at once. On a narrow screen, the buttons of
+  the dialog no longer run past its edge.
+- **Reference figures.** Give a metric a few numbers from closed books (**Catalog → Metrics → the metric → Add figure**). Dixi calculates them every
+  night at 06:00, and after a change of the model or of the certified version, and reports a difference on **Health** and in its Telegram message.
+  Nothing runs until somebody enters a figure. The queries go to your source without a user's row limits; similar ones are combined. See `user-guide.md`.
 - **Editors can send new reports.** Anyone who can edit at least one report can build a new one with Build with AI, a connected AI or **Make report
   draft**, without being an admin. Such a draft holds only SQL that reads and a page, and uses only connections the person may use. An admin
   reviews its SQL and publishes it; the sender becomes the owner. People who are admins only to build reports can become editors again. Uploading

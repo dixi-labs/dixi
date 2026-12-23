@@ -1,5 +1,6 @@
 // catalog.client.js — the Catalog page (server side: metrics.js, sources.js «tablesFor»).
-//   Metrics  one definition for the whole company, and the numbers each department keeps for itself: meaning, formula, versions
+//   Metrics  one definition for the whole company, and the numbers each department keeps for itself: meaning, formula, versions,
+//            and the closed figures they are compared with (references.client.js)
 //   Tables   which report and which model reads a table or a column, and what can change with it
 //   Handbook what people know and the data does not say (handbook.client.js)
 //   Review   numbers that do not agree with the catalog, and definitions that repeat each other
@@ -60,6 +61,8 @@
   // What the Handbook tab borrows from this page: requests, the dialog, and the place to draw in.
   var KIT = { esc: esc, get: get, toast: toast, day: day, dialog: dialog, body: function () { return $('#ctBody'); }, active: function () { return S.tab === 'handbook' && !!$('#ctBody'); },
     date: function (iso) { return String(iso).split('-').reverse().join('/'); }, close: function () { document.getElementById('ctDlg').close(); }, count: function (n) { S.hb = n; var b = $('[data-tab=handbook]'); if (b) b.innerHTML = '<span>Handbook</span>' + (n ? ' ' + n : ''); } };
+  // …and the reference figures of a metric.
+  var RKIT = { esc: esc, get: get, toast: toast, day: day, dialog: dialog, show: show, reload: function () { return load().then(draw); }, refresh: function (r) { return load().then(function () { draw(); return show(r); }); } };
   function st(m) {
     return m.status === 'certified' ? '<span class="badge b-ok">Certified</span>' : m.status === 'replaced' ? '<span class="badge b-mute">Replaced</span>' : '<span class="badge b-warn">Draft</span>';
   }
@@ -80,7 +83,7 @@
     var g = {}, order = []; ms.forEach(function (m) { if (!g[m.dept]) { g[m.dept] = []; order.push(m.dept); } g[m.dept].push(m); });
     return order.map(function (k) {
       return '<h3 class="ct-g">' + (k ? esc(dept(k)) : 'Company') + '</h3><div class="ct-rows">' + g[k].map(function (m) {
-        return '<button type="button" class="ct-r" data-ref="' + esc(m.ref) + '"><span><b>' + esc(m.name) + '</b><small translate="no">' + esc(m.ref) + '</small></span><span class="m">' + (m.desc ? esc(m.desc) : code(m.expr)) + '</span><span>' + st(m) + (m.pending ? ' <span class="badge b-warn">New version</span>' : '') + '</span><span class="n">' + (m.reports ? nn(m.reports, 'report') : 'Not used') + '</span></button>';
+        return '<button type="button" class="ct-r" data-ref="' + esc(m.ref) + '"><span><b>' + esc(m.name) + '</b><small translate="no">' + esc(m.ref) + '</small></span><span class="m">' + (m.desc ? esc(m.desc) : code(m.expr)) + '</span><span>' + st(m) + (m.pending ? ' <span class="badge b-warn">New version</span>' : '') + (m.reference.check === 'does not match' ? ' <span class="badge b-warn" title="Dixi no longer calculates a reference figure of this metric">Does not match</span>' : '') + '</span><span class="n">' + (m.reports ? nn(m.reports, 'report') : 'Not used') + '</span></button>';
       }).join('') + '</div>';
     }).join('');
   }
@@ -102,10 +105,11 @@
         + (m.replacedBy ? '<div class="ct-err">Replaced by ' + ref(m.replacedBy) + '</div>' : '')
         + '<dl class="ct-dl">' + row('Meaning', esc(m.desc)) + row('Formula', code(m.expr)) + row('Model', v && v.kind === 'model' ? esc(v.modelName) : '') + row('Scope', v ? where(v) : '') + row('Built on', m.uses.map(ref).join(', ')) + row('Differs from', m.variantOf ? ref(m.variantOf) + ': ' + esc(m.differs) : '')
         + row('Other names', esc(m.aliases.join(', '))) + row('Favorable when', m.good ? (m.good === 'up' ? 'Higher' : 'Lower') : '') + row('Owner', esc(m.owner)) + row('Used in', m.reports.length ? m.reports.map(function (x) { return '<button type="button" class="ct-lnk" data-rep="' + esc(x.id) + '">' + esc(x.title) + '</button>' + (x.state === 'ok' ? '' : ' <span class="badge b-warn">' + ({ variant: 'Documented difference', newer: 'Older version', draft: 'Draft', unread: 'Not compared' }[x.state] || 'Differs') + '</span>'); }).join('<br>') : 'No reports') + '</dl>'
-        + '<h4>Versions</h4>' + m.versions.map(function (x) {
+        + (m.replacedBy ? '' : '<div id="rfBox"><h4>Reference figures</h4><p class="note">Loading…</p></div>') + '<h4>Versions</h4>' + m.versions.map(function (x) {
           return '<div class="ct-v"><b>Version ' + x.n + '</b> ' + (x.status === 'certified' ? '<span class="badge b-ok">Certified</span>' : x.status === 'draft' ? '<span class="badge b-warn">Draft</span>' : '<span class="badge b-mute">Earlier</span>') + ' <span class="note">' + esc(String(x.by).split('@')[0]) + ', ' + day(x.at) + (x.certifiedBy ? ' · certified by ' + esc(x.certifiedBy.split('@')[0]) + ', ' + day(x.certifiedAt) : '') + '</span><p>' + code(x.expr) + '</p>' + (where(x) ? '<p class="note">Scope: ' + where(x) + '</p>' : '') + (x.note ? '<p class="note">' + esc(x.note) + '</p>' : '')
             + (x.status === 'draft' && !m.replacedBy ? '<p>' + (m.canCertify ? '<button type="button" class="btn sm primary" data-cert="' + x.n + '" data-for="' + esc(m.ref) + '">Certify</button> ' : '') + '<button type="button" class="btn sm" data-drop="' + esc(m.ref) + '">Discard draft</button></p>' + (m.canCertify && m.reports.length ? '<p class="note">' + nn(m.reports.length, 'report uses', 'reports use') + ' this metric. Each report retains its version until the report owner changes it.</p>' : '') : '') + '</div>';
         }).join('') + '<div class="ct-err" id="ctErr"></div><div class="ct-act">' + (m.dept && S.d.isAdmin && !m.replacedBy ? '<button type="button" class="btn" data-promote="' + esc(m.ref) + '">Promote to company metric</button>' : '') + (m.replacedBy ? '' : '<button type="button" class="btn" data-edit="' + esc(m.ref) + '">' + (m.status === 'certified' ? 'New version' : 'Edit') + '</button>') + '<button type="button" class="btn primary" data-close>Close</button></div>');
+      if (!m.replacedBy) window.DIXI_REFERENCES.open(RKIT, m.ref);
       return m;
     });
   }
@@ -222,6 +226,7 @@
   function click(e) {
     var b = e.target.closest('button'); if (!b || b.disabled) return; var t = b.dataset, dl = document.getElementById('ctDlg');
     if (t.hb) window.DIXI_HANDBOOK.click(t);
+    else if (t.rf) window.DIXI_REFERENCES.click(t, b);
     else if (t.tab) { S.tab = t.tab; draw(); $('[data-tab="' + t.tab + '"]').focus(); }
     else if (t.ref) show(t.ref).catch(function (x) { toast(x.message, true); });
     else if (t.new !== undefined) form(null);

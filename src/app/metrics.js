@@ -23,7 +23,7 @@ const M = require('./query/metric.js');
 const L = require('./query/lineage.js');
 const { jsonTo, mail } = require('./http-util.js');
 
-let ctx = null;            // { DATA, isAdmin, isGuest, models, connectors, canEditAny, reports(), reportView(id), note }
+let ctx = null;            // { DATA, isAdmin, isGuest, models, connectors, canEditAny, reports(), reportView(id), note, checks: { statusOf, certified, moved, gone } (references.js) }
 let book = { depts: {}, items: {}, log: [] };
 const bookFile = () => path.join(ctx.DATA, 'metrics.json');
 const fail = (m) => { const e = new Error(m); e.user = true; return e; };
@@ -34,6 +34,8 @@ function init(c) {
   ctx = c;
   try { const x = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); book = { depts: x.depts || {}, items: x.items || {}, log: x.log || [] }; } catch { book = { depts: {}, items: {}, log: [] }; }
 }
+/** The reference figures (references.js) follow what happens to a metric. */
+const tell = (what, ...a) => { if (ctx.checks) try { ctx.checks[what](...a); } catch (e) { console.log(`[metrics] reference figures: ${e.message}`); } };
 function saveBook() { const t = bookFile() + '.tmp-' + process.pid; fs.writeFileSync(t, JSON.stringify(book), { mode: 0o600 }); fs.renameSync(t, bookFile()); }
 
 // ── who may do what ─────────────────────────────────────────────────────────────────────────────
@@ -239,7 +241,7 @@ function certify(user, ref, n) {
   for (const r of refsOf(v)) if (!currentVersion(book.items[r])) throw fail(`${r} is not certified. Certify it first.`);
   it.versions.forEach((x) => { if (x.status === 'certified') x.status = 'earlier'; });
   Object.assign(v, { status: 'certified', certifiedBy: mail(user.email), certifiedAt: Date.now() });
-  it.updated = Date.now(); saveBook();
+  it.updated = Date.now(); saveBook(); tell('certified', ref);
   return it;
 }
 /** A department's number becomes a company number; the old name stays readable and points to the new one. */
@@ -253,7 +255,7 @@ function promote(user, ref, id) {
   const isNew = Object.assign({}, it, { ref: id, dept: '', versions: [v], created: Date.now(), by: mail(user.email), variantOf: '', differs: '' });
   it.replacedBy = id;
   try { checkDefinition(isNew, v); } catch (e) { delete it.replacedBy; throw e; }
-  book.items[id] = isNew; saveBook();
+  book.items[id] = isNew; saveBook(); tell('moved', ref, id);
   return certify(user, id, 1);
 }
 function saveDept(user, b) {
@@ -351,7 +353,7 @@ const forget = () => { memo = { at: 0, v: null }; };
 function shape(user, it, full) {
   const h = currentVersion(it), v = h || newest(it), q = certifies(user, it.dept);
   const o = { ref: it.ref, dept: it.dept, name: it.name, desc: it.desc || '', aliases: it.aliases || [], format: it.format || 'number', good: it.good || '', owner: it.owner || '', status: statusOf(it),
-    version: v.n, kind: v.kind, expr: v.expr, variantOf: it.variantOf || '', differs: it.differs || '', replacedBy: it.replacedBy || '', updated: it.updated || it.created, pending: newest(it).status === 'draft' && !!h, canCertify: q };
+    version: v.n, kind: v.kind, expr: v.expr, variantOf: it.variantOf || '', differs: it.differs || '', replacedBy: it.replacedBy || '', updated: it.updated || it.created, pending: newest(it).status === 'draft' && !!h, canCertify: q, reference: ctx.checks ? ctx.checks.statusOf(it.ref) : { check: 'none' } };
   if (full) Object.assign(o, { by: it.by, versions: it.versions.slice().reverse().map((x) => Object.assign({}, x, { canonical: (() => { try { return canon(x).text; } catch { return null; } })() })), uses: [...dependsOn(it.ref)].filter((r) => r !== it.ref) });
   return o;
 }
@@ -391,26 +393,40 @@ function leavesOf(refs) {
   };
   refs.forEach(walk); return m;
 }
+/** The value of a number from the values of its leaves: { ref: number | null }. */
+function evaluate(r, v) {
+  const it = book.items[r], parent = it.replacedBy ? book.items[it.replacedBy] : it, d = currentVersion(parent) || newest(parent);
+  if (d.kind !== 'derived') return v[parent.ref] === undefined ? null : v[parent.ref];
+  const w = (n) => { switch (n.t) { case 'agg': return evaluate(n.col, v); case 'num': return n.v; case 'neg': { const a = w(n.a); return a === null ? null : -a; } case 'fn': { const a = w(n.a); if (a === null) return null; return n.fn === 'abs' ? Math.abs(a) : Math.round(a * 10 ** (n.n || 0)) / 10 ** (n.n || 0); }
+    case 'op': { const a = w(n.a), c = w(n.b); if (a === null || c === null) return null; return n.op === '+' ? a + c : n.op === '-' ? a - c : n.op === '*' ? a * c : c === 0 ? null : a / c; } } return null; };
+  return w(translate(d.expr));
+}
+/** For references.js: what a number is made of today, by its certified version (the newest when nobody certified one).
+ *  null when it is not in the catalog. defs: every definition behind it, so a later look can say which one changed. */
+function parts(ref) {
+  const it = Object.hasOwn(book.items, ref) ? book.items[ref] : null; if (!it || it.replacedBy) return null;
+  const v = currentVersion(it) || newest(it), leaves = [...leavesOf([ref])].map(([r, x]) => ({ ref: r, kind: x.kind, model: x.model || '', modelName: x.modelName || '', expr: x.expr, filters: x.filters || [] }));
+  const defs = {}, note = (r) => { const y = book.items[r]; if (!y) return; if (y.replacedBy) return note(y.replacedBy); const d = currentVersion(y) || newest(y); defs[y.ref] = `${d.n}|${d.expr}|${JSON.stringify(d.filters || [])}|${d.model || ''}`; refsOf(d).forEach(note); };
+  note(ref);
+  return { ref, name: it.name, dept: it.dept, format: it.format || 'number', certified: v.status === 'certified', version: v.n, certifiedAt: v.certifiedAt || 0, leaves, defs };
+}
 async function query(user, b) {
   const refs = (Array.isArray(b.metrics) ? b.metrics : [b.metrics]).filter(Boolean).map((r) => String(r).split('@')[0].toLowerCase()).slice(0, 8);
   if (!refs.length) throw fail('Specify at least one metric.');
   const by = (Array.isArray(b.by) ? b.by : []).slice(0, 4).map((x) => (typeof x === 'string' ? { col: x } : { col: String(x.field || x.col || ''), level: x.level || undefined }));
+  let part = false;                                          // this person sees some of the rows: the answer has to say so
   const need = leavesOf(refs), rows = new Map(), drafts = refs.filter((r) => book.items[r] && !currentVersion(book.items[r]));
   if (need.size > 8) throw fail('These metrics require more than 8 source queries. Request fewer metrics.');
   for (const [r, v] of need) {
     if (v.kind !== 'model') throw fail(`${r} is defined as a SQL expression. It can be compared with reports but not calculated. Define it on a model to query its values.`);
     const result = await ctx.models.mcp.query(user, { model: v.model, spec: { dims: by, measures: [{ expr: v.expr }], filters: (v.filters || []).concat(Array.isArray(b.filters) ? b.filters : []), limit: 500 } });
+    if (result.row_level_security) part = true;
     if (result.truncated) throw fail('The result exceeds 500 rows. Add a filter or use a broader breakdown.');
     result.rows.forEach((x) => { const k = JSON.stringify(x.slice(0, by.length)); if (!rows.has(k)) rows.set(k, { k: x.slice(0, by.length), v: {} }); rows.get(k).v[r] = x[by.length] === null ? null : Number(x[by.length]); });
   }
-  const evaluate = (r, v) => {
-    const it = book.items[r], parent = it.replacedBy ? book.items[it.replacedBy] : it, d = currentVersion(parent) || newest(parent);
-    if (d.kind !== 'derived') return v[parent.ref] === undefined ? null : v[parent.ref];
-    const w = (n) => { switch (n.t) { case 'agg': return evaluate(n.col, v); case 'num': return n.v; case 'neg': { const a = w(n.a); return a === null ? null : -a; } case 'fn': { const a = w(n.a); if (a === null) return null; return n.fn === 'abs' ? Math.abs(a) : Math.round(a * 10 ** (n.n || 0)) / 10 ** (n.n || 0); }
-      case 'op': { const a = w(n.a), c = w(n.b); if (a === null || c === null) return null; return n.op === '+' ? a + c : n.op === '-' ? a - c : n.op === '*' ? a * c : c === 0 ? null : a / c; } } return null; };
-    return w(translate(d.expr));
-  };
-  return { columns: by.map((d) => d.col + (d.level ? ` (${d.level})` : '')).concat(refs), rows: [...rows.values()].map((x) => x.k.concat(refs.map((r) => evaluate(r, x.v)))), uses_draft: drafts.length ? drafts : undefined };
+  const off = ctx.checks ? refs.filter((r) => ctx.checks.statusOf(book.items[r].replacedBy || r).check === 'does not match') : [];
+  return { columns: by.map((d) => d.col + (d.level ? ` (${d.level})` : '')).concat(refs), rows: [...rows.values()].map((x) => x.k.concat(refs.map((r) => evaluate(r, x.v)))), uses_draft: drafts.length ? drafts : undefined,
+    row_level_security: part || undefined, does_not_match_reference: off.length ? off : undefined };
 }
 /** SQL of certified numbers for a report's package: the AI copies it instead of writing its own. */
 function sql(user, b) {
@@ -466,6 +482,7 @@ function api(req, res, url, user) {
       if (v.status !== 'draft') throw fail('Only a draft can be discarded. Certified versions remain in the history.');
       if (!certifies(user, it.dept) && v.by !== mail(user.email)) throw fail('Only the author, a department owner or an admin can discard a draft.');
       it.versions.pop(); if (!it.versions.length) delete book.items[it.ref]; saveBook(); forget();
+      if (!it.versions.length) tell('gone', it.ref);
       return json(200, { ok: true, left: it.versions.length });
     }
     if (action === 'query') return json(200, await query(user, b));
@@ -480,4 +497,4 @@ const nameOf = (ref) => (Object.hasOwn(book.items, ref) ? book.items[ref].name :
 const names = () => Object.values(book.items).filter((x) => !x.replacedBy).map((x) => ({ ref: x.ref, name: x.name })).sort((a, b) => (a.name < b.name ? -1 : 1));
 const called = (text) => { const t = plainText(text), it = t && Object.values(book.items).find((x) => !x.replacedBy && namesOf(x).includes(t)); return it ? it.ref : ''; };
 
-module.exports = { init, api, isCertified, mayRead, departments, nameOf, names, called, list, get, save, certify, promote, saveDept, review, query, sql, usage, forget, logDecision, certifies, _canonText: canonText, _canonRow: canonRow };
+module.exports = { init, api, parts, evaluate, isCertified, mayRead, departments, nameOf, names, called, list, get, save, certify, promote, saveDept, review, query, sql, usage, forget, logDecision, certifies, _canonText: canonText, _canonRow: canonRow };

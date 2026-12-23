@@ -629,9 +629,9 @@ function listMetrics(call, a) {
   const q = String(a.search || '').toLowerCase().trim(), d = ctx.metrics.list(call.user);
   return { departments: d.depts.map((x) => ({ id: x.id, name: x.name })),
     metrics: d.metrics.filter((m) => m.status !== 'replaced' && (!q || [m.ref, m.name, m.desc].concat(m.aliases).join(' ').toLowerCase().includes(q))).slice(0, 200)
-      .map((m) => ({ metric: `${m.ref}@${m.version}`, name: m.name, other_names: m.aliases.length ? m.aliases : undefined, meaning: m.desc, formula: m.expr, status: m.status, defined_by: m.dept || 'company', good: m.good || undefined, format: m.format, differs_from: m.variantOf ? `${m.variantOf}: ${m.differs}` : undefined })) };
+      .map((m) => ({ metric: `${m.ref}@${m.version}`, name: m.name, other_names: m.aliases.length ? m.aliases : undefined, meaning: m.desc, formula: m.expr, status: m.status, defined_by: m.dept || 'company', good: m.good || undefined, format: m.format, differs_from: m.variantOf ? `${m.variantOf}: ${m.differs}` : undefined, reference_check: m.reference.check, reference_checked_on: m.reference.on })) };
 }
-const getMetric = (call, a) => { needMetrics(call); return guarded(() => ctx.metrics.get(call.user, a.metric)); };
+const getMetric = (call, a) => { needMetrics(call); return guarded(() => { const m = ctx.metrics.get(call.user, a.metric), r = m.reference; delete m.reference; return Object.assign(m, { reference_check: r.check, reference_checked_on: r.on }); }); };
 async function queryMetrics(call, a) { needMetrics(call); try { return await ctx.metrics.query(call.user, a); } catch (e) { if (e.user || e.tool) throw new ToolError(e.message); throw e; } }
 const metricSql = (call, a) => { needMetrics(call); return guarded(() => ctx.metrics.sql(call.user, a)); };
 function proposeMetric(call, a) {
@@ -909,7 +909,8 @@ With "page", leave out "visuals" and the lines about the page: Dixi does both.
 
 ## The catalog: one definition per number
 Before you write a formula, call list_metrics and look for the number under any name. If it is there and certified, use it:
-metric_sql gives the SQL and the page formula, and the number in "model.metrics" says "metric": "net_revenue@3". If the person wants
+metric_sql gives the SQL and the page formula, and the number in "model.metrics" says "metric": "net_revenue@3". Its reference_check
+"does not match" means it no longer agrees with a closed figure: tell the person and let them decide. If the person wants
 something else, it is another number: another name, "metric" for what it is close to, and "differs": "closed stores are left out".
 Not in the catalog: write it in the report, then offer to propose it (propose_metric): for the whole company, or for one department
 (marketing.cac). A report that shows a certified name with another calculation cannot be published without a reason.
@@ -1092,12 +1093,12 @@ const TOOLS = [
     inputSchema: S({ search: { type: 'string', description: 'Words of the entry or its number, e.g. "express" or "H-07".' }, table: { type: 'string', description: 'A table: its entries and the ones that always apply.' },
       from: { type: 'string', description: 'Events since this day, YYYY-MM-DD (past ones too).' }, to: { type: 'string', description: 'Events until this day, YYYY-MM-DD.' } }), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'list_metrics', scope: 'read', fn: listMetrics, title: 'List certified metrics',
-    description: 'The catalog of numbers: company metrics (one definition for everyone) and metrics of a department (written department.name). Look here BEFORE writing any formula. Each has its other names (any language), meaning, formula, status certified or draft.',
+    description: 'The catalog of numbers: company metrics (one definition for everyone) and metrics of a department (written department.name). Look here BEFORE writing any formula. Each has its other names (any language), meaning, formula, status certified or draft. reference_check says whether Dixi still calculates the closed figures people entered for it: matches, does not match, not checked, none. "does not match": tell the person before you use the number.',
     inputSchema: S({ search: { type: 'string', description: 'Any name people use for it.' } }), annotations: { readOnlyHint: true, openWorldHint: false } },
-  { name: 'get_metric', scope: 'read', fn: getMetric, title: 'Get a metric', description: 'One metric with all its versions, who certified them, and the reports that use it.',
+  { name: 'get_metric', scope: 'read', fn: getMetric, title: 'Get a metric', description: 'One metric with all its versions, who certified them, the reports that use it, and reference_check (see list_metrics).',
     inputSchema: S({ metric: { type: 'string', description: 'e.g. net_revenue or marketing.cac' } }, ['metric']), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'query_metrics', scope: 'read', fn: queryMetrics, title: 'Values of metrics',
-    description: 'Calculate up to 8 metrics of the catalog, with their certified formulas, broken down by up to 4 fields. Example: { "metrics": ["net_revenue", "shrinkage_pct"], "by": [{ "field": "Month", "level": "month" }, "Region"], "filters": [{ "col": "Region", "op": "in", "values": ["West"] }] }. Only rows this person may see.',
+    description: 'Calculate up to 8 metrics of the catalog, with their certified formulas, broken down by up to 4 fields. Example: { "metrics": ["net_revenue", "shrinkage_pct"], "by": [{ "field": "Month", "level": "month" }, "Region"], "filters": [{ "col": "Region", "op": "in", "values": ["West"] }] }. Only rows this person may see: "row_level_security": true means the answer covers part of the rows, so say so. "does_not_match_reference" names metrics that no longer agree with a closed figure: say that too.',
     inputSchema: S({ metrics: { type: 'array', items: { type: 'string' } }, by: { type: 'array', items: {} }, filters: { type: 'array', items: { type: 'object' } } }, ['metrics']), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'metric_sql', scope: 'read', fn: metricSql, title: 'SQL of metrics for a report',
     description: 'The SQL and the page formulas of certified metrics, for queries/*.sql and "model.metrics" of a report. Use it instead of writing your own SQL for a certified metric.',

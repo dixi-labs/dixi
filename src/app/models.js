@@ -235,6 +235,32 @@ async function runView(user, m, spec, kind) {
   return out;
 }
 
+// ── Dixi's own questions (references.js) ──────────────────────────────────────────────────────────
+/** One answer over EVERY row of a model, asked by Dixi and by nobody's account: the same tonight and next year, whoever leaves the
+ *  company. Never kept, not counted for anybody. Only references.js calls it: no route and no MCP tool leads here, because the
+ *  answer ignores row-level security. */
+async function askAll(id, spec) {
+  const m = find(id); if (!m) throw new Error('The model no longer exists.');
+  const R = ctx.explore, conn = m.source.conn;
+  if (!ctx.connectors.has(conn)) throw new Error(`The connection of the model "${m.name}" no longer exists.`);
+  const today = new Date(TZ.day(Date.now()) + 'T00:00:00Z'), sig = calcSig(m), t0 = Date.now();
+  const c = Q.compileView(ctx.connectors.typeOf(conn), ctx.connectors.configOf(conn), m, spec, { scope: null, today, utcMin: utcMin() });
+  const result = await R.run(conn, c.sql, c.max), note = { user: 'dixi', model: m.id, version: m.version, mode: 'reference', ms: Date.now() - t0 };
+  if (!result.ok) { R.appendLog(Object.assign(note, { ok: false, error: String(result.error || '').slice(0, 200) })); throw new Error(result.error || 'No response from the source.'); }
+  R.appendLog(Object.assign(note, { rows: 1, ok: true }));
+  return { row: R.firstValues(result)[0] || [], sig };
+}
+/** What decides the numbers of a model: its source, joins, columns and approved formulas. Sharing it or describing it changes nothing. */
+function calcSig(m) {
+  const what = [m.source, (m.joins || []).map((j) => [j.alias, j.schema, j.table, j.on]), m.columns.filter((c) => !c.hidden).map((c) => [c.name, c.label, c.type, c.t, c.src, !!c.utc]),
+    (m.calcs || []).filter((c) => c.status === 'approved').map((c) => [c.name, c.expr]), m.dateFilter || ''];
+  return crypto.createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 16);
+}
+/** Does this person see every row of the model? Totals over every row are shown to nobody else. */
+const seesAll = (user, id) => { const m = find(id); return !!m && build(user, m) && scopeOf(user, m) === null; };
+/** Somebody saved, deleted or restored a model, or approved a field of it. */
+function changed(m) { if (ctx.changed) try { ctx.changed(m.id); } catch (e) { console.log(`[models] after a change: ${e.message}`); } }
+
 // ── Worth a look (query/spots.js) ─────────────────────────────────────────────────────────────────
 // Kept for four hours per model version and scope, not per person: a hundred people who open the same model with the same
 // rows cost the source five questions, not five hundred. A second reader waits for the first one's answer.
@@ -451,7 +477,7 @@ function api(req, res, url, user) {
         const m = book.items.find((x) => x.id === String(b.id || ''));
         if (!m || !canManage(user, m)) return json(404, { error: 'Model not found.' });
         if (taken === 'delete') m.deletedAt = Date.now(); else delete m.deletedAt;
-        m.updated = Date.now(); saveBook();
+        m.updated = Date.now(); saveBook(); changed(m);
         return json(200, { ok: true });
       }
       const m = find(b.id);
@@ -461,7 +487,7 @@ function api(req, res, url, user) {
         const calcs = (m.calcs || []).filter((c) => c.name.toLowerCase() !== name.toLowerCase() || c.status === 'approved');
         if ((m.calcs || []).some((c) => c.status === 'approved' && c.name.toLowerCase() === name.toLowerCase())) return json(422, { error: `The model already has a field "${name}".` });
         m.calcs = checkCalcs(m, calcs.concat([{ name, expr: b.expr, def: b.def, format: b.format, status: canManage(user, m) ? 'approved' : 'proposed', by: email, description: b.description }]), email);
-        m.version = (m.version || 0) + 1; m.updated = Date.now(); saveBook();
+        m.version = (m.version || 0) + 1; m.updated = Date.now(); saveBook(); changed(m);
         return json(200, { model: isPublic(user, m), status: canManage(user, m) ? 'approved' : 'proposed' });
       }
       if (taken === 'review') {
@@ -470,7 +496,7 @@ function api(req, res, url, user) {
         if (!c) return json(404, { error: 'Proposal not found.' });
         if (b.action === 'approve') { c.status = 'approved'; c.reviewedBy = email; c.at = Date.now(); m.calcs = checkCalcs(m, m.calcs, email); }
         else m.calcs = m.calcs.filter((x) => x !== c);
-        m.version = (m.version || 0) + 1; m.updated = Date.now(); saveBook();
+        m.version = (m.version || 0) + 1; m.updated = Date.now(); saveBook(); changed(m);
         return json(200, { model: isPublic(user, m) });
       }
       if (taken === 'explain') {
@@ -619,10 +645,10 @@ async function saveModel(user, b) {
   // Changing a model never breaks a view silently: the answer names the fields that disappeared or got hidden.
   const lostCols = existing ? existing.columns.filter((c) => !c.hidden && !m.columns.some((x) => x.name === c.name && !x.hidden)).map((c) => c.label) : [];
   if (existing) Object.assign(existing, m, { removedFields: lostCols }); else book.items.push(m);
-  saveBook();
+  saveBook(); changed(existing || m);
   return existing || m;
 }
 
-module.exports = { utcMin, init, api, build, scopeOf: scopeOf, list: (user) => book.items.filter((m) => !m.deletedAt && build(user, m)).length, _lintSql: lintSql,
+module.exports = { utcMin, askAll, calcSig, seesAll, init, api, build, scopeOf: scopeOf, list: (user) => book.items.filter((m) => !m.deletedAt && build(user, m)).length, _lintSql: lintSql,
   // For «Make report draft» (dash-report.js): the model itself, who manages it, and the form the browser sees.
   get: find, find: (user, k) => { const s = String(k || '').trim().toLowerCase(), m = book.items.find((x) => !x.deletedAt && (x.id === String(k || '') || String(x.name).toLowerCase() === s)); return m && build(user, m) ? m : null; }, canManage: canManage, PII, all: () => book.items.filter((m) => !m.deletedAt), visible: (user) => book.items.filter((m) => !m.deletedAt && build(user, m)).map((m) => m.id), publicOf: (user, m) => isPublic(user, m, true), mcp, explain: explain };

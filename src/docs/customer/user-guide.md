@@ -241,6 +241,27 @@ connected to Dixi knows it too. Each entry holds one fact:
 - Formulas belong in **Catalog → Metrics**, where Dixi checks reports against them. The handbook informs the AI; it does not check
   whether a report follows an entry.
 
+**Reference figures.** A certified definition can stay the same while its number changes: someone edits the model, or the source loads a
+month again. Give each important metric a few numbers from closed books, and Dixi calculates them again every night. Open the metric in
+**Catalog → Metrics → Reference figures → Add figure**:
+
+- **Period:** a closed month, quarter or year, or any two days, e.g. for a 4-4-5 calendar. If the model has no date field, select **Value of a field**.
+- **Scope** (optional): up to two conditions, e.g. Region is North. A total can match while two regions are wrong.
+- **Figure:** the number as it stands in your closing file, with a point for decimals. Dixi shows its own number after you save, not before.
+- **Allowed difference:** 0.1 % unless you change it. For a figure of 0, enter an amount.
+- **Where it comes from:** required, e.g. “Finance closing file, Nov 2026”.
+
+A good start is three figures: a recent month, the same month last year, and one region.
+
+- **Who:** the people who certify the metric (an admin, or an owner of its department), if they see every row of its models. People who see
+  part of the rows see only whether a figure matches. AI assistants read the status, never the figure.
+- **When:** every night at 06:00 (an admin can change the time; choose one after the nightly load of your source), and right after someone
+  changes the model or certifies a new version. A first difference at night is checked again after 30 minutes.
+- **Does not match:** the metric shows it in the Catalog, and **Health** says how far off it is and what changed since the last match. The
+  metric stays certified, nothing is blocked, and readers are not told. Fix the model or the formula, or **Replace** or **Remove** the figure with a reason.
+- **No data for this period:** the source no longer has the rows. **Not checked:** the source did not answer; Health lists it after two nights.
+- Metrics defined as a SQL expression cannot be checked this way. Matching figures do not prove that a metric is right in every region and period.
+
 **Recommended practices**
 
 - Set the correct period when you upload: readers select periods by date.

@@ -63,6 +63,20 @@ test('Health asks for a new sign-in when that is what is wrong', async () => {
   assert.deepEqual(keys, ['conn:broken:error', 'conn:expired:signin'], 'a connection nobody signed in to and no report uses is not a problem');
 });
 
+test('sharing a connection keeps its settings and what the last test said', async () => {
+  const of = async () => (await call('/_connections')).json.items.find((x) => x.id === 'broken');
+  const before = await of();
+  const r = await fetch(`http://127.0.0.1:${PORT}/_connections`, { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-dixi-proxy-secret': SECRET, 'x-remote-user': ADMIN },
+    body: JSON.stringify({ id: 'broken', name: before.name, type: before.type, config: before.config, secret: {}, clearSecret: [], isNew: false, dung: [{ kieu: 'nguoi', id: 'mai@example.com' }] }) });
+  assert.equal(r.status, 200, await r.text());
+  const after = await of();
+  assert.deepEqual(after.dung.map((g) => g.id), ['mai@example.com']);
+  assert.deepEqual(after.config, before.config);
+  assert.deepEqual(after.lastTest, before.lastTest);
+  assert.equal(after.oauth.signedIn, before.oauth.signedIn);
+});
+
 test('the scripts of the framed pages parse', async () => {
   for (const p of ['/connections', '/health', '/telegram', '/shares']) {
     const r = await call(p); if (p !== '/shares') assert.equal(r.status, 200, p);

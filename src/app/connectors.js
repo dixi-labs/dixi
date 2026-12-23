@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { isDeepStrictEqual } = require('util');
 const oauth = require('./connect-oauth.js');   // «Sign in with Microsoft / Google / Databricks» (13.12.2026)
 const { readBody, jsonTo, mail } = require('./http-util.js');
 
@@ -448,7 +449,7 @@ function saveConnection(b, user) {
   const it = existing || { id, type, by: user.email, at: Date.now(), owner: mail(user.email), byAdmin: ctx.isAdmin(user) };
   if (Array.isArray(b.dung)) it.dung = cleanUsers(b.dung);
   const tested = draftTests.get(fingerprint(r));
-  const changed = !existing || JSON.stringify(existing.config || {}) !== JSON.stringify(config) || JSON.stringify(decrypt(existing.secret)) !== JSON.stringify(secret);
+  const changed = !existing || !isDeepStrictEqual(existing.config || {}, config) || !isDeepStrictEqual(decrypt(existing.secret), secret);   // the order of the fields does not matter
   if (tested && Date.now() - tested.at < 600000) it.lastTest = tested;
   else if (changed) delete it.lastTest;
   Object.assign(it, { name, config, secret: encrypt(secret) });
@@ -624,7 +625,7 @@ function page() {
 .info{display:grid;grid-template-columns:130px 1fr;gap:10px 14px}.info>b{font-weight:500;color:var(--muted)}.info>div{min-width:0;overflow-wrap:anywhere}
 .info .err{white-space:pre-wrap}.info ul{margin:0;padding:0;list-style:none}.info li+li{margin-top:4px}
 .warn .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.warn .acts button{max-width:100%;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:600px){.info{grid-template-columns:1fr;gap:2px}.info>div{margin-bottom:8px}.fit td.cs{padding-left:34px}#dInfo .dlg-f{flex-wrap:wrap}}
+@media (max-width:600px){.info{grid-template-columns:1fr;gap:2px}.info>div{margin-bottom:8px}.fit td.cs{padding-left:34px}#dInfo .dlg-f,#form .dlg-f{flex-wrap:wrap}#form[open]{display:flex;flex-direction:column}#form .dlg-b{flex:1 1 auto;min-height:0}#form .dlg-f{justify-content:flex-end}#form .dlg-f .spacer{display:none}#form .dlg-f #fMsg:not(:empty){flex:1 0 100%}}
 tr.builtin,.fit tbody tr[data-i]:hover{background:var(--surface-2)}
 .pill.bi{background:var(--brand-soft,#e8ecf8);color:var(--brand)}
 .more .menu .note{padding:4px 10px;font-size:12px}
@@ -1006,6 +1007,7 @@ function openForm(it){
     }).join('');
     $('#fPick').hidden = false; $('#fMain').hidden = true; $('#fTest').hidden = true; $('#fSave').hidden = true;
   }
+  S.asOpened = it ? connectsWith() : ''; labelSave();
   $('#form').showModal();
   if (!it) { var b = $('#pickList button'); if (b) b.focus(); } else $('#fName').focus();
 }
@@ -1081,7 +1083,7 @@ function loadFile(k, file){
   if (!file) return;
   if (file.size > 20000) { flash('The file is too large for a key file.', true); return; }
   var r = new FileReader();
-  r.onload = function(){ var area = document.getElementById('f_'+k); area.value = r.result; showError(area, ''); if (k === 'serviceAccountJson') readKey(r.result);
+  r.onload = function(){ var area = document.getElementById('f_'+k); area.value = r.result; labelSave(); showError(area, ''); if (k === 'serviceAccountJson') readKey(r.result);
     var resultEl = document.querySelector('[data-kq="'+k+'"]'); if (resultEl && k !== 'serviceAccountJson') resultEl.textContent = 'Loaded ' + file.name; };
   r.readAsText(file);
 }
@@ -1095,6 +1097,13 @@ function formBody(){
     (el.dataset.s ? b.secret : b.config)[el.dataset.k] = el.value;
   });
   return b;
+}
+/** What the form says about HOW to connect, without the name and the people. The same as when it was opened = nothing to test. */
+function connectsWith(){ var b = formBody(); return JSON.stringify([b.type, b.config, b.secret, b.clearSecret]); }
+function sameAsOpened(){ return !!S.edit && !!S.asOpened && connectsWith() === S.asOpened; }
+function labelSave(){
+  var same = sameAsOpened(), b = $('#fSave');
+  b.textContent = same ? 'Save' : 'Test & save'; b.title = same ? '' : 'Tests the connection, then saves it';
 }
 function checkForm(){
   var ok = true, id = $('#fId').value.trim();
@@ -1124,11 +1133,12 @@ function saveNow(){
     .then(function(){ $('#fSave').disabled = false; $('#fSaveAny').disabled = false; });
 }
 /** «Test & save»: test what is typed first; save only when it works, or when the person says «Save anyway».
+ *  A change of the name or the people only is saved without a test: it cannot break anything.
  *  A sign-in connection that has not signed in yet cannot be tested: it is saved, then the person signs in. */
 function save(){
   if (!checkForm() || !checkMore()) return;
   var notSignedIn = authWay() === 'oauth' && !(S.edit && S.edit.oauth && S.edit.oauth.signedIn);
-  if (notSignedIn) return saveNow();
+  if (notSignedIn || sameAsOpened()) return saveNow();
   testForm().then(function(r){
     if (r && r.ok) return saveNow();
     $('#fSaveAny').hidden = false;
@@ -1270,7 +1280,8 @@ $('#fId').addEventListener('input', function(){ this.dataset.tay = '1'; });
 $('#q').addEventListener('input', function(){ render(); });
 $('#fLoai').addEventListener('change', function(){ render(); });
 // Anything changed after a failed test: «Save» tests again instead of saving blindly.
-$('#fFields').addEventListener('input', function(){ $('#fSaveAny').hidden = true; });
+$('#fFields').addEventListener('input', function(){ $('#fSaveAny').hidden = true; labelSave(); });
+$('#fFields').addEventListener('change', labelSave);
 load();
 })();
 </script></body></html>`;
