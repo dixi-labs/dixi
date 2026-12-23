@@ -76,7 +76,7 @@
 
 <dialog id="dlgAI" class="dlg wide">
   <h3>Build <span id="aiLabel"></span> with AI</h3>
-  <p class="note">AI builds the report from this version: SQL queries, spec.json and the page. For charts without a metric, the AI asks for the definition. Nothing is published until an editor clicks Publish.</p>
+  <p class="note">AI builds the report from this version: SQL queries, spec.json and the page. For charts without a metric, the AI asks for the definition. Nothing is published until an admin clicks Publish.</p>
   <label class="fld"><b>With your connected AI</b> — paste this prompt (<a href="../#ai-connect" target="_blank" rel="noopener">how to connect</a>):
     <textarea id="aiPrompt" rows="4" readonly></textarea></label>
   <div class="actions" style="justify-content:flex-start;margin-top:6px"><button class="btn primary" id="aiCopy">Copy prompt</button></div>
@@ -88,7 +88,7 @@
 <dialog id="dlgDraft" class="dlg wide">
   <h3>Make report draft — <span id="draftLabel"></span></h3>
   <p class="note">Creates a report from the model-based charts of this version, with one query per model. Viewers can click a chart to filter the others and click ↓ to drill down, without querying the source again. Charts with sample data remain empty in the report.</p>
-  <p class="note">The draft is saved in <b>Reports › Drafts</b> and built with real data. Nothing is published until an editor clicks <b>Publish</b>.</p>
+  <p class="note">The draft is saved in <b>Reports › Drafts</b> and built with real data. Nothing is published until an admin clicks <b>Publish</b>.</p>
   <div id="draftOut" class="note"></div>
   <div class="actions"><button class="btn" data-close>Close</button><button class="btn primary" id="draftOk">Make report draft</button></div>
 </dialog>

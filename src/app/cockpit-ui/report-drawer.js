@@ -117,7 +117,7 @@
     // that box only shows while a package awaits publishing, and a broken 0-byte build — the one most
     // worth discarding — often has no pending package. Before 27.11.2026 no button called the
     // `_preview_discard` route, so broken packages stayed forever unless published.
-    var dropPreviewBox = r.isPreview
+    var dropPreviewBox = r.isPreview && r.mayDiscard
       ? '<div class="card" style="border-color:var(--err)"><h3 style="color:var(--err)">Discard preview</h3>'
         + '<p class="note" style="margin-top:0">Deletes this preview. The published report is not affected.</p>'
         + '<button class="btn danger" id="boPreview">Discard preview…</button></div>'

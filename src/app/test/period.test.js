@@ -333,7 +333,7 @@ test('reports without a connection: nothing asked, nothing added', async () => {
   const u = await post('/_preview?id=code-only', { files: f, note: 'no connection' });
   assert.equal(u.status, 200, u.text);
   await until('preview', async () => { const x = await rep('code-only-preview'); return x && x.phase === 'san-sang'; });
-  assert.deepEqual((await call('/_publish_plan?id=code-only')).json, { applies: false, isNew: true, starts: { on: 'daily', times: ['23:59'], keep: '' } });
+  assert.deepEqual((await call('/_publish_plan?id=code-only')).json, { applies: false, isNew: true, owner: ADMIN, starts: { on: 'daily', times: ['23:59'], keep: '' } });
   assert.equal((await post('/_pkg_activate', { id: 'code-only', schedule: { on: true, time: '06:45' } })).status, 200);
   assert.deepEqual([(await rep('code-only')).sched.daily.enabled, (await rep('code-only')).sched.daily.time], [true, '06:45'], 'the time chosen in the Publish dialog');
   const r = await rep('code-only');

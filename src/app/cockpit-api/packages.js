@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const PERIOD = require('../period.js');
-const { readBody } = require('../http-util.js');
+const { mail, readBody } = require('../http-util.js');
 const { books, ctx, readJson } = require('../cockpit-core/books.js');
 const { dropFromExternalBook, addToReportsBook, setPending } = require('../cockpit-core/library.js');
 const { saveModel, modelOf } = require('../cockpit-core/records.js');
@@ -41,10 +41,11 @@ module.exports = () => {
   function publishPlan(id) {
     const pending = books.pendingPkg[id], pid = `${id}-preview`, spec = pending && (specOf(pid) || null);
     if (!pending) return { applies: false };
+    const owner = !ctx.state[id] ? mail(pending.owner || (pending.meta || {}).by) : '';            // of a new report: whoever sent it
     // A report that starts refreshing with this publish (new, or uploaded by hand until now): when, unless the person says otherwise.
     const isNew = !ctx.state[id], first = isNew || books.external.some((e) => e.id === id), wish = (spec && spec.suggest) || {};
     const starts = first ? { on: wish.on === 'monthly' ? 'monthly' : 'daily', times: (wish.times || []).length ? wish.times : [ctx.REBUILD_AT], keep: wish.keep || '' } : null;
-    if (!PERIOD.applies(spec)) return { applies: false, isNew, starts };
+    if (!PERIOD.applies(spec)) return { applies: false, isNew, starts, owner };
     const current = ctx.state[id] ? specOf(id) : null, i = periodInfo(pid, activePeriod(pid));
     const declaredNow = PERIOD.declared(spec), changed = declaredNow && JSON.stringify([spec.period, spec.queries.map((q) => [q.label, q.window])])
       !== JSON.stringify([current && current.period, ((current && current.queries) || []).map((q) => [q.label, q.window])]);
@@ -59,7 +60,7 @@ module.exports = () => {
       if (t && t.t < freq) w.push(`Query "${q.label}" returned dates from ${x.dataFrom}, earlier than its declared range.`);
     });
     if (i && PERIOD.behind(i) > 2) w.push(`The latest date in the source is ${i.dataUntil}.`);
-    return { applies: true, declared: declaredNow, isNew, starts, fixes: tips.map((x) => x.fix), needConfirm: !!changed, summary: PERIOD.summary(spec, 0, i), preview: i ? i.text : '', warnings: w };
+    return { applies: true, declared: declaredNow, isNew, starts, owner, fixes: tips.map((x) => x.fix), needConfirm: !!changed, summary: PERIOD.summary(spec, 0, i), preview: i ? i.text : '', warnings: w };
   }
 
   /** Version `v` of a report compared with row-level security as it works today → { text, off, … } when it opens rows, else null. */
@@ -264,7 +265,8 @@ module.exports = () => {
           if (packageRefusal) return json(402, { error: packageRefusal });
           if (!ctx.addAppReport(id, pending.title, dir, pending.heapMb)) return json(500, { error: 'Could not add the report.' });
           await addToReportsBook(entry);
-          setOwnerIfNone(id, user.email);          // new report born from a code package: the activator becomes owner
+          // A new report belongs to whoever sent it; the person who publishes only when that is nobody with an address.
+          if (!setOwnerIfNone(id, pending.owner || (pending.meta || {}).by)) setOwnerIfNone(id, user.email);
         } else {
           await addToReportsBook(entry);
           // Existing report: the book records the new heapMb, but the report running in memory keeps the old level until
@@ -335,6 +337,9 @@ module.exports = () => {
         ctx.note(id, added
           ? `${user.email} activated package ${pending.v} — carried ${added} period(s) over from the preview, no queries rerun`
           : `${user.email} activated package ${pending.v} — the preview has no build yet, must rebuild`);
+        const sender = mail(pending.owner || '');
+        if (pending.moi && sender && sender !== mail(user.email) && ctx.notifyMail) ctx.notifyMail([sender], { subject: `Published: ${pending.title}`, button: 'Open the report', path: `r/${encodeURIComponent(id)}`,
+          lines: [`${user.email} published your report ${pending.title}.`, 'You are its owner. Nobody else except the admins can open it until you share it.'] });
         json(200, {
           ok: true, id, mang: added,
           message: added

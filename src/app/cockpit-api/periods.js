@@ -9,6 +9,7 @@ const { readBody } = require('../http-util.js');
 const { books, ctx, DATE_RE, VER_RE, readJson, writeJson } = require('../cockpit-core/books.js');
 const { saveModel } = require('../cockpit-core/records.js');
 const { canEdit, canOwn } = require('../cockpit-core/access.js');
+const { baseIdOf } = require('../cockpit-core/labels.js');
 const { CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir } = require('../cockpit-core/packages.js');
 const {
   periodPath, periodMeta, periodCache, listPeriods, activePeriod, savePeriod, removePeriod, restoreOldBuild, lockOf, specOf, refreshPlan, hasPeriod, isSnap, setSnap,
@@ -38,7 +39,7 @@ module.exports = () => {
     if (req.method === 'GET' && p === '/_refresh_plan') {
       const id = String(url.searchParams.get('id') || ''), d = String(url.searchParams.get('date') || '');
       if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return true; }
-      if (!canEdit(user, id)) { json(403, { error: 'You need edit access on this report.' }); return true; }
+      if (!canEdit(user, baseIdOf(id))) { json(403, { error: 'You need edit access on this report.' }); return true; }
       if (d && !DATE_RE.test(d)) { json(422, { error: 'Data period must be YYYY-MM-DD.' }); return true; }
       json(200, refreshPlan(user, id, d));
       return true;
@@ -49,7 +50,7 @@ module.exports = () => {
       readBody(req).then((b0) => {
         const b = b0 || {};
         if (!ctx.state[id]) return json(404, { error: 'No such report.' });
-        if (!canEdit(user, id)) return json(403, { error: 'You need edit access on this report.' });
+        if (!canEdit(user, baseIdOf(id))) return json(403, { error: 'You need edit access on this report.' });
         if (b.run_date && !DATE_RE.test(String(b.run_date))) return json(422, { error: 'Data period must be YYYY-MM-DD.' });
         const plan = refreshPlan(user, id, String(b.run_date || '')), rd = plan.period;
         if (!plan.allowed) return json(/owner/.test(plan.why) ? 403 : 422, { error: plan.why });

@@ -58,9 +58,9 @@ Dixi publishes data reports. Each report has a permanent link and every refresh 
 - `rebuild` re-runs the approved package for one period; overwriting an existing period is owner only.
 
 ## New reports
-- To create a new report (admins) or rebuild one to the Dixi report standard — filters, charts, layout, format,
+- To create a new report (admins, and anyone who can edit at least one report) or rebuild one to the Dixi report standard — filters, charts, layout, format,
   type scale, sizes, laptop / tablet / phone, row-level security — follow the `dixi-build-dashboard` skill:
-  `list_connections` → write the package → `create_report` → it waits as a preview until a person activates it.
+  `list_connections` → write the package → `create_report` → it waits as a preview until an admin publishes it.
 
 ## Dashboards
 - Dashboard codes look like `DB-0012`, versions like `DB-0012-v3`. To build a report from one, or to suggest a

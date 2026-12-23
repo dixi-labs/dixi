@@ -128,6 +128,8 @@ function page(mode, o) {
   try { br = require('./branding.js'); } catch (e) { /* page still works, unbranded */ }
   try { bm = require('./brandmark.js'); } catch (e) { /* no badge */ }
   const name = br ? br.name() : 'Dixi';
+  const set = br ? br.org() : '';
+  const org = set === 'your organization' || set.toLowerCase() === name.toLowerCase() ? '' : set;   // «to Dixi · Dixi» says nothing
   const provider = providerOf();
   const body = mode === 'sso'
     ? `<a class="pri" href="/oauth2/start?rd=${encodeURIComponent(o.rd)}">${esc(provider ? 'Sign in with ' + provider : 'Sign in')}</a>`
@@ -163,7 +165,7 @@ label.nho{display:flex;align-items:center;gap:8px;font-weight:400;font-size:14px
 ${br ? br.appCss() : ''}
 </style></head><body><main class="card">
 <header><div class="logo">${br ? br.logoHtml() : 'Dixi'}</div></header>
-<div class="in"><h1>Sign in</h1><p class="sub">to ${esc(name)}${br && br.org() && br.org() !== 'your organization' ? ' · <span translate="no">' + esc(br.org()) + '</span>' : ''}</p>
+<div class="in"><h1>Sign in</h1><p class="sub">to ${esc(name)}${org ? ' · <span translate="no">' + esc(org) + '</span>' : ''}</p>
 ${o.err ? `<div class="err" role="alert">${esc(o.err)}</div>` : ''}${body}
 ${bm && bm.on() ? `<div class="pb"><a href="${bm.SITE}" target="_blank" rel="noopener">Powered by <b>Dixi</b></a></div>` : ''}</div></main></body></html>`;
 }

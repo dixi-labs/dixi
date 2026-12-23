@@ -52,14 +52,13 @@ module.exports = (server) => {
 
   // /_preview_discard: drop a preview that nobody will publish.
   function discardPreview({ url, user, send }) {
-    const isAdmin = userIsAdmin(user);
-    if (!isAdmin) return send(403, 'application/json', JSON.stringify({ error: 'No access.' }));
-    const pid = previewId(url.searchParams.get('id') || '');
+    const baseId = String(url.searchParams.get('id') || ''), pid = previewId(baseId);
+    if (!cockpit.mayDiscard(user, baseId)) return send(403, 'application/json', JSON.stringify({ error: 'Only the person who sent this draft or an admin can discard it.' }));
     const i = REPORTS.findIndex(r => r.id === pid && r.preview);
     if (i < 0) return send(404, 'application/json', JSON.stringify({ error: 'This report has no preview.' }));
     if (['dang-dung', 'cho-dung'].includes(state[pid].phase)) return send(409, 'application/json', JSON.stringify({ error: 'The preview is still running. Discard it when it finishes.' }));
     REPORTS.splice(i, 1); delete state[pid];
-    cockpit.dropPending(url.searchParams.get('id') || '');
+    cockpit.dropPending(baseId);
     fs.rmSync(path.join(WORK, pid), { recursive: true, force: true });
     console.log(`[${pid}] ${user.email} discarded the preview`);
     return send(200, 'application/json', JSON.stringify({ ok: true, discarded: pid }));

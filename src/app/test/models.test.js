@@ -243,6 +243,13 @@ test('dashboards: «Make report draft» turns charts from a model into a report 
   assert.equal(sv2.status, 200, sv2.text);
   // A builder who cannot open the dashboard (and is not an admin) cannot draft a report from it.
   assert.equal((await post('/_dash/draft', { id, n: 2 }, MATE)).status, 404);
+  // Their own dashboard: nobody but admins and people who can edit a report may draft one, and an editor only from models they own.
+  const own = (await post('/_dash/save', { id: '', spec: { format: 'dixi-dashboard', version: 1, name: 'Board of Mate', blocks: blocks(Y26) }, note: 'my own board' }, MATE)).json;
+  const notEditor = await post('/_dash/draft', { id: own.id, n: 1 }, MATE); assert.equal(notEditor.status, 422, notEditor.text); assert.match(notEditor.json.error, /Ask an admin for Editor access/);
+  assert.equal((await post('/_external', { id: 'mates-report', title: 'A report Mate edits' })).status, 200);
+  const mr = (await call('/_cockpit')).json.reports.find((x) => x.id === 'mates-report');
+  assert.equal((await post('/_grants', { id: 'mates-report', v: mr.quyenV, xacNhanToi: true, ds: [{ kieu: 'nguoi', id: ADMIN, vai: 'chu', den: '' }, { kieu: 'nguoi', id: MATE, vai: 'sua', den: '' }] })).status, 200);
+  const notOwner = await post('/_dash/draft', { id: own.id, n: 1 }, MATE); assert.equal(notOwner.status, 422, notOwner.text); assert.match(notOwner.json.error, /Only the owner of the model "Sales" or an admin/);
   const d2 = await post('/_dash/draft', { id, n: 2 });
   assert.equal(d2.status, 200, d2.text + logs.slice(-2000));
   assert.equal(d2.json.report, code.toLowerCase());
@@ -277,6 +284,12 @@ test('dashboards: «Make report draft» turns charts from a model into a report 
   const spec = JSON.parse(fs.readFileSync(path.join(work, '_data', 'pkg', code.toLowerCase(), d2.json.version, 'spec.json'), 'utf8'));
   assert.deepEqual(spec.rls, { dimension: 'region', datasets: { [spec.queries[0].label]: 'region' }, public: [] });
   assert.equal(spec.source.dashboard, code);
+});
+
+test('dashboards: a draft by the owner of a model needs the connection of that model to be shared with them', async () => {
+  const D = require('../dash-report.js'), m = { id: 'm1', name: 'Sales', source: { conn: 'stores' }, columns: [] };
+  D.init({ isAdmin: () => false, models: { get: () => m, canManage: () => true }, connectors: { has: () => true, canUse: (u, c) => { assert.equal(c, 'stores'); return false; } } });
+  await assert.rejects(D.build({ email: MATE }, {}, 1, { blocks: [{ view: { model: 'm1', state: {} } }] }), /no longer use the connection of the model "Sales"/);
 });
 
 test('explain: a gap between two points split by the other fields, within the asker’s rows (A4)', async () => {

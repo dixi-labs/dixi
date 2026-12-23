@@ -7,7 +7,7 @@ const { ctx, books } = require('./books.js');
 const { emptyTrash, trashOf } = require('./library.js');
 const { kindOfReport, codeOf, assignMissingCodes } = require('./labels.js');
 const {
-  DOMAIN_TEN, profileOf, ROLE_NAMES, listGroups, inGroup, grantsOf, roleText, canView, canEdit, canOwn, ownersOf, visibleReports, grantsMarkOf, actAs,
+  DOMAIN_TEN, profileOf, ROLE_NAMES, listGroups, inGroup, grantsOf, roleText, canView, canEdit, canOwn, mayDraft, draftOwner, ownersOf, visibleReports, grantsMarkOf, actAs,
   hasVisited, visitorList,
 } = require('./access.js');
 const { listSets } = require('./workspaces.js');
@@ -15,12 +15,13 @@ const { EDITOR_PKG, versionList } = require('./packages.js');
 const { MAX_PERIODS, listPeriods, activePeriod, activePath, oldBuilds, specOf, freshOf, isSnap } = require('./periods.js');
 const AGE = require('./age.js');
 const requests = require('./requests.js');
+const { senderOf } = require('./approvals.js');
 const { scheduleOf, nextRun } = require('./schedule.js');
 const { appVersion, updateInfo } = require('./limits.js');
 
 // ── data for the cockpit page ────────────────────────────────────────────────
 function snapshot(user) {
-  const admin = ctx.isAdmin(user);
+  const admin = ctx.isAdmin(user), me = String((user && user.email) || '').trim().toLowerCase();
   const usedBy = {};                             // group → reports it opens
   const ruled = ctx.rls ? ctx.rls.counts() : null;   // reports with row rules, read once for the whole list
   actAs(user);                                   // record the visit, at most once a day
@@ -58,6 +59,7 @@ function snapshot(user) {
       canOwn: canOwn(user, baseId),
     };
     out.vaiText = ROLE_NAMES[out.vai] || '';
+    if (r.preview && out.canManage) out.mayDiscard = admin || [senderOf(baseId), draftOwner(baseId)].includes(me);
     if (out.choKichHoat && out.canManage && ctx.review) { try { out.approval = ctx.review.badge(baseId, user); } catch { out.approval = 'other'; } }
     // Old or not depends on how often the report comes (age.js); a draft is judged like the report it will be.
     out.age = AGE.age({ external: out.external, every: AGE.cadence(out.external, out.external ? null : scheduleOf(baseId), out.periods.map((p) => p.day)), period: out.activePeriod, fresh: out.fresh, today: ctx.vnDate() });
@@ -95,6 +97,7 @@ function snapshot(user) {
       rebuildAt: ctx.REBUILD_AT, maxPeriods: MAX_PERIODS, ephemeral: books.EPHEMERAL, today: ctx.vnDate(),
       connBy: String(process.env.DIXI_CONNECTIONS_BY || 'editors').trim().toLowerCase(),   // who may add connections (connectors.js)
       mayPackage: admin || EDITOR_PKG,                 // who may upload and publish report packages
+      mayDraft: mayDraft(user),                        // who may send a new report as a draft: SQL and a page, no code for the server
       loai: books.kindBook,
       // Number of builds in flight and memory reserved — so the cockpit page can say why a
       // report is waiting instead of leaving people to guess.

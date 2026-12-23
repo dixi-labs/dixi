@@ -4,7 +4,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -69,6 +69,19 @@ test('signed out: pages go to the sign-in page, API calls get 401, the page itse
   assert.match(html, /<form method="post" action="\/_signin"/);
   assert.match(html, /<title>Sign in · /);
   assert.equal((await viaCaddy('/_i18n.js', { accept: '*/*' })).status, 200, 'the page needs its translations before sign-in');
+});
+
+test('the line under «Sign in» names the organization only when it differs from the app name', () => {
+  const js = "require('./signin.js').handle({ url: '/_signin', method: 'GET', headers: {}, socket: {} }, { writeHead() {}, end(b) { process.stdout.write(b); } }, 'sso')";
+  const line = (app, org) => {
+    const env = Object.assign({}, process.env, { APP_TITLE: app, DIXI_ORG_NAME: org, WORK_DIR: path.join(work, 'none'), DATA_DIR: path.join(work, 'none') });
+    const html = spawnSync(process.execPath, ['-e', js], { cwd: APP, env, encoding: 'utf8' }).stdout;
+    return (html.match(/<p class="sub">(.*?)<\/p>/) || ['', 'no such line'])[1].replace(/<[^>]*>/g, '');
+  };
+  assert.equal(line('Dixi', 'Dixi'), 'to Dixi');
+  assert.equal(line('Dixi', 'DIXI'), 'to Dixi');
+  assert.equal(line('Dixi', ''), 'to Dixi');
+  assert.equal(line('Dixi', 'Harbor Market'), 'to Dixi · Harbor Market');
 });
 
 test('a forged identity header or a mode header without the proxy secret does nothing', async () => {

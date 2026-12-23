@@ -45,13 +45,21 @@ function inGroup(g, e) {
 function grantsOf(id) {
   if (Array.isArray(books.grantBook[id])) return books.grantBook[id];
   const a = books.acl[id];
-  const ds = [];
+  const ds = [], sender = draftOwner(id);
+  // A new report that waits as a draft belongs to whoever sent it: they check it and correct it. Nothing is written down, so a
+  // discarded draft leaves no rights behind; the publication writes the owner (cockpit-api/packages.js).
+  if (sender) ds.push({ kieu: 'nguoi', id: sender, vai: 'chu', den: '' });
   // A report with no rows in either ledger (new report, preview of a new report) is PRIVATE:
   // on a public install, reading «not declared» as «Everyone» would put the report on the internet the moment it is uploaded.
   // Reports in reports.json stay public as before because init() pre-writes a public acl for them.
   if (a && a.public) ds.push({ kieu: 'all', id: '', vai: 'xem' });
   for (const e of (a && a.viewers) || []) ds.push({ kieu: 'nguoi', id: mail(e), vai: 'xem' });
   return ds;
+}
+/** Who sent a NEW report that still waits as a draft; '' once a report with this code is published, or without a draft. */
+function draftOwner(id) {
+  const p = books.pendingPkg[id];
+  return p && p.moi && !(ctx.state && ctx.state[id]) ? mail(p.owner || (p.meta || {}).by) : '';
 }
 /** Access expiry: empty means forever. Expiry counts from THE NEXT DAY, so setting today as the expiry
  *  still lets you in today — the way people read the word «until». */
@@ -96,6 +104,11 @@ const levelOf = (v) => (v === 'admin' ? 9 : LEVEL_OF[v] || 0);
 function canView(user, id) { return levelOf(roleText(user, id)) >= 1; }
 function canEdit(user, id) { return levelOf(roleText(user, id)) >= 2; }
 function canOwn(user, id) { return levelOf(roleText(user, id)) >= 3; }
+
+/** May edit at least one published report: an Editor of this installation, wherever that right comes from. */
+const editsAny = (user) => ctx.REPORTS.some((r) => !r.preview && canEdit(user, r.id));
+/** May send a NEW report as a draft (SQL and a page, never code that runs on the server: mcp.js, dash-report.js). An admin publishes it. */
+const mayDraft = (user) => ctx.isAdmin(user) || (!(ctx.isGuest && ctx.isGuest(user)) && editsAny(user));
 
 /** Report owner = the person (or group) holding the unexpired «chu» role. There is no separate owner ledger:
  *  the owner LIVES IN the access table, so changing owner and granting access are the same action, and there is
@@ -232,6 +245,6 @@ function editorList() {
 
 module.exports = {
   EMAIL_OK_SRC, DOMAIN_OK_SRC, EXAMPLE_DOMAIN, DOMAIN_TEN, ORG_, LEVEL_OF, ROLE_NAMES, listGroups, inGroup, grantsOf, isExpired, accessOf, roleText,
-  canView, canEdit, canOwn, ownersOf, setOwnerIfNone, visibleReports, setGrants, grantsMarkOf, setAcl, actAs, hasVisited, DOMAIN_OK_RE,
+  canView, canEdit, canOwn, editsAny, mayDraft, draftOwner, ownersOf, setOwnerIfNone, visibleReports, setGrants, grantsMarkOf, setAcl, actAs, hasVisited, DOMAIN_OK_RE,
   addedAdminsList, visitorList, editorList, START_PAGES, profileOf,
 };

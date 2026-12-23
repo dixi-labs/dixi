@@ -75,6 +75,9 @@ module.exports = {
   askedAccess: requests.stateFor,                  // the «No access» page: did this person already ask?
   canView, canEdit, canOwn, roleText, visibleReports, setAcl, BOOKS, applyBooks, inTrash, markReady, externalList, setExternal,
   reportsBookList, setReportsBook, pkgDirFor, restorePkg, receivePackage, codeInUse: labels.codeInUse,
+  mayDraft: access.mayDraft, editsAny: access.editsAny, draftRefused: packages.draftRefused, tellDraft: packages.tellDraft,
+  /** Withdraw a draft: an admin, whoever sent it, and the owner of a new report that was never published. */
+  mayDiscard: (user, id) => !!user && !!user.email && canEdit(user, id) && (ctx.isAdmin(user) || [approvals.senderOf(id), access.draftOwner(id)].includes(mail(user.email))),
   listSets: workspaces.listSets, getSet: workspaces.getSet, codeOf: labels.codeOf,
   // User groups for other modules (datasets.js: who may upload / fill a form).
   listGroups: () => access.listGroups().map((g) => ({ id: g.id, ten: g.ten })),

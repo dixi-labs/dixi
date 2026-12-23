@@ -9,8 +9,8 @@
 // other: a preview is built with real numbers, and a person presses Activate.
 //
 // Rules that keep it safe:
-//   • Only an admin (or, with DIXI_EDITOR_PACKAGES=1, an editor of the target report) may draft, and a non-admin must
-//     manage every model used: a report shows ALL rows of a model to its viewers unless row-level security says otherwise.
+//   • An admin, or a person who can edit a report, may draft (cockpit.draftRefused: the package holds SQL and Dixi's own page, no
+//     code for the server; an admin publishes it), and a non-admin must manage every model used: a report shows ALL rows of a model to its viewers unless row-level security says otherwise.
 //   • A model's row-level security becomes the report's (same rule format); its rules are copied when the report has none.
 //   • Hidden columns never reach the package — the compiler refuses them, as in Explore.
 //   • The common level of detail is counted at the source first; over MAX_ROWS rows the draft is refused with what to cut.
@@ -24,7 +24,7 @@ const W = require('./viz/view.js');
 const M = require('./query/metric.js');
 const RM = require('./reportmodel.js');
 
-let ctx = null;   // { models, connectors, explore (runtime), receivePackage, mayPublish, codeInUse, rls, isAdmin }
+let ctx = null;   // { models, connectors, explore (runtime), receivePackage, refused, codeInUse, rls, isAdmin, owns }
 const MAX_ROWS = 100000;
 function init(c) { ctx = c; }
 
@@ -96,6 +96,7 @@ async function build(user, d, n, sp) {
     if (!m) throw fail(`The model "${modelName}" no longer exists. Remove its charts or restore the model.`);
     if (!admin && !ctx.models.canManage(user, m)) throw fail(`Only the owner of the model "${m.name}" or an admin can publish its data in a report.`);
     if (!ctx.connectors.has(m.source.conn)) throw fail(`The connection of the model "${m.name}" no longer exists.`);
+    if (!admin && !ctx.connectors.canUse(user, m.source.conn)) throw fail(`You may no longer use the connection of the model "${m.name}". Ask its owner to share it with you.`);
     const pub = pubOf(m), rc = m.rls && m.rls.column && m.columns.some((c) => c.name === m.rls.column) ? m.rls.column : '';
     const mine = vb.filter((b) => b.view.model === m.id);
     const P = plan(pub, mine, rc);
@@ -162,7 +163,8 @@ function page(layout) {
 async function draft(user, d, n, sp) {
   const id = String(d.reportId || d.code || '').toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{0,38}$/.test(id)) throw fail('This dashboard has no code. Save a version to assign one.');
-  if (!ctx.mayPublish(user, id)) throw fail('Only an admin can turn a dashboard into a report' + (process.env.DIXI_EDITOR_PACKAGES === '1' ? ' (or an editor of that report)' : '') + '.');
+  const refused = ctx.refused(user, id);
+  if (refused) throw fail(refused);
   const other = ctx.codeInUse(id);
   if (other && other !== id) throw fail(`The code ${id.toUpperCase()} is already used by report ${other.toUpperCase()}.`);
   const b = await build(user, d, n, sp);
@@ -173,6 +175,7 @@ async function draft(user, d, n, sp) {
     let found = [];
     try { found = ctx.rls.rulesOf(id) || []; } catch { found = []; }
     if (found.length) warnings.push(`Row-level security: the report keeps its ${found.length} existing rule(s). The rules of the model "${b.rls.model}" were not copied.`);
+    else if (!ctx.owns(user, id)) warnings.push(`Row-level security: the rules of the model "${b.rls.model}" were not copied, because only the report owner can set them. Until then, viewers who match no rule see no rows.`);
     else {
       try { ctx.rls.setRules(id, b.rls.rules, user.email); warnings.push(`Row-level security: the ${b.rls.rules.length} rule(s) of the model "${b.rls.model}" now apply to this report. Viewers see only the rows assigned to them.`); }
       catch (e) { warnings.push(`Row-level security: the model rules could not be copied (${e.message}). Set the rules in the Sharing tab of the report before publishing. Until then, viewers who match no rule see no rows.`); }
