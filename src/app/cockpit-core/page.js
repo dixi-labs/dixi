@@ -98,7 +98,7 @@ function page(user) {
     </section>
 
     <section class="view" data-view="metrics">
-      <div class="toolbar"><h1>Catalog</h1><span class="sub">Metric definitions and the tables used by each report</span><span class="spacer"></span></div>
+      <div class="toolbar"><h1>Catalog</h1><span class="sub">Metric definitions, the tables used by each report, and the company handbook</span><span class="spacer"></span></div>
       <div id="ctWrap"></div>
     </section>
 
@@ -264,15 +264,24 @@ function page(user) {
 <script src="_scopes.client.js"></script>
 <script src="_explore.client.js"></script>
 <script src="_models/engine.js"></script>
+<script src="_models/time.js"></script>
 <script src="_models/viz.js"></script>
+<script src="_models/png.js"></script>
 <script src="_models/view.js"></script>
 <script src="_models/ask.js"></script>
 <script src="_models/manage.js"></script>
+<script src="_models/calc.js"></script>
+<script src="_models/groups.js"></script>
+<script src="_models/analyses.js"></script>
+<script src="_models/select.js"></script>
+<script src="_models/pick.js"></script>
+<script src="_models/spots.js"></script>
 <script src="_models/canvas.js"></script>
 <script src="_email.client.js"></script>
 <script src="_alerts.client.js"></script>
 <script src="_compare.client.js"></script>
 <script src="_sources.client.js"></script>
+<script src="_handbook.client.js"></script>
 <script src="_catalog.client.js"></script>
 <script src="_ai.client.js"></script>
 <script>${TIP_JS}${runtimes.CLIENT}</script>

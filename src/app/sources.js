@@ -141,6 +141,14 @@ function viewOf(g, model) {
 /** For the catalog: one published report. */
 function reportView(id) { const r = ctx.REPORTS.find((x) => x.id === id); return viewOf(readPackage(r), ctx.cockpit.modelOf(id, ctx.cockpit.activePeriod(id)) || null); }
 
+/** The tables under a model, as the model names them. */
+const tablesOfModel = (m) => m.source.kind === 'sql' ? (read(m.source.sql, ctx.connectors.has(m.source.conn) ? ctx.connectors.typeOf(m.source.conn) : '').tables || []).map((t) => t.name) : [[m.source.schema, m.source.table].filter(Boolean).join('.')].concat((m.joins || []).map((j) => [j.schema, j.table].filter(Boolean).join('.')));
+/** The tables a package reads: { names, unread }. unread = the text of queries that could not be analyzed. */
+const tablesIn = (g) => ({ names: [...new Set(g.queries.flatMap((q) => (q.read && q.read.ok ? q.read.tables.map((t) => t.name) : [])))],
+  unread: g.queries.filter((q) => q.connection && q.text && !(q.read && q.read.ok)).map((q) => q.text) });
+/** The same for whoever cannot do without an answer: a package that cannot be read has no tables. */
+const quietly = (fn) => { try { return tablesIn(fn()); } catch { return { names: [], unread: [] }; } };
+
 // ── the whole installation: which report reads which table (D5) ─────────────────────────────────
 let collected = { at: 0, v: null };
 const KEEP_MS = process.env.NODE_ENV === 'test' ? 0 : 30000;
@@ -169,7 +177,7 @@ function collect() {
     }
   }
   for (const m of (ctx.models && ctx.models.all()) || []) {
-    const ds = m.source.kind === 'sql' ? (read(m.source.sql, ctx.connectors.has(m.source.conn) ? ctx.connectors.typeOf(m.source.conn) : '').tables || []).map((t) => t.name) : [[m.source.schema, m.source.table].filter(Boolean).join('.')].concat((m.joins || []).map((j) => [j.schema, j.table].filter(Boolean).join('.')));
+    const ds = tablesOfModel(m);
     // a model names a table without its project or catalog: find the same table as the reports write it
     ds.forEach((n) => { const k = n.toLowerCase(), match = [...tables.keys()].find((x) => x === k || x.endsWith('.' + k) || k.endsWith('.' + x)); tableOf(match || k, n, m.source.conn).models.push({ id: m.id, name: m.name, cols: m.columns.filter((c) => !c.hidden).map((c) => c.src || c.name) }); });
   }
@@ -373,4 +381,8 @@ const openIssues = (id) => CK.open(id);
 module.exports = { init, api, afterPreview, beforePublish, preparePublish, reportView,
   /** The numbers of a package next to its SQL and to the catalog, before anything is built. */
   lookAt(files) { const v = viewOf(readFilesOf(files), null); return { described: v.described, warnings: v.warnings.map((w) => w.text), catalog: v.described && ctx.metrics ? ctx.metrics.review(v).filter((x) => x.state !== 'ok') : [] }; },
+  // For the handbook (handbook.js): which tables an answer is about.
+  tablesOfFiles: (files) => quietly(() => readFilesOf(files)),
+  tablesOfReport: (id) => quietly(() => readPackage(ctx.REPORTS.find((x) => x.id === id))),
+  tablesOfModel: (id) => { const m = ctx.models.all().find((x) => x.id === id); return m ? tablesOfModel(m) : []; },
   describe, tablesFor: content, issues: openIssues, definitions, _joinQueries: joinQueries };

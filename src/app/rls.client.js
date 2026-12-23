@@ -302,7 +302,7 @@
       var t = e.target;
       if (t.hasAttribute('data-rls-q')) {
         var key = t.getAttribute('data-rls-q');
-        if (e.key === 'Escape') { x.c.open = null; x.c.q = ''; paint(x.id); }
+        if (e.key === 'Escape') { e.preventDefault(); x.c.open = null; x.c.q = ''; paint(x.id); }
         if (e.key === 'Enter') {
           e.preventDefault();
           var q = x.c.q.trim(); if (!q) return;

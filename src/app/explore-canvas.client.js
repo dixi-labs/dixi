@@ -1,4 +1,4 @@
-// explore-canvas.client.js — Explore: the hub (Explore · Tables · Models) and the drag-and-drop canvas on models.
+// explore-canvas.client.js — Explore: the hub (Explore · Analyses · Tables · Models) and the drag-and-drop canvas on models.
 // Server: models.js (queries through app/query/sql.js). Drawing: app/viz/viz.js. Formulas, date levels, table
 // calculations: app/query/engine.js. Design: the Explore design notes «v4» §9; the clickable prototype is
 // the Explore prototype design notes. Served as _models/canvas.js; the cockpit calls DIXI_HUB.render(el).
@@ -20,6 +20,7 @@
     var m = /#explore=([^&]+)/.exec(location.hash); if (!m) return null;
     try { var o = JSON.parse(decodeURIComponent(escape(atob(m[1])))); return o; } catch (e) { return null; }
   }
+  function linkAnalysis() { var m = /#analysis=(a[a-f0-9]{10})/.exec(location.hash); return m && m[1]; }
   // ── full screen («focus»): Explore is a workspace, not a page. The side menu becomes a drawer behind ☰ (the same
   // drawer phones use), the page title goes, and the 1,320 px page width no longer applies. On by default; the choice
   // is kept per browser. Leaving the Explore section (any menu item) gives the page back as it was.
@@ -44,22 +45,24 @@
     HUB.el = el; css(); applyFocus(el);
     // Ask the server every time the page opens: a list kept from an earlier visit says «no model yet» after one is made.
     if (!el.querySelector('.xc-hubtabs')) el.innerHTML = '<p class="note">Loading…</p>';
-    Promise.all([get('_models/list').catch(function () { return { models: [], canCreate: false }; }), get('_explore/sources').catch(function () { return { sources: [] }; })]).then(function (r) {
-      var first = !HUB.info;
-      HUB.info = { guest: !!r[0].guest, models: r[0].models || [], canCreate: !!r[0].canCreate, manage: (r[0].models || []).some(function (m) { return m.canManage; }) || !!r[0].canCreate, tables: (r[1].sources || []).length > 0 };
+    Promise.all([get('_models/list').catch(function () { return { models: [], canCreate: false }; }), get('_explore/sources').catch(function () { return { sources: [] }; }), get('_analyses/list').catch(function () { return { analyses: [] }; })]).then(function (r) {
+      var first = !HUB.info, saved = linkAnalysis();
+      HUB.info = { guest: !!r[0].guest, models: r[0].models || [], canCreate: !!r[0].canCreate, manage: (r[0].models || []).some(function (m) { return m.canManage; }) || !!r[0].canCreate, tables: (r[1].sources || []).length > 0, analyses: (r[2].analyses || []).length > 0 };
       var l = linkV2();
       if (HUB.info.guest) HUB.tab = 'canvas';   // a guest of the live demo has Explore only
+      else if (saved) HUB.tab = 'canvas';
       else if (first || l) HUB.tab = (l && l.v === 2) ? 'canvas' : l ? 'tables' : HUB.info.models.length ? 'canvas' : HUB.info.tables ? 'tables' : 'models';
       if (l && l.v === 2) C.pendingLink = l;
+      if (saved && !(C.an && C.an.id === saved)) C.pendingAn = saved;
       hubDraw();
     });
   }
   function hubDraw() {
     var I = HUB.info, el = HUB.el;
-    var tabs = [['canvas', 'Explore', I.models.length || I.canCreate || I.guest], ['tables', 'Tables', I.tables], ['models', 'Models', (I.manage || I.models.length) && !I.guest]];   // a guest of the live demo: Explore only
+    var tabs = [['canvas', 'Explore', I.models.length || I.canCreate || I.guest], ['analyses', 'Analyses', I.models.length || I.canCreate || I.analyses], ['tables', 'Tables', I.tables], ['models', 'Models', (I.manage || I.models.length) && !I.guest]];   // a guest of the live demo: Explore only
     var bar = '<div class="xc-hubtabs" role="tablist">' + tabs.filter(function (t) { return t[2]; }).map(function (t) {
       return '<button role="tab" aria-selected="' + (HUB.tab === t[0]) + '" data-hub="' + t[0] + '">' + t[1] + '</button>'; }).join('')
-      + '<span class="note" style="margin-left:10px">' + { canvas: 'Build views by dragging fields from a model', tables: 'Browse the tables of connections you have access to', models: 'Define and share data models' }[HUB.tab] + '</span>'
+      + '<span class="note" style="margin-left:10px">' + { canvas: 'Build views by dragging fields from a model', analyses: 'Open and share saved analyses', tables: 'Browse the tables of connections you have access to', models: 'Define and share data models' }[HUB.tab] + '</span>'
       + '<span style="flex:1"></span><button class="xc-hubfocus" data-hubfocus="1"></button></div>';
     if (!el.querySelector('.xc-hubtabs')) { el.innerHTML = bar + '<div id="xcHubBody"></div>'; if (!el._hubWired) el._hubWired = 1, el.addEventListener('click', function (e) { var f = e.target.closest('[data-hubfocus]'); if (f) { try { localStorage.setItem(FOCUS_KEY, focusOn() ? '0' : '1'); } catch (x) { /* private mode */ } return applyFocus(el); }
       var b = e.target.closest('[data-hub]'); if (b) { HUB.tab = b.getAttribute('data-hub'); hubDraw(); } }); }
@@ -70,6 +73,7 @@
     var t = body.firstChild;
     if (HUB.tab === 'tables' && window.DIXI_EXPLORE) window.DIXI_EXPLORE.render(t);
     if (HUB.tab === 'models' && window.DIXI_MODELS) window.DIXI_MODELS.render(t, { open: function (id) { HUB.tab = 'canvas'; C.modelId = id; C.model = null; hubDraw(); } });
+    if (HUB.tab === 'analyses') window.DIXI_ANALYSES.list(t, U(), function (id) { HUB.tab = 'canvas'; if (id) { if (!(C.an && C.an.id === id)) C.pendingAn = id; } else { C.fresh = true; C.an = null; C.model = null; } hubDraw(); });
     if (HUB.tab === 'canvas') { C.models = null; canvasRender(t); }   // fresh list: a model made or shared since must show
   }
 
@@ -90,7 +94,7 @@
   function pname(p) { return W.pname(C.F, p); }
   function vizPill(p) { return W.vizPill(C.F, p); }
   function buildFields() { C.F = W.fields(C.model, C.S); }
-  function resolver() { return W.resolver(C.F); }
+  function resolver(except) { return W.resolver(C.F, except); }
   function measDef(p) { return W.measDef(C.F, p); }
   function dimDef(p) { return W.dimDef(C.F, p); }
   function filterDefs(skipId) { return W.filterDefs(C.F, C.S, skipId); }
@@ -99,7 +103,7 @@
   function schedule() { clearTimeout(C.timer); C.timer = setTimeout(run, 220); }
   function vm(groups) {
     var cv = $('#xcCanvas', C.el);
-    return W.vm(C.F, C.S, groups, Math.max(320, (cv ? cv.clientWidth : 800) - 26), Math.max(240, (cv ? cv.clientHeight : 420) - 24));
+    return W.vm(C.F, C.S, groups, Math.max(320, (cv ? cv.clientWidth : 800) - 26), Math.max(240, (cv ? cv.clientHeight : 420) - 24 - (histField() || (C.res && C.res.note) ? 24 : 0)));
   }
   function run() {
     if (C.ctrl) C.ctrl.abort();
@@ -112,8 +116,9 @@
     Promise.all([post('_models/query', { id: C.modelId, spec: P.plan.spec }, C.ctrl && C.ctrl.signal), P.plan2 ? post('_models/query', { id: C.modelId, spec: P.plan2.spec }, C.ctrl && C.ctrl.signal) : null]).then(function (r) {
       if (my !== C.seq) return;
       var j = r[0], a = W.answer(C.F, C.S, P, j.rows, r[1] && r[1].rows);
-      C.res = { groups: a.groups, grand: a.grand, sql: j.sql, ms: j.ms, cached: j.cached, truncated: j.truncated, wall: Date.now() - t0, plan: P.plan, rows: j.rows };
+      C.res = { groups: a.groups, grand: a.grand, note: j.note, sql: j.sql, ms: j.ms, cached: j.cached, truncated: j.truncated, wall: Date.now() - t0, plan: P.plan, rows: j.rows };
       C.err = ''; C.busy = false; drawCanvas();
+      if (C.after) { var then = C.after; C.after = null; then(); }
     }).catch(function (e) {
       if (e && e.name === 'AbortError') return;
       if (my !== C.seq) return;
@@ -142,10 +147,72 @@
   }
   function setMP(k) { C.mp = k; mtabs(); if (k === 'work' && C.res) drawCanvas(); }
   if (PHONE.addEventListener) PHONE.addEventListener('change', function () { if (C.el && C.el.isConnected && C.res) setTimeout(drawCanvas, 50); });
-  function storeKey() { return 'dixi-explore:' + C.modelId; }
+  // ── saved analyses: C.an = the one that is open ({ id, name, rev, canEdit… }), C.an.base = its views as saved. Work that is not
+  // saved yet stays in this browser, per analysis, like the views of a model that were never saved. ─────────────────────────
+  function U() { return { build: !!(HUB.info && (HUB.info.models.length || HUB.info.canCreate)), esc: esc, get: get, post: post, modal: modal, menu: showMenu, toast: toast }; }
+  function storeKey() { return C.an ? 'dixi-analysis:' + C.an.id : 'dixi-explore:' + C.modelId; }
+  function viewsOut() { C.views[C.cur].S = C.S; return C.views.map(function (v) { return { name: v.name, S: norm(v.S) }; }); }
+  function dirty() { return !!C.an && JSON.stringify(viewsOut()) !== C.an.base; }
+  function drawAn() {
+    var el = C.el && $('#xcAn', C.el); if (!el) return;
+    var d = dirty(), b = $('[data-act=save]', C.el);
+    el.innerHTML = C.an ? '<b class="notranslate" title="' + esc(C.an.name) + '">' + esc(C.an.name) + '</b>' + (d ? '<span class="xc-dot" role="img" aria-label="Unsaved changes" title="Unsaved changes"></span>' : '') + '<span class="xc-sep"></span>' : '';
+    if (b) { b.classList.toggle('on', d); b.textContent = C.an && !C.an.canEdit ? 'Save a copy' : 'Save'; }
+  }
+  function took(a, keep) {
+    C.an = { id: a.id, name: a.name, rev: a.rev, canEdit: a.canEdit, canManage: a.canManage, owner: a.owner, removed: a.removed || 0 };
+    if (!keep) C.an.base = JSON.stringify(viewsOut());
+    var of = C.el && $('#xcOffer', C.el); if (of && of.innerHTML) { of.innerHTML = ''; try { localStorage.setItem('dixi-explore:offered', '1'); } catch (e) { /* blocked */ } }
+  }
+  function send(b) { return post('_analyses/save', Object.assign({ views: viewsOut(), cur: C.cur }, b)); }
+  function saveAs(title, value) {
+    window.DIXI_ANALYSES.name(U(), title, value, 'Save', function (n) {
+      return send({ name: n, model: C.modelId }).then(function (j) {
+        try { localStorage.removeItem(storeKey()); } catch (e) { /* blocked */ }          // these views now live in the analysis
+        took(j.analysis); save(); drawAll(); toast('Analysis saved.');
+      });
+    });
+  }
+  function saveAnalysis() {
+    if (HUB.info && HUB.info.guest) return toast('Live demo: saving is available in your own installation of Dixi. Your views remain in this browser.');
+    if (!C.an) return saveAs('Save analysis', viewTitle());
+    if (!C.an.canEdit) return saveAs('Save a copy', C.an.name + ' (copy)');
+    if (C.saving) return; C.saving = true;
+    fetch('_analyses/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: C.an.id, rev: C.an.rev, views: viewsOut(), cur: C.cur }) }).then(function (r) { return r.json().then(function (j) { return [r.ok, j]; }); }).then(function (r) {
+      C.saving = false; var j = r[1];
+      if (r[0]) { took(j.analysis); save(); drawAn(); return toast('Analysis saved.'); }
+      if (!j.conflict) return modal('Not saved', '<p>' + esc(j.error) + '</p>', [{ label: 'Close' }, { label: 'Save a copy', pri: 1, act: function () { saveAs('Save a copy', C.an.name + ' (copy)'); } }]);
+      modal('Not saved', '<p>' + esc(j.error) + '</p><p class="note">' + window.DIXI_ANALYSES.when('Saved', j.at) + ', ' + new Date(j.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '</p>', [{ label: 'Close' },
+        { label: 'Discard mine, open theirs', act: function () { dropDraft(); openAnalysis(C.an.id); } }, { label: 'Save mine as a copy', pri: 1, act: function () { saveAs('Save a copy', C.an.name + ' (copy)'); } }]);
+    }).catch(function (e) { C.saving = false; toast(e.message); });
+  }
+  function dropDraft() { try { localStorage.removeItem(storeKey()); } catch (e) { /* blocked */ } }
+  function openAnalysis(id) { C.pendingAn = id; canvasRender(C.el); }
+  function closeAnalysis() { C.an = null; C.model = null; C.res = null; canvasRender(C.el); }
+  function analysisMenu(b) {
+    var r = b.getBoundingClientRect(), A = C.an, D = window.DIXI_ANALYSES, it = [];
+    var renamed = function (v) { return post('_analyses/rename', { id: A.id, name: v }).then(function (j) { A.name = j.analysis.name; drawAn(); }); };
+    if (A) it.push({ label: 'Save a copy…', act: function () { saveAs('Save a copy', A.name + ' (copy)'); } });
+    if (A && A.canEdit) it.push({ label: 'Rename…', act: function () { D.name(U(), 'Rename analysis', A.name, 'Rename', renamed); } }, { label: 'Versions…', act: function () { D.versions(U(), A, function () { dropDraft(); openAnalysis(A.id); }); } });
+    if (A && A.canManage) it.push({ label: 'Share…', act: function () { D.share(U(), A); } });
+    if (A) it.push({ sep: 1 }, dirty() ? { label: 'Discard changes', act: function () { if (confirm('Discard the changes since the last save?')) { dropDraft(); openAnalysis(A.id); } } } : { label: 'Discard changes', dis: true }, { label: 'Close analysis', act: closeAnalysis });
+    it.push({ label: 'All analyses', act: function () { HUB.tab = 'analyses'; hubDraw(); } });
+    showMenu(r.left, r.bottom + 4, it);
+  }
+  /** Views made before analyses could be saved: offered once per browser. */
+  function offer() {
+    var el = $('#xcOffer', C.el), KEY = 'dixi-explore:offered', done = function () { try { localStorage.setItem(KEY, '1'); } catch (e) { /* blocked */ } el.innerHTML = ''; }, n, was = '1';
+    if (!el || C.an || (HUB.info && HUB.info.guest)) return;
+    try { was = localStorage.getItem(KEY); } catch (e) { return; }
+    n = C.hadSaved ? C.views.filter(function (v) { return v.S && SHELVES.some(function (s) { return s !== 'filters' && v.S.sh[s].length; }); }).length : 0;
+    if (was || !n) return was ? undefined : done();
+    el.innerHTML = '<div class="xc-offer"><span>' + (n === 1 ? 'Save your view as an analysis? It then opens on any device and can be shared.' : 'Save your ' + n + ' views as an analysis? They then open on any device and can be shared.') + '</span><button class="btn sm primary" data-of="1">Save</button><button class="btn sm" data-of="0">Not now</button></div>';
+    el.onclick = function (e) { var b = e.target.closest('[data-of]'); if (!b) return; done(); if (b.getAttribute('data-of') === '1') saveAnalysis(); };
+  }
   function save() {
     C.views[C.cur].S = C.S;
-    try { localStorage.setItem(storeKey(), JSON.stringify({ views: C.views, cur: C.cur })); } catch (e) { /* full or blocked */ }
+    try { localStorage.setItem(storeKey(), JSON.stringify({ views: C.views, cur: C.cur, rev: C.an ? C.an.rev : undefined })); } catch (e) { /* full or blocked */ }
+    if (C.an) { try { history.replaceState(null, '', location.pathname + location.search + '#analysis=' + C.an.id); } catch (e) { /* ignore */ } return; }
     try { history.replaceState(null, '', location.pathname + location.search + '#explore=' + btoa(unescape(encodeURIComponent(JSON.stringify({ v: 2, m: C.modelId, s: C.S }))))); } catch (e) { /* too long */ }
   }
   function startState() {
@@ -158,9 +225,18 @@
   function canvasRender(el) {
     C.el = el;
     if (!C.models) { el.innerHTML = '<p class="note">Loading models…</p>'; get('_models/list').then(function (j) { C.models = j.models || []; C.canCreate = j.canCreate; canvasRender(el); }).catch(function (e) { el.innerHTML = '<p class="note">' + esc(e.message) + '</p>'; }); return; }
+    if (C.pendingAn) {
+      var id = C.pendingAn; C.pendingAn = null; el.innerHTML = '<p class="note">Loading the analysis…</p>';
+      var stop = function (t) { C.an = null; el.innerHTML = '<div class="xc-emptyhub"><b>' + esc(t[0]) + '</b><p class="note">' + esc(t[1]) + '</p></div>'; };
+      return get('_analyses/get?id=' + id).then(function (j) {
+        var a = j.analysis;
+        if (!a.open) return stop([a.name, a.modelGone ? 'The model of this analysis was deleted. It opens again when the model is restored.' : 'You have no access to the model of this analysis. Ask its owner: ' + a.modelOwner]);
+        C.modelId = a.model; C.model = null; C.opening = a; canvasRender(el);
+      }).catch(function (e) { stop([e.message, 'Ask the person who sent you the link to share it with you.']); });
+    }
     if (!C.models.length && HUB.info && HUB.info.guest) { var cfg = window.DIXI_CFG || {}; el.innerHTML = '<div class="xc-emptyhub"><b>Explore data by dragging fields</b><p class="note">No sample model is available in this demo. In your own installation of Dixi, define a table as a model, then build charts, tables, filters and drill-downs, ask questions in plain language and explain changes.</p>' + (cfg.tryUrl ? '<p><a class="btn primary" href="' + esc(cfg.tryUrl) + '">Get a free admin copy</a></p>' : '') + '</div>'; return; }
     if (!C.models.length) { el.innerHTML = '<div class="xc-emptyhub"><b>No models available.</b><p class="note">' + (C.canCreate ? 'Open <b>Models</b> to define a table as a model and share it.' : 'Request access from a model owner.') + '</p></div>'; return; }
-    var link = C.pendingLink; C.pendingLink = null;
+    var link = C.pendingLink; C.pendingLink = null; if (link) C.an = null;
     if (link && link.m) C.modelId = link.m;
     if (!C.modelId || !C.models.some(function (m) { return m.id === C.modelId; })) {
       var last = ''; try { last = localStorage.getItem('dixi-explore:last') || ''; } catch (e) { /* ignore */ }
@@ -171,7 +247,14 @@
       return get('_models/get?id=' + encodeURIComponent(C.modelId)).then(function (j) {
         C.model = j.model; C.S = null; buildFields();
         try { localStorage.setItem('dixi-explore:last', C.modelId); } catch (e) { /* ignore */ }
-        var saved = null; try { saved = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (e) { /* ignore */ }
+        var opened = C.opening, saved = null, tidy = function (vs) { return vs.map(function (v) { return { name: String(v.name || 'View'), S: norm(v.S) }; }); }; C.opening = null;
+        if (opened) took(opened, true); else if (C.an) C.an = null;
+        try { saved = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (e) { /* ignore */ }
+        if (C.fresh) { saved = { views: ((saved && saved.views) || []).concat([{ name: 'New view', S: null }]) }; saved.cur = saved.views.length - 1; C.fresh = false; }
+        C.hadSaved = !!(saved && saved.views && saved.views.length);
+        // An analysis: the unsaved work of this browser if there is any, else what the server has. Work begun on an older version keeps
+        // that version's number, so saving it is told apart from the newer one.
+        if (opened) { C.an.base = JSON.stringify(tidy(opened.views)); if (C.hadSaved && JSON.stringify(tidy(saved.views)) !== C.an.base && saved.rev) C.an.rev = saved.rev; else saved = { views: opened.views, cur: opened.cur }; }
         C.views = saved && saved.views && saved.views.length ? saved.views.map(function (v) { return { name: String(v.name || 'View'), S: v.S ? norm(v.S) : null }; }) : [{ name: 'View 1', S: null }];
         C.cur = saved && saved.views && saved.views.length ? Math.min(saved.cur || 0, saved.views.length - 1) : 0;
         // A link: the view it carries opens in a tab of its own — unless it is one of this person's own views (a reload).
@@ -181,7 +264,8 @@
         }
         C.S = C.views[C.cur].S || startState(); C.views[C.cur].S = C.S;
         C.undo = []; C.redo = []; C.sel = {}; C.res = null; buildFields();
-        layout(); drawAll(); schedule();
+        layout(); drawAll(); schedule(); offer(); if (C.an) save();
+        if (C.an && C.an.removed) toast(C.an.removed + (C.an.removed === 1 ? ' value outside your scope was' : ' values outside your scope were') + ' removed from this analysis.');
       }).catch(function (e) { el.innerHTML = '<p class="note">' + esc(e.message) + '</p>'; });
     }
     layout(); drawAll(); schedule();
@@ -190,24 +274,24 @@
     var el = C.el;
     el.innerHTML = '<div class="xc" id="xcRoot">'
       + '<div class="xc-tb" id="xcTb">'
-      + '<select class="sel" id="xcModel" title="Model">' + C.models.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === C.modelId ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select><span class="xc-sep"></span>'
+      + '<select class="sel" id="xcModel" title="Model">' + C.models.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === C.modelId ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select><span class="xc-sep"></span><span id="xcAn" class="xc-anm"></span>'
       + '<button data-act="undo" title="Undo (Ctrl+Z)">↶</button><button data-act="redo" title="Redo (Ctrl+Y)">↷</button><span class="xc-sep"></span>'
       + '<button data-act="swap" title="Swap rows and columns">⇄ Swap</button><button data-act="sortasc" title="Sort ascending by the measure">↑</button><button data-act="sortdesc" title="Sort descending by the measure">↓</button>'
       + '<button data-act="labels" title="Show mark labels">T Labels</button><button data-act="totals" title="Grand totals (tables)">Σ Totals</button>'
       + '<select class="sel" id="xcFit" title="Fit"><option value="width">Fit width</option><option value="entire">Entire view</option><option value="standard">Standard</option></select>'
       + '<button data-act="clear" title="Clear the view">⌫ Clear</button><span class="xc-sep"></span>'
       + '<button data-act="spec" title="View the specification of this view">{ } Spec</button><button data-act="sql" title="The query sent to the source">SQL</button>'
-      + '<span style="flex:1"></span><button data-act="csv" title="Download the data of this view">⤓ CSV</button><button data-act="share" title="Copy a link to this view">Share</button><button data-act="dash" class="pri" title="Add this view as a block of a dashboard">＋ Add to dashboard</button></div>'
-      + '<div class="xc-mtabs" id="xcMTabs" role="tablist">' + MPANELS.map(function (x) { return '<button role="tab" data-mp="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'
+      + '<span style="flex:1"></span><button data-act="csv" title="Download the data of this view">⤓ CSV</button><button data-act="png" title="Download this view as an image">⤓ PNG</button><button data-act="save" title="Save as an analysis (Ctrl+S)">Save</button><button data-act="anmenu" title="Analysis: copy, rename, versions, share" aria-label="Analysis actions" aria-haspopup="menu">▾</button><button data-act="share" title="Share this analysis, or copy a link to this view">Share</button><button data-act="dash" class="pri" title="Add this view as a block of a dashboard">＋ Add to dashboard</button></div>'
+      + '<div id="xcOffer"></div><div class="xc-mtabs" id="xcMTabs" role="tablist">' + MPANELS.map(function (x) { return '<button role="tab" data-mp="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'
       + '<div class="xc-main"><aside class="xc-left"><input class="xc-search" id="xcSearch" placeholder="Search fields" aria-label="Search fields"><div class="xc-flist" id="xcFields"></div>'
       + '<button class="xc-addcalc" data-act="calc">＝ Create calculated field</button>'
       + '<div class="xc-antitle">Analytics <span class="note">Drag onto the chart</span></div><div class="xc-an" data-an="avg">┄ Average line</div><div class="xc-an" data-an="median">┄ Median line</div><div class="xc-an" data-an="const">┄ Target line</div><div class="xc-an" data-an="trend">⟋ Trend line</div></aside>'
       + '<aside class="xc-cards"><div class="xc-card"><h4>Filters</h4><div class="xc-drop" data-drop="filters" id="xcsh-filters"></div></div>'
-      + '<div class="xc-card"><h4>Marks</h4><select class="sel xc-mark" id="xcMark"><option value="auto">Automatic</option><option value="bar">Bar</option><option value="line">Line</option><option value="area">Area</option><option value="circle">Circle</option><option value="square">Square (highlight table)</option><option value="text">Text (table)</option><option value="pie">Pie</option></select>'
+      + '<div class="xc-card"><h4>Marks</h4><select class="sel xc-mark" id="xcMark"><option value="auto">Automatic</option><option value="bar">Bar</option><option value="line">Line</option><option value="area">Area</option><option value="circle">Circle</option><option value="square">Square (highlight table)</option><option value="text">Text (table)</option><option value="pie">Pie</option><option value="treemap">Treemap</option><option value="box">Box plot</option><option value="map">Map</option><option value="dual">Dual axis</option></select>'
       + ['color', 'size', 'label', 'detail', 'tooltip'].map(function (s) { return '<div class="xc-mrow"><label>' + { color: 'Color', size: 'Size', label: 'Label', detail: 'Detail', tooltip: 'Tooltip' }[s] + '</label><div class="xc-drop" data-drop="' + s + '" id="xcsh-' + s + '"></div></div>'; }).join('') + '</div></aside>'
       + '<section class="xc-work"><div class="xc-ask"><label for="xcAsk">✦ Ask</label><input id="xcAsk" autocomplete="off" placeholder="e.g. revenue by month last 12 months · top 5 stores by revenue · number of stores by region"><button data-act="ask" title="Convert the question into fields on the shelves">Apply</button></div><div class="xc-askout" id="xcAskOut" hidden></div>'
       + '<div class="xc-shelf"><label>Columns</label><div class="xc-drop" data-drop="cols" id="xcsh-cols"></div></div><div class="xc-shelf"><label>Rows</label><div class="xc-drop" data-drop="rows" id="xcsh-rows"></div></div>'
-      + '<div class="xc-cv"><div class="xc-chead" id="xcHead"></div><div id="xcCanvas" class="xc-canvas" data-drop="canvas"></div></div></section>'
+      + '<div class="xc-cv"><div class="xc-chead" id="xcHead"></div><div id="xcCanvas" class="xc-canvas" data-drop="canvas"></div><div id="xcPick" class="xc-pick" role="toolbar" aria-label="Selected marks"></div></div></section>'
       + '<aside class="xc-right" id="xcRight"></aside></div>'
       + '<div class="xc-foot"><div id="xcTabs" class="xc-tabs"></div><div class="xc-status" id="xcStatus"></div></div></div><div id="xcTip" class="xc-tip"></div>';
     wire(el); mtabs();
@@ -218,7 +302,7 @@
     var q = ($('#xcSearch', C.el) || {}).value || '', ql = q.toLowerCase();
     var hit = function (F) { return !ql || F.label.toLowerCase().indexOf(ql) >= 0; };
     var row = function (F) {
-      var ic = F.role === 'm' ? (F.col ? '#' : '=#') : (F.type === 'date' ? ICON.date : ICON[F.type] || 'Abc');
+      var ic = F.role === 'm' ? (F.row ? '=#' : F.col ? '#' : '=#') : F.row ? '=' + (F.type === 'date' ? 'D' : 'Abc') : (F.type === 'date' ? ICON.date : ICON[F.type] || 'Abc');
       return '<div class="xc-fld ' + (F.role === 'm' ? 'm' : 'd') + (F.parent ? ' child' : '') + (C.sel[F.key] ? ' sel' : '') + '" tabindex="0" data-field="' + esc(F.key) + '" title="' + esc(F.label + (F.expr ? ' = ' + F.expr : '') + (F.desc ? ' — ' + F.desc : '') + (F.proposed ? ' (pending approval)' : '')) + '">'
         + '<span class="ti">' + ic + '</span><span class="nm">' + esc(F.label) + '</span>' + (F.local ? '<span class="tag">local</span>' : F.proposed ? '<span class="tag">proposed</span>' : '') + '</div>';
     };
@@ -235,7 +319,7 @@
   }
   function drillSign(p, shelf) {
     var F = C.F[p.f]; if (!F || shelf === 'filters') return '';
-    if (F.type === 'date' && F.role === 'd') return p.level === 'day' ? '−' : '+';
+    if (F.type === 'date' && F.role === 'd') return Q.PARTS.indexOf(p.level) >= 0 ? '' : p.level === 'day' ? '−' : '+';
     if (F.drill && C.F[F.drill]) { var a = C.S.sh[shelf], i = a.indexOf(p); return a[i + 1] && a[i + 1].f === F.drill ? '−' : '+'; }
     return '';
   }
@@ -276,22 +360,27 @@
     { id: 'area', name: 'Area', need: '1 date, 1+ measure', ok: function (c) { return c.date && c.m >= 1; } },
     { id: 'scatter', name: 'Scatter', need: '2+ measures', ok: function (c) { return c.m >= 2; } },
     { id: 'pie', name: 'Pie', need: '1 dimension, 1 measure', ok: function (c) { return c.d >= 1 && c.m >= 1; } },
-    { id: 'treemap', name: 'Treemap', later: true }, { id: 'map', name: 'Map', later: true }, { id: 'hist', name: 'Histogram', later: true }, { id: 'dual', name: 'Dual axis', later: true },
+    { id: 'treemap', name: 'Treemap', need: '1+ dimension, 1 measure', ok: function (c) { return c.d >= 1 && c.m >= 1; } },
+    { id: 'box', name: 'Box plot', need: '1+ dimension, 1 measure', ok: function (c) { return c.d >= 1 && c.m >= 1; } },
+    { id: 'map', name: 'Map', need: '1+ dimension, and number fields named latitude and longitude in the model', ok: function (c) { return !!W.geo(C.F) && c.d >= 1; } },
+    { id: 'hist', name: 'Histogram', need: '1 number, no dimension', ok: function (c) { return c.d === 0 && c.m === 1 && histOf(c); } }, { id: 'dual', name: 'Dual axis', need: '1+ dimension, 2 measures', ok: function (c) { return c.d >= 1 && c.m >= 2; } },
   ];
+  function histOf(c) { var F = c.fields.map(function (k) { return C.F[k]; }).filter(function (x) { return x.role === 'm' && x.type === 'number' && x.col; })[0]; return F || null; }
   function smCounts() {
     var fs = {}; viewPills().forEach(function (p) { fs[p.f] = 1; }); Object.keys(C.sel).forEach(function (k) { if (C.sel[k] && C.F[k]) fs[k] = 1; });
     var a = Object.keys(fs).filter(function (k) { return C.F[k]; });
     return { d: a.filter(function (k) { return C.F[k].role === 'd'; }).length, m: a.filter(function (k) { return C.F[k].role === 'm'; }).length, date: a.some(function (k) { return C.F[k].role === 'd' && C.F[k].type === 'date'; }), fields: a };
   }
   function recommend(c) { if (c.date && c.m) return 'line'; if (c.d && c.m) return 'hbar'; if (c.m >= 2) return 'scatter'; if (c.m) return 'kpi'; if (c.d) return 'text'; return ''; }
-  var CURMAP = { Bars: 'hbar', Columns: 'vbar', Line: 'line', Area: 'area', Scatter: 'scatter', Pie: 'pie', 'Text table': 'text', 'Highlight table': 'heat', 'Big number': 'kpi', Circle: 'vbar' };
+  var CURMAP = { Bars: 'hbar', Columns: 'vbar', Line: 'line', Area: 'area', Scatter: 'scatter', Pie: 'pie', Treemap: 'treemap', 'Box plot': 'box', Map: 'map', 'Dual axis': 'dual', 'Text table': 'text', 'Highlight table': 'heat', 'Big number': 'kpi', Circle: 'vbar' };
   function drawRight() {
     var h = '', fp = C.S.sh.filters.filter(function (p) { return !p.hidden; });
     if (fp.length) h += '<div class="xc-sect"><h3>Filters<span>' + fp.length + '</span></h3>' + fp.map(filterCard).join('') + '</div>';
     var c = smCounts(), rec = recommend(c), cur = CURMAP[C.lastLabel] || '';
+    if (cur === 'vbar' && histField()) cur = 'hist';
     if (cur === 'hbar' && C.S.sh.color.some(function (p) { return !isM(p); })) cur = 'sbar';
     h += '<div class="xc-sect"><h3>Show Me</h3><div class="xc-sm">' + SM.map(function (t) {
-      return '<button data-sm="' + t.id + '" class="' + (t.id === cur ? 'cur' : '') + (t.id === rec ? ' rec' : '') + '"' + (t.later || !t.ok(c) ? ' disabled' : '') + ' title="' + esc(t.name + (t.later ? ' (not yet available)' : ': requires ' + t.need)) + '">' + glyph(t.id) + esc(t.name) + '</button>'; }).join('')
+      return '<button data-sm="' + t.id + '" class="' + (t.id === cur ? 'cur' : '') + (t.id === rec ? ' rec' : '') + '"' + (!t.ok(c) ? ' disabled' : '') + ' title="' + esc(t.name + ': requires ' + t.need) + '">' + glyph(t.id) + esc(t.name) + '</button>'; }).join('')
       + '</div><div class="xc-smhint">' + (c.fields.length ? 'For ' + c.d + ' dimension(s), ' + c.m + ' measure(s): <b>' + esc((SM.filter(function (t) { return t.id === rec; })[0] || {}).name || '—') + '</b> recommended.' : 'Select fields (Ctrl-click) or add them to the view.') + '</div></div>';
     var m = C.model;
     h += '<div class="xc-sect"><h3>About this model</h3><div class="note"><b style="color:var(--text)">' + esc(m.name) + '</b> · version ' + m.version + (m.description ? '<br>' + esc(m.description) : '')
@@ -309,6 +398,7 @@
     return '<div class="xc-fcard"><div class="fh"><span>' + esc(F.type === 'date' && p.level && !p.rel ? pname(p) : F.role === 'm' ? pname(p) : F.label) + '</span><b class="cv" data-pmenu="' + p.id + '">▾</b></div><div class="fb">' + b + '</div></div>';
   }
   function drawTabs() {
+    drawAn();
     $('#xcTabs', C.el).innerHTML = C.views.map(function (v, i) { return '<button class="xc-vtab' + (i === C.cur ? ' on' : '') + '" data-xview="' + i + '" title="Double-click to rename">' + esc(v.name) + '</button>'; }).join('') + '<button class="xc-vadd" data-act="newview" title="New view">＋</button>'
       + (C.views.length > 1 ? '<button class="xc-vadd" data-act="delview" title="Close this view">✕</button>' : '');
   }
@@ -330,23 +420,27 @@
     if (!viewPills().length) {
       C.lastLabel = ''; C.nMarks = 0; C.MK = [];
       head.innerHTML = '<span class="xc-title">New view</span>';
-      cv.innerHTML = '<div class="xc-empty"><div class="big">Drag fields to Columns and Rows</div><div>Alternatively, double-click a field, or select several fields and a chart type in Show Me.</div><div class="note">Data source: <b>' + esc(C.model.name) + '</b>, limited to your permitted rows.</div></div>';
-      drawStatus(); drawRight(); return;
+      cv.innerHTML = '<div class="xc-empty tall"><div class="big">Drag fields to Columns and Rows</div><div>Alternatively, double-click a field, or select several fields and a chart type in Show Me.</div><div class="note">Data source: <b>' + esc(C.model.name) + '</b>, limited to your permitted rows.</div></div>';
+      SPOTS.draw($('.xc-empty', cv)); drawStatus(); drawRight(); PICK.reset(); return;
     }
     if (C.err) {
+      PICK.reset();
       var df = C.model.dateFilter && /needs a filter on/.test(C.err);
       head.innerHTML = '<span class="xc-title">' + esc(viewTitle()) + '</span>';
       cv.innerHTML = '<div class="xc-errbox">' + esc(C.err) + (df ? '<div style="margin-top:8px"><button class="btn sm primary" data-act="adddate">Add a filter: Last 12 months</button></div>' : '') + '</div>';
       drawStatus(); return;
     }
     if (!C.res) { if (!C.busy) schedule(); cv.innerHTML = cv.innerHTML || '<div class="xc-empty"><div class="note">Running…</div></div>'; drawStatus(); return; }
-    var v = vm(C.res.groups); v.grand = C.res.grand;
-    var o = V.render(v);
-    C.MK = o.marks; C.nMarks = o.nMarks; C.lastLabel = o.label;
+    var size = head.offsetHeight, v, o, paint = function () { cv.innerHTML = ''; v = vm(C.res.groups); v.grand = C.res.grand; o = V.render(v); };       // empty: scroll bars of the last chart would count
+    paint();
     head.innerHTML = '<span class="xc-title">' + esc(viewTitle()) + '</span>' + anchips + '<span style="flex:1"></span>' + o.legend;
-    cv.innerHTML = o.html;
+    if (head.offsetHeight !== size) paint();         // a legend on two lines leaves less room for the chart
+    C.MK = o.marks; C.nMarks = o.nMarks; C.lastLabel = o.label;
+    cv.innerHTML = (histField() ? '<div class="note" id="xcFacts" style="min-height:18px;margin-bottom:4px"></div>' : '') + o.html;
+    if (C.res.note) cv.insertAdjacentHTML('afterbegin', '<div class="note" style="margin-bottom:4px">' + esc(C.res.note) + '</div>');
+    histFacts();
     var mk = $('#xcMark', C.el); if (mk) mk.options[0].text = 'Automatic' + (C.S.mark === 'auto' && o.label ? ' (' + o.label + ')' : '');
-    drawStatus(); drawRight();
+    drawStatus(); drawRight(); PICK.draw();
   }
 
   /* ── placement rules ────────────────────────────────────────────────────────────────────────── */
@@ -361,6 +455,7 @@
     else sh.rows.push(p);
   }
   function applySM(id) {
+    if (id === 'hist') { var hf = histOf(smCounts()); if (hf) histogram(hf); return; }
     var c = smCounts(), byF = function (f) { return viewPills().filter(function (p) { return p.f === f; })[0] || mk(f); };
     var D = c.fields.filter(function (f) { return C.F[f].role === 'd'; }).map(function (f) { return cloneP(byF(f)); }), M = c.fields.filter(function (f) { return C.F[f].role === 'm'; }).map(function (f) { return cloneP(byF(f)); });
     var dt = D.filter(function (p) { return C.F[p.f].type === 'date'; })[0], nd = D.filter(function (p) { return p !== dt; });
@@ -375,6 +470,13 @@
       case 'line': case 'area': dt.level = dt.level || 'month'; sh.cols = [dt]; sh.rows = M; if (nd[0]) sh.color = [nd[0]]; if (nd.length > 1) sh.detail = nd.slice(1); mark = id; break;
       case 'scatter': sh.cols = [M[0]]; sh.rows = [M[1]]; if (M[2]) sh.size = [M[2]]; if (nd[0]) sh.color = [nd[0]]; sh.detail = nd.slice(1); if (nd.length) sh.label = [cloneP(nd[nd.length - 1])]; mark = 'circle'; break;
       case 'pie': sh.color = [D[0]]; sh.size = [M[0]]; mark = 'pie'; break;
+      case 'treemap': sh.color = [D[0]]; sh.detail = D.slice(1); sh.size = [M[0]]; mark = 'treemap'; break;
+      // One point per date, or per value of the last field; the other fields give the boxes.
+      case 'box': var one = dt || nd[nd.length - 1]; sh.cols = D.filter(function (p) { return p !== one; }); sh.detail = [one]; sh.rows = [M[0]]; mark = 'box'; break;
+      case 'map':
+        var g = W.geo(C.F), at = function (k) { return mk(k, C.F[k].role === 'm' ? { agg: 'avg' } : {}); }, rest = function (a) { return a.filter(function (p) { return p.f !== g.lat && p.f !== g.lon; }); };
+        D = rest(D); M = rest(M); sh.cols = [at(g.lon)]; sh.rows = [at(g.lat)]; sh.detail = D; if (M[0]) sh.size = [M[0]]; if (M[1]) sh.color = [M[1]]; else if (D[1]) { sh.color = [D[0]]; sh.detail = D.slice(1); } mark = 'map'; break;
+      case 'dual': var ax = dt || D[0]; sh.cols = [ax]; sh.rows = M.slice(0, 2); sh.color = D.filter(function (p) { return p !== ax; }).slice(0, 1); mark = 'dual'; break;
     }
     if (id === 'kpi' && D.length) { sh.label = M; sh.rows = []; mark = 'auto'; }
     if (id === 'hbar' || id === 'sbar') { var last = sh.rows[sh.rows.length - 1]; if (last && C.F[last.f].type !== 'date') last.sort = 'md'; }
@@ -384,7 +486,7 @@
     commit(function () {
       var r = findPill(id), p = r[0], shelf = r[1]; if (!p) return;
       var F = C.F[p.f], sign = drillSign(p, shelf);
-      if (F.type === 'date') { var L = ['year', 'quarter', 'month', 'day'], i = L.indexOf(p.level || 'month'); p.level = sign === '+' ? L[Math.min(3, i + 1)] : L[Math.max(0, i - 1)]; return; }
+      if (F.type === 'date') { var L = ['year', 'quarter', 'month', 'day'], i = p.level === 'week' ? 2 : L.indexOf(p.level || 'month'); p.level = sign === '+' ? L[Math.min(3, i + 1)] : L[Math.max(0, i - 1)]; return; }
       var a = C.S.sh[shelf], j = a.indexOf(p); if (sign === '+') a.splice(j + 1, 0, mk(F.drill)); else a.splice(j + 1, 1);
     });
   }
@@ -420,6 +522,24 @@
   var toastTimer;
   function toast(s) { var t = $('#xcToast'); if (!t) { t = document.createElement('div'); t.id = 'xcToast'; t.className = 'xc-toast'; document.body.appendChild(t); } t.textContent = s; t.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.opacity = 0; }, 3200); }
 
+  /** «Compare with» and «Over time» of a measure (query/timecalc.js): needs a date on the axis, or a date filter. */
+  function timeMenu(it, p, set) {
+    var axis = viewPills().some(function (q) { return !isM(q) && C.F[q.f] && C.F[q.f].type === 'date' && Q.LEVELS.indexOf(q.level) >= 0; });
+    var any = axis || C.S.sh.filters.some(function (q) { var F = C.F[q.f]; return F && F.type === 'date' && (q.rel || q.vals) && Q.PARTS.indexOf(q.level) < 0; });
+    var is = function (k, v) { return JSON.stringify(p[k] || null) === JSON.stringify(v); };
+    var put = function (k, v) { return set(function (q) { delete q.cmp; delete q.over; delete q.calc; if (k) q[k] = v; }); };
+    it.push({ hd: 'Compare with' }); it.push({ label: 'None', on: !p.cmp && !p.over, act: put() });
+    [['ly', 'Same period last year'], ['pp', 'Previous period']].forEach(function (c) { [['value', ''], ['diff', ': difference'], ['pct', ': % difference']].forEach(function (s) { var v = { to: c[0], show: s[0] }; it.push(any ? { label: c[1] + s[1], on: is('cmp', v), act: put('cmp', v) } : { label: c[1] + s[1], dis: true }); }); });
+    if (viewPills().some(function (q) { return C.F[q.f] && C.F[q.f].type === 'date' && q.level === 'day'; })) it.push({ label: 'Same weekday last year: % difference', on: is('cmp', { to: 'ly', show: 'pct', weekday: true }), act: put('cmp', { to: 'ly', show: 'pct', weekday: true }) });
+    if (!any) it.push({ label: 'Add a date to the view, or a date filter, to compare.', dis: true });
+    it.push({ hd: 'Over time' });
+    ['ytd', 'qtd', 'mtd'].forEach(function (k) { var v = { kind: k }; it.push(axis ? { label: window.DixiTime.NAME[k], on: is('over', v), act: put('over', v) } : { label: window.DixiTime.NAME[k], dis: true }); });
+    it.push(axis ? { label: 'Moving average…', on: !!p.over && p.over.kind === 'avg', act: function () {
+      var n = prompt('Average of how many periods?', String((p.over && p.over.n) || 3)); if (n === null) return;
+      if (!(+n >= 2 && +n <= 60 && +n % 1 === 0)) return toast('Enter a whole number from 2 to 60.');
+      put('over', { kind: 'avg', n: +n })();
+    } } : { label: 'Moving average…', dis: true });
+  }
   function pillMenu(id, x, y) {
     var r = findPill(id), p = r[0], shelf = r[1]; if (!p) return;
     var F = C.F[p.f] || {}, it = [];
@@ -428,10 +548,12 @@
     else if (F.role === 'm') {
       if (F.col) { it.push({ hd: 'Aggregation' }); (F.type === 'number' ? ['sum', 'avg', 'min', 'max', 'count', 'countd'] : ['count', 'countd', 'min', 'max']).forEach(function (a) { it.push({ label: { sum: 'Sum', avg: 'Average', count: 'Count', countd: 'Count distinct', min: 'Minimum', max: 'Maximum' }[a], on: (p.agg || F.agg) === a, act: set(function (q) { q.agg = a; }) }); }); }
       it.push({ hd: 'Quick table calculation' }); it.push({ label: 'None', on: !p.calc, act: set(function (q) { delete q.calc; }) });
-      Object.keys(Q.CALCS).forEach(function (k) { it.push({ label: Q.CALCS[k], on: p.calc === k, act: set(function (q) { q.calc = k; }) }); });
+      var noRun = (vizPill(Object.assign({}, p, { calc: 'run' })).run || {}).none;       // a distinct count does not add up over periods
+      Object.keys(Q.CALCS).forEach(function (k) { it.push(k === 'run' && noRun ? { label: 'Running total (not for distinct counts)', dis: true } : { label: Q.CALCS[k], on: p.calc === k, act: set(function (q) { delete q.cmp; delete q.over; q.calc = k; }) }); });
+      timeMenu(it, p, set);
       it.push({ sep: 1 }); it.push({ label: 'Filter on this measure…', act: function () { var n = mk(p.f, { agg: p.agg }); commit(function () { C.S.sh.filters.push(n); }); openFilter(n.id); } });
     } else {
-      if (F.type === 'date') { it.push({ hd: 'Date level' }); ['year', 'quarter', 'month', 'day'].forEach(function (k) { it.push({ label: k[0].toUpperCase() + k.slice(1), on: p.level === k, act: set(function (q) { q.level = k; }) }); }); }
+      if (F.type === 'date') { it.push({ hd: 'Date level' }); Q.LEVELS.concat(Q.PARTS).forEach(function (k) { if (k === 'hour' && !F.time) return; if (k === 'weekday') it.push({ sep: 1 }); it.push({ label: Q.LEVEL_NAME[k], on: p.level === k, act: set(function (q) { q.level = k; }) }); }); }
       it.push({ hd: 'Sort' });
       [['', 'Data order'], ['az', 'A → Z'], ['za', 'Z → A'], ['md', 'By measure, largest first'], ['ma', 'By measure, smallest first']].forEach(function (s) { it.push({ label: s[1], on: (p.sort || '') === s[0], act: set(function (q) { if (s[0]) q.sort = s[0]; else delete q.sort; }) }); });
       it.push({ sep: 1 }); it.push({ label: 'Filter…', act: function () { var n = mk(p.f, { level: p.level }); commit(function () { C.S.sh.filters.push(n); }); openFilter(n.id); } });
@@ -445,11 +567,15 @@
     var it = [{ label: 'Add to view', act: function () { commit(function () { autoAdd(f); }); } }, { label: 'Add to Columns', act: function () { commit(function () { C.S.sh.cols.push(mk(f)); }); } },
       { label: 'Add to Rows', act: function () { commit(function () { C.S.sh.rows.push(mk(f)); }); } },
       { label: 'Add to Filters…', act: function () { var n = mk(f); commit(function () { C.S.sh.filters.push(n); }); openFilter(n.id); } }];
-    if (F.role === 'm' && F.type === 'number' && F.col) it.push({ sep: 1 }, { label: 'Create calculated field from this…', act: function () { calcEditor('SUM([' + F.label + '])'); } });
-    if (F.local) it.push({ sep: 1 }, { label: C.model.canManage ? 'Add to model' : 'Propose to the model owner…', act: function () { proposeLocal(F); } }, { label: 'Edit…', act: function () { calcEditor(F.expr, F); } }, { label: 'Delete local field', act: function () { commit(function () { C.S.locals = C.S.locals.filter(function (c) { return c.name !== F.label; }); SHELVES.forEach(function (s) { C.S.sh[s] = C.S.sh[s].filter(function (p) { return p.f !== F.key; }); }); }); } });
+    if (F.col) it.push({ sep: 1 }, { label: 'Create calculated field from this…', act: function () { calcEditor(F.role === 'm' ? 'SUM([' + F.label + '])' : 'IF [' + F.label + '] = ' + (F.type === 'date' ? 'TODAY()' : F.type === 'number' ? '1' : F.type === 'boolean' ? 'TRUE' : '""') + ' THEN "" ELSE "" END'); } });
+    if (F.role === 'd' && F.type === 'string') it.push({ label: 'Create group…', act: function () { groupEditor(F); } });
+    if (F.type === 'number' && F.col && !F.bin) it.push({ label: 'Create ranges…', act: function () { groupEditor(F); } });
+    if (F.local) it.push({ sep: 1 }, { label: C.model.canManage ? 'Add to model' : 'Propose to the model owner…', act: function () { proposeLocal(F); } }, { label: 'Edit…', act: function () { if (F.def) groupEditor(null, F); else calcEditor(F.expr, F); } }, { label: 'Delete local field', act: function () { commit(function () { C.S.locals = C.S.locals.filter(function (c) { return c.name !== F.label; }); SHELVES.forEach(function (s) { C.S.sh[s] = C.S.sh[s].filter(function (p) { return p.f !== F.key; }); }); }); } });
     showMenu(x, y, it);
   }
   function relevantFilters(skipId) { return filterDefs(skipId).filters.filter(function (f) { var F = C.F['c:' + f.col]; return F && F.type === 'date'; }); }
+  /** The formulas a request to the server needs when it names calculated fields: the view's own, as in its main question. */
+  function calcList() { return W.specFor(C.F, C.S, []).spec.calcs; }
   function openFilter(id) {
     var r = findPill(id), p = r[0]; if (!p) return;
     var F = C.F[p.f];
@@ -480,10 +606,10 @@
     } }], function (ov) {
       var show = function () { $$('[data-pane]', ov).forEach(function (x) { x.style.display = x.getAttribute('data-pane') === tab ? '' : 'none'; }); $$('#xftab button', ov).forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-t') === tab); }); };
       $('#xftab', ov).addEventListener('click', function (e) { var t = e.target.getAttribute('data-t'); if (t) { tab = t; show(); } }); show();
-      post('_models/values', { id: C.modelId, col: F.col, level: F.type === 'date' ? p.level : undefined, spec: { filters: relevantFilters(id) } }).then(function (j) {
+      post('_models/values', { id: C.modelId, col: F.col, level: F.type === 'date' ? p.level : undefined, spec: { filters: relevantFilters(id), calcs: calcList() } }).then(function (j) {
         vals = j.rows.map(function (x) { return F.type === 'date' && p.level ? Q.levelOf(x[0], p.level) : x[0]; });
         var isOn = function (v) { return !p.vals ? true : p.mode === 'out' ? !p.vals.some(function (x) { return String(x) === String(v); }) : p.vals.some(function (x) { return String(x) === String(v); }); };
-        $('#xfvals', ov).innerHTML = j.rows.map(function (x, i) { var v = vals[i], lb = F.type === 'date' && p.level ? Q.levelLabel(v, p.level) : (v === null ? '(empty)' : String(v));
+        $('#xfvals', ov).innerHTML = j.rows.map(function (x, i) { var v = vals[i], lb = V.dimLabel(vizPill(p), v);
           return '<label data-v="' + esc(String(lb).toLowerCase()) + '"><input type="checkbox" value="' + i + '"' + (isOn(v) ? ' checked' : '') + '> ' + esc(lb) + ' <span class="note">' + Number(x[1]).toLocaleString('en-US') + '</span></label>'; }).join('')
           + (j.truncated ? '<div class="note">First 1,000 values shown. Use Contains or Top N for other values.</div>' : '');
       }).catch(function (e) { $('#xfvals', ov).innerHTML = '<span class="note">' + esc(e.message) + '</span>'; });
@@ -506,6 +632,7 @@
     }
     if (dims.length && viewPills().some(isM)) it.push({ label: 'Explain…', act: function () { explain(g, dims); } });
     if (C.model.allowExport !== false || C.model.canManage) it.push({ label: 'View data', act: function () { viewData(g, dims); } });
+    if (dims.length && PICK.can()) it.push({ sep: 1 }, { label: 'Select several marks', act: function () { PICK.several(g); } });
     if (it.length) showMenu(x, y, it);
   }
   /* ── Ask (v4, A4): words → pills, through query/ask.js; nothing leaves Dixi ─────────────────────────── */
@@ -513,7 +640,7 @@
   function askOut(h) { var o = $('#xcAskOut', C.el); if (!o) return; o.innerHTML = h; o.hidden = !h; }
   function askValues() {
     // Values of the text dimensions, once per model, so «in West» or «for Online» become filters (Build + RLS apply).
-    var dims = Object.keys(C.F).filter(function (k) { var f = C.F[k]; return f.role === 'd' && f.col && f.type === 'string'; }).slice(0, 6);
+    var dims = Object.keys(C.F).filter(function (k) { var f = C.F[k]; return f.role === 'd' && f.col && !f.row && f.type === 'string'; }).slice(0, 6);
     var df = C.model.dateFilter ? [{ col: C.model.dateFilter, op: 'rel', rel: 'l12' }] : [];
     var out = {}, i = 0;
     var next = function () {
@@ -552,7 +679,7 @@
   }
 
   /* ── Explain (v4, A4): why this point differs from another one ─────────────────────────────────────── */
-  function explain(g, dims) {
+  function explain(g, dims, want) {                 // want: the value to compare with, when the view has it
     var P; try { P = W.plans(C.F, C.S); } catch (e) { return toast(e.message); }
     var mp = viewPills().filter(function (p) { return isM(p) && p.id in P.plan.mi; });
     if (!mp.length) return toast('Add a measure to use Explain.');
@@ -564,7 +691,11 @@
     C.res.groups.filter(same).forEach(function (x) { var k = JSON.stringify(x.v[ax.id]); if (!seen[k]) { seen[k] = 1; vals.push(x.v[ax.id]); } });
     vals.sort(Q.compare);
     var at = vals.findIndex(function (v) { return JSON.stringify(v) === JSON.stringify(g.v[ax.id]); });
+    // The same period last year is a choice even when the view does not show it.
+    var axF = C.F[ax.f], ly = axF.type === 'date' && Q.LEVELS.indexOf(ax.level) >= 0 && g.v[ax.id] ? (ax.level === 'week' ? Q.shiftLevel(g.v[ax.id], 'day', -364) : Q.addDate(g.v[ax.id], 'year', -1)) : null;
     var base = at > 0 ? vals[at - 1] : vals[at + 1];
+    if (ly && !vals.some(function (v) { return String(v) === ly; })) { vals.unshift(ly); at++; if (base === undefined) base = ly; }
+    if (want !== undefined && vals.some(function (v) { return String(v) === String(want); })) base = want;
     if (base === undefined) return toast('This view has no other value of ' + C.F[ax.f].label + ' for comparison.');
     var axP = vizPill(ax), lab = function (v) { return V.dimLabel(axP, v); };
     var fixed = [], held = []; others.forEach(function (p) { var f = C.F[p.f]; if (!fixed.some(function (x) { return x.col === f.col; })) { fixed.push({ col: f.col, level: f.type === 'date' ? p.level : undefined, value: g.v[p.id] }); held.push(f.label + ' = ' + V.dimLabel(vizPill(p), g.v[p.id])); } });
@@ -581,15 +712,18 @@
         }).catch(function (e) { $('#xeOut', o).innerHTML = '<p class="xc-errbox">' + esc(e.message) + '</p>'; });
       };
       $('#xeM', o).addEventListener('change', run); $('#xeB', o).addEventListener('change', run);
-      o.addEventListener('click', function (e) {
-        var t = e.target.closest('[data-xetab]'); if (t) { $$('[data-xedim]', o).forEach(function (x) { x.hidden = x.getAttribute('data-xedim') !== t.getAttribute('data-xetab'); }); $$('[data-xetab]', o).forEach(function (x) { x.classList.toggle('on', x === t); }); return; }
-        var br = e.target.closest('[data-xebreak]'); if (br) { var col = br.getAttribute('data-xebreak'); o.remove(); commit(function () { C.S.sh.color = C.S.sh.color.filter(isM).concat([mk('c:' + col)]); }); }
-      });
+      o.addEventListener('click', function (e) { explainClick(e, o); });
       run();
     });
     void ov;
   }
-  function explainHtml(r, fk, lab) {
+  function explainClick(e, o) {
+        var t = e.target.closest('[data-xetab]'); if (t) { $$('[data-xedim]', o).forEach(function (x) { x.hidden = x.getAttribute('data-xedim') !== t.getAttribute('data-xetab'); }); $$('[data-xetab]', o).forEach(function (x) { x.classList.toggle('on', x === t); }); return; }
+        var br = e.target.closest('[data-xebreak]'); if (br) { var col = br.getAttribute('data-xebreak'); o.remove(); commit(function () { C.S.sh.color = C.S.sh.color.filter(isM).concat([mk(C.F['c:' + col] ? 'c:' + col : 'k:' + col)]); }); }
+  }
+  /** mix: two groups of different size — each value also as its share of the group. */
+  function explainHtml(r, fk, lab, mix) {
+    var of = function (v, t) { return mix && r.additive && t ? ' <span class="note">' + (Number(v || 0) / t * 100).toFixed(0) + '%</span>' : ''; };
     var f = function (v) { return V.fmt(v, fk); }, sg = function (v) { return (v > 0 ? '+' : '') + f(v); };
     var h = '<p class="xc-xehead"><b>' + esc(lab(r.this.value)) + ': ' + f(r.this.measure) + '</b> vs ' + esc(lab(r.base.value)) + ': ' + f(r.base.measure)
       + ' — <b class="' + (r.gap < 0 ? 'neg' : 'pos') + '">' + sg(r.gap) + (r.pct !== null ? ' (' + (r.pct > 0 ? '+' : '') + (r.pct * 100).toFixed(1) + '%)' : '') + '</b></p>';
@@ -601,7 +735,7 @@
       h += '<div data-xedim="' + esc(d.field) + '"' + (i ? ' hidden' : '') + '>'
         + '<p class="note">' + (r.additive ? (d.members <= 3 ? 'The ' + d.members + ' values of ' + esc(d.label) + ' explain <b>' : 'The 3 values of ' + esc(d.label) + ' with the largest change explain <b>') + Math.round(Math.min(1.5, d.score) * 100) + '%</b> of the difference.' : 'Largest changes by ' + esc(d.label) + '.') + ' ' + d.members + ' value' + (d.members > 1 ? 's' : '') + ' in total.</p>'
         + '<table class="xc-xet"><tr><th>' + esc(d.label) + '</th><th>' + esc(lab(r.base.value)) + '</th><th>' + esc(lab(r.this.value)) + '</th><th>Change</th><th></th>' + (r.additive ? '<th>Share</th>' : '') + '</tr>'
-        + d.top.map(function (o) { var w = Math.round(Math.abs(o.diff) / mx * 100); return '<tr><td>' + esc(o.value === null ? '(empty)' : o.value) + '</td><td>' + f(o.base) + '</td><td>' + f(o.this) + '</td><td class="' + (o.diff < 0 ? 'neg' : 'pos') + '">' + sg(o.diff) + '</td><td><span class="xc-xebar ' + (o.diff < 0 ? 'neg' : 'pos') + '" style="width:' + w + 'px"></span></td>' + (r.additive ? '<td>' + (o.share === null ? '' : Math.round(o.share * 100) + '%') + '</td>' : '') + '</tr>'; }).join('')
+        + d.top.map(function (o) { var w = Math.round(Math.abs(o.diff) / mx * 100); return '<tr><td>' + esc(o.value === null ? '(empty)' : o.value) + '</td><td>' + f(o.base) + of(o.base, r.base.measure) + '</td><td>' + f(o.this) + of(o.this, r.this.measure) + '</td><td class="' + (o.diff < 0 ? 'neg' : 'pos') + '">' + sg(o.diff) + '</td><td><span class="xc-xebar ' + (o.diff < 0 ? 'neg' : 'pos') + '" style="width:' + w + 'px"></span></td>' + (r.additive ? '<td>' + (o.share === null ? '' : Math.round(o.share * 100) + '%') + '</td>' : '') + '</tr>'; }).join('')
         + '</table><div class="xc-row" style="justify-content:flex-end"><button class="btn sm" data-xebreak="' + esc(d.field) + '">Split the view by ' + esc(d.label) + '</button></div></div>';
     });
     return h + '<p class="note">' + esc(r.note) + ' Calculated at the source, limited to your permitted rows.</p>';
@@ -610,7 +744,7 @@
     var fd = filterDefs();
     dims.forEach(function (p) { var d = dimDef(p); fd.filters.push(Object.assign(d, g.v[p.id] === null || g.v[p.id] === undefined ? { op: 'isnull' } : { op: 'in', values: [g.v[p.id]] })); });
     var ov = modal('View data', '<p class="note">Loading…</p>', [{ label: 'Download CSV', act: function () { if (ov._rows) dl('rows.csv', [ov._cols.map(function (c) { return c.label; })].concat(ov._rows)); return false; } }, { label: 'Close', pri: 1 }]);
-    post('_models/rows', { id: C.modelId, spec: { filters: fd.filters, calcs: [] } }).then(function (j) {
+    post('_models/rows', { id: C.modelId, spec: { filters: fd.filters, calcs: calcList() } }).then(function (j) {
       ov._rows = j.rows; ov._cols = j.cols;
       $('.bd', ov).innerHTML = '<p class="note">' + j.rows.length.toLocaleString('en-US') + (j.truncated ? '+ rows (first 1,000)' : ' rows') + ' · hidden columns are not included.</p><div style="overflow:auto;max-height:60vh"><table class="vz-xt"><tr>' + j.cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr>'
         + j.rows.slice(0, 1000).map(function (r) { return '<tr>' + r.map(function (v) { return '<td' + (typeof v === 'number' ? '' : ' class="rh"') + '>' + esc(v === null ? '' : v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
@@ -620,35 +754,65 @@
     var csv = rows.map(function (r) { return r.map(function (v) { v = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\n');
     var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   }
-  function calcEditor(init, editing) {
-    var lst = Object.keys(C.F).filter(function (k) { return !C.F[k].proposed && !C.F[k].rows; }).map(function (k) { return '<div data-ins="[' + esc(C.F[k].label) + ']">' + (C.F[k].role === 'm' ? '#' : 'Abc') + ' ' + esc(C.F[k].label) + '</div>'; }).join('')
-      + Q.AGG.concat(['ABS', 'ROUND']).map(function (x) { return '<div data-ins="' + x + '()"><b>' + x + '( )</b></div>'; }).join('');
-    modal(editing ? 'Edit calculated field' : 'Create calculated field', '<div class="xc-calc"><div><div class="xc-row"><input class="btn" id="xcn" style="flex:1;text-align:left" placeholder="Name" value="' + esc(editing ? editing.label : 'Calculation ' + (C.S.locals.length + 1)) + '"><select class="sel" id="xcf"><option value="number">Number</option><option value="money">Money</option><option value="pct">Percent</option></select></div>'
-      + '<textarea id="xcx" class="xc-code" spellcheck="false" placeholder="SUM([Gross profit]) / SUM([Net sales])">' + esc(init || '') + '</textarea><div id="xcv" class="note" style="margin-top:6px"></div>'
-      + '<div class="note" style="margin-top:6px">Saved as a <b>local</b> field of this view. "Add to model" submits it to the model owner. After approval, it is available to all views, dashboards and AI.</div></div>'
-      + '<div><div class="note">Click to insert</div><div class="xc-lst" id="xcl">' + lst + '</div></div></div>',
-      [{ label: 'Cancel' }, { label: editing ? 'Save' : 'Create', pri: 1, act: function (ov) {
-        var name = $('#xcn', ov).value.trim(), src = $('#xcx', ov).value, err = '';
-        if (!name) err = 'Enter a name.';
-        else if (Object.keys(C.F).some(function (k) { return C.F[k].label.toLowerCase() === name.toLowerCase() && (!editing || C.F[k] !== editing); })) err = 'A field with this name already exists.';
-        if (!err) { try { Q.parse(src, resolver()); } catch (e) { err = e.message; } }
-        if (err) { $('#xcv', ov).innerHTML = '<span style="color:var(--err)">✕ ' + esc(err) + '</span>'; return false; }
-        var fmt = $('#xcf', ov).value;
-        commit(function () {
-          if (editing) { var c = C.S.locals.filter(function (x) { return x.name === editing.label; })[0]; var oldKey = editing.key; c.name = name; c.expr = src; c.format = fmt; SHELVES.forEach(function (s) { C.S.sh[s].forEach(function (p) { if (p.f === oldKey) p.f = 'l:' + name; }); }); }
-          else { C.S.locals.push({ name: name, expr: src, format: fmt }); buildFields(); autoAdd('l:' + name); }
-        });
-        toast('"' + name + '" ' + (editing ? 'saved' : 'created and added to the view'));
-      } }], function (ov) {
-        var x = $('#xcx', ov), v = $('#xcv', ov);
-        if (editing) $('#xcf', ov).value = editing.fmt || 'number';
-        var chk = function () { if (!x.value.trim()) { v.innerHTML = ''; return; } try { Q.parse(x.value, resolver()); v.innerHTML = '<span style="color:var(--ok)">✓ Valid</span>'; } catch (e) { v.innerHTML = '<span style="color:var(--err)">✕ ' + esc(e.message) + '</span>'; } };
-        x.addEventListener('input', chk); chk(); x.focus();
-        $('#xcl', ov).addEventListener('click', function (e) { var d = e.target.closest('[data-ins]'); if (!d) return; var s = x.selectionStart; x.value = x.value.slice(0, s) + d.getAttribute('data-ins') + x.value.slice(x.selectionEnd); x.focus(); chk(); });
+  /** Groups of values, ranges of a number: explore-groups.client.js. F = the field they are made from; editing = an existing one. */
+  function groupOpts(F, editing) {
+    if (!F) { var n = editing.def.col.toLowerCase(); F = Object.keys(C.F).map(function (k) { return C.F[k]; }).filter(function (x) { return x.label.toLowerCase() === n || (x.col && x.col.toLowerCase() === n); })[0]; }
+    return { esc: esc, modal: modal, post: post, modelId: C.modelId, F: F, editing: editing, calcs: calcList, filters: function () { return relevantFilters(); }, names: nameTaken(editing), save: saveLocal(editing) };
+  }
+  function groupEditor(F, editing, start) {
+    var o = groupOpts(F, editing); o.start = start; if (!o.F) return toast('The field this one is made from is no longer in the model.');
+    window.DIXI_GROUPS[(editing ? editing.def.kind : o.F.type === 'number' ? 'bins' : 'group') === 'bins' ? 'bins' : 'groups'](o);
+  }
+  /** Histogram: round ranges of the number, made at once, and the number of rows in each. */
+  function histogram(F) {
+    var o = groupOpts(F);
+    window.DIXI_GROUPS.limits(o).then(function (r) {
+      var s = Q.suggestBins(r.lo, r.hi), def = { kind: 'bins', col: F.label, size: s.size, start: s.start }, name = F.label + ' (ranges)', same = C.S.locals.filter(function (x) { return x.def && x.def.kind === 'bins' && x.def.col === F.label; })[0];
+      commit(function () {
+        if (same) name = same.name; else { var n = 2; while (nameTaken()(name)) name = F.label + ' (ranges ' + (n++) + ')'; C.S.locals.push({ name: name, expr: Q.defExpr(def), format: 'number', def: def }); }
+        buildFields();
+        var sh = blank().sh; sh.filters = C.S.sh.filters; sh.cols = [mk('l:' + name)]; sh.rows = [mk('#rows')];
+        C.S.sh = sh; C.S.mark = 'bar'; C.sel = {};
       });
+    }).catch(function (e) { toast(e.message); });
+  }
+  /** The field a histogram shows: the only thing on the axis is a range of a number. */
+  function histField() {
+    var ax = C.S.sh.cols.concat(C.S.sh.rows).filter(function (p) { return !isM(p); }), b = ax.length === 1 && C.F[ax[0].f] && C.F[ax[0].f].bin; if (!b) return null;
+    return Object.keys(C.F).map(function (k) { return C.F[k]; }).filter(function (x) { return x.label === b.col && x.col; })[0] || null;
+  }
+  /** Rows, lowest, average, highest and empty values under the title of a histogram. */
+  function histFacts() {
+    var F = histField(), my = C.seq, el0 = $('#xcFacts', C.el); if (!F || !el0) return;
+    var key = JSON.stringify([C.modelId, F.key, filterDefs().filters, calcList()]);
+    if (C.facts && C.facts.key === key) { el0.innerHTML = C.facts.html; return; }          // drawn again (resized, labels): nothing new to ask
+    post('_models/query', { id: C.modelId, spec: { dims: [], measures: [{ fn: 'count' }, { col: F.col, fn: 'count' }, { col: F.col, fn: 'min' }, { col: F.col, fn: 'avg' }, { col: F.col, fn: 'max' }], filters: filterDefs().filters, calcs: calcList() } }).then(function (j) {
+      if (my !== C.seq || !j.rows[0]) return;
+      var r = j.rows[0].map(Number), el = $('#xcFacts', C.el), f = function (x) { return '<b class="notranslate">' + V.fmt(x, F.fmt) + '</b>'; }; if (!el) return;
+      C.facts = { key: key }; el.innerHTML = C.facts.html = '<span>Rows</span> <b class="notranslate">' + r[0].toLocaleString('en-US') + '</b> · <span>Lowest</span> ' + f(r[2]) + ' · <span>Average</span> ' + f(r[3]) + ' · <span>Highest</span> ' + f(r[4]) + ' · <span>Empty</span> <b class="notranslate">' + (r[0] - r[1]).toLocaleString('en-US') + '</b>';
+    }).catch(function () { /* the chart itself has already said what is wrong */ });
+  }
+  function nameTaken(editing) { return function (name) { return Object.keys(C.F).some(function (k) { return C.F[k].label.toLowerCase() === name.toLowerCase() && (!editing || C.F[k] !== editing); }); }; }
+  function saveLocal(editing) {
+    return function (name, src, fmt, def) {
+      commit(function () {
+        if (!editing) { C.S.locals.push({ name: name, expr: src, format: fmt, def: def }); buildFields(); autoAdd('l:' + name); return; }
+        var c = C.S.locals.filter(function (x) { return x.name === editing.label; })[0]; c.name = name; c.expr = src; c.format = fmt; c.def = def;
+        // Renamed: the shelves and the other formulas of this view follow.
+        C.S.locals.forEach(function (x) { if (x === c) return; x.expr = x.expr.split('[' + editing.label + ']').join('[' + name + ']'); if (x.def && x.def.col === editing.label) x.def.col = name; });
+        SHELVES.forEach(function (s) { C.S.sh[s].forEach(function (p) { if (p.f === editing.key) p.f = 'l:' + name; }); });
+      });
+      toast('"' + name + '" ' + (editing ? 'saved' : 'created and added to the view'));
+    };
+  }
+  /** The editor itself: explore-calc.client.js. */
+  function calcEditor(init, editing) {
+    window.DIXI_CALC.open({ esc: esc, modal: modal, post: post, modelId: C.modelId, fields: C.F, init: init, editing: editing, name: 'Calculation ' + (C.S.locals.length + 1),
+      resolver: resolver, calcs: calcList, filters: function () { return relevantFilters(); },
+      names: nameTaken(editing), save: saveLocal(editing) });
   }
   function proposeLocal(F) {
-    post('_models/propose', { id: C.modelId, name: F.label, expr: F.expr, format: F.fmt }).then(function (j) {
+    post('_models/propose', { id: C.modelId, name: F.label, expr: F.expr, def: F.def, format: F.fmt }).then(function (j) {
       if (j.status === 'approved') {
         C.model = j.model;
         commit(function () { C.S.locals = C.S.locals.filter(function (c) { return c.name !== F.label; }); SHELVES.forEach(function (s) { C.S.sh[s].forEach(function (p) { if (p.f === F.key) p.f = 'k:' + F.label; }); }); });
@@ -665,7 +829,7 @@
     var enc = {}; ['cols', 'rows', 'color', 'size', 'label', 'detail', 'tooltip'].forEach(function (s) { if (C.S.sh[s].length) enc[s === 'cols' ? 'columns' : s] = C.S.sh[s].map(P); });
     return { model: C.modelId, modelName: C.model.name, modelVersion: C.model.version, mark: C.S.mark === 'auto' ? 'auto:' + (C.lastLabel || '').toLowerCase() : C.S.mark, encoding: enc, filters: C.S.sh.filters.map(P), analytics: C.S.an, calculatedFields: C.S.locals, state: C.S };
   }
-  var CHART = { Bars: 'hbar', Columns: 'bar', Line: 'line', Area: 'area', Circle: 'scatter', Scatter: 'scatter', Pie: 'donut', 'Big number': 'kpi', 'Text table': 'table', 'Highlight table': 'heatmap' };
+  var CHART = { Bars: 'hbar', Columns: 'bar', Line: 'line', Area: 'area', Circle: 'scatter', Scatter: 'scatter', Pie: 'donut', 'Big number': 'kpi', 'Text table': 'table', 'Highlight table': 'heatmap', 'Dual axis': 'combo', Map: 'scatter', 'Box plot': 'scatter', Treemap: 'donut' };
   function addToDashboard() {
     if (!viewPills().length) return toast('Create a view first.');
     var chart = CHART[C.lastLabel] || 'table'; if (chart === 'hbar' && C.S.sh.color.some(function (p) { return !isM(p); })) chart = 'stacked';
@@ -707,6 +871,14 @@
       var ps = viewPills(), seen = {}, cols = ps.filter(function (p) { var key = JSON.stringify(isM(p) ? measDef(p) : dimDef(p)) + (p.calc || ''); if (seen[key]) return false; seen[key] = 1; return true; });
       return dl('explore.csv', [cols.map(function (p) { return (p.calc ? Q.CALCS[p.calc] + ' of ' : '') + pname(p); })].concat(C.res.groups.map(function (g) { return cols.map(function (p) { return isM(p) ? (p.calc ? g.c[p.id] : g.m[p.id]) : V.dimLabel(vizPill(p), g.v[p.id]); }); })));
     }
+    if (k === 'png') {
+      if (!C.res || C.err || !C.res.groups.length) return toast('No view to download.');
+      var fs = W.filterTexts(C.F, C.S);
+      return window.DixiPng.save($('#xcCanvas', C.el), { title: ($('.xc-title', C.el) || {}).innerText, sub: [C.model.name].concat(fs, [Q.levelLabel(new Date().toISOString().slice(0, 10), 'day')]), legend: $('#xcHead .vz-legend', C.el) }).catch(function (e) { toast(e.message); });
+    }
+    if (k === 'save') return saveAnalysis();
+    if (k === 'anmenu') return analysisMenu($('[data-act=anmenu]', C.el));
+    if (k === 'share' && C.an) { if (C.an.canManage) return window.DIXI_ANALYSES.share(U(), C.an); return window.DIXI_ANALYSES.copy(U(), C.an.id); }
     if (k === 'share') { save(); var u = location.href; if (navigator.clipboard) navigator.clipboard.writeText(u).then(function () { toast('Link copied. Recipients need Build access to this model and see only their permitted rows.'); }, function () { prompt('Copy this link', u); }); else prompt('Copy this link', u); return; }
     if (k === 'dash') { if (HUB.info && HUB.info.guest) return toast('Live demo: adding to a dashboard is available in your own installation of Dixi. Your views remain in this browser.'); return addToDashboard(); }
   }
@@ -772,10 +944,16 @@
     });
     if (openId) openFilter(openId);
   }
+  /* several marks at once: explore-select.client.js */
+  var PICK = window.DIXI_PICK({ C: C, esc: esc, $: $, $$: $$, modal: modal, toast: toast, post: post, commit: commit, isM: isM, mk: mk, menu: showMenu, setFilter: setFilter, nameTaken: nameTaken, buildFields: buildFields,
+    groupEditor: groupEditor, explainHtml: explainHtml, explainClick: explainClick, still: function () { hideTip(); closeMenu(); } });
+  /* «Worth a look»: explore-spots.client.js */
+  var SPOTS = window.DIXI_SPOTS({ C: C, esc: esc, $: $, post: post, commit: commit, blank: blank, mk: mk, nameTaken: nameTaken, buildFields: buildFields, resolver: resolver, explain: explain, viewPills: viewPills, isM: isM });
   function wire(el) {
     if (el._xcWired) return; el._xcWired = true;
     el.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || !e.isPrimary) return;
+      PICK.down(e);
       var d = dragOf(e.target); if (!d) return;
       press = { d: d, id: e.pointerId, x: e.clientX, y: e.clientY };
     });
@@ -784,6 +962,7 @@
       e._xc = 1;   // handled here: the page-level listener below must not close a menu this click opens
       if (Date.now() - dragEnd < 350) return;   // the click that ends a drag
       if (menuEl && !e.target.closest('.xc-menu')) closeMenu();
+      if (PICK.click(e) || SPOTS.click(e)) return;
       var x = e.target;
       var pm = x.closest('[data-pmenu]'); if (pm) { e.stopPropagation(); var r = pm.getBoundingClientRect(); return pillMenu(pm.getAttribute('data-pmenu'), r.left, r.bottom + 4); }
       var dr = x.closest('[data-drill]'); if (dr) return drill(dr.getAttribute('data-drill'));
@@ -797,7 +976,7 @@
       var ar = x.closest('[data-anrm]'); if (ar) return commit(function () { C.S.an.splice(+ar.getAttribute('data-anrm'), 1); });
       var fe = x.closest('[data-fedit]'); if (fe) return openFilter(fe.getAttribute('data-fedit'));
       var vt = x.closest('[data-xview]'); if (vt) { C.views[C.cur].S = C.S; C.cur = +vt.getAttribute('data-xview'); C.S = C.views[C.cur].S || startState(); C.views[C.cur].S = C.S; C.undo = []; C.redo = []; C.res = null; return afterChange(); }
-      var a = x.closest('[data-act]'); if (a && !a.disabled) act(a.getAttribute('data-act'));
+      var a = x.closest('[data-act]'); if (a && a.getAttribute('data-act') === 'anmenu') e._xc = 1; if (a && !a.disabled) act(a.getAttribute('data-act'));
     });
     el.addEventListener('dblclick', function (e) {
       var fd = e.target.closest('[data-field]'); if (fd) return commit(function () { autoAdd(fd.getAttribute('data-field')); });
@@ -811,7 +990,7 @@
     });
     el.addEventListener('change', function (e) {
       var t = e.target, id;
-      if (t.id === 'xcModel') { C.modelId = t.value; C.model = null; C.res = null; return canvasRender(C.el); }
+      if (t.id === 'xcModel') { C.an = null; C.modelId = t.value; C.model = null; C.res = null; return canvasRender(C.el); }
       if (t.id === 'xcMark') return commit(function () { C.S.mark = t.value; });
       if (t.id === 'xcFit') return commit(function () { C.S.fit = t.value; });
       id = t.getAttribute('data-frel') || t.getAttribute('data-ftopn') || t.getAttribute('data-ftopdir') || t.getAttribute('data-fmin') || t.getAttribute('data-fmax');
@@ -830,9 +1009,9 @@
     });
     var tip = $('#xcTip', el);
     el.addEventListener('mousemove', function (e) {
-      var m = e.target.closest && e.target.closest('#xcCanvas [data-k]'); if (!m || drag || menuEl) return hideTip();
+      var m = e.target.closest && e.target.closest('#xcCanvas [data-k]'); if (!m || drag || menuEl || e.buttons) return hideTip();
       var g = C.MK[+m.getAttribute('data-k')]; if (!g) return hideTip();
-      tip.innerHTML = V.tooltip(vm([]), g) + '<span class="muted">Click for Keep only · Exclude · View data</span>'; tip.style.display = 'block';
+      tip.innerHTML = V.tooltip(vm([]), g) + '<span class="muted">Click for Keep only · Exclude · View data. Drag to select several.</span>'; tip.style.display = 'block';
       var r = tip.getBoundingClientRect(); tip.style.left = Math.min(e.clientX + 14, innerWidth - r.width - 8) + 'px'; tip.style.top = Math.min(e.clientY + 14, innerHeight - r.height - 8) + 'px';
     });
     el.addEventListener('mouseleave', hideTip);
@@ -840,7 +1019,8 @@
   function hideTip() { var t = C.el && $('#xcTip', C.el); if (t) t.style.display = 'none'; }
   document.addEventListener('keydown', function (e) {
     if (!C.el || !C.el.isConnected || !C.S || HUB.tab !== 'canvas') return;
-    if (e.key === 'Escape') { closeMenu(); var ov = $('.xc-ov'); if (ov) ov.remove(); }
+    if (e.key === 'Escape') { var ov = $('.xc-ov'); if (ov) ov.remove(); else if (!menuEl && PICK.active()) PICK.reset(); closeMenu(); }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 's' && !$('.xc-ov')) { e.preventDefault(); return act('save'); }
     if ((e.ctrlKey || e.metaKey) && !/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '') && !$('.xc-ov')) {
       if (e.key === 'z') { e.preventDefault(); act('undo'); } if (e.key === 'y') { e.preventDefault(); act('redo'); }
     }
@@ -855,6 +1035,7 @@
       vbar: r(3, 8, 6, 12) + r(11, 4, 6, 16) + r(19, 11, 6, 9) + r(27, 6, 6, 14), line: '<polyline points="2,16 10,10 18,13 26,5 34,8" fill="none" stroke="currentColor" stroke-width="2"/>', area: '<path d="M2,16 L10,10 L18,13 L26,5 L34,8 L34,20 L2,20Z" fill="currentColor" fill-opacity=".45"/>',
       scatter: '<circle cx="6" cy="14" r="2" fill="currentColor"/><circle cx="14" cy="9" r="3" fill="currentColor"/><circle cx="22" cy="12" r="2" fill="currentColor"/><circle cx="29" cy="5" r="3" fill="currentColor"/>',
       pie: '<circle cx="18" cy="11" r="8" fill="currentColor" fill-opacity=".35"/><path d="M18,11 L18,3 A8,8 0 0,1 25,15Z" fill="currentColor"/>', treemap: r(2, 2, 18, 17) + r(21, 2, 13, 9) + r(21, 12, 13, 7),
+      box: r(6, 6, 9, 9, '#b9b4f7') + r(10, 2, 1, 4) + r(10, 15, 1, 4) + r(6, 10, 9, 2) + r(22, 8, 9, 8, '#b9b4f7') + r(26, 3, 1, 5) + r(26, 16, 1, 3) + r(22, 12, 9, 2),
       map: '<path d="M8,3 L16,5 L22,3 L28,6 L26,14 L18,18 L10,16 L6,9Z" fill="currentColor" fill-opacity=".5"/>', hist: r(3, 12, 6, 8) + r(10, 6, 6, 14) + r(17, 3, 6, 17) + r(24, 9, 6, 11),
       dual: r(3, 9, 6, 11) + r(13, 5, 6, 15) + r(23, 11, 6, 9) + '<polyline points="4,6 16,12 28,4" fill="none" stroke="#FF6A3D" stroke-width="2"/>' };
     return '<svg width="36" height="21" viewBox="0 0 36 21" aria-hidden="true">' + (g[id] || '') + '</svg>';
@@ -869,12 +1050,13 @@
       + 'body.xc-focus nav{position:fixed;left:0;top:56px;width:240px;z-index:28;transform:translateX(-100%);transition:transform .2s;box-shadow:8px 0 24px rgba(0,0,0,.15)}body.xc-focus nav.on{transform:none}'
       + 'body.xc-focus nav.on + main::after{content:"";position:fixed;inset:56px 0 0 0;background:rgba(10,14,25,.45);z-index:27}'
       + 'body.xc-focus .xc{height:calc(100vh - 126px);min-height:480px}body.xc-focus .xc-hubtabs{margin-bottom:8px}'
-      + '.xc-hubfocus{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer;margin-bottom:4px}.xc-hubfocus:hover{border-color:var(--brand);color:var(--brand)}.xc-hubfocus{white-space:nowrap}@media (max-width:760px){.xc-hubtabs>.note{display:none}}'
+      + '.xc-hubfocus{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer;margin-bottom:4px}.xc-hubfocus:hover{border-color:var(--brand);color:var(--brand)}.xc-hubfocus{white-space:nowrap}@media (max-width:760px){.xc-hubtabs{overflow-x:auto;overflow-y:hidden}.xc-hubtabs>.note,.xc-hubtabs>.xc-hubfocus{display:none}}'
       + '@media (min-width:1600px){body.xc-focus .xc-main{grid-template-columns:240px 210px minmax(0,1fr) 260px}}.xc-hubtabs button{border:0;background:none;padding:8px 14px;cursor:pointer;font:inherit;color:var(--muted);font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px}'
       + '.xc-hubtabs button[aria-selected=true]{color:var(--brand);border-bottom-color:var(--brand)}.xc-emptyhub{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px}'
       + '.xc{display:flex;flex-direction:column;height:calc(100vh - 190px);min-height:560px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}'
       + '.xc-tb{display:flex;align-items:center;gap:2px;padding:6px 8px;border-bottom:1px solid var(--line);flex-wrap:wrap}.xc-tb button{border:0;background:none;padding:5px 8px;border-radius:6px;cursor:pointer;font:inherit;font-size:12.5px;color:var(--text);white-space:nowrap}'
       + '.xc-tb button:hover:not(:disabled){background:var(--surface-2)}.xc-tb button.on{background:var(--brand-soft);color:var(--brand)}.xc-tb button:disabled{opacity:.35;cursor:default}.xc-tb button.pri{background:var(--brand);color:var(--brand-ink)}'
+      + window.DIXI_ANALYSES.css + window.DIXI_PICK.css + window.DIXI_SPOTS.css + '.xc-anm{display:inline-flex;align-items:center;gap:6px;font-size:13px}.xc-anm b{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.xc-dot{width:8px;height:8px;border-radius:50%;background:var(--brand)}.xc-offer{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:var(--brand-soft);color:var(--brand);font-size:13px}.xc-offer span{flex:1;min-width:200px}'
       + '.xc-tb .sel{max-width:220px}.xc-sep{width:1px;height:20px;background:var(--line);margin:0 6px}'
       + '.xc-main{flex:1;display:grid;grid-template-columns:210px 196px minmax(0,1fr) 236px;min-height:0}'
       + '.xc-left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}.xc-search{margin:8px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px}'
@@ -915,7 +1097,7 @@
       + '.xc-modal h2{margin:0;padding:14px 18px;font-size:15px;border-bottom:1px solid var(--line)}.xc-modal .bd{padding:14px 18px;overflow:auto}.xc-modal .ft{padding:10px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}'
       + '.xc-pre{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;overflow:auto;max-height:60vh;margin:0;white-space:pre-wrap}.xc-seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin-bottom:10px}'
       + '.xc-seg button{border:0;background:var(--surface);color:var(--text);padding:5px 12px;cursor:pointer;font:inherit}.xc-seg button.on{background:var(--brand-soft);color:var(--brand);font-weight:600}.xc-vals{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-top:8px}'
-      + '.xc-vals label,.xc-radio{display:flex;gap:8px;padding:3px 0;cursor:pointer;align-items:center}.xc-row{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}.xc-calc{display:grid;grid-template-columns:1fr 200px;gap:12px}'
+      + '.xc-vals label,.xc-radio{display:flex;gap:8px;padding:3px 0;cursor:pointer;align-items:center}.xc-row{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}.xc-calc{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:12px}.xc-cg{display:block;padding:8px 8px 2px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}@media(max-width:700px){.xc-calc{grid-template-columns:1fr}}'
       + '.xc-code{width:100%;height:120px;border:1px solid var(--line);border-radius:8px;padding:8px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:var(--surface);color:var(--text)}.xc-lst{border:1px solid var(--line);border-radius:8px;max-height:220px;overflow:auto;font-size:12px}.xc-lst div{padding:3px 8px;cursor:pointer}.xc-lst div:hover{background:var(--brand-soft)}'
       + '.xc-tip{position:fixed;z-index:1002;pointer-events:none;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:8px 10px;font-size:12px;display:none;min-width:180px}.xc-tip div{display:flex;justify-content:space-between;gap:16px}.xc-tip span{color:var(--muted)}.xc-tip .muted{display:block;margin-top:4px;font-size:11px}'
       + '.xc-toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--surface);padding:9px 16px;border-radius:8px;font-size:12.5px;opacity:0;transition:opacity .2s;z-index:1003;pointer-events:none;max-width:80vw}'

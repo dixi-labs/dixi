@@ -24,7 +24,7 @@
   function place(F, picks) {
     var S = blank(), sh = S.sh;
     var D = (picks.dims || []).map(function (d) { var p = { id: pid(), f: d.f }; if (F[d.f] && F[d.f].type === 'date') p.level = d.level || 'month'; return p; });
-    var M = (picks.measures || []).map(function (m) { var p = { id: pid(), f: m.f }; if (F[m.f] && F[m.f].col) p.agg = m.agg || F[m.f].agg || 'sum'; return p; });
+    var M = (picks.measures || []).map(function (m) { var p = { id: pid(), f: m.f }; if (F[m.f] && F[m.f].col) p.agg = m.agg || F[m.f].agg || 'sum'; if (m.cmp) p.cmp = m.cmp; else if (m.over) p.over = m.over; return p; });
     sh.filters = (picks.filters || []).slice();
     var dt = D.filter(function (p) { return F[p.f].type === 'date'; })[0], nd = D.filter(function (p) { return p !== dt; });
     var chart = picks.chart || '';
@@ -45,7 +45,8 @@
   var AGG_WORDS = [[/\b(average|avg|mean)\s+(of\s+)?$/, 'avg'], [/\b(total|sum)\s+(of\s+)?$/, 'sum'], [/\b(max|maximum|highest|largest|biggest)\s+(of\s+)?$/, 'max'],
     [/\b(min|minimum|lowest|smallest)\s+(of\s+)?$/, 'min'], [/\b(distinct|unique)\s+$/, 'countd'], [/\b(number of|count of|count|how many)\s+(distinct\s+|unique\s+)?$/, 'count']];
   /** @type {[RegExp, string][]} */
-  var LEVEL_WORDS = [[/\b(daily|per day|by day|each day|days)\b/, 'day'], [/\b(monthly|per month|by month|each month|months|month by month)\b/, 'month'],
+  var LEVEL_WORDS = [[/\b(by weekday|per weekday|weekdays|day of (the )?week|days of (the )?week)\b/, 'weekday'], [/\b(month of (the )?year|months of (the )?year|seasonality)\b/, 'moy'], [/\b(hourly|per hour|by hour|each hour|hours|hour of (the )?day)\b/, 'hour'],
+    [/\b(weekly|per week|by week|each week|week by week)\b/, 'week'], [/\b(daily|per day|by day|each day|days)\b/, 'day'], [/\b(monthly|per month|by month|each month|months|month by month)\b/, 'month'],
     [/\b(quarterly|per quarter|by quarter|each quarter|quarters)\b/, 'quarter'], [/\b(yearly|annual|annually|per year|by year|each year|years)\b/, 'year']];
   var ROWS_WORDS = /\b(how many|number of|count of|count)\s+(rows|records|orders|transactions|lines|entries)\b|\b(rows|records)\b/;
   var STOP = ('a an and are as at be by compare compared show me give what which who is was were how much many of on per for each the to in into with vs versus ' +
@@ -84,6 +85,10 @@
     var picks = { dims: [], measures: [], filters: [] }, chart = '';
     var hasDim = function (k) { return picks.dims.some(function (d) { return d.f === k; }); };
 
+    // «vs last year», «compared with the previous month»: before the dates, which would read «last year» as a filter.
+    var cmp = null, lvl2 = '', vs = '(?:vs\\.?|versus|against|compared (?:to|with)|than|to)\\s+(?:the\\s+)?';
+    if (take(new RegExp('\\b' + vs + '(?:same (?:period|month|time|week|quarter)s?\\s+(?:of\\s+)?)?(?:last|previous|prior) year\\b')) || take(/\b(year[ -]over[ -]year|yoy)\b/)) cmp = 'ly';
+    else { var pv = take(new RegExp('\\b' + vs + '(?:last|previous|prior) (period|month|week|quarter|day)\\b')) || take(/\b(month|week|quarter)[ -]over[ -](?:month|week|quarter)\b/); if (pv) { cmp = 'pp'; lvl2 = pv[1] === 'period' ? '' : pv[1]; } }
     // Relative dates first (they hold words like «months» that must not read as a level).
     var rel = relOf(t);
     if (rel) take(new RegExp(esc(rel.hit)));
@@ -130,6 +135,7 @@
         } else if (!hasDim(x.k)) picks.dims.push({ f: x.k, level: f.type === 'date' ? (level || 'month') : undefined });
       }
     });
+    if (!level && lvl2) level = lvl2;
     // A level or a line with no date field named → the model's date field.
     var dateKey = opts.dateField && F['c:' + opts.dateField] ? 'c:' + opts.dateField : Object.keys(F).filter(function (k) { return F[k].type === 'date' && F[k].role === 'd'; })[0];
     if ((level || chart === 'line') && dateKey && !picks.dims.some(function (d) { return F[d.f].type === 'date'; })) picks.dims.unshift({ f: dateKey, level: level || 'month' });
@@ -160,6 +166,12 @@
       picks.filters.push({ id: pid(), f: dateKey, rel: rel.rel });
       said.push(F[dateKey].label + ': ' + Q.RELATIVE[rel.rel]);
     }
+    if (cmp && picks.measures.length) {
+      var hasDate = picks.dims.some(function (d) { return F[d.f].type === 'date'; }) || picks.filters.some(function (p) { return F[p.f] && F[p.f].type === 'date'; });
+      if (!hasDate && dateKey) { picks.filters.push({ id: pid(), f: dateKey, rel: 'mtd' }); said.push(F[dateKey].label + ': ' + Q.RELATIVE.mtd); }       // compare what? This month, said and shown
+      picks.measures = picks.measures.concat(picks.measures.slice(0, 2).map(function (m) { return Object.assign({}, m, { cmp: { to: cmp, show: 'pct' } }); }));
+      said.push(cmp === 'ly' ? '% vs last year' : '% vs previous period');
+    }
     picks.chart = chart;
     var ok = picks.measures.length > 0 || picks.dims.length > 0;
     var S = place(F, picks);
@@ -179,10 +191,10 @@
     var key = function (n) { var k = byName[String(n || '').toLowerCase()]; if (!k) throw new Error('No field "' + String(n).slice(0, 60) + '" in this model.'); return k; };
     var mkey = function (m) {
       if (!m) return { f: '#rows' };
-      if (m.calc !== undefined) return { f: key(m.calc) };
+      if (m.calc !== undefined) return { f: key(m.calc), cmp: m.cmp, over: m.over };
       if (m.expr !== undefined) throw new Error('Formulas cannot be opened in Explore from a link; use an approved calculated field.');
-      if ((m.fn || 'sum') === 'count' && !m.col) return { f: '#rows' };
-      return { f: key(m.col), agg: m.fn || undefined };
+      if ((m.fn || 'sum') === 'count' && !m.col) return { f: '#rows', cmp: m.cmp, over: m.over };
+      return { f: key(m.col), agg: m.fn || undefined, cmp: m.cmp, over: m.over };
     };
     var picks = { dims: (spec.dims || []).map(function (d) { return { f: key(d.col), level: d.level }; }), measures: (spec.measures || []).map(mkey), filters: [] };
     (spec.filters || []).forEach(function (f) {

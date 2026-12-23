@@ -35,6 +35,7 @@ test.before(async () => {
   const env = Object.assign({}, process.env, {
     PORT: String(PORT), DIXI_BIND: '127.0.0.1', WORK_DIR: work, DATA_DIR: path.join(work, '_data'),
     DIXI_PROXY_SECRET: SECRET, ADMIN_EMAILS: ADMIN, DIXI_GUEST_USER: GUEST, DIXI_SECRET_KEY: 'k'.repeat(44), NODE_ENV: 'test',
+    DIXI_EXPLORE_PER_MIN: '300',             // this file asks more in a minute than a person does
   });
   child = spawn(process.execPath, ['-r', './dixi-auth.js', 'server.js'], { cwd: APP, env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', (b) => { logs += b; }); child.stderr.on('data', (b) => { logs += b; });
@@ -144,6 +145,60 @@ test('models: a builder proposes a calculated field; it is usable by everyone on
   assert.equal(Number(r.json.rows[0][0]), 75);
 });
 
+test('models: a field worked out per row — local, proposed, approved; within the asker’s rows; never from a hidden column', async () => {
+  const size = { name: 'Sale size', expr: 'IF [Revenue] >= 70 THEN "Large" ELSE "Small" END' }, spec = { dims: [{ col: 'Sale size' }], measures: [{ col: 'Revenue', fn: 'sum' }] };
+  assert.deepEqual(by(await q(Object.assign({ calcs: [size] }, spec))), { Large: 170, Small: 100 });
+  assert.deepEqual(by(await q(Object.assign({ calcs: [size] }, spec), MATE)), { Large: 100, Small: 50 }, 'only the rows of North');
+  const v = await post('/_models/values', { id: MID, col: 'Sale size', spec: { calcs: [size] } }, MATE);
+  assert.deepEqual(v.json.rows.map((x) => x[0]).sort(), ['Large', 'Small']);
+  const rows = await post('/_models/rows', { id: MID, spec: { calcs: [size], filters: [{ col: 'Sale size', op: 'in', values: ['Large'] }] } }, MATE);
+  assert.equal(rows.json.rows.length, 1); assert.equal(rows.json.cols.at(-1).label, 'Sale size');
+  // A hidden column stays out of reach in a condition, a text function, a total — for the owner too.
+  for (const expr of ['LEFT([customer_phone], 3)', 'IF CONTAINS([Customer Phone], "09") THEN 1 ELSE 0 END', 'ISNULL([customer_phone])']) for (const who of [MATE, undefined]) {
+    const r = await q({ calcs: [{ name: 'X', expr }], dims: [{ col: 'X' }], measures: [{ fn: 'count' }] }, who);
+    assert.equal(r.status, 422, expr); assert.match(r.json.error, /No field/);
+  }
+  assert.equal((await q({ measures: [{ expr: 'SUM(IF ISNULL([customer_phone]) THEN 1 ELSE 0 END)' }] }, MATE)).status, 422);
+  // Proposed: not usable by others yet. Approved: a field of the model, for everyone who may explore it.
+  assert.equal((await post('/_models/propose', Object.assign({ id: MID }, size), MATE)).json.status, 'proposed');
+  assert.equal((await q(spec)).status, 422);
+  assert.equal((await post('/_models/review', { id: MID, name: 'Sale size', action: 'approve' })).status, 200);
+  assert.deepEqual(by(await q(spec)), { Large: 170, Small: 100 });
+  // It can explain a change like a column does, and is taken back at the end: the tests below know the model without it.
+  const e = await post('/_models/explain', { id: MID, spec: { measures: [{ col: 'revenue', fn: 'sum' }] }, by: { col: 'order_date', level: 'month' }, this: '2026-02-01', base: '2026-01-01' });
+  assert.ok(e.json.dims.some((d) => d.label === 'Sale size'), e.text);
+  const m = (await call('/_models/get?id=' + MID)).json.model;
+  assert.equal((await post('/_models/save', { model: { id: MID, name: m.name, source: m.source, columns: m.columns, calcs: m.calcs.filter((c) => c.name !== 'Sale size'), build: m.build, rls: m.rlsDef, dateFilter: m.dateFilter } })).status, 200);
+});
+
+test('models: a group and ranges keep what was chosen; their formula is always written from it', async () => {
+  const def = { kind: 'group', col: 'Region', groups: [{ name: 'Home', values: ['North', 'East'] }], other: 'Away' };
+  // What a request says the formula is does not count: the server writes it from the definition.
+  assert.equal((await post('/_models/propose', { id: MID, name: 'Area', expr: 'IF [Region] = "South" THEN "Home" ELSE "x" END', def })).json.status, 'approved');
+  assert.equal((await post('/_models/propose', { id: MID, name: 'Revenue range', expr: '', def: { kind: 'bins', col: 'Revenue', size: 50 } })).json.status, 'approved');
+  const m = (await call('/_models/get?id=' + MID)).json.model, area = m.calcs.find((c) => c.name === 'Area');
+  assert.deepEqual(area.def, def); assert.match(area.expr, /IN \("North", "East"\) THEN "Home" ELSE "Away"/);
+  assert.deepEqual(by(await q({ dims: [{ col: 'Area' }], measures: [{ col: 'Revenue', fn: 'sum' }] })), { Home: 220, Away: 50 });
+  assert.deepEqual(by(await q({ dims: [{ col: 'Revenue range' }], measures: [{ fn: 'count' }] })), { 0: 2, 50: 2, 100: 1 });
+  const bad = await post('/_models/propose', { id: MID, name: 'Bad', expr: '', def: Object.assign({}, def, { groups: [] }) }); assert.equal(bad.status, 422); assert.match(bad.json.error, /at least one group/);
+  const save = await post('/_models/save', { model: { id: MID, name: m.name, source: m.source, columns: m.columns, calcs: m.calcs.filter((c) => !c.def), build: m.build, rls: m.rlsDef, dateFilter: m.dateFilter } });
+  assert.equal(save.status, 200, save.text);
+});
+
+test('models: next to another period — one answer from several questions, only from the rows the asker may see', async () => {
+  const feb = [{ col: 'Order date', level: 'month', op: 'in', values: ['2026-02-01'] }], rev = (o) => Object.assign({ col: 'Revenue', fn: 'sum' }, o), pp = (show) => ({ cmp: { to: 'pp', show } });
+  const spec = { dims: [{ col: 'Region' }], measures: [rev(), rev(pp('value')), rev(pp('diff')), rev(pp('pct'))], filters: feb };
+  const all = await q(spec), mine = await q(spec, MATE);
+  assert.deepEqual(all.json.rows.map((r) => r.map((x) => (typeof x === 'number' ? x : x))), [['North', 50, 100, -50, -0.5], ['South', 30, null, null, null]], all.text);
+  assert.deepEqual(mine.json.rows, [['North', 50, 100, -50, -0.5]]);
+  const ytd = await q({ dims: [{ col: 'Order date', level: 'month' }], measures: [rev({ over: { kind: 'ytd' } })], filters: [{ col: 'Order date', level: 'month', op: 'in', values: ['2026-02-01', '2026-03-01'] }] });
+  assert.deepEqual(ytd.json.rows, [['2026-02-01', 180], ['2026-03-01', 250]]);
+  const none = await q({ dims: [{ col: 'Region' }], measures: [rev(pp('value'))] }); assert.equal(none.status, 422); assert.match(none.json.error, /add a date/i);
+  // Explain against a period the view's own filter leaves out.
+  const e = await post('/_models/explain', { id: MID, spec: { measures: [rev(pp('pct'))], filters: feb }, by: { col: 'order_date', level: 'month' }, this: '2026-02-01', base: '2025-12-01' });
+  assert.equal(e.status, 200, e.text); assert.deepEqual([e.json.this.measure, e.json.base.measure, e.json.gap], [80, 20, 60]);
+});
+
 test('models: a required date filter, a SQL model, and only owners change or delete', async () => {
   const cur = (await call('/_models/get?id=' + MID)).json.model;
   const s = await post('/_models/save', { model: Object.assign({}, cur, { dateFilter: 'order_date' }) });
@@ -241,11 +296,35 @@ test('explain: a gap between two points split by the other fields, within the as
   assert.equal(m.status, 200, m.text);
   assert.deepEqual([m.json.this.measure, m.json.base.measure], [50, 100]);
   assert.deepEqual(m.json.dims.find((d) => d.field === 'region').top.map((o) => o.value), ['North']);
+  // Two groups of marks picked on a chart: a field made for the question tells them apart, and what made them is left out.
+  const two = { by: { col: 'dixi groups' }, this: 'Group A', base: 'Group B', spec: { measures: [{ col: 'revenue', fn: 'sum' }], filters: [Y26],
+    calcs: [{ name: 'dixi groups', expr: 'IF [Order date] >= DATE("2026-02-01") AND [Order date] < DATE("2026-03-01") THEN "Group A" ELSEIF [Order date] >= DATE("2026-01-01") AND [Order date] < DATE("2026-02-01") THEN "Group B" END' }] } };
+  const g = await ex(ADMIN, two);
+  assert.equal(g.status, 200, g.text);
+  assert.deepEqual([g.json.this.measure, g.json.base.measure, g.json.gap], [80, 100, -20]);
+  assert.deepEqual(g.json.dims.find((d) => d.field === 'region').top.map((o) => [o.value, o.diff]), [['North', -50], ['South', 30]]);
+  assert.ok(!(await ex(ADMIN, Object.assign({ skip: ['region', 'no such field'] }, two))).json.dims.some((d) => d.field === 'region'), 'a field that made the groups was used to explain them');
+  assert.deepEqual((await ex(MATE, two)).json.dims.find((d) => d.field === 'region').top.map((o) => o.value), ['North'], 'row-level security');
   // A ratio is not additive and is said so.
   const q = await ex(ADMIN, { spec: { measures: [{ calc: 'Average sale' }], filters: [Y26] } });
   assert.equal(q.status, 200, q.text); assert.equal(q.json.additive, false); assert.match(q.json.note, /not a sum/);
   assert.equal((await ex(ADMIN, { base: '2026-02-01' })).status, 422);
   assert.equal((await ex(OTHER)).status, 404, 'someone without Build explained a model');
+});
+
+test('worth a look: asked with Build only, once for people with the same rows, and the owner can turn it off', async () => {
+  const ask = (as) => post('/_models/spots', { id: MID }, as);
+  const a = await ask(ADMIN), b = await ask(MATE);
+  assert.equal(a.status, 200, a.text); assert.equal(b.status, 200, b.text);
+  assert.deepEqual([a.json.spots, a.json.none], [[], 'short'], 'a few rows are no usual range');
+  assert.equal((await ask(OTHER)).status, 404);
+  const m = (await call('/_models/get?id=' + MID)).json.model;
+  assert.equal(m.spots, true);
+  const save = (spots) => post('/_models/save', { model: { id: m.id, name: m.name, description: m.description, source: m.source, columns: m.columns, calcs: m.calcs, dateFilter: m.dateFilter, build: m.build, rls: m.rlsDef, joins: m.joins, allowExport: m.allowExport, spots } });
+  const off = await save(false); assert.equal(off.status, 200, off.text);
+  assert.equal(off.json.model.spots, false); assert.equal((await ask(ADMIN)).json.none, 'off');
+  assert.equal((await save(undefined)).json.model.spots, false, 'a client that does not know the setting keeps it');
+  assert.equal((await save(true)).json.model.spots, true);
 });
 
 test('MCP: list_models, query_view (with an Explore link) and explain_view — Build and row-level security apply (A4)', async () => {

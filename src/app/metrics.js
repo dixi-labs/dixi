@@ -428,7 +428,7 @@ function sql(user, b) {
   for (const [r, v] of need) formula[r] = M.text(rollUp(E.parse(v.expr, Q.resolver(m, []))));
   // numbers built on others: their parts are in the same SQL, so the whole formula can be written out
   const expand = (r) => { const d = currentVersion(book.items[r]) || newest(book.items[r]); if (d.kind !== 'derived') return formula[r]; const w = (n) => (!n ? n : n.t === 'agg' ? E.parse(expand(n.col), (x) => ({ kind: 'col', name: x, type: 'number' })) : Object.assign({}, n, { a: w(n.a), b: w(n.b) })); return M.text(w(translate(d.expr))); };
-  const c = Q.compileView(t, ctx.connectors.configOf(m.source.conn), m, { dims: by, measures: meas, filters: v0.filters || [] }, { scope: null, grain: true, relPh: true,
+  const c = Q.compileView(t, ctx.connectors.configOf(m.source.conn), m, { dims: by, measures: meas, filters: v0.filters || [] }, { scope: null, grain: true, relPh: true, utcMin: ctx.models.utcMin ? ctx.models.utcMin() : 0,
     names: { dims: by.map((d) => { const x = colsOf.get(String(d.col).toLowerCase()); return ((x && x.name) || d.col) + (d.level ? `_${d.level}` : ''); }), measures: [...seen.values()] } });
   return { connection: m.source.conn, sql: c.sql, formulas: refs.map((r) => ({ metric: `${r}@${(currentVersion(book.items[r]) || newest(book.items[r])).n}`, formula: expand(r) })),
     next: 'Use this SQL in queries/*.sql and these formulas in "model.metrics". Add the date condition plan_refresh gives you to its WHERE; change nothing else in it. A COUNT DISTINCT column needs "notAcross".' };
@@ -472,4 +472,10 @@ function api(req, res, url, user) {
   return true;
 }
 
-module.exports = { init, api, mayRead, list, get, save, certify, promote, saveDept, review, query, sql, usage, forget, logDecision, certifies, _canonText: canonText, _canonRow: canonRow };
+// For the handbook (handbook.js): the same departments, and the names a number already has.
+const departments = () => Object.values(book.depts).map((d) => ({ id: d.id, name: d.name }));
+const nameOf = (ref) => (Object.hasOwn(book.items, ref) ? book.items[ref].name : '');
+const names = () => Object.values(book.items).filter((x) => !x.replacedBy).map((x) => ({ ref: x.ref, name: x.name })).sort((a, b) => (a.name < b.name ? -1 : 1));
+const called = (text) => { const t = plainText(text), it = t && Object.values(book.items).find((x) => !x.replacedBy && namesOf(x).includes(t)); return it ? it.ref : ''; };
+
+module.exports = { init, api, mayRead, departments, nameOf, names, called, list, get, save, certify, promote, saveDept, review, query, sql, usage, forget, logDecision, certifies, _canonText: canonText, _canonRow: canonRow };

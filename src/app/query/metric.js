@@ -67,7 +67,7 @@
         case 'fn': return n.fn.toUpperCase() + '(' + w(n.a, 0) + (n.n === null || n.n === undefined ? '' : ', ' + n.n) + ')';
         case 'op': { var p = n.op === '+' || n.op === '-' ? 1 : 2, s = w(n.a, p) + ' ' + n.op + ' ' + w(n.b, p + (n.op === '-' || n.op === '/' ? 1 : 0)); return p < (up || 0) ? '(' + s + ')' : s; }
       }
-      return '';
+      return Q.unparse(n);                                // conditions on totals
     }
     return w(ast, 0);
   }

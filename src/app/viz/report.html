@@ -36,8 +36,10 @@ footer{color:var(--muted);font-size:11.5px;margin-top:14px}
 </div>
 <script type="application/json" id="dixi-dashboard">@@LAYOUT@@</script>
 <script>/*@ENGINE@*/</script>
+<script>/*@TIME@*/</script>
 <script>/*@GRAIN@*/</script>
 <script>/*@VIZ@*/</script>
+<script>/*@PNG@*/</script>
 <script>/*@VIEW@*/</script>
 <script>/*@LAYOUTJS@*/</script>
 <script>/*@BOARD@*/</script>
@@ -94,7 +96,7 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
       models: models,
       run: function (mid, spec) {
         var lab = byModel[mid];
-        try { return Promise.resolve(Gr.runJs(DATA[lab] || [], G[lab].rewrite(spec), today)); } catch (e) { return Promise.reject(e); }
+        try { return Promise.resolve(Gr.answer(DATA[lab] || [], G[lab], spec, today)); } catch (e) { return Promise.reject(e); }
       },
       canDrill: function (mid, col) { var g = G[byModel[mid]]; return !!g && g.has(col); },
       kpiGrow: true,

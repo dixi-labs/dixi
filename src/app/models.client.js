@@ -73,7 +73,7 @@
     get('_models/get?id=' + encodeURIComponent(id)).then(function (j) {
       var m = j.model;
       S.edit = { isNew: false, model: { id: m.id, name: m.name, description: m.description, source: Object.assign({ schema: '', table: '', sql: '' }, m.source), columns: m.columns, calcs: m.calcs || [],
-        build: m.build || [], rls: m.rlsDef || { column: '', rules: [] }, dateFilter: m.dateFilter || '', allowExport: m.allowExport, guest: !!m.guest,
+        build: m.build || [], rls: m.rlsDef || { column: '', rules: [] }, dateFilter: m.dateFilter || '', allowExport: m.allowExport, spots: m.spots, guest: !!m.guest,
         joins: (m.joins || []).map(function (j) { return Object.assign({}, j, { on: (j.on || []).map(function (p) { return { fact: p.fact, dim: p.dim }; }) }); }) } };
       S.busy = ''; S.schemas = []; S.tables = [];
       napSchemas();
@@ -97,9 +97,9 @@
       var byName = {}; S.edit.model.columns.forEach(function (c) { byName[c.name] = c; });
       var PII = /(phone|mobile|email|address|salary|passport|id_card|national_id|birth|bank|password|token)/i;
       S.edit.model.columns = j.columns.map(function (c) {
-        var o = byName[c.name]; if (o) return Object.assign({}, o, { srcType: c.type });
+        var o = byName[c.name]; if (o) return Object.assign({}, o, { srcType: c.type, time: c.time });
         var meas = c.type === 'number' && !/(^|_)(id|code|year|month|day|zip|phone)$/i.test(c.name);
-        return { name: c.name, srcType: c.type, type: c.type, label: c.name.replace(/[_\-.]+/g, ' ').replace(/\b\w/g, function (x) { return x.toUpperCase(); }),
+        return { name: c.name, srcType: c.type, type: c.type, time: c.time, label: c.name.replace(/[_\-.]+/g, ' ').replace(/\b\w/g, function (x) { return x.toUpperCase(); }),
           role: meas ? 'measure' : 'dimension', agg: meas ? 'sum' : undefined, hidden: PII.test(c.name) || /^_/.test(c.name) };
       }).concat(S.edit.model.columns.filter(function (c) { return c.t; }));
       S.busy = ''; draw();
@@ -206,14 +206,14 @@
           var types = c.srcType === 'string' || c.type === 'date' && c.srcType === 'string' ? [['string', 'Text'], ['date', 'Date (text)']] : [[c.type, { number: 'Number', date: 'Date', string: 'Text', boolean: 'Yes / no' }[c.type] || c.type]];
           var tj = c.t && (m.joins || []).filter(function (j) { return j.alias === c.t; })[0];
           return '<tr class="' + (c.hidden ? 'md-hid' : '') + '"><td>' + (c.t ? '<span class="md-badge" style="margin:0 6px 0 0">' + esc(tj ? tj.label : c.t) + '</span><code>' + esc(c.src) + '</code>' : '<code>' + esc(c.name) + '</code>') + '</td><td><input class="btn" style="text-align:left" data-mc="' + i + '" data-k="label" value="' + esc(c.label) + '"></td>'
-            + '<td><select class="sel" data-mc="' + i + '" data-k="type">' + opt(types, c.type) + '</select></td>'
+            + '<td><select class="sel" data-mc="' + i + '" data-k="type">' + opt(types, c.type) + '</select>' + (c.type === 'date' && c.time ? '<label class="note" style="display:block;white-space:nowrap" title="Select when the source stores these times in UTC. Days, weeks and hours are then read on the clock of this installation."><input type="checkbox" class="md-chk" data-mc="' + i + '" data-k="utc"' + (c.utc ? ' checked' : '') + '> Times are in UTC</label>' : '') + '</td>'
             + '<td><select class="sel" data-mc="' + i + '" data-k="role">' + opt(ROLE, c.role) + '</select></td>'
             + '<td>' + (c.role === 'measure' ? '<select class="sel" data-mc="' + i + '" data-k="agg">' + opt(c.type === 'number' ? AGG : AGG.slice(4), c.agg) + '</select>' : '') + '</td>'
             + '<td>' + (c.role === 'measure' ? '<select class="sel" data-mc="' + i + '" data-k="format">' + opt(FMT, c.format) + '</select>' : '') + '</td>'
             + '<td>' + (c.role === 'dimension' ? '<select class="sel" data-mc="' + i + '" data-k="drill">' + opt([['', '—']].concat(dims.filter(function (d) { return d.name !== c.name; }).map(function (d) { return [d.name, d.label]; })), c.drill) + '</select>' : '') + '</td>'
             + '<td><input type="checkbox" class="md-chk" data-mc="' + i + '" data-k="hidden"' + (c.hidden ? ' checked' : '') + '></td></tr>';
         }).join('') + '</tbody></table></div>';
-      h += '<div class="md-sec"><h3>3 · Calculated fields</h3><p class="note">Shared definitions, e.g. SUM([Gross profit]) / SUM([Net sales]). Fields proposed by builders in Explore become available to all users after approval.</p>'
+      h += '<div class="md-sec"><h3>3 · Calculated fields</h3><p class="note">Shared definitions. With a total, e.g. SUM([Gross profit]) / SUM([Net sales]), a field is a measure. Without one, e.g. IF [Net sales] >= 500 THEN "Large" ELSE "Small" END, it is calculated for each row and used to group and filter. Fields proposed by builders in Explore become available to all users after approval.</p>'
         + (m.calcs.length ? '<table class="md-t"><thead><tr><th>Name</th><th>Formula</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody>' + m.calcs.map(function (c, i) {
           return '<tr><td><input class="btn" style="text-align:left" data-cc="' + i + '" data-k="name" value="' + esc(c.name) + '"></td><td><input class="btn" style="text-align:left;font-family:ui-monospace,Consolas,monospace;min-width:320px" data-cc="' + i + '" data-k="expr" value="' + esc(c.expr) + '"></td>'
             + '<td><select class="sel" data-cc="' + i + '" data-k="format">' + opt(FMT, c.format) + '</select></td><td>' + (c.status === 'proposed' ? '<span class="md-badge w">Proposed by ' + esc(c.by) + '</span> <button class="btn sm" data-ca="' + i + '">Approve</button>' : '<span class="md-badge">Approved</span>') + '</td>'
@@ -222,6 +222,7 @@
       var dates = m.columns.filter(function (c) { return c.type === 'date'; });
       h += '<div class="md-sec"><h3>4 · Restrictions</h3><div class="md-g"><label>Required date filter</label><span><select class="sel" data-mf="dateFilter">' + opt([['', 'None']].concat(dates.map(function (c) { return [c.name, c.label]; })), m.dateFilter) + '</select> <span class="note">For large tables. Every query must filter on this date, usually the partition column.</span></span>'
         + '<label>Row-level detail</label><label style="color:var(--text)"><input type="checkbox" class="md-chk" data-mf="allowExport"' + (m.allowExport !== false ? ' checked' : '') + '> Allow builders to view and download the underlying rows</label>'
+        + '<label>Worth a look</label><label style="color:var(--text)"><input type="checkbox" class="md-chk" data-mf="spots"' + (m.spots !== false ? ' checked' : '') + '> Point out unusual values when the model is opened (up to 5 queries every 4 hours)</label>'
         + (S.list && S.list.guestOn ? '<label>Live demo</label><label style="color:var(--text)"><input type="checkbox" class="md-chk" data-mf="guest"' + (m.guest ? ' checked' : '') + '> Allow visitors who are not signed in to explore this model (read-only). Its figures become public.</label>' : '')
         + '</div></div>';
       h += '<div class="md-sec"><h3>5 · Build access</h3><p class="note">Builders can explore the model, use it in views and dashboards, and query it through AI, within their permitted rows. The model owner and admins always have access.</p>'
@@ -281,7 +282,7 @@
         if (k === 'role' || k === 'type' || k === 'hidden') draw();
         return;
       }
-      if ((x = t.getAttribute('data-cc')) !== null) { m.calcs[+x][t.getAttribute('data-k')] = t.value; return; }
+      if ((x = t.getAttribute('data-cc')) !== null) { m.calcs[+x][t.getAttribute('data-k')] = t.value; if (t.getAttribute('data-k') === 'expr') delete m.calcs[+x].def; return; }     // a formula written by hand is no longer a group
       if (t.hasAttribute('data-rlscol')) { m.rls.column = t.value; return draw(); }
       if (t.hasAttribute('data-rlsshared')) { m.rls.shared = t.value; return draw(); }
       if ((x = t.getAttribute('data-js')) !== null) {

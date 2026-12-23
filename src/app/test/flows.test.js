@@ -303,3 +303,40 @@ test('share links: the owner copies an active link again, every copy is logged, 
   assert.equal((await post('/_shares/revoke', { lid: kindId })).status, 200);
   assert.equal((await post('/_shares/copy', { lid: kindId })).status, 409, 'a revoked link was handed out again');
 });
+
+/** Upload a package the way Reports → Add report does, and wait for its preview to finish. */
+async function draft(id, sql) {
+  const files = [
+    { path: 'spec.json', content: JSON.stringify({ title: 'Failed draft', builder: 'builder/report.html', queries: [{ label: 'days', file: 'queries/days.sql', connection: 'dixi' }] }) },
+    { path: 'queries/days.sql', content: sql },
+    { path: 'builder/report.html', content: '<!doctype html><html><head><title>t</title></head><body><h1>Days</h1><script>async function ingestInlineGz(l){}</script></body></html>' }];
+  const raw = Buffer.from(JSON.stringify({ title: 'Failed draft', note: 'a package for the test', files }));
+  const sha = require('node:crypto').createHash('sha256').update(raw).digest('hex');
+  const r = await fetch(`http://127.0.0.1:${PORT}/_upload_pkg?id=${id}&seq=1&total=1&sha256=${sha}`, { method: 'POST', headers: { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': ADMIN }, body: require('node:zlib').gzipSync(raw) });
+  assert.equal(r.status, 200, await r.text());
+  for (let i = 0; i < 200; i++) {
+    const s = (await call('/_status')).json[`${id}-preview`] || {};
+    if (s.phase === 'loi' || s.phase === 'san-sang') return s;
+    await new Promise((ok) => setTimeout(ok, 150));
+  }
+  throw new Error('the preview did not finish\n' + logs.slice(-1500));
+}
+
+test('drafts: a draft whose last run failed cannot be published, and its page says the run failed', async () => {
+  const s = await draft('flow-draft', 'SELECT no_such_column FROM no_such_table');
+  assert.equal(s.phase, 'loi'); assert.ok(s.error);
+  const no = await post('/_pkg_activate', { id: 'flow-draft', periodOk: true });
+  assert.equal(no.status, 409, no.text); assert.match(no.json.error, /The preview failed, so it cannot be published/);
+  assert.equal(await report('flow-draft'), null, 'nothing was published');
+  const page = await call('/r/flow-draft-preview');
+  assert.match(page.text, /The last refresh failed/); assert.doesNotMatch(page.text, /The report is refreshing/);
+  assert.ok((await draft('flow-draft', 'SELECT 1 AS one')).phase === 'san-sang');
+  assert.equal((await post('/_pkg_activate', { id: 'flow-draft', periodOk: true })).status, 200, 'the corrected draft is published');
+});
+
+test('the cockpit knows who may publish packages: admins only by default', async () => {
+  assert.equal((await call('/_cockpit')).json.env.mayPackage, true);
+  await newReport('flow-editor', 'Edited by a colleague');
+  assert.equal((await setAccess('flow-editor', [OWNER, { kieu: 'nguoi', id: USER, vai: 'sua', den: '' }])).status, 200);
+  assert.equal((await call('/_cockpit', { as: USER })).json.env.mayPackage, false);
+});

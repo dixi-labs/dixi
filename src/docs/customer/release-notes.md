@@ -4,6 +4,51 @@ Read this before every upgrade: what changed, and whether a backup is required f
 
 ## Unreleased
 
+- **Company handbook.** **Catalog → Handbook**: short entries about what the data does not say (names in use, conventions, rows that do not
+  count, events, thresholds). People with edit access write drafts; admins and department owners approve them. Every AI connected to Dixi
+  receives the approved entries, also in the requests copied into a chat. An empty handbook changes nothing. See `user-guide.md`.
+- **Saved analyses.** In Explore, **Save** (Ctrl+S) keeps your views under a name. The new **Analyses** tab lists yours and those shared with you.
+  Share with people or groups to view or edit; the last 20 versions can be restored; two people never overwrite each other. Views
+  already in your browser are offered for saving once. See `user-guide.md`.
+- **Calculated fields for each row.** In Explore, **Create calculated field** now accepts conditions, text and date functions: `IF [Net sales] >= 500
+  THEN "Large" ELSE "Small" END` becomes a field to group, color and filter by, and `SUM(IF [Channel] = "Online" THEN [Net sales] ELSE 0 END)` a
+  measure. The editor shows the first values while you write. The fields work on dashboards, in reports made from them and for AI
+  assistants, and can be added to the model. Existing formulas are unchanged. See `calculated-fields.md`.
+- **Compare with another period.** In Explore, right-click a measure → **Compare with**: the same period last year or the previous period, as a
+  value, a difference or a %. An unfinished month is compared with the same number of days. **Over time** adds year, quarter and month
+  to date and moving averages. **Explain** can compare a point with the same period last year. See `calculated-fields.md`.
+- **Groups, ranges and histograms in Explore.** Right-click a text field → **Create group…**, or a number → **Create ranges…**. **Histogram** in Show
+  Me counts the rows in each range. Dates can be grouped by week (from Monday), weekday, month of year and hour. See `calculated-fields.md`.
+- **Select several marks.** In Explore, drag a frame around marks on the chart, or Ctrl-click them, then keep, exclude, group or **compare** them
+  with the rest or with a second selection. See `user-guide.md`.
+- **Worth a look.** An empty view in Explore now lists the few points of the model that fall outside their usual range, ready to open and
+  explain. It sends up to 5 queries per model every 4 hours, and is on for existing models. To turn it off: Models → the model → Restrictions.
+  See `user-guide.md`.
+- **More charts in Explore:** treemap, box plot, map (points from latitude and longitude, without a background map) and dual axis. They also work in
+  dashboards and in reports made from them. See `user-guide.md`.
+- **Download a chart as a PNG image**, from Explore, from a dashboard in View mode and from reports made from a dashboard. Reports published
+  before this version get the button when a new report draft is made and published.
+- **Explore: calculations corrected.** Charts and dashboards that use them may show different numbers after the upgrade:
+  - *Difference* and *Percent difference* on a date axis compare with the period just before on the calendar. When that period
+    has no data the value is empty; it was compared with the previous point on the chart.
+  - *Running total* of a ratio, an average or a formula is calculated again on everything so far. The percentages were added
+    together. It is not available for distinct counts.
+  - In a text table with fields only on Rows, calculations run down the rows (*Rank* was #1 on every row).
+  - In a text table, a field on Label, Color, Size or Tooltip gets its own column. Each cell showed only one of its values.
+  - *This month*, *Last 7 days* and the other relative dates follow the time zone of the installation instead of UTC.
+  - Selecting *(empty)* in a filter list keeps the rows without a value. It returned no rows.
+  - A view with more than 8 fields or 40 measures is refused instead of losing the rest.
+  Published reports keep their numbers until **Make report draft** is used again.
+- **Filters on a removed field.** A view or dashboard block that filters on a field no longer in the model now says so. Before, the filter was
+  ignored and the numbers covered more rows.
+- In Explore, a chart with a legend on two lines no longer runs past the bottom of its area.
+- **Several runs per day.** Saving a schedule after adding a second run time had no effect and showed no message.
+- **Failed drafts.** A draft whose last run failed can no longer be published. The list shows **View error** in place of Publish.
+- **Clearer for editors.** Build with AI, drafts and packages now state what an admin has to do. **Share links** appears only for
+  people who own a report. Reports uploaded by hand no longer show a refresh schedule.
+- A report whose first refresh failed now says so, with the time of the next attempt. Escape closes an open list before the panel.
+- **Quick restarts.** Dixi stops within a second when Docker asks (a refresh that is running gets up to 8 seconds to finish). Before, every
+  upgrade or restart waited 10 seconds.
 - **One set of charts for reports made with AI.** The assistant no longer writes the page. It says which chart shows which metric, and
   Dixi draws it: 17 chart types with the same colors, number format, filters, tooltips and comparisons in every report, on laptop, tablet
   and phone, light and dark. The same request gives the same page. An unfinished month is never compared with a whole one. A

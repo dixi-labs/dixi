@@ -1133,6 +1133,7 @@ function save(){
     if (r && r.ok) return saveNow();
     $('#fSaveAny').hidden = false;
     $('#fMsg').innerHTML = '<span class="bad">Not saved: the test failed.</span>';
+    $('#fTestOut').scrollIntoView({ block: 'end' });      // the reason is at the end of a form that scrolls
   });
 }
 function testForm(){

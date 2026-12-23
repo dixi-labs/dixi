@@ -87,6 +87,8 @@
         + '<label class="check"><input type="checkbox" id="upGhiDe"> Overwrite existing period</label>'
         + '<div class="actions"><button class="btn primary" id="upBtn">Upload</button></div>'
         + '<div id="upBox">' + upBoxHtml() + '</div>' + uploadDetails + '</div>'
+      : !d.env.mayPackage ? '<div class="card"><h3>Update report package</h3><p class="note" style="margin:0">Only an admin can upload and publish a report package. '
+        + 'With a connected AI you can send a change as a draft for an admin to publish.</p></div>'
       : '<div class="card"><h3>Update report package</h3>'
         + '<p class="note" style="margin-top:0">Upload a new package to change calculations or columns. Review the preview, then click Publish.</p>'
         + '<div class="actions" style="margin-bottom:0"><button class="btn primary" data-newpkg="' + esc(r.id) + '">Upload new package</button>'
@@ -103,9 +105,10 @@
         + (friendly || esc(r.error)) + '</div>';
     })() : '';
     var activateBox = r.choKichHoat
-      ? '<div class="card" style="border-color:var(--brand)"><h3>Preview ready</h3>'
+      ? r.error ? '<div class="card"><h3>Preview failed</h3><p class="note" style="margin:0">This draft cannot be published. Correct the package and send it again, or refresh the draft if the source was unavailable.</p></div>'
+      : '<div class="card" style="border-color:var(--brand)"><h3>Preview ready</h3>'
         + '<p class="note" style="margin-top:0">Open and review the preview. Publishing makes it the live report.</p>'
-        + '<button class="btn primary" id="kichHoatPkg">Publish</button></div>'
+        + (d.env.mayPackage ? '<button class="btn primary" id="kichHoatPkg">Publish</button>' : '<p class="note" style="margin:0">An admin publishes it.</p>') + '</div>'
       : '';
     // The way to discard a test build. Drawn for EVERY test build, NOT tucked into activateBox:
     // that box only shows while a package awaits publishing, and a broken 0-byte build — the one most
@@ -229,6 +232,8 @@
     var sc = r.sched || { enabled: true, freq: 'daily', time: d.env.rebuildAt, dow: 1 };
     var DOW = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     var L = ruleOf(sc);
+    // «day» on a once-a-day schedule is only the default: when a second time is added, every run is kept (period.keepOf).
+    var keepLast = sc.keep === 'day' && Object.keys(L).some(function (k) { return (L[k].times || []).length > 1; });
     var timeRow = function (k, l) {
       return '<div class="field"><label>Run times (' + esc(tzName(r)) + ')</label><div class="gios" id="sch' + k + 'Times">'
         + timeInputs(k, l.times && l.times.length ? l.times : [l.time]) + '</div></div>';
@@ -238,7 +243,9 @@
         + '<label class="check"><input type="checkbox" data-luat="' + k + '" id="sch' + k + 'En"'
         + (l.enabled ? ' checked' : '') + '> <b>' + label + '</b></label><div class="luat-than">';
     };
-    $('#paneSched').innerHTML = '<div class="card"><h3>Schedule</h3>'
+    // A report uploaded by hand has nothing to refresh: say how it is updated instead of showing a schedule that never runs.
+    $('#paneSched').innerHTML = r.external ? '<div class="card"><h3>Schedule</h3><p class="note" style="margin:0">This report is updated by uploading a file, so there is nothing to refresh on a schedule. '
+      + '<button class="lnk" type="button" data-manage="' + esc(r.id) + '">Upload a new period</button></p></div>' : '<div class="card"><h3>Schedule</h3>'
       + '<p class="note" style="margin-top:0">Currently: <b>' + esc(describeSchedule(sc)) + '</b>'
       + '<br>'
       + 'Next run: <b>' + esc(nextRunOf(r)) + '</b></p>'
@@ -264,8 +271,8 @@
       + '<button class="btn" type="button" id="schDateAdd">Add date</button></div>'
       + '<p class="note" style="margin:4px 0 0">Past dates are removed when you save.</p></div></div></div>'
       + '<div class="field" id="schKeep" hidden><label>Multiple runs per day</label>'
-      + '<label class="check"><input type="radio" name="schKeep" value="run"' + (sc.keep !== 'day' ? ' checked' : '') + '> <span>Retain every run as a separate version, for example 10:00 and 15:00</span></label>'
-      + '<label class="check"><input type="radio" name="schKeep" value="day"' + (sc.keep === 'day' && Object.keys(L).some(function (k) { return (L[k].times || []).length > 1; }) ? ' checked' : '') + '> <span>Retain one version per day: the last run replaces earlier runs</span></label>'
+      + '<label class="check"><input type="radio" name="schKeep" value="run"' + (keepLast ? '' : ' checked') + '> <span>Retain every run as a separate version, for example 10:00 and 15:00</span></label>'
+      + '<label class="check"><input type="radio" name="schKeep" value="day"' + (keepLast ? ' checked' : '') + '> <span>Retain one version per day: the last run replaces earlier runs</span></label>'
       + '<p class="note" style="margin:0">Every run is retained for 14 days; after that, only the last run of each day. Failed runs are retried after 5, 15 and 45 minutes.</p></div>'
       + '<div class="actions"><button class="btn primary" id="schSave">Save schedule</button>'
       + '<button class="btn" id="schPause"' + (sc.enabled ? '' : ' disabled') + '>Pause all</button></div>'
@@ -299,6 +306,8 @@
             + (canEditGrants ? ' <button class="btn sm" type="button" id="chuToi">Assign to me</button>' : ''))
         + '</div>';
       $('#paneAcl').innerHTML = ownersHtml + '<div class="card"><h3>Report access</h3>'
+        + '<div class="actions" style="margin:0 0 10px"><button class="btn sm" type="button" data-copytext="' + esc(new URL('r/' + r.id, location.href).href) + '">Copy report link</button>'
+        + '<span class="note">Opens only for people with access.</span></div>'
         + '<div class="field"><label for="qChung">General access</label>'
         + '<select class="sel" id="qChung" style="max-width:340px"' + (canEditGrants ? '' : ' disabled') + '>'
         + '<option value="rieng"' + (isPublic ? '' : ' selected') + '>🔒 Only people added</option>'

@@ -14,7 +14,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Q = require('./query/sql.js');
+const hide = require('./query/scopevalues.js');
 const E = require('./query/engine.js');
+const TZ = require('./tz.js');
+const T = require('./query/timecalc.js');
+const SP = require('./query/spots.js');
 const { jsonTo, mail } = require('./http-util.js');
 
 let ctx = null;            // { DATA, isAdmin, isGuest, connectors, explore (runtime), groups, inGroup }
@@ -111,12 +115,15 @@ async function discover(user, b) {
       const vs = rows.map((r) => r[name]).filter((v) => v !== null && v !== undefined && v !== '');
       const type = vs.length && vs.every((v) => typeof v === 'number' || (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && !/^0\d/.test(v))) ? 'number'
         : vs.length && vs.every((v) => /^\d{4}-\d{2}(-\d{2})?([T ]|$)/.test(String(v))) ? 'date' : typeof vs[0] === 'boolean' ? 'boolean' : 'string';
-      return { name, type };
+      return { name, type, time: type === 'date' && vs.some((v) => /[T ]\d{2}:\d{2}/.test(String(v)) && !/[T ]00:00(:00(\.0+)?)?Z?$/.test(String(v))) };
     });
   }
   const cols = await R.checkTable(conn, String(b.schema || ''), String(b.table || ''), mail(user.email));
-  return cols.map((c) => ({ name: c.name, type: c.type }));
+  return cols.map((c) => ({ name: c.name, type: c.type, time: c.type === 'date' && /time/i.test(String(c.source || '')) }));       // time: it carries hours
 }
+/** Minutes from UTC of the installation's clock; a zone with daylight saving has two. */
+const utcMin = () => Math.round(TZ.off(Date.now()) / 60000);
+const fixedClock = () => { const y = new Date().getUTCFullYear(); return TZ.off(Date.UTC(y, 0, 1)) === TZ.off(Date.UTC(y, 6, 1)); };
 const guessName = (n) => String(n).replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bId\b/g, 'ID').slice(0, 80);
 /** Merge what the person set with what the source has: unknown columns are dropped, new ones get defaults. */
 function mergeCols(source, tableRows, existing) {
@@ -129,6 +136,11 @@ function mergeCols(source, tableRows, existing) {
     const c = { name: s.name, srcType: s.type, label: String(b.label || (old && old.label) || s.label || guessName(s.name)).trim().slice(0, 80) || s.name, type, role,
       hidden: b.hidden !== undefined ? !!b.hidden : old ? !!old.hidden : !!s.hide || PII.test(s.src || s.name) || /^_/.test(s.src || s.name) };
     if (s.t) { c.t = s.t; c.src = s.src; }
+    if (type === 'date' && (s.time !== undefined ? s.time : old && old.time)) c.time = true;
+    if (c.time && (b.utc !== undefined ? b.utc : old && old.utc)) {
+      if (!fixedClock()) throw new Error(`"${c.label}": this installation is in a time zone with daylight saving, which one fixed shift cannot follow. Convert the time in the SELECT of the model.`);
+      c.utc = true;
+    }
     if (role === 'measure') c.agg = Q.FN.includes(b.agg) ? b.agg : (old && old.agg) || (type === 'number' ? 'sum' : 'countd');
     const f = b.format !== undefined ? b.format : old && old.format;
     if (['number', 'money', 'pct'].includes(f)) c.format = f;
@@ -155,26 +167,30 @@ function checkCalcs(m, calcs, by) {
     if (!name) throw new Error('Each calculated field requires a name.');
     if (taken.has(name.toLowerCase())) throw new Error(`The name "${name}" is used more than once. Field names must be unique.`);
     taken.add(name.toLowerCase());
-    out.push({ name, expr: String(c.expr || '').slice(0, 2000), format: ['number', 'money', 'pct'].includes(c.format) ? c.format : '',
+    // Groups and ranges: what was chosen is kept; the formula is always written from it.
+    let def; if (c.def) { try { def = E.checkDef(c.def); } catch (e) { throw new Error(`Calculated field "${name}": ${e.message}`); } }
+    out.push({ name, def, expr: def ? E.defExpr(def) : String(c.expr || '').slice(0, 20000), format: ['number', 'money', 'pct'].includes(c.format) ? c.format : '',
       status: c.status === 'proposed' ? 'proposed' : 'approved', by: mail(c.by || by), at: c.at || Date.now(), description: c.description ? String(c.description).slice(0, 300) : undefined });
   }
   // Each one must parse against the model (approved ones see each other; a proposal sees the approved ones).
   const trial = Object.assign({}, m, { calcs: out });
   for (const c of out) {
-    try { E.parse(c.expr, Q.resolver(c.status === 'approved' ? trial : Object.assign({}, trial, { calcs: out.filter((x) => x.status === 'approved') }), c.status === 'approved' ? [] : [c])); }
+    try { E.parse(c.expr, Q.resolver(c.status === 'approved' ? trial : Object.assign({}, trial, { calcs: out.filter((x) => x.status === 'approved') }), c.status === 'approved' ? [] : [c]), { rows: true }); }
     catch (e) { throw new Error(`Calculated field "${c.name}": ${e.message}`); }
   }
   return out;
 }
 
 // ── public view of a model ──────────────────────────────────────────────────────────────────────
-function isPublic(user, m) {
-  const managed = canManage(user, m);
+function isPublic(user, m, raw) {
+  const managed = canManage(user, m), scope = raw || managed ? null : scopeOf(user, m);
+  // Groups and formulas may name values of the row-level-security column this person may not see. Views name a field, never its formula.
+  const seen = (c) => (scope ? hide.calc(c, { model: m, column: m.rls.column, scope }).calc : c);
   const o = { id: m.id, name: m.name, description: m.description || '', version: m.version, owner: m.owner, updated: m.updated, canManage: managed,
-    dateFilter: m.dateFilter || '', allowExport: m.allowExport !== false, rls: !!(m.rls && m.rls.column), guest: !!m.guest,
-    fields: m.columns.filter((c) => !c.hidden).map((c) => ({ name: c.name, label: c.label, type: c.type, role: c.role, agg: c.agg, format: c.format, description: c.description, drill: c.drill, table: c.t || undefined })),
+    dateFilter: m.dateFilter || '', allowExport: m.allowExport !== false, spots: m.spots !== false, rls: !!(m.rls && m.rls.column), guest: !!m.guest,
+    fields: m.columns.filter((c) => !c.hidden).map((c) => ({ name: c.name, label: c.label, type: c.type, role: c.role, agg: c.agg, format: c.format, description: c.description, drill: c.drill, table: c.t || undefined, time: c.time })),
     tables: [{ alias: '', label: m.name }].concat((m.joins || []).map((j) => ({ alias: j.alias, label: j.label }))),
-    calcs: (m.calcs || []).filter((c) => c.status === 'approved' || managed || mail(c.by) === mail(user.email)).map((c) => ({ name: c.name, expr: c.expr, format: c.format, status: c.status, by: c.by })) };
+    calcs: (m.calcs || []).filter((c) => c.status === 'approved' || managed || mail(c.by) === mail(user.email)).map(seen).map((c) => ({ name: c.name, expr: c.expr, def: c.def, format: c.format, status: c.status, by: c.by })) };
   if (managed) Object.assign(o, { source: m.source, columns: m.columns, build: m.build || [], rlsDef: m.rls || { column: '', rules: [] },
     joins: (m.joins || []).map((j) => ({ alias: j.alias, label: j.label, schema: j.schema, table: j.table, on: j.on, checked: j.checked })) });
   return o;
@@ -185,7 +201,8 @@ async function runView(user, m, spec, kind) {
   const R = ctx.explore, conn = m.source.conn;
   if (!ctx.connectors.has(conn)) throw new Error('The connection of this model no longer exists. Contact the model owner.');
   const t = ctx.connectors.typeOf(conn), k = ctx.connectors.configOf(conn), email = mail(user.email);
-  const opts = { scope: scopeOf(user, m) };
+  // «This month», «Last 7 days»… follow the clock of the installation (tz.js), not UTC: at 03:00 on the 1st it is already the 1st.
+  const day = TZ.day(Date.now()), opts = { scope: scopeOf(user, m), today: new Date(day + 'T00:00:00Z'), utcMin: utcMin() };
   spec = Object.assign({}, spec || {});
   // «Top N» filters: first ask the source for the N values, then filter on them.
   const fs0 = Array.isArray(spec.filters) ? spec.filters.slice(0, 40) : [];
@@ -200,8 +217,9 @@ async function runView(user, m, spec, kind) {
     tops.push({ col: f.col, level: f.level, op: 'in', values: R.firstValues(result).map((r) => f.level ? E.levelOf(r[0], f.level) : r[0]).filter((v) => v !== null && v !== undefined) });
   }
   spec.filters = otherFilters.concat(tops);
-  const c = kind === 'rows' ? Q.compileRows(t, k, m, spec, opts) : kind === 'values' ? Q.compileValues(t, k, m, spec.col, spec.level, Object.assign({ filters: spec.filters }, opts)) : Q.compileView(t, k, m, spec, opts);
-  const key = JSON.stringify(['model', m.id, m.version, kind, opts.scope, spec]);
+  if (kind === 'query' && T.has(spec)) return timeView(user, m, spec, opts, day, { t, k, conn });
+  const c = kind === 'rows' ? Q.compileRows(t, k, m, spec, opts) : kind === 'values' ? Q.compileValues(t, k, m, spec.col, spec.level, Object.assign({ filters: spec.filters, calcs: spec.calcs }, opts)) : Q.compileView(t, k, m, spec, opts);
+  const key = JSON.stringify(['model', m.id, m.version, kind, opts.scope, day, spec]);      // day: an answer kept over midnight is yesterday's
   const hit = spec.fresh ? null : R.fromCache(key);
   if (hit) return Object.assign({ cached: true }, hit);
   const t0 = Date.now();
@@ -217,6 +235,20 @@ async function runView(user, m, spec, kind) {
   return out;
 }
 
+// ── Worth a look (query/spots.js) ─────────────────────────────────────────────────────────────────
+// Kept for four hours per model version and scope, not per person: a hundred people who open the same model with the same
+// rows cost the source five questions, not five hundred. A second reader waits for the first one's answer.
+const SPOTS_MS = 4 * 3600000, spotted = new Map();
+function spots(user, m, fresh) {
+  const today = TZ.day(Date.now()), key = JSON.stringify([m.id, m.version, scopeOf(user, m), today]), hit = spotted.get(key);
+  if (hit && Date.now() - hit.at < (fresh ? 60000 : SPOTS_MS)) return hit.val;
+  if (spotted.size > 300) spotted.delete(spotted.keys().next().value);
+  const val = SP.look({ model: m, today, ask: (spec) => runView(user, m, fresh ? Object.assign({ fresh: true }, spec) : spec, 'query') });
+  spotted.set(key, { at: Date.now(), val });
+  val.catch(() => spotted.delete(key));
+  return val;
+}
+
 // ── Explain (v4, A4) ───────────────────────────────────────────────────────────────────────────
 // «Why is this point different?» — one mark of a view compared with another along one dimension of the view (June vs
 // May; West vs East), then the gap split by every other dimension of the model: which regions, stores, channels moved.
@@ -225,18 +257,34 @@ async function runView(user, m, spec, kind) {
 const EXPLAIN_DIMS = 8, EXPLAIN_MEMBERS = 8;
 async function explain(user, m, b) {
   const sp = b.spec && typeof b.spec === 'object' ? b.spec : {};
-  const meas = sp.measures && sp.measures[Number(b.measure) || 0];
+  const asked = sp.measures && sp.measures[Number(b.measure) || 0], meas = asked && Object.assign({}, asked, { cmp: undefined, over: undefined });
   if (!meas) throw new Error('Select a measure to explain.');
   const by = b.by && b.by.col ? { col: String(b.by.col), level: b.by.level || undefined } : null;
   if (!by) throw new Error('Explain requires two points along a field in the view.');
   if (b.this === undefined || b.base === undefined) throw new Error('Specify the point to explain and the point to compare it with.');
   if (String(b.this) === String(b.base)) throw new Error('The two points must be different.');
-  const cols = Q.modelCols(m), colOf = (n) => cols.get(String(n || '').toLowerCase());
+  const cols = Q.modelCols(m), res = Q.resolver(m, (Array.isArray(sp.calcs) ? sp.calcs : []).slice(0, 50)), colOf = (n) => Q.fieldOf(cols, res, n);
   const byC = colOf(by.col); if (!byC) throw new Error(`No field "${String(by.col).slice(0, 60)}" in this model.`);
   const fixed = (Array.isArray(b.fixed) ? b.fixed : []).slice(0, 6).filter((f) => f && colOf(f.col))
     .map((f) => (f.value === null || f.value === undefined ? { col: f.col, level: f.level || undefined, op: 'isnull' } : { col: f.col, level: f.level || undefined, op: 'in', values: [f.value] }));
   const filters = (Array.isArray(sp.filters) ? sp.filters : []).concat(fixed, [Object.assign({}, by, { op: 'in', values: [b.this, b.base] })]);
   const base = { measures: [meas], filters, calcs: sp.calcs };
+  // Two periods of a date, one of them not over yet: the same number of days of both, as everywhere else (query/timecalc.js).
+  let sameDays = '';
+  if (by.level && E.LEVELS.includes(by.level) && byC.type === 'date') {
+    base.filters = (Array.isArray(sp.filters) ? sp.filters : []).filter((f) => { const c = colOf(f.col); return !c || c.name !== byC.name || E.PARTS.includes(f.level); }).concat(filters.slice((sp.filters || []).length));
+    const [now, then] = [b.this, b.base].map((v) => E.levelOf(v, by.level)), end = (d) => (by.level === 'day' ? d : E.shiftLevel(E.shiftLevel(d, by.level, 1), 'day', -1)), today = TZ.day(Date.now());
+    if (now && then && [now, then].some((d) => end(d) >= E.shiftLevel(today, 'day', -7))) {
+      const last = await runView(user, m, { dims: [], measures: [{ col: byC.name, fn: 'max' }], calcs: sp.calcs, filters: [{ col: byC.name, op: 'span', from: E.shiftLevel(today, 'day', -400), to: E.shiftLevel(today, 'day', 1) }] }, 'query');
+      const asOf = E.isoDay((last.rows[0] || [])[0]) || today, open = [now, then].find((d) => d <= asOf && end(d) > asOf);
+      if (open) {
+        const n = Math.round((Date.parse(asOf) - Date.parse(open)) / 86400000), upTo = (d) => [E.shiftLevel(d, 'day', n), end(d)].sort()[0], part = (d) => `([${byC.name}] >= DATE("${d}") AND [${byC.name}] <= DATE("${upTo(d)}"))`;
+        base.calcs = (Array.isArray(sp.calcs) ? sp.calcs : []).concat([{ name: 'dixi same days', expr: `${part(now)} OR ${part(then)}` }]);
+        base.filters = base.filters.concat([{ col: 'dixi same days', op: 'in', values: ['Yes'] }]);
+        sameDays = ` The current period has data to ${asOf}: both sides count their first ${n + 1} day${n ? 's' : ''}.`;
+      }
+    }
+  }
   const lv = (v) => (by.level ? E.levelOf(v, by.level) : v);
   const key = (v) => String(lv(v));
   const totals = await runView(user, m, Object.assign({}, base, { dims: [by] }), 'query');
@@ -244,8 +292,12 @@ async function explain(user, m, b) {
   for (const r of totals.rows) { if (key(r[0]) === String(b.this)) val.t = r[1] === null ? null : Number(r[1]); if (key(r[0]) === String(b.base)) val.b = r[1] === null ? null : Number(r[1]); }
   const additive = !meas.calc && meas.expr === undefined && (meas.fn === 'sum' || meas.fn === 'count' || (!meas.fn && !!meas.col));
   const gap = (val.t || 0) - (val.b || 0);
-  const used = new Set([byC.name].concat(fixed.map((f) => colOf(f.col).name)));
-  const cand = m.columns.filter((c) => !c.hidden && c.role !== 'measure' && c.type !== 'date' && c.type !== 'number' && !used.has(c.name)).slice(0, EXPLAIN_DIMS);
+  // Two groups of marks: the fields that tell them apart made the difference, they do not explain it.
+  const skip = (Array.isArray(b.skip) ? b.skip : []).slice(0, 20).map((n) => { try { return colOf(n); } catch { return null; } }).filter(Boolean).map((c) => c.name);
+  const used = new Set([byC.name].concat(fixed.map((f) => colOf(f.col).name), skip));
+  // The model's own calculated fields per row («Order size») can explain a change as well as a column can.
+  const perRow = (m.calcs || []).filter((c) => c.status === 'approved').map((c) => { try { return colOf(c.name); } catch { return null; } }).filter((c) => c && c.row);
+  const cand = m.columns.concat(perRow).filter((c) => !c.hidden && c.role !== 'measure' && c.type !== 'date' && c.type !== 'number' && !used.has(c.name)).slice(0, EXPLAIN_DIMS);
   const dims = [];
   for (const c of cand) {
     let r;
@@ -271,7 +323,36 @@ async function explain(user, m, b) {
   dims.sort((x, y) => (y.score || 0) - (x.score || 0));
   return { additive, this: { value: b.this, measure: val.t }, base: { value: b.base, measure: val.b }, gap, pct: val.b ? gap / Math.abs(val.b) : null,
     by: { col: byC.name, label: byC.label || byC.name, level: by.level || '' }, dims,
-    note: additive ? 'The changes by value add up to the total difference.' : 'This measure is not a sum (average, ratio or distinct count). The changes by value do not add up to the difference; they indicate where the change was largest.' };
+    note: (additive ? 'The changes by value add up to the total difference.' : 'This measure is not a sum (average, ratio or distinct count). The changes by value do not add up to the difference; they indicate where the change was largest.') + sameDays };
+}
+
+/** A view with numbers of another time next to it (query/timecalc.js): several questions, one answer. The day the data ends is
+ *  asked first: an unfinished period is compared with the same number of days, counted to there and not to today. */
+async function timeView(user, m, spec, opts, day, { t, k, conn }) {
+  const R = ctx.explore, cols = Q.modelCols(m), res = Q.resolver(m, (Array.isArray(spec.calcs) ? spec.calcs : []).slice(0, 50));
+  const nameOf = (x) => { const c = Q.fieldOf(cols, res, x.col); return c ? Object.assign({}, x, { col: c.name }) : x; };          // one name per field, whatever the request calls it
+  spec = Object.assign({}, spec, { dims: (spec.dims || []).map(nameOf), filters: (spec.filters || []).map(nameOf) });
+  const key = JSON.stringify(['time', m.id, m.version, opts.scope, day, spec]), hit = spec.fresh ? null : R.fromCache(key);
+  if (hit) return Object.assign({ cached: true }, hit);
+  const env = { asOf: day, today: opts.today, main: m.dateFilter || undefined, ast: (x) => Q.measureAst(m, spec.calcs, x), isDate: (n) => { const c = Q.fieldOf(cols, res, n); return !!c && c.type === 'date'; } };
+  const t0 = Date.now(), sqls = [];
+  const ask = async (s) => {
+    const c = Q.compileView(t, k, m, s, opts), result = await R.run(conn, c.sql, c.max);
+    if (!result.ok) throw new Error(result.error || 'No response from the source.');
+    sqls.push(c.sql); return { rows: R.firstValues(result).slice(0, c.max), truncated: !!result.truncated || R.firstValues(result).length > c.max };
+  };
+  const { col } = T.plan(spec, env), win = T.windowOf(spec.filters.filter((f) => f.col === col), opts.today);
+  if (!win.hi || win.hi >= E.shiftLevel(day, 'day', -7)) {            // a period that ended long ago is complete: no need to ask
+    const other = m.dateFilter && m.dateFilter !== col ? spec.filters.filter((f) => f.col === m.dateFilter) : [];
+    const r = await ask({ dims: [], measures: [{ col, fn: 'max' }], calcs: spec.calcs, filters: other.concat([{ col, op: 'span', from: m.dateFilter === col ? E.shiftLevel(day, 'day', -62) : undefined, to: E.shiftLevel(day, 'day', 1) }]) });
+    env.asOf = E.isoDay((r.rows[0] || [])[0]) || day;
+  }
+  const p = T.plan(spec, env), sets = [];
+  for (const s of p.asks) sets.push(await ask(s));
+  const a = p.finish(sets.map((x) => x.rows)), out = { rows: a.rows, truncated: sets.some((x) => x.truncated), sql: sqls.join(';\n\n'), ms: Date.now() - t0, note: a.note || undefined, asOf: env.asOf };
+  R.toCache(key, out);
+  R.appendLog({ user: mail(user.email), model: m.id, mode: 'query', rows: out.rows.length, ms: out.ms, ok: true });
+  return out;
 }
 
 // ── for AI through MCP (v4, A4): models, a view, an explanation — same rules as the canvas ──────────────────────
@@ -293,7 +374,9 @@ const mcp = {
       return { id: m.id, name: m.name, description: m.description || '', owner: m.owner, rowLevelSecurity: p.rls,
         requiredDateFilter: m.dateFilter ? (m.columns.find((c) => c.name === m.dateFilter) || {}).label || m.dateFilter : null,
         fields: p.fields.map((f) => ({ name: f.name, label: f.label, type: f.type, role: f.role, agg: f.agg, format: f.format, drill_to: f.drill || undefined, description: f.description || undefined })),
-        calculated_fields: p.calcs.filter((c) => c.status === 'approved').map((c) => ({ name: c.name, formula: c.expr, format: c.format })) };
+        // Worked out per row: used like a field, { "col": name }. Aggregated: a measure, { "calc": name }.
+        calculated_fields: p.calcs.filter((c) => c.status === 'approved').map((c) => { const f = Q.fieldOf(Q.modelCols(m), Q.resolver(m, []), c.name);
+          return { name: c.name, formula: c.expr, format: c.format, use_as: f ? 'col' : 'calc', type: f ? f.type : 'number' }; }) };
     }) };
   },
   async query(user, a, link) {
@@ -302,8 +385,8 @@ const mcp = {
     return withRun(user, async () => {
       const r = await runView(user, m, spec, 'query');
       const cols = (spec.dims || []).map((d) => { const c = Q.modelCols(m).get(String(d.col).toLowerCase()); return (c ? c.label || c.name : d.col) + (d.level ? ` (${d.level})` : ''); })
-        .concat((spec.measures || []).map((x) => (x.calc ? x.calc : x.expr ? x.expr : x.col ? `${(x.fn || 'sum').toUpperCase()}(${(Q.modelCols(m).get(String(x.col).toLowerCase()) || {}).label || x.col})` : 'Number of rows')));
-      return { model: m.name, columns: cols, rows: r.rows.slice(0, 500), truncated: r.truncated || r.rows.length > 500, sql_ms: r.ms, row_level_security: !!scopeOf(user, m),
+        .concat((spec.measures || []).map((x) => (x.calc ? x.calc : x.expr ? x.expr : x.col ? `${(x.fn || 'sum').toUpperCase()}(${(Q.modelCols(m).get(String(x.col).toLowerCase()) || {}).label || x.col})` : 'Number of rows') + (T.label(x) ? ` · ${T.label(x)}` : '')));
+      return { model: m.name, columns: cols, rows: r.rows.slice(0, 500), truncated: r.truncated || r.rows.length > 500, sql_ms: r.ms, compared: r.note, row_level_security: !!scopeOf(user, m),
         explore_link: link ? link(m, isPublic(user, m), spec) : undefined };
     });
   },
@@ -314,10 +397,10 @@ const mcp = {
 };
 
 // ── API ─────────────────────────────────────────────────────────────────────────────────────────
-const GUEST_OK = new Set(['list', 'get', 'query', 'rows', 'values', 'explain']);
+const GUEST_OK = new Set(['list', 'get', 'query', 'rows', 'values', 'explain', 'spots']);
 const GUEST_MSG = 'Live demo: read-only. This feature is available in your own installation of Dixi.';
 const guestOn = () => !!String(process.env.DIXI_GUEST_USER || '').trim();
-const STATIC_FILES = { 'engine.js': ['query', 'engine.js'], 'ask.js': ['query', 'ask.js'], 'viz.js': ['viz', 'viz.js'], 'view.js': ['viz', 'view.js'], 'board.js': ['viz', 'board.js'], 'grain.js': ['query', 'grain.js'], 'canvas.js': ['explore-canvas.client.js'], 'manage.js': ['models.client.js'] };
+const STATIC_FILES = { 'engine.js': ['query', 'engine.js'], 'ask.js': ['query', 'ask.js'], 'viz.js': ['viz', 'viz.js'], 'png.js': ['viz', 'png.js'], 'view.js': ['viz', 'view.js'], 'board.js': ['viz', 'board.js'], 'grain.js': ['query', 'grain.js'], 'time.js': ['query', 'timecalc.js'], 'analyses.js': ['explore-analyses.client.js'], 'select.js': ['viz', 'select.js'], 'pick.js': ['explore-select.client.js'], 'spots.js': ['explore-spots.client.js'], 'calc.js': ['explore-calc.client.js'], 'groups.js': ['explore-groups.client.js'], 'canvas.js': ['explore-canvas.client.js'], 'manage.js': ['models.client.js'] };
 function api(req, res, url, user) {
   const p = url.pathname;
   if (!p.startsWith('/_models/')) return false;
@@ -377,7 +460,7 @@ function api(req, res, url, user) {
         const name = String(b.name || '').trim();
         const calcs = (m.calcs || []).filter((c) => c.name.toLowerCase() !== name.toLowerCase() || c.status === 'approved');
         if ((m.calcs || []).some((c) => c.status === 'approved' && c.name.toLowerCase() === name.toLowerCase())) return json(422, { error: `The model already has a field "${name}".` });
-        m.calcs = checkCalcs(m, calcs.concat([{ name, expr: b.expr, format: b.format, status: canManage(user, m) ? 'approved' : 'proposed', by: email, description: b.description }]), email);
+        m.calcs = checkCalcs(m, calcs.concat([{ name, expr: b.expr, def: b.def, format: b.format, status: canManage(user, m) ? 'approved' : 'proposed', by: email, description: b.description }]), email);
         m.version = (m.version || 0) + 1; m.updated = Date.now(); saveBook();
         return json(200, { model: isPublic(user, m), status: canManage(user, m) ? 'approved' : 'proposed' });
       }
@@ -394,6 +477,12 @@ function api(req, res, url, user) {
         const refused = ctx.explore.takeRun(email);
         if (refused) return json(429, { error: refused });
         try { return json(200, await explain(user, m, b)); } finally { ctx.explore.releaseRun(email); }
+      }
+      if (taken === 'spots') {
+        if (m.spots === false) return json(200, { spots: [], none: 'off' });
+        const refused = ctx.explore.takeRun(email);
+        if (refused) return json(429, { error: refused });
+        try { return json(200, await spots(user, m, !!b.fresh)); } finally { ctx.explore.releaseRun(email); }
       }
       if (!['query', 'rows', 'values'].includes(taken)) return json(404, { error: 'not found' });
       if (taken === 'rows' && m.allowExport === false && !canManage(user, m)) return json(403, { error: 'The model owner does not allow access to individual rows.' });
@@ -440,7 +529,7 @@ async function checkJoins(user, source, factCols, ds, existing) {
     const old = existing && (existing.joins || []).find((x) => x.schema === schema && x.table === table && x.alias === alias);
     // Columns: read again when the table is new to the model; otherwise the ones already known.
     let dcols;
-    if (old) dcols = existing.columns.filter((c) => c.t === alias).map((c) => ({ name: c.src, type: c.srcType || c.type }));
+    if (old) dcols = existing.columns.filter((c) => c.t === alias).map((c) => ({ name: c.src, type: c.srcType || c.type, time: c.time }));
     if (!dcols || !dcols.length) {
       const refused = R.takeRun(email); if (refused) throw new Error(refused);
       try { dcols = await discover(user, { conn, kind: 'table', schema, table }); } finally { R.releaseRun(email); }
@@ -471,7 +560,7 @@ async function checkJoins(user, source, factCols, ds, existing) {
     }
     const keyCols = new Set(on.map((p) => p.dim));
     out.push({ alias, label, schema, table, on, checked,
-      cols: dcols.slice(0, MAX_COLS).map((c) => ({ name: alias + '__' + c.name, type: c.type, t: alias, src: c.name, label: (label + ' · ' + guessName(c.name)).slice(0, 80), hide: keyCols.has(c.name) })) });
+      cols: dcols.slice(0, MAX_COLS).map((c) => ({ name: alias + '__' + c.name, type: c.type, time: c.time, t: alias, src: c.name, label: (label + ' · ' + guessName(c.name)).slice(0, 80), hide: keyCols.has(c.name) })) });
   }
   return out;
 }
@@ -494,7 +583,7 @@ async function saveModel(user, b) {
   if (sourceChanged) {
     const refused = ctx.explore.takeRun(email); if (refused) throw new Error(refused);
     try { cols = await discover(user, Object.assign({}, source)); } finally { ctx.explore.releaseRun(email); }
-  } else cols = existing.columns.filter((c) => !c.t).map((c) => ({ name: c.name, type: c.srcType || c.type }));
+  } else cols = existing.columns.filter((c) => !c.t).map((c) => ({ name: c.name, type: c.srcType || c.type, time: c.time }));
   const name = String(b.name || '').trim().slice(0, 120);
   if (!name) throw new Error('Enter a model name.');
   // Dimension tables (the Explore design notes «multi-table models»): read their columns, check the keys.
@@ -503,7 +592,7 @@ async function saveModel(user, b) {
   const m = {
     id: existing ? existing.id : 'mdl_' + crypto.randomBytes(5).toString('hex'), name, description: String(b.description || '').slice(0, 1000),
     owner: existing ? existing.owner : email, created: existing ? existing.created : Date.now(), updated: Date.now(), version: ((existing && existing.version) || 0) + 1,
-    source: source, allowExport: b.allowExport !== false,
+    source: source, allowExport: b.allowExport !== false, spots: b.spots !== undefined ? b.spots !== false : !(existing && existing.spots === false),
   };
   // «Live demo»: only an admin opens a model to the guest of the public page (read-only; its rows are public then).
   m.guest = ctx.isAdmin(user) ? !!b.guest : !!(existing && existing.guest);   // always written: Object.assign below must be able to turn it off
@@ -534,6 +623,6 @@ async function saveModel(user, b) {
   return existing || m;
 }
 
-module.exports = { init, api, build, scopeOf: scopeOf, list: (user) => book.items.filter((m) => !m.deletedAt && build(user, m)).length, _lintSql: lintSql,
+module.exports = { utcMin, init, api, build, scopeOf: scopeOf, list: (user) => book.items.filter((m) => !m.deletedAt && build(user, m)).length, _lintSql: lintSql,
   // For «Make report draft» (dash-report.js): the model itself, who manages it, and the form the browser sees.
-  get: find, find: (user, k) => { const s = String(k || '').trim().toLowerCase(), m = book.items.find((x) => !x.deletedAt && (x.id === String(k || '') || String(x.name).toLowerCase() === s)); return m && build(user, m) ? m : null; }, canManage: canManage, PII, all: () => book.items.filter((m) => !m.deletedAt), visible: (user) => book.items.filter((m) => !m.deletedAt && build(user, m)).map((m) => m.id), publicOf: isPublic, mcp, explain: explain };
+  get: find, find: (user, k) => { const s = String(k || '').trim().toLowerCase(), m = book.items.find((x) => !x.deletedAt && (x.id === String(k || '') || String(x.name).toLowerCase() === s)); return m && build(user, m) ? m : null; }, canManage: canManage, PII, all: () => book.items.filter((m) => !m.deletedAt), visible: (user) => book.items.filter((m) => !m.deletedAt && build(user, m)).map((m) => m.id), publicOf: (user, m) => isPublic(user, m, true), mcp, explain: explain };

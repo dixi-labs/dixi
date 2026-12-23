@@ -1,4 +1,4 @@
-// query/reconcile.js — old numbers against new numbers, cell by cell (docs/Chuyen-bao-cao-thiet-ke.md, section 6).
+// query/reconcile.js — old numbers against new numbers, cell by cell (the report migration design notes, section 6).
 //
 // The old side is a table a person exported from another tool: identifying columns (month, region) and number columns. The new
 // side is a dataset of the Dixi report. Nothing here reads files or knows about reports: compare.js does that.

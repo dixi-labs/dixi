@@ -8,7 +8,7 @@
  *   { shelves: { cols, rows, color, size, label, detail, tooltip }   arrays of pills
  *       pill = { id, kind: 'd'|'m', label, level?, fmt?: 'number'|'money'|'pct', calc?: 'run'|'pct'|'diff'|'pdiff'|'rank', sort? }
  *     groups: [{ v: { pillId: value }, m: { pillId: number }, n?: rows }]
- *     mark: 'auto'|'bar'|'line'|'area'|'circle'|'square'|'text'|'pie', labels: bool, fit: 'width'|'entire'|'standard',
+ *     mark: 'auto'|'bar'|'line'|'area'|'circle'|'square'|'text'|'pie'|'treemap'|'box'|'map'|'dual', labels: bool, fit: 'width'|'entire'|'standard',
  *     totals: bool, grand?: { m: { pillId: number }, byCol?: { colKey: { pillId: number } } }, analytics: [{ t, v? }],
  *     width, height, domains?: { pillId: [values in colour order] } }
  * Output — { html, type, label, marks: [group], nMarks, legend }. Marks carry data-k="<index into marks>".
@@ -33,7 +33,7 @@
     return s + p + (Math.round(a * 100) / 100).toLocaleString('en-US');
   }
   function pfmt(p) { return p.calc === 'pct' || p.calc === 'pdiff' ? 'pct' : p.calc === 'rank' ? 'int' : (p.fmt || 'number'); }
-  function dimLabel(p, v) { return p.level ? Q.levelLabel(v, p.level) : v === null || v === undefined || v === '' ? '(empty)' : String(v); }
+  function dimLabel(p, v) { return p.bin ? Q.binLabel(p.bin, v) : p.level ? Q.levelLabel(v, p.level) : v === null || v === undefined || v === '' ? '(empty)' : String(v); }
   function title(p) { return (p.calc ? Q.CALCS[p.calc] + ' of ' : '') + p.label; }
   function T(x, y, s, o) {
     o = o || {};
@@ -56,7 +56,7 @@
   function resolve(vm) {
     var sh = vm.shelves, all = [].concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail);
     if (!all.length) return 'empty';
-    if (vm.mark === 'pie') return 'pie';
+    if (['pie', 'treemap', 'box', 'map', 'dual'].indexOf(vm.mark) >= 0) return vm.mark;
     if (vm.mark === 'text' || vm.mark === 'square') return 'table';
     var cM = sh.cols.filter(isM), rM = sh.rows.filter(isM);
     if (cM.length && rM.length) return 'scatter';
@@ -81,9 +81,14 @@
     if (type === 'h' || type === 'v') out = drawAxis(ctx, type === 'h');
     else if (type === 'scatter') out = drawScatter(ctx);
     else if (type === 'pie') out = drawPie(ctx);
+    else if (type === 'treemap') out = drawTreemap(ctx);
+    else if (type === 'box') out = drawBox(ctx);
+    else if (type === 'map') out = drawMap(ctx);
+    else if (type === 'dual') out = drawDual(ctx);
     else if (type === 'kpi') out = drawKpi(ctx);
     else out = drawTable(ctx);
-    return { html: out.html, type: type, label: out.label, marks: ctx.marks, nMarks: ctx.nMarks, legend: type === 'pie' ? '' : legend(ctx) };
+    if (ctx.noRun) out.html += '<div class="vz-note">Running total is not available for distinct counts: the same item can appear in several periods.</div>';
+    return { html: out.html, type: type, label: out.label, marks: ctx.marks, nMarks: ctx.nMarks, legend: type === 'pie' ? '' : ctx.legend || legend(ctx) };
   }
 
   function colorer(vm) {
@@ -128,10 +133,40 @@
     });
     return arr;
   }
-  function tableCalcs(ctx, catKey, partKey, catIdx) {
+  /** On a date axis: the period of a group and the one just before it, as keys over all the fields of the axis. The finest
+   *  level of the last date field moves one step back; the other levels of the same field (Year next to Month) follow. */
+  function periodKeys(catP) {
+    var last = catP.filter(function (p) { return p.level; }).pop(); if (!last) return null;
+    var of = function (p) { return p.level && (p.f || p.id) === (last.f || last.id); };
+    var mine = catP.filter(of), at = function (lv) { return mine.filter(function (p) { return p.level === lv; })[0]; };
+    if (Q.PARTS.indexOf(last.level) >= 0) {
+      // Year next to month of year (or week next to weekday) is a point in time; a part alone comes round: nothing before Monday.
+      var y = at('year'), mo = at('moy'), w = at('week'), dw = at('weekday'), day = null;
+      if (y && mo && last === mo) day = function (g) { var m = g.v[mo.id]; return g.v[y.id] && m ? String(g.v[y.id]).slice(0, 5) + (m < 10 ? '0' : '') + m + '-01' : null; };
+      if (w && dw && last === dw) day = function (g) { return g.v[w.id] && g.v[dw.id] ? Q.shiftLevel(g.v[w.id], 'day', g.v[dw.id] - 1) : null; };
+      var keyD = function (g, d) { return JSON.stringify(catP.map(function (p) { return of(p) ? Q.levelOf(d, p.level) : g.v[p.id]; })); };
+      if (day) return { at: function (g) { var d = day(g); return d ? keyD(g, d) : null; }, before: function (g) { var d = day(g); return d ? keyD(g, Q.shiftLevel(d, last === mo ? 'month' : 'day', -1)) : null; } };
+      var keyP = function (g, v) { return JSON.stringify(catP.map(function (p) { return p === last ? v : g.v[p.id]; })); };
+      return { at: function (g) { return keyP(g, g.v[last.id]); }, before: function (g) { var b = Q.shiftLevel(g.v[last.id], last.level, -1); return b === null ? null : keyP(g, b); } };
+    }
+    var fine = mine.filter(function (p) { return Q.PARTS.indexOf(p.level) < 0; }).sort(function (a, b) { return Q.LEVELS.indexOf(b.level) - Q.LEVELS.indexOf(a.level); })[0];
+    var key = function (g, d) { return JSON.stringify(catP.map(function (p) { return of(p) ? Q.levelOf(d, p.level) : g.v[p.id]; })); };
+    return { at: function (g) { return key(g, g.v[fine.id]); }, before: function (g) { var d = Q.shiftLevel(g.v[fine.id], fine.level, -1); return d ? key(g, d) : null; } };
+  }
+  /** Fields on these shelves that split the groups further than the fields in «known» do (the same field twice splits nothing). */
+  function splitBy(sh, shelves, known) {
+    var key = function (p) { return p.f ? p.f + '|' + (p.level || '') : p.id; }, has = {}; known.forEach(function (p) { has[key(p)] = 1; });
+    return shelves.reduce(function (a, s) { return a.concat(sh[s] || []); }, []).filter(function (p) { if (isM(p) || has[key(p)]) return false; has[key(p)] = 1; return true; });
+  }
+  function tableCalcs(ctx, catP, partKey, catIdx) {
+    var K = periodKeys(catP), more = splitBy(ctx.vm.shelves, ['label', 'size', 'tooltip'], catP.concat(ctx.vm.shelves.color, ctx.vm.shelves.detail, ctx.vm.shelves.rows, ctx.vm.shelves.cols).filter(function (p) { return !isM(p); }));
+    var part = function (g) { return more.length ? JSON.stringify([partKey(g)].concat(more.map(function (p) { return g.v[p.id]; }))) : partKey(g); };
     ctx.ms.forEach(function (p) {
       if (!p.calc) return;
-      var gs = ctx.vm.groups, r = Q.tableCalc(p.calc, gs.map(function (g) { return { v: g.m[p.id] === undefined ? null : g.m[p.id], part: partKey(g), order: catIdx(g) }; }));
+      if (p.calc === 'run' && p.run && p.run.none) ctx.noRun = true;
+      var gs = ctx.vm.groups, r = Q.tableCalc(p.calc, gs.map(function (g) {
+        return { v: g.m[p.id] === undefined ? null : g.m[p.id], part: part(g), order: catIdx(g), at: K ? K.at(g) : undefined, before: K ? K.before(g) : undefined, parts: g.parts && g.parts[p.id] };
+      }), p.run);
       gs.forEach(function (g, i) { g.c[p.id] = r[i]; });
     });
   }
@@ -139,21 +174,21 @@
     return (ctx.vm.analytics || []).map(function (a) {
       var vs = tots.filter(function (v) { return v !== null && isFinite(v); }); if (!vs.length && a.t !== 'const') return null;
       if (a.t === 'avg') return { v: vs.reduce(function (s, v) { return s + v; }, 0) / vs.length, l: 'Average' };
-      if (a.t === 'median') { var s = vs.slice().sort(function (x, y) { return x - y; }), h = s.length >> 1; return { v: s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2, l: 'Median' }; }
+      if (a.t === 'median') { var s = vs.slice().sort(function (x, y) { return x - y; }), h = s.length >> 1; return { v: s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2, l: 'Median of the points shown' }; }
       if (a.t === 'const' && isFinite(a.v)) return { v: Number(a.v), l: 'Target' };
       return null;
     }).filter(Boolean);
   }
 
-  function drawAxis(ctx, horiz) {
+  function drawAxis(ctx, horiz, dual) {              // dual: two measures in one panel, columns on the left axis, a line on the right one
     var vm = ctx.vm, sh = vm.shelves, mShelf = horiz ? 'cols' : 'rows', cShelf = horiz ? 'rows' : 'cols', val = ctx.val;
     var ms = sh[mShelf].filter(isM), catP = sh[cShelf].filter(function (p) { return !isM(p); }).concat(sh[mShelf].filter(function (p) { return !isM(p); }));
     var gs = vm.groups, sf = seriesFn(ctx);
     var cats = catOrder(gs, catP, ms[0], val), ci = new Map(cats.map(function (c, i) { return [c.k, i]; }));
     var catKey = function (g) { return JSON.stringify(catP.map(function (p) { return g.v[p.id]; })); };
-    tableCalcs(ctx, catKey, sf.key, function (g) { return ci.get(catKey(g)); });
-    var lastDate = catP.length && catP[catP.length - 1].level;
-    var mark = vm.mark === 'auto' ? (!horiz && lastDate ? 'line' : 'bar') : vm.mark;
+    tableCalcs(ctx, catP, sf.key, function (g) { return ci.get(catKey(g)); });
+    var lastDate = catP.length && Q.LEVELS.indexOf(catP[catP.length - 1].level) >= 0;      // Mon … Sun come round again: columns, not a line
+    var mark = dual ? 'bar' : vm.mark === 'auto' ? (!horiz && lastDate ? 'line' : 'bar') : vm.mark, kindOf = function (mi) { return dual && mi ? (lastDate ? 'line' : 'circle') : mark; };   // points between stores are not joined
     var label = { bar: horiz ? 'Bars' : 'Columns', line: 'Line', area: 'Area', circle: 'Circle' }[mark] || 'Bars';
     var cmVals = sf.cm ? gs.map(function (g) { return val(g, sf.cm); }).filter(function (v) { return v !== null; }) : [];
     var cmLo = Math.min.apply(null, cmVals.concat([0])), cmHi = Math.max.apply(null, cmVals.concat([1]));
@@ -165,9 +200,9 @@
     var showLbl = function (m) { return vm.labels || sh.label.some(function (p) { return p.id === m.id; }); };
     var W = vm.width || 800, H0 = vm.height || 400, svg = '';
     ctx.nMarks = gs.length * ms.length;
-    var stackExt = function (m) { var lo = 0, hi = 0; byCat.forEach(function (a) { var p = 0, n = 0; a.forEach(function (g) { var v = Number(val(g, m)) || 0; if (mark === 'bar') { if (v >= 0) p += v; else n += v; } else { p = Math.max(p, v); n = Math.min(n, v); } }); hi = Math.max(hi, p); lo = Math.min(lo, n); }); return [lo, hi]; };
+    var stackExt = function (m, kind) { var lo = 0, hi = 0; byCat.forEach(function (a) { var p = 0, n = 0; a.forEach(function (g) { var v = Number(val(g, m)) || 0; if ((kind || mark) === 'bar') { if (v >= 0) p += v; else n += v; } else { p = Math.max(p, v); n = Math.min(n, v); } }); hi = Math.max(hi, p); lo = Math.min(lo, n); }); return [lo, hi]; };
     // One value per category for reference and trend lines: stacked bars add up; lines and points (often ratios) average.
-    var totals = function (m) { return byCat.map(function (a) { var vs = a.map(function (g) { return val(g, m); }).filter(function (v) { return v !== null && v !== undefined; }).map(Number); if (!vs.length) return null; var s = vs.reduce(function (x, y) { return x + y; }, 0); return mark === 'bar' ? s : s / vs.length; }); };
+    var totals = function (m, kind) { return byCat.map(function (a) { var vs = a.map(function (g) { return val(g, m); }).filter(function (v) { return v !== null && v !== undefined; }).map(Number); if (!vs.length) return null; var s = vs.reduce(function (x, y) { return x + y; }, 0); return (kind || mark) === 'bar' ? s : s / vs.length; }); };
     if (horiz) {
       var colWs = catP.map(function (p) { return Math.max(70, Math.min(240, 14 + 6.6 * Math.max(p.label.length, Math.max.apply(null, cats.map(function (c) { return dimLabel(p, c.vals[catP.indexOf(p)]).length; }))))); });
       var colX = colWs.map(function (w, i) { return colWs.slice(0, i).reduce(function (s, x) { return s + x; }, 0); });
@@ -203,26 +238,39 @@
       });
       return { html: '<svg class="vz" width="' + Wt + '" height="' + H + '">' + svg + '</svg>', label: label };
     }
-    var leftW = 72, nc = cats.length, plotW0 = W - leftW - 10;
+    var leftW = 72, padR = dual ? 66 : 10, nc = cats.length, plotW0 = W - leftW - padR;
     var colW = vm.fit === 'standard' ? Math.max(34, plotW0 / nc) : Math.max(4, plotW0 / nc);
     var innerP = catP[catP.length - 1], maxLbl = innerP ? Math.max.apply(null, cats.map(function (c) { return dimLabel(innerP, c.vals[catP.length - 1]).length; })) : 0;
     var rot = innerP && colW < maxLbl * 6.2 + 6, step = Math.max(1, Math.ceil(12 / colW));
     var lblH = rot ? Math.min(84, maxLbl * 5 + 14) : 20, bottomH = lblH + Math.max(0, catP.length - 1) * 18 + 6;
-    var nP = Math.max(1, ms.length), panelH = vm.fit === 'standard' ? 240 : Math.max(120, (H0 - bottomH - 4) / nP - 10);
-    var Wt2 = leftW + colW * nc + 10, H2 = nP * (panelH + 10) + bottomH;
+    var nP = dual ? 1 : Math.max(1, ms.length), panelH = vm.fit === 'standard' ? 240 : Math.max(vm.minPanel || 120, (H0 - bottomH - 4) / nP - 10);
+    var Wt2 = leftW + colW * nc + padR, H2 = nP * (panelH + 10) + bottomH;
     var CX = function (i) { return leftW + colW * i + colW / 2; };
+    // Two scales, one zero: with values below zero on one side only, 0 on the left would sit at another height than 0 on the right.
+    var both = dual ? ms.map(function (m, mi) { var e = stackExt(m, kindOf(mi)), a = nice(e[0], e[1], Math.max(2, Math.floor((panelH - 30) / 45))); return [Math.min(0, a.lo), Math.max(0, a.hi)]; }) : null;
+    if (dual) {
+      var below = Math.min(0.95, Math.max.apply(null, both.map(function (b) { return -b[0] / (b[1] - b[0]); })));
+      both = both.map(function (b) { if (!below) return b; var hi2 = Math.max(b[1], -b[0] * (1 - below) / below); return [-hi2 * below / (1 - below), hi2]; });
+      if (!sf.cp && !sf.cm) ctx.legend = '<div class="vz-legend"><span><i style="background:' + COLORS[0] + '"></i>' + esc(title(ms[0])) + '</span><span><i style="background:' + COLORS[2] + '"></i>' + esc(title(ms[1])) + '</span></div>';
+    }
     ms.forEach(function (m, mi) {
-      var y0 = mi * (panelH + 10), top = y0 + 30, bot = y0 + panelH, stacked = mark === 'bar', lo, hi;
-      if (stacked) { var e = stackExt(m); lo = e[0]; hi = e[1]; }
+      var mark = kindOf(mi), right = dual && mi === 1, y0 = dual ? 0 : mi * (panelH + 10), top = y0 + 30, bot = y0 + panelH, stacked = mark === 'bar', lo, hi;
+      if (dual) { lo = both[mi][0]; hi = both[mi][1]; }
+      else if (stacked) { var e = stackExt(m); lo = e[0]; hi = e[1]; }
       else { var vs = gs.map(function (g) { return val(g, m); }).filter(function (v) { return v !== null && v !== undefined; }).map(Number); lo = Math.min.apply(null, [0].concat(vs)); hi = Math.max.apply(null, [0].concat(vs)); }
       (vm.analytics || []).forEach(function (a) { if (a.t === 'const' && isFinite(a.v)) hi = Math.max(hi, Number(a.v)); });
-      var ax = nice(lo, hi, Math.max(2, Math.floor((bot - top) / 45))), Y = function (v) { return bot - (v - ax.lo) / (ax.hi - ax.lo) * (bot - top); };
-      svg += T(4, y0 + 12, title(m), { weight: 700, ink: 1 });
-      ax.ticks.forEach(function (t) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - 10) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(leftW - 6, Y(t) + 3, fmtV(t, pfmt(m)), { anchor: 'end', size: 10 }); });
-      svg += '<line x1="' + leftW + '" x2="' + (Wt2 - 10) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" class="vz-axis"/>';
+      var ax = nice(lo, hi, Math.max(2, Math.floor((bot - top) / 45)));
+      if (dual) ax = { lo: lo, hi: hi, ticks: ax.ticks.filter(function (t) { return t >= lo - 1e-9 && t <= hi + 1e-9; }) };
+      var Y = function (v) { return bot - (v - ax.lo) / (ax.hi - ax.lo) * (bot - top); };
+      if (right) {
+        svg += T(Wt2 - 4, 12, title(m), { weight: 700, ink: 1, anchor: 'end' });
+        ax.ticks.forEach(function (t) { svg += '<line x1="' + (Wt2 - padR) + '" x2="' + (Wt2 - padR + 4) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-axis"/>' + T(Wt2 - padR + 7, Y(t) + 3, fmtV(t, pfmt(m)), { size: 10 }); });
+      } else svg += T(4, y0 + 12, title(m), { weight: 700, ink: 1 });
+      if (!right) ax.ticks.forEach(function (t) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(leftW - 6, Y(t) + 3, fmtV(t, pfmt(m)), { anchor: 'end', size: 10 }); });
+      svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" class="vz-axis"/>';
       if (stacked) {
         byCat.forEach(function (a, i) {
-          var p = 0, ng = 0, tot = 0, bw = Math.max(1, colW * 0.72);
+          var p = 0, ng = 0, tot = 0, bw = Math.max(1, colW * (innerP && innerP.bin ? 0.96 : 0.72));          // ranges of a number touch each other
           a.forEach(function (g) { var v = val(g, m); if (v === null || v === undefined) return; v = Number(v); tot += v; var b0 = v >= 0 ? p : ng + v; if (v >= 0) p += v; else ng += v;
             var ya = Y(b0), yb = Y(b0 + Math.abs(v)); svg += '<rect data-k="' + ctx.mark(g) + '" x="' + (CX(i) - bw / 2) + '" y="' + Math.min(ya, yb) + '" width="' + bw + '" height="' + Math.max(1, Math.abs(ya - yb)) + '" fill="' + colr(g) + '" rx="2"/>'; });
           if (showLbl(m) && colW > 26) svg += T(CX(i), Y(tot >= 0 ? p : ng) - 4, fmtV(tot, pfmt(m)), { anchor: 'middle', size: 10, ink: 1 });
@@ -231,18 +279,20 @@
         var ser = new Map(); gs.forEach(function (g) { var k = sf.key(g); if (!ser.has(k)) ser.set(k, []); ser.get(k).push(g); });
         ser.forEach(function (arr) {
           arr.sort(function (a, b) { return ci.get(catKey(a)) - ci.get(catKey(b)); });
-          var col = colr(arr[0]), pts = arr.filter(function (g) { return val(g, m) !== null && val(g, m) !== undefined; }).map(function (g) { return [CX(ci.get(catKey(g))), Y(Number(val(g, m))), g]; });
+          var col = right && !sf.cp ? COLORS[2] : colr(arr[0]), pts = arr.filter(function (g) { return val(g, m) !== null && val(g, m) !== undefined; }).map(function (g) { return [CX(ci.get(catKey(g))), Y(Number(val(g, m))), g]; });
           if (mark === 'area' && pts.length) svg += '<path d="M' + pts[0][0] + ',' + Y(0) + ' ' + pts.map(function (p) { return 'L' + p[0] + ',' + p[1]; }).join(' ') + ' L' + pts[pts.length - 1][0] + ',' + Y(0) + 'Z" fill="' + col + '" fill-opacity=".18"/>';
+          if (mark !== 'circle' && right && sf.cp) svg += '<polyline points="' + pts.map(function (p) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="var(--surface,#fff)" stroke-width="5"/>';      // the line crosses columns of its own colour
           if (mark !== 'circle') svg += '<polyline points="' + pts.map(function (p) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round"/>';
           pts.forEach(function (p) {
-            svg += '<circle data-k="' + ctx.mark(p[2]) + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (mark === 'circle' ? 5 : pts.length > 40 ? 2.5 : 3.5) + '" fill="' + (mark === 'circle' ? col : 'var(--surface,#fff)') + '" stroke="' + col + '" stroke-width="2"/>';
+            svg += '<circle data-k="' + ctx.mark(p[2]) + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (mark === 'circle' ? 5 : pts.length > 40 ? 2.5 : 3.5) + '" fill="' + (mark === 'circle' ? col : 'var(--surface,#fff)') + '" stroke="' + (right && mark === 'circle' ? 'var(--surface,#fff)' : col) + '" stroke-width="2"/>';
             if (showLbl(m) && pts.length <= 40) svg += T(p[0], p[1] - 7, fmtV(val(p[2], m), pfmt(m)), { anchor: 'middle', size: 10, ink: 1 });
           });
         });
       }
-      var tots = totals(m);
-      hiddenLines(ctx, tots).forEach(function (l) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - 10) + '" y1="' + Y(l.v) + '" y2="' + Y(l.v) + '" stroke="' + ACCENT + '" stroke-dasharray="5 4" stroke-width="1.5"/>' + T(leftW + 6, Y(l.v) - 4, l.l + ' ' + fmtV(l.v, pfmt(m)), { size: 10, fill: ACCENT, weight: 600 }); });
-      if ((vm.analytics || []).some(function (a) { return a.t === 'trend'; }) && nc > 2) {
+      if (right) return;                              // reference lines belong to the left axis
+      var tots = totals(m, mark);
+      hiddenLines(ctx, tots).forEach(function (l) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(l.v) + '" y2="' + Y(l.v) + '" stroke="' + ACCENT + '" stroke-dasharray="5 4" stroke-width="1.5"/>' + T(leftW + 6, Y(l.v) - 4, l.l + ' ' + fmtV(l.v, pfmt(m)), { size: 10, fill: ACCENT, weight: 600 }); });
+      if ((vm.analytics || []).some(function (a) { return a.t === 'trend'; }) && nc > 2 && !(innerP && Q.PARTS.indexOf(innerP.level) >= 0)) {
         var tp = tots.map(function (v, x) { return [x, v]; }).filter(function (p) { return p[1] !== null; }), nn = tp.length || 1;
         var mx = tp.reduce(function (s, p) { return s + p[0]; }, 0) / nn, my = tp.reduce(function (s, p) { return s + p[1]; }, 0) / nn, num = 0, den = 0;
         tp.forEach(function (p) { num += (p[0] - mx) * (p[1] - my); den += (p[0] - mx) * (p[0] - mx); }); if (!den) den = 1;
@@ -270,7 +320,7 @@
   function drawScatter(ctx) {
     var vm = ctx.vm, sh = vm.shelves, val = ctx.val, gs = vm.groups;
     var xm = sh.cols.filter(isM)[0], ym = sh.rows.filter(isM)[0], sm = sh.size.filter(isM)[0], lp = sh.label.filter(function (p) { return !isM(p); }), sf = seriesFn(ctx);
-    tableCalcs(ctx, function () { return ''; }, function () { return ''; }, function () { return 0; });
+    tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
     var W = vm.width || 800, H = (vm.height || 400) - 10, L = 72, B = 36, Tp = 10, R = 16;
     var pts = gs.filter(function (g) { return val(g, xm) !== null && val(g, ym) !== null; });
     var xs = pts.map(function (g) { return Number(val(g, xm)); }), ys = pts.map(function (g) { return Number(val(g, ym)); });
@@ -322,9 +372,132 @@
     return { html: '<svg class="vz" width="' + Math.min(cx + R + 320, Math.max(vm.width || 800, cx + R + lgW)) + '" height="' + H + '">' + s + '</svg>', label: 'Pie' };
   }
 
+  var need = function (text, label) { return { html: '<div class="vz-empty">' + text + '</div>', label: label }; };
+  /** Every field that splits the groups, once each. */
+  function dimsOf(sh) { return splitBy(sh, ['cols', 'rows', 'color', 'detail', 'label', 'size', 'tooltip'], []); }
+  var NOTE = 44;                                         // the height of a note under a chart: the chart leaves room for it
+  var noParts = function () { return ''; }, first = function () { return 0; };
+
+  function drawDual(ctx) {
+    var sh = ctx.vm.shelves;
+    if (sh.rows.filter(isM).length !== 2 || sh.cols.some(isM) || !sh.cols.concat(sh.rows).some(function (p) { return !isM(p); })) return need('A dual-axis chart requires a dimension on Columns and two measures on Rows.', 'Dual axis');
+    return { html: drawAxis(ctx, false, true).html, label: 'Dual axis' };
+  }
+
+  /** Rectangles whose areas follow the values, each as square as it can be (squarified treemap). items: [{ v }], largest first. */
+  function squarify(items, x, y, w, h) {
+    var out = [], tot = items.reduce(function (s, i) { return s + i.v; }, 0), k = tot > 0 ? w * h / tot : 0, i = 0;
+    var worst = function (row, sum, side) { var a = sum * k; return Math.max(side * side * row[0].v * k / (a * a), a * a / (side * side * row[row.length - 1].v * k)); };
+    while (i < items.length) {
+      var side = Math.min(w, h), row = [items[i]], sum = items[i].v; i++;
+      while (i < items.length && worst(row.concat([items[i]]), sum + items[i].v, side) <= worst(row, sum, side)) { sum += items[i].v; row.push(items[i]); i++; }
+      var thick = side > 0 ? sum * k / side : 0, at = 0;
+      row.forEach(function (it) { var len = it.v * k / (thick || 1); out.push(w >= h ? { it: it, x: x, y: y + at, w: thick, h: len } : { it: it, x: x + at, y: y, w: len, h: thick }); at += len; });
+      if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    }
+    return out;
+  }
+  function inkOn(col) {                                  // black or white text, whichever reads better on this colour
+    var c = col.charAt(0) === '#' ? [1, 3, 5].map(function (i) { return parseInt(col.substr(i, 2), 16); }) : col.match(/\d+/g).map(Number);
+    var l = c.slice(0, 3).map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] > 0.3 ? '#16123F' : '#fff';
+  }
+  function drawTreemap(ctx) {
+    var vm = ctx.vm, sh = vm.shelves, sf = seriesFn(ctx), D = dimsOf(sh), M0 = sh.size.filter(isM)[0] || sh.label.filter(isM)[0] || ctx.ms[0], MAXT = 1500;
+    if (!D.length || !M0) return need('A treemap requires a dimension and a measure on Size.', 'Treemap');
+    tableCalcs(ctx, [], noParts, first);
+    var W = vm.width || 800, all = vm.groups.map(function (g) { return { g: g, v: Number(ctx.val(g, M0)) || 0 }; });
+    var items = all.filter(function (x) { return x.v > 0; }).sort(function (a, b) { return b.v - a.v; }), more = Math.max(0, items.length - MAXT), left = all.length - items.length; items = items.slice(0, MAXT);
+    var H = Math.max(120, (vm.height || 400) - 10 - (more ? NOTE : 0) - (left ? NOTE : 0));
+    var cmv = sf.cm ? items.map(function (x) { return Number(ctx.val(x.g, sf.cm)) || 0; }) : [], lo = Math.min.apply(null, cmv.concat([0])), hi = Math.max.apply(null, cmv.concat([1]));
+    var col = function (g) { return sf.cp ? ctx.color(g.v[sf.cp.id]) : sf.cm ? seq(Number(ctx.val(g, sf.cm)) || 0, lo, hi) : COLORS[0]; }, s = '', rects;
+    var inner = sf.cp && D.length > 1 ? D.filter(function (p) { return p !== sf.cp; }) : D;
+    if (inner !== D) {                                   // the values of the colour field stay together
+      var by = new Map(); items.forEach(function (x) { var k = JSON.stringify(x.g.v[sf.cp.id]), e = by.get(k); if (!e) { e = { v: 0, kids: [] }; by.set(k, e); } e.v += x.v; e.kids.push(x); });
+      rects = squarify(Array.from(by.values()).sort(function (a, b) { return b.v - a.v; }), 0, 0, W, H).reduce(function (a, r) { return a.concat(squarify(r.it.kids, r.x + 1, r.y + 1, Math.max(0, r.w - 2), Math.max(0, r.h - 2))); }, []);
+    } else rects = squarify(items, 0, 0, W, H);
+    rects.forEach(function (r) {
+      var c = col(r.it.g), ink = inkOn(c), name = inner.map(function (p) { return dimLabel(p, r.it.g.v[p.id]); }).join(' · '), n = Math.floor((r.w - 10) / 6.3);
+      s += '<rect data-k="' + ctx.mark(r.it.g) + '" x="' + r.x.toFixed(1) + '" y="' + r.y.toFixed(1) + '" width="' + Math.max(0.5, r.w).toFixed(1) + '" height="' + Math.max(0.5, r.h).toFixed(1) + '" fill="' + c + '" stroke="var(--surface,#fff)"/>';
+      if (n < 3 || r.h < 18) return;
+      s += T(r.x + 6, r.y + 14, name.length > n ? name.slice(0, n - 1) + '…' : name, { fill: ink, weight: 600 });
+      var t = fmtV(r.it.v, pfmt(M0)); if (r.h >= 34 && t.length <= n) s += T(r.x + 6, r.y + 28, t, { fill: ink, size: 10 });
+    });
+    ctx.nMarks = rects.length;
+    return { html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '">' + s + '</svg>' + (more ? '<div class="vz-note">Showing the ' + MAXT + ' largest of ' + (MAXT + more) + ' values.</div>' : '')
+      + (left ? '<div class="vz-note">Values that are empty, zero or below zero are not drawn: ' + left + '.</div>' : ''), label: 'Treemap' };
+  }
+
+  /** The place of a share q in sorted numbers, between two of them when needed (as QUARTILE.INC in Excel). */
+  function quantile(a, q) { var i = (a.length - 1) * q, l = Math.floor(i); return a[l] + (a[Math.min(a.length - 1, l + 1)] - a[l]) * (i - l); }
+  /** Box: the middle half, with the median. Whiskers: the furthest values within 1.5 times the height of the box. */
+  function boxOf(values) {
+    var a = values.slice().sort(function (x, y) { return x - y; }), q1 = quantile(a, 0.25), q3 = quantile(a, 0.75), r = 1.5 * (q3 - q1), ins = a.filter(function (v) { return v >= q1 - r && v <= q3 + r; });
+    return { n: a.length, q1: q1, med: quantile(a, 0.5), q3: q3, lo: ins[0], hi: ins[ins.length - 1] };
+  }
+  function drawBox(ctx) {
+    var vm = ctx.vm, sh = vm.shelves, val = ctx.val, M0 = sh.rows.concat(sh.cols).filter(isM)[0] || ctx.ms[0], cat = splitBy(sh, ['cols', 'rows'], []), pts = splitBy(sh, ['color', 'detail', 'label', 'size', 'tooltip'], cat), sf = seriesFn(ctx);
+    if (!M0 || !pts.length) return need('A box plot requires a measure, and a dimension on Detail: each of its values is one point.', 'Box plot');
+    tableCalcs(ctx, cat, sf.key, first);
+    var cats = catOrder(vm.groups, cat, M0, val), ci = new Map(cats.map(function (c, i) { return [c.k, i]; })), by = cats.map(function () { return []; });
+    vm.groups.forEach(function (g) { var v = val(g, M0); if (v !== null && v !== undefined && isFinite(v)) by[ci.get(JSON.stringify(cat.map(function (p) { return g.v[p.id]; })))].push(g); });
+    var every = by.reduce(function (a, x) { return a.concat(x); }, []).map(function (g) { return Number(val(g, M0)); });
+    if (!every.length) return need('No data for the current filters.', 'Box plot');
+    var W = vm.width || 800, H = Math.max(150, (vm.height || 400) - 10 - NOTE), L = 72, plot = W - L - 10, cw = vm.fit === 'standard' ? Math.max(48, plot / cats.length) : Math.max(8, plot / cats.length), Wt = L + cw * cats.length + 10;
+    var name = function (c) { return cat.map(function (p, i) { return dimLabel(p, c.vals[i]); }).join(' · '); }, longest = Math.max.apply(null, cats.map(function (c) { return name(c).length; })), rot = cat.length && cw < longest * 6.2 + 6, B = !cat.length ? 10 : rot ? Math.min(84, longest * 5 + 14) + 6 : 26, step = Math.max(1, Math.ceil(12 / cw));
+    var bot = H - B, ax = nice(every.reduce(function (a, b) { return Math.min(a, b); }), every.reduce(function (a, b) { return Math.max(a, b); }), Math.max(2, Math.floor((bot - 30) / 45))), Y = function (v) { return bot - (v - ax.lo) / (ax.hi - ax.lo) * (bot - 30); };
+    var s = T(4, 12, title(M0), { weight: 700, ink: 1 });
+    ax.ticks.forEach(function (t) { s += '<line x1="' + L + '" x2="' + (Wt - 10) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(L - 6, Y(t) + 3, fmtV(t, pfmt(M0)), { anchor: 'end', size: 10 }); });
+    ctx.nMarks = 0;
+    by.forEach(function (a, i) {
+      var cx = L + cw * i + cw / 2, bw = Math.max(4, Math.min(56, cw * 0.5)), f = function (v) { return fmtV(v, pfmt(M0)); };
+      if (a.length) {
+        var b = boxOf(a.map(function (g) { return Number(val(g, M0)); })), line = function (x1, y1, x2, y2, w) { return '<line x1="' + x1 + '" x2="' + x2 + '" y1="' + y1 + '" y2="' + y2 + '" class="vz-trend" stroke-width="' + w + '"/>'; };
+        s += '<g><title>' + esc((cat.length ? name(cats[i]) + ': ' : '') + 'median ' + f(b.med) + ', middle half ' + f(b.q1) + ' to ' + f(b.q3) + ', ' + b.n + ' values') + '</title>' + line(cx, Y(b.hi), cx, Y(b.q3), 1) + line(cx, Y(b.q1), cx, Y(b.lo), 1) + line(cx - bw / 4, Y(b.hi), cx + bw / 4, Y(b.hi), 1) + line(cx - bw / 4, Y(b.lo), cx + bw / 4, Y(b.lo), 1)
+          + '<rect x="' + (cx - bw / 2) + '" y="' + Y(b.q3) + '" width="' + bw + '" height="' + Math.max(1, Y(b.q1) - Y(b.q3)) + '" fill="' + COLORS[0] + '" fill-opacity=".18" stroke="' + COLORS[0] + '"/>' + line(cx - bw / 2, Y(b.med), cx + bw / 2, Y(b.med), 2.2) + '</g>';
+        // Many points: only the ones outside the whiskers, which are the ones to look at.
+        a.forEach(function (g, j) {
+          var v = Number(val(g, M0)), out = v < b.lo || v > b.hi; if (a.length > 200 && !out) return;
+          var dx = out ? 0 : ((j * 0.618034) % 1 - 0.5) * bw * 0.7; ctx.nMarks++;
+          s += '<circle data-k="' + ctx.mark(g) + '" cx="' + (cx + dx).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="' + (out ? 4 : 2.8) + '" fill="' + (sf.cp ? ctx.color(g.v[sf.cp.id]) : out ? ACCENT : COLORS[0]) + '" fill-opacity="' + (out ? 0.95 : 0.55) + '"/>';
+        });
+        if (vm.labels && cw > 60) s += T(cx + bw / 2 + 4, Y(b.med) + 3, f(b.med), { size: 10, ink: 1 });
+      }
+      if (cat.length && i % step === 0) { var t = name(cats[i]); s += rot ? T(cx + 3, bot + 12, t.slice(0, 18), { anchor: 'end', size: 10, rot: -55, ink: 1 }) : T(cx, bot + 16, t, { anchor: 'middle', size: 10, ink: 1 }); }
+    });
+    return { html: '<svg class="vz" width="' + Wt + '" height="' + H + '">' + s + '</svg><div class="vz-note">Box: the middle half of the values, with the median. Whiskers: the furthest values within 1.5 times the height of the box.</div>', label: 'Box plot' };
+  }
+
+  /** Points on their coordinates, in the projection of web maps. There is no map underneath: nothing is fetched from outside. */
+  function drawMap(ctx) {
+    var vm = ctx.vm, sh = vm.shelves, lon = sh.cols[0], lat = sh.rows[0], sf = seriesFn(ctx), sm = sh.size.filter(isM)[0], lp = sh.label.filter(function (p) { return !isM(p); });
+    if (!lon || !lat) return need('A map requires a longitude field on Columns and a latitude field on Rows.', 'Map');
+    tableCalcs(ctx, [], noParts, first);
+    var num = function (g, p) { var v = isM(p) ? ctx.val(g, p) : g.v[p.id]; return v === null || v === undefined || v === '' ? NaN : Number(v); };
+    var my = function (d) { return Math.log(Math.tan(Math.PI / 4 + d * Math.PI / 360)) * 180 / Math.PI; }, inv = function (y) { return (Math.atan(Math.exp(y * Math.PI / 180)) * 2 - Math.PI / 2) * 180 / Math.PI; };
+    // 0, 0 is a point in the ocean: in data it stands for «not known».
+    var pts = vm.groups.map(function (g) { return { g: g, x: num(g, lon), y: num(g, lat) }; }).filter(function (p) { return Math.abs(p.x) <= 180 && Math.abs(p.y) <= 85 && !(p.x === 0 && p.y === 0); }), bad = vm.groups.length - pts.length;
+    if (!pts.length) return need('No usable coordinates: longitude (−180 to 180) goes on Columns, latitude (−85 to 85) on Rows.', 'Map');
+    var W = vm.width || 800, H = Math.max(160, (vm.height || 400) - 10 - (bad ? 2 : 1) * NOTE), pad = 34, xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return my(p.y); }), lo = function (a) { return a.reduce(function (x, y) { return Math.min(x, y); }); }, hi = function (a) { return a.reduce(function (x, y) { return Math.max(x, y); }); };
+    var x0 = (lo(xs) + hi(xs)) / 2, y0 = (lo(ys) + hi(ys)) / 2, k = Math.min((W - 2 * pad) / Math.max(hi(xs) - lo(xs), 0.02), (H - 2 * pad) / Math.max(hi(ys) - lo(ys), 0.02));     // one scale for both: shapes stay true
+    var X = function (v) { return W / 2 + (v - x0) * k; }, Y = function (v) { return H / 2 - (my(v) - y0) * k; }, s = '', deg = function (v, a, b) { return Math.abs(+v.toFixed(3)) + '°' + (v > 1e-9 ? a : v < -1e-9 ? b : ''); };
+    nice(x0 - W / 2 / k, x0 + W / 2 / k, 6).ticks.forEach(function (t) { if (X(t) > 20 && X(t) < W - 20 && Math.abs(t) <= 180) s += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="0" y2="' + H + '" class="vz-grid"/>' + T(X(t), H - 4, deg(t, 'E', 'W'), { anchor: 'middle', size: 9 }); });
+    nice(inv(y0 - H / 2 / k), inv(y0 + H / 2 / k), 5).ticks.forEach(function (t) { if (Math.abs(t) <= 85 && Y(t) > 10 && Y(t) < H - 16) s += '<line x1="0" x2="' + W + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(3, Y(t) - 3, deg(t, 'N', 'S'), { size: 9 }); });
+    var sv = function (p) { return Math.max(0, Number(ctx.val(p.g, sm)) || 0); }, smax = sm ? hi(pts.map(sv)) || 1 : 1, cmv = sf.cm ? pts.map(function (p) { return Number(ctx.val(p.g, sf.cm)) || 0; }) : [0], cl = Math.min(0, lo(cmv)), ch = hi(cmv);
+    var big = Math.max(5, Math.min(15, Math.min(W, H) / 30)), rad = function (p) { return sm ? 3 + big * Math.sqrt(sv(p) / smax) : 5; };
+    pts.sort(function (a, b) { return rad(b) - rad(a); }).forEach(function (p) {
+      s += '<circle data-k="' + ctx.mark(p.g) + '" cx="' + X(p.x).toFixed(1) + '" cy="' + Y(p.y).toFixed(1) + '" r="' + rad(p).toFixed(1) + '" fill="' + (sf.cp ? ctx.color(p.g.v[sf.cp.id]) : sf.cm ? seq(Number(ctx.val(p.g, sf.cm)) || 0, cl, ch) : COLORS[0]) + '" fill-opacity=".7" stroke="var(--surface,#fff)"/>';
+      if (lp.length && pts.length <= 80) s += T(X(p.x) + rad(p) + 3, Y(p.y) + 3, lp.map(function (q) { return dimLabel(q, p.g.v[q.id]); }).join(' · '), { size: 10, ink: 1 });
+    });
+    var km = 111.32 * Math.cos(inv(y0) * Math.PI / 180) / k, one = Math.pow(10, Math.floor(Math.log10(km * 120))), bar = [5, 2, 1].map(function (n) { return n * one; }).filter(function (n) { return n <= km * 120; })[0];
+    s += '<path d="M' + (W - 14 - bar / km) + ',' + (H - 24) + ' v5 h' + bar / km + ' v-5" fill="none" class="vz-trend"/>' + T(W - 14, H - 28, bar >= 1 ? bar + ' km' : Math.round(bar * 1000) + ' m', { anchor: 'end', size: 10, ink: 1 });
+    ctx.nMarks = pts.length;
+    return { html: '<svg class="vz" width="' + W + '" height="' + H + '">' + s + '</svg><div class="vz-note">Points are placed by longitude and latitude. There is no background map.</div>' + (bad ? '<div class="vz-note">Points without usable coordinates are not drawn: ' + bad + '.</div>' : ''), label: 'Map' };
+  }
+
   function drawKpi(ctx) {
     var g = ctx.vm.groups[0];
-    tableCalcs(ctx, function () { return ''; }, function () { return ''; }, function () { return 0; });
+    tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
     ctx.nMarks = ctx.ms.length;
     var k = ctx.mark(g);
     return { html: '<div class="vz-kpis">' + ctx.ms.map(function (m) { return '<div class="vz-kpi" data-k="' + k + '"><div class="l">' + esc(title(m)) + '</div><div class="v">' + fmtV(ctx.val(g, m), pfmt(m)) + '</div></div>'; }).join('') + '</div>', label: 'Big number' };
@@ -332,13 +505,17 @@
 
   function drawTable(ctx) {
     var vm = ctx.vm, sh = vm.shelves, gs = vm.groups, val = ctx.val;
-    var rowP = sh.rows.filter(function (p) { return !isM(p); }).concat(sh.detail.filter(function (p) { return !isM(p); })), colP = sh.cols.filter(function (p) { return !isM(p); });
+    var rowP = sh.rows.filter(function (p) { return !isM(p); }), colP = sh.cols.filter(function (p) { return !isM(p); });
+    // A field on Detail, Label, Color… splits the numbers too: it gets a column of its own. A cell holds ONE group; without this
+    // the groups of a cell would overwrite each other and only the last one would show.
+    rowP = rowP.concat(splitBy(sh, ['detail', 'label', 'color', 'size', 'tooltip'], rowP.concat(colP)));
     var cellM = sh.label.filter(isM); if (!cellM.length) cellM = sh.color.filter(isM); if (!cellM.length) cellM = sh.size.filter(isM); if (!cellM.length) cellM = ctx.ms;
     var colorM = sh.color.filter(isM)[0] || (vm.mark === 'square' ? cellM[0] : null);
     var rcats = catOrder(gs, rowP, cellM[0], val), ccats = catOrder(gs, colP, cellM[0], val);
     var rk = function (g) { return JSON.stringify(rowP.map(function (p) { return g.v[p.id]; })); }, ck = function (g) { return JSON.stringify(colP.map(function (p) { return g.v[p.id]; })); };
-    var cIdx = new Map(ccats.map(function (c, i) { return [c.k, i]; }));
-    tableCalcs(ctx, ck, rk, function (g) { return cIdx.get(ck(g)); });
+    // Calculations run across the columns, row by row; a table without column fields has only its rows to run down.
+    var along = colP.length ? ccats : rcats, ak = colP.length ? ck : rk, aIdx = new Map(along.map(function (c, i) { return [c.k, i]; }));
+    tableCalcs(ctx, colP.length ? colP : rowP, colP.length ? rk : function () { return ''; }, function (g) { return aIdx.get(ak(g)); });
     var map = new Map(); gs.forEach(function (g) { map.set(rk(g) + '|' + ck(g), g); });
     var cvs = colorM ? gs.map(function (g) { return Number(val(g, colorM)); }).filter(function (v) { return isFinite(v); }) : [], clo = Math.min.apply(null, cvs.concat([0])), cMax = Math.max.apply(null, cvs.concat([1]));
     var measAsCols = !colP.length && cellM.length > 1, MAXR = 500;
@@ -383,7 +560,7 @@
   }
   /** Stylesheet the page includes once (uses the page's theme variables, with fallbacks for standalone pages). */
   var CSS = '.vz text{font-family:inherit}.vz-ink{fill:var(--text,#16123F)}.vz-mu{fill:var(--muted,#7a849c)}.vz-grid{stroke:var(--line,#eceef4)}.vz-axis{stroke:var(--muted,#b9bdcc);stroke-opacity:.6}'
-    + '.vz-sep{stroke:var(--line,#d5d8e3)}.vz-trend{stroke:var(--text,#16123F)}.vz [data-k]{cursor:pointer}.vz [data-k]:hover{opacity:.82}'
+    + '.vz-tree [data-k]+text,.vz-tree text{pointer-events:none}.vz-sep{stroke:var(--line,#d5d8e3)}.vz-trend{stroke:var(--text,#16123F)}.vz [data-k]{cursor:pointer}.vz [data-k]:hover{opacity:.82}'
     + '.vz-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted,#7a849c);align-items:center}.vz-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}'
     + '.vz-grad{display:inline-block;width:90px;height:10px;border-radius:3px;background:linear-gradient(90deg,rgb(228,225,252),rgb(76,63,224))}'
     + '.vz-xt{border-collapse:collapse;font-size:12.5px}.vz-xt th,.vz-xt td{border:1px solid var(--line,#e3e6ef);padding:4px 9px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}'
@@ -392,5 +569,5 @@
     + '.vz-kpis{display:flex;gap:16px;flex-wrap:wrap;padding:12px 4px}.vz-kpi{border:1px solid var(--line,#e3e6ef);border-radius:10px;padding:16px 20px;min-width:180px;cursor:pointer}'
     + '.vz-kpi .l{color:var(--muted,#7a849c);font-size:12px}.vz-kpi .v{font-size:30px;font-weight:800;margin-top:4px}.vz-empty,.vz-note{color:var(--muted,#7a849c);padding:12px 2px;font-size:12.5px}';
 
-  return { VERSION: 1, COLORS: COLORS, CSS: CSS, render: render, resolve: resolve, tooltip: tooltip, fmt: fmtV, pfmt: pfmt, dimLabel: dimLabel, title: title, esc: esc };
+  return { VERSION: 1, COLORS: COLORS, CSS: CSS, render: render, resolve: resolve, tooltip: tooltip, squarify: squarify, boxOf: boxOf, fmt: fmtV, pfmt: pfmt, dimLabel: dimLabel, title: title, esc: esc };
 });

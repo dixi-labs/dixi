@@ -30,7 +30,7 @@
     }
     function extraFor(block) {
       var m = block.view.model;
-      return B.xf.filter(function (x) { return x.model === m && x.from !== block.id; }).map(function (x) { return x.level ? { col: x.col, level: x.level, op: 'in', values: x.values } : { col: x.col, op: 'in', values: x.values }; });
+      return B.xf.filter(function (x) { return x.model === m && x.from !== block.id; }).map(function (x) { var f = { col: x.col, op: 'in', values: x.values }; if (x.level) f.level = x.level; if (x.def) f.def = x.def; return f; });
     }
     /** Pills that can go one level down (or back up) their drill path. */
     function drillButtons(block, F, S) {
@@ -72,11 +72,12 @@
       var probe = V.render(Object.assign(W.vm(R.F, R.S, R.a.groups, 600, 300), { grand: R.a.grand }));
       var hasTop = !!(top || probe.legend);
       var cs = getComputedStyle(el), px = function (k) { return parseFloat(cs[k]) || 0; };
-      var w = Math.max(160, el.clientWidth - px('paddingLeft') - px('paddingRight') - 6), h = Math.max(90, el.clientHeight - px('paddingTop') - px('paddingBottom') - (hasTop ? 32 : 4));
-      var v = W.vm(R.F, R.S, R.a.groups, w, h); v.grand = R.a.grand;
+      var w = Math.max(160, el.clientWidth - px('paddingLeft') - px('paddingRight') - 6), h = Math.max(90, el.clientHeight - px('paddingTop') - px('paddingBottom') - (hasTop ? 32 : 4) - (R.a.note ? 30 : 0));
+      var v = W.vm(R.F, R.S, R.a.groups, w, h); v.grand = R.a.grand; v.minPanel = 70;      // a card is small: low charts first, then scroll
       var out = V.render(v);
       R.vm = v; R.marks = out.marks;
-      el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + '<div class="dxb-c">' + out.html + '</div>';
+      el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + (R.a.note ? '<div class="dxb-n" title="' + esc(R.a.note) + '">' + esc(R.a.note) + '</div>' : '') + '<div class="dxb-c" style="max-height:' + (h + 6) + 'px">' + out.html + '</div>'
+        + (window.DixiPng && B.interactive && out.marks.length ? '<button class="dxb-png" data-png="' + esc(id) + '" title="Download as an image" aria-label="Download as an image">⤓</button>' : '');
       // Big numbers wrap onto more lines on a narrow screen: let their block grow instead of cutting cards off.
       if (o.kpiGrow && out.type === 'kpi') { var sec = el.closest('section'); if (sec) { sec.style.minHeight = sec.style.height; sec.style.height = 'auto'; } }
       var on = B.xf.filter(function (x) { return x.from === id; });
@@ -93,7 +94,7 @@
       ps.forEach(function (p) {
         var f = R.F[p.f]; if (!f || !f.col) return;
         var key = f.col + '|' + (p.level || ''); if (seen[key]) return; seen[key] = 1;
-        add.push({ model: block.view.model, from: id, col: f.col, level: f.type === 'date' ? p.level : undefined, values: [g.v[p.id]], text: f.label + ': ' + V.dimLabel(W.vizPill(R.F, p), g.v[p.id]) });
+        add.push({ model: block.view.model, from: id, def: f.row ? W.defOf(R.F, f) : undefined, col: f.col, level: f.type === 'date' ? p.level : undefined, values: [g.v[p.id]], text: f.label + ': ' + V.dimLabel(W.vizPill(R.F, p), g.v[p.id]) });
       });
       if (!add.length) return;
       var same = add.every(function (a) { return B.xf.some(function (x) { return x.from === id && x.col === a.col && JSON.stringify(x.values) === JSON.stringify(a.values); }); })
@@ -108,9 +109,16 @@
       el.hidden = !B.xf.length;
     }
 
+    function image(id, btn) {
+      var R = B.res[id], el = B.els[id], b = B.blocks[id]; if (!R || !el) return;
+      var on = B.xf.filter(function (x) { return x.model === b.view.model && x.from !== id; }).map(function (x) { return x.text; });
+      window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || W.title(R.F, R.S), sub: W.filterTexts(R.F, R.S).concat(on), legend: el.querySelector('.vz-legend') }).catch(function (e) { btn.title = e.message; btn.textContent = '!'; });
+    }
     function onClick(e) {
       var t = e.target;
       var rm = t.closest && t.closest('[data-xfrm]');
+      var im = t.closest && t.closest('[data-png]');
+      if (im) return image(im.getAttribute('data-png'), im);
       if (rm) { var x = B.xf[+rm.getAttribute('data-xfrm')]; B.xf.splice(+rm.getAttribute('data-xfrm'), 1); redrawAll(x && x.model); return; }
       if (t.closest && t.closest('[data-xfclear]')) { B.xf = []; redrawAll(); return; }
       var dn = t.closest && t.closest('[data-down]');
@@ -140,7 +148,7 @@
     return { draw: draw, repaint: paint, chips: chips, state: B, setInteractive: function (v) { B.interactive = !!v; if (!v && B.xf.length) { B.xf = []; redrawAll(); } } };
   }
 
-  var CSS = '.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}'
+  var CSS = '[data-dxb]{position:relative}.dxb-png{position:absolute;right:4px;bottom:4px;width:26px;height:26px;padding:0;border:1px solid var(--line,#e3e6ef);border-radius:6px;background:var(--surface,#fff);color:var(--text,#16123F);cursor:pointer;opacity:0}[data-dxb]:hover .dxb-png,.dxb-png:focus{opacity:1}@media(hover:none){.dxb-png{opacity:.55}}@media print{.dxb-png{display:none}}.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}.dxb-n{font-size:11.5px;line-height:15px;max-height:30px;overflow:hidden;color:var(--muted,#7a849c)}'
     + '.dxb-dr{font:inherit;font-size:11.5px;border:1px solid var(--line,#e3e6ef);background:var(--surface,#fff);color:var(--text,#16123F);border-radius:999px;padding:1px 9px;cursor:pointer}.dxb-dr:hover{border-color:var(--brand,#4C3FE0)}'
     + '.dxb-msg{color:var(--muted,#7a849c);font-size:12.5px;padding:10px 4px}.dxb-msg.err{color:var(--err,#c0392b)}'
     + '.dxb-src{box-shadow:inset 0 0 0 2px var(--brand-soft,#e4e1fc);border-radius:6px}'

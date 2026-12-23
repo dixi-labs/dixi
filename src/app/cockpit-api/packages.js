@@ -172,6 +172,8 @@ module.exports = () => {
         if (ctx.state[pid] && ctx.state[pid].phase === 'dang-dung') {
           return json(409, { error: 'The preview is still running. Publish it when the run is complete.' });
         }
+        // A failed preview would replace a working report with one that cannot refresh.
+        if (ctx.state[pid] && ctx.state[pid].error) return json(409, { error: `The preview failed, so it cannot be published: ${String(ctx.state[pid].error).slice(0, 300)}` });
         const dir = pkgDirFor(id, pending.v);
         if (!fs.existsSync(path.join(dir, 'spec.json'))) return json(422, { error: 'Package not found. Upload it again.' });
         // A report being moved from another tool: every number that differs is fixed, or accepted by the owner (compare.js).
