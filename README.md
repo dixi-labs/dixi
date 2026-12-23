@@ -134,7 +134,7 @@ cd dixi/src
 
 The installer builds the image, creates the settings with random secrets and the account `admin`, and prints its password once.
 Then open <https://localhost:8443> (accept the warning about the local self-signed certificate) and sign in.
-Under *Getting started → Load samples* Dixi adds three sample reports for a fictional retailer, *Harbor Lane Market* — no real data needed.
+Under *Getting started → Load samples* Dixi adds four sample reports for a fictional retailer, *Harbor Lane Market* — no real data needed.
 Needs Docker with Compose v2 and `bash` (Linux, macOS, or Windows with WSL / Git Bash). Details: [docs/install.md](docs/install.md).
 
 Then connect Claude, ChatGPT or any MCP client and ask it to build a report: see [docs/mcp.md](docs/mcp.md).

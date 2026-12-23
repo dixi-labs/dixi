@@ -3343,7 +3343,7 @@
  "Opens the report and the print dialog. Select Save as PDF to create a PDF file.",
  "Report data, one sheet per dataset",
  "Explore sample reports",
- "Fictional data: three completed reports, one report that refreshes automatically, and a table for Explore.",
+ "Fictional data: three finished reports, one that refreshes and shows each person only their region, and a table for Explore.",
  "Describe the report to Claude, ChatGPT or another AI assistant, review the preview, then publish it.",
  "Share the report with your team",
  "Viewers are free of charge. Add people or groups on the Sharing tab of the report.",
@@ -4006,5 +4006,6 @@
  "Only the person who sent this draft or an admin can discard it.",
  "Only an admin, or a person who can edit at least one report, can create a new report. Ask an admin for Editor access.",
  "Code {} is already used by a draft that waits for an admin. Pick another code.",
- "Code {} was used by another report before. Pick another code."
+ "Code {} was used by another report before. Pick another code.",
+"Step-by-step guide"
 ]

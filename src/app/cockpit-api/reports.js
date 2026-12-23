@@ -17,16 +17,17 @@ const { pkgDirFor, registerVersion, activateVersion } = require('../cockpit-core
 const { listPeriods, savePeriod } = require('../cockpit-core/periods.js');
 const { refusal } = require('../cockpit-core/limits.js');
 const { snapshot } = require('../cockpit-core/snapshot.js');
+const samples = require('../cockpit-core/samples.js');
 
 module.exports = () => {
   // ── Getting started: sample reports (15.12.2026) ─────────────────────────────────────────────────────────────
-  // One click gives a fresh install something real to look at: three finished demo reports, one refreshable report
-  // (a code package with generated data — refresh, schedule, e-mail, Excel all work on it) and a sample table for
-  // Explore. Fictional company («Harbor Lane Market»). Ids start with «sample-», so they are easy to spot and delete.
+  // One click gives a fresh install something real to look at: three finished demo reports, one report that refreshes
+  // (charts and row-level security on the sample table — refresh, schedule, e-mail, Excel all work on it) and that table,
+  // also for Explore. Fictional company («Harbor Lane Market»). Ids start with «sample-», so they are easy to spot and delete.
   async function installSample(id, title, files, by) {
     const problem = ctx.checkPackage(files);
     if (problem) throw new Error(problem);
-    const v = registerVersion(id, files, { by, specVersion: 'sample-1', note: 'Sample report' });
+    const v = registerVersion(id, files, { by, specVersion: 'sample-2', note: 'Sample report' });
     const dir = pkgDirFor(id, v);
     if (!ctx.addAppReport(id, title, dir, 0)) throw new Error('Could not add the sample report.');
     await addToReportsBook({ id, title, version: v, heapMb: 0 });
@@ -63,17 +64,12 @@ module.exports = () => {
     if (req.method === 'POST' && p === '/_samples/install') {
       if (!admin) { json(403, { error: 'Only admins can load sample reports.' }); return true; }
       (async () => {
-        const root = path.join(ctx.ROOT, 'samples');
         const added = [], dropped = [];
-        let man = [];
-        try { man = JSON.parse(fs.readFileSync(path.join(root, 'static', 'manifest.json'), 'utf8')); } catch (e) { /* none in this image */ }
-        for (const m of man) {
-          const id = 'sample-' + String(m.id).replace(/[^a-z0-9-]/g, '');
-          const file = path.join(root, 'static', `${m.id}.html`);
-          if (ctx.state[id] || inTrash(id) || !fs.existsSync(file)) continue;
-          if (refusal('beforeCreateReport', { id, title: String(m.title || id), user: user.email, source: 'sample' })) { dropped.push(id); continue; }
-          setExternal(books.external.filter((e) => e.id !== id).concat([{ id, title: String(m.title || id), note: 'Sample report with fictional data. It can be deleted at any time.' }]));
-          if (ctx.addExternal) ctx.addExternal(id, String(m.title || id));
+        for (const { id, title, file } of samples.pages()) {
+          if (ctx.state[id] || inTrash(id)) continue;
+          if (refusal('beforeCreateReport', { id, title, user: user.email, source: 'sample' })) { dropped.push(id); continue; }
+          setExternal(books.external.filter((e) => e.id !== id).concat([{ id, title, note: 'Sample report with fictional data. It can be deleted at any time.' }]));
+          if (ctx.addExternal) ctx.addExternal(id, title);
           setOwnerIfNone(id, user.email);
           const samplePage = path.join(ctx.WORK, id, 'sample-upload.html');
           fs.mkdirSync(path.dirname(samplePage), { recursive: true });
@@ -81,25 +77,7 @@ module.exports = () => {
           savePeriod(id, ctx.vnDate(), samplePage, 'sample');
           added.push(id);
         }
-        const pk = path.join(root, 'sales-package'), idp = 'sample-sales';
-        if (fs.existsSync(path.join(pk, 'spec.json')) && !ctx.state[idp] && !inTrash(idp) && refusal('beforeCreateReport', { id: idp, title: 'Sample sales', user: user.email, source: 'sample' })) dropped.push(idp);
-        else if (fs.existsSync(path.join(pk, 'spec.json')) && !ctx.state[idp] && !inTrash(idp)) {
-          {
-            const spec = JSON.parse(fs.readFileSync(path.join(pk, 'spec.json'), 'utf8'));
-            delete spec.rls;
-            Object.assign(spec, { title: 'Harbor Lane — Sales by region (sample)', version: 'sample-1' });
-            const files = [{ path: 'spec.json', content: JSON.stringify(spec, null, 1) }];
-            (function walk(rel) {
-              for (const d of fs.readdirSync(path.join(pk, rel), { withFileTypes: true })) {
-                const r = rel ? `${rel}/${d.name}` : d.name;
-                if (d.isDirectory()) walk(r);
-                else if (r !== 'spec.json') files.push({ path: r, content: fs.readFileSync(path.join(pk, r), 'utf8') });
-              }
-            })('');
-            await installSample(idp, spec.title, files, user.email);
-            added.push(idp);
-          }
-        }
+        // The table first: the refreshable sample report reads it.
         let changed = false;
         if (ctx.createSampleTable) {
           try {
@@ -107,6 +85,11 @@ module.exports = () => {
               { name: 'month', type: 'DATE' }, { name: 'region', type: 'STRING' }, { name: 'store', type: 'STRING' }, { name: 'category', type: 'STRING' },
               { name: 'revenue', type: 'NUMBER' }, { name: 'orders', type: 'INTEGER' }, { name: 'shrinkage', type: 'NUMBER' }], sampleRows(), user.email);
           } catch (e) { console.log(`[samples] sample table: ${e.message}`); }
+        }
+        const live = samples.livePackage();
+        if (live && !ctx.state[samples.LIVE] && !inTrash(samples.LIVE)) {
+          if (refusal('beforeCreateReport', { id: samples.LIVE, title: live.spec.title, user: user.email, source: 'sample' })) dropped.push(samples.LIVE);
+          else { await installSample(samples.LIVE, live.spec.title, live.files, user.email); added.push(samples.LIVE); }
         }
         console.log(`[samples] ${user.email} loaded: ${added.join(', ') || 'nothing new'}${changed ? ' + sample_sales table' : ''}`);
         json(200, { ok: true, added: added, table: changed, skipped: dropped,

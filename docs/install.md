@@ -17,7 +17,7 @@ cd dixi/src
 
 The first run builds the image (a few minutes), creates `.env` with random secrets, creates the account `admin`
 and prints its password **once**. Open <https://localhost:8443>, accept the browser's warning about the
-self-signed certificate, sign in, then use *Getting started → Load samples* to add three sample reports.
+self-signed certificate, sign in, then use *Getting started → Load samples* to add four sample reports.
 
 ## Install on a server
 1. Point a domain name at the server and open ports 80 and 443.

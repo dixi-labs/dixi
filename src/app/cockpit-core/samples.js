@@ -1,0 +1,36 @@
+'use strict';
+// cockpit-core/samples.js — the reports «Load samples» adds: where their files are.
+// Three finished pages (samples/dist) and one report that refreshes (samples/sales-package): charts, filters and row-level security on
+// the `sample_sales` table. In the image the Dockerfile puts them in /app/samples; in a checkout they are next to app/.
+const fs = require('fs');
+const path = require('path');
+const { ctx } = require('./books.js');
+
+const LIVE = 'sample-sales';   // the one that refreshes
+const isDir = (d) => { try { return fs.statSync(d).isDirectory(); } catch (e) { return false; } };
+const dirOf = (...ds) => ds.find(isDir) || '';
+const pagesDir = () => dirOf(path.join(ctx.ROOT, 'samples', 'static'), path.join(ctx.ROOT, '..', 'samples', 'dist'));
+const packageDir = () => dirOf(path.join(ctx.ROOT, 'samples', 'sales-package'), path.join(ctx.ROOT, '..', 'samples', 'sales-package'));
+
+/** The finished pages: [{ id: 'sample-…', title, file }]. */
+function pages() {
+  const d = pagesDir(); if (!d) return [];
+  try {
+    return JSON.parse(fs.readFileSync(path.join(d, 'manifest.json'), 'utf8')).map((m) => ({ id: 'sample-' + String(m.id).replace(/[^a-z0-9-]/g, ''),
+      title: String(m.title || m.id), file: path.join(d, `${m.id}.html`) })).filter((m) => fs.existsSync(m.file));
+  } catch (e) { return []; }
+}
+/** The package of the report that refreshes: { spec, files } as an upload would send it, or null when this image has none. */
+function livePackage() {
+  const d = packageDir(); if (!d || !fs.existsSync(path.join(d, 'spec.json'))) return null;
+  const files = [];
+  (function walk(rel) {
+    for (const x of fs.readdirSync(path.join(d, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${x.name}` : x.name;
+      if (x.isDirectory()) walk(r); else files.push({ path: r, content: fs.readFileSync(path.join(d, r), 'utf8') });
+    }
+  })('');
+  return { spec: JSON.parse(files.find((f) => f.path === 'spec.json').content), files };
+}
+
+module.exports = { LIVE, pages, livePackage };

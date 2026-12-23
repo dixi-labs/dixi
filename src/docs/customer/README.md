@@ -17,5 +17,7 @@ administrator: English, no internal names, example addresses only (`dixi.example
 | [`slack-teams.md`](slack-teams.md) | Before sending alerts or report links to Slack or Microsoft Teams: creating the webhook on each side, adding it to Dixi, troubleshooting |
 | [`calculated-fields.md`](calculated-fields.md) | Making new fields in Explore: formulas with IF, text and date functions, groups and ranges, comparing with last year or the previous period |
 | [`user-guide.md`](user-guide.md) | For the people who use Dixi: page 1 reading reports (open, periods, print, Excel), page 2 managing them (new period, refresh, share, schedule, email) and the company handbook. Intended to be forwarded to these users |
+| [`vi-xem-bao-cao.md`](vi-xem-bao-cao.md) | In Vietnamese, for people who read reports: one page to forward |
+| [`vi-lam-bao-cao.md`](vi-lam-bao-cao.md) | In Vietnamese, for people who build reports: describe, preview, check, publish, share |
 | [`release-notes.md`](release-notes.md) | Before every upgrade: what changed, and whether a backup is required first |
 

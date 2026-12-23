@@ -28,7 +28,7 @@ COPY app/ /app/
 COPY integrations/claude-plugin/ /app/claude-plugin/
 # Getting started → «Load samples»: three finished demo reports and one refreshable package, all fictional data.
 COPY samples/dist/ /app/samples/static/
-COPY samples/rls-demo/ /app/samples/sales-package/
+COPY samples/sales-package/ /app/samples/sales-package/
 # Setup guides shown inside Dixi at help/<name> (app/help.js) — the same files that ship in the package.
 COPY docs/customer/ /app/help/
 RUN mkdir -p /data && chown -R node:node /data

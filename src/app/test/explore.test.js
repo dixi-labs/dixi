@@ -222,14 +222,13 @@ test('explore: a report’s own data is a source for people who can edit it', as
   assert.equal((await call('/_explore/sources', { as: OTHER })).json.sources.some((x) => x.id === 'report:sample-sales'), false, 'offered to someone who cannot edit it');
   assert.equal((await post('/_explore/tables', { conn: 'report:sample-sales', schema: 'data' }, OTHER)).status, 403);
   const t = await post('/_explore/tables', { conn: 'report:sample-sales', schema: 'data' });
-  assert.ok(t.json.tables.some((x) => x.name === 'sales'), t.text);
-  const q2 = await post('/_explore/query', { conn: 'report:sample-sales', schema: 'data', table: 'sales', groupBy: [{ col: 'region' }], measures: [{ fn: 'count' }] });
+  assert.ok(t.json.tables.some((x) => x.name === 'main'), t.text);
+  const q2 = await post('/_explore/query', { conn: 'report:sample-sales', schema: 'data', table: 'main', groupBy: [{ col: 'region' }], measures: [{ fn: 'count' }] });
   assert.equal(q2.status, 200, q2.text);
-  assert.deepEqual(q2.json.rows.map((x) => Number(x[1])), [24, 24, 24]);
-  // Its months are «2026-07» (no day): grouping by month must still give six months of 12 stores each.
-  const q3 = await post('/_explore/query', { conn: 'report:sample-sales', schema: 'data', table: 'sales', groupBy: [{ col: 'month', bucket: 'month' }], measures: [{ fn: 'count' }] });
-  assert.deepEqual(q3.json.rows.map((x) => Number(x[1])), [12, 12, 12, 12, 12, 12], q3.text);
-  assert.equal(String(q3.json.rows[0][0]), '2026-07-01');
+  assert.deepEqual(q2.json.rows.map((x) => Number(x[1])), [216, 216, 216]);
+  const q3 = await post('/_explore/query', { conn: 'report:sample-sales', schema: 'data', table: 'main', groupBy: [{ col: 'month', bucket: 'month' }], measures: [{ fn: 'count' }] });
+  assert.deepEqual(q3.json.rows.map((x) => Number(x[1])), Array(24).fill(27), q3.text);
+  assert.equal(String(q3.json.rows[0][0]), '2025-01-01');
 });
 
 test('sandbox: package code cannot read the app’s secrets or the data folder', async () => {
