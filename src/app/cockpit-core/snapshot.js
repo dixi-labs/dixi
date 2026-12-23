@@ -12,7 +12,9 @@ const {
 } = require('./access.js');
 const { listSets } = require('./workspaces.js');
 const { EDITOR_PKG, versionList } = require('./packages.js');
-const { MAX_PERIODS, listPeriods, activePeriod, activePath, oldBuilds, specOf, freshOf } = require('./periods.js');
+const { MAX_PERIODS, listPeriods, activePeriod, activePath, oldBuilds, specOf, freshOf, isSnap } = require('./periods.js');
+const AGE = require('./age.js');
+const requests = require('./requests.js');
 const { scheduleOf, nextRun } = require('./schedule.js');
 const { appVersion, updateInfo } = require('./limits.js');
 
@@ -46,6 +48,7 @@ function snapshot(user) {
       builtAt: s.builtAt || 0, builtFor: s.builtFor || '', bytes: s.bytes || 0,
       buildSec: s.buildSec || 0, dataMb: s.dataMb || 0, builtPeakMb: s.builtPeakMb || 0,
       fresh: r.external ? null : freshOf(r.id),
+      snap: isSnap(r.id),            // false = only the latest data, and links without ?period=
       activePeriod: activePeriod(r.id), periods: listPeriods(r.id), ready: !!activePath(r.id),
       // Report owner email only for people who can manage the report — public guests need not know who is behind it.
       chu: canEdit(user, baseId) ? ownersOf(baseId) : [],
@@ -55,6 +58,8 @@ function snapshot(user) {
       canOwn: canOwn(user, baseId),
     };
     out.vaiText = ROLE_NAMES[out.vai] || '';
+    // Old or not depends on how often the report comes (age.js); a draft is judged like the report it will be.
+    out.age = AGE.age({ external: out.external, every: AGE.cadence(out.external, out.external ? null : scheduleOf(baseId), out.periods.map((p) => p.day)), period: out.activePeriod, fresh: out.fresh, today: ctx.vnDate() });
     // Memory cap (08.12.2026): level in force, level set by an admin, app default — only admins see/change it.
     if (admin && !r.external) {
       out.heap = { mb: ctx.heapOf ? ctx.heapOf(r.id) : 0, dat: Number(books.heaps[r.id]) || 0,
@@ -121,6 +126,8 @@ function snapshot(user) {
     // who manage some report — regular viewers do not need a list of colleagues.
     nguoiDaVao: reports.some((r) => r.canOwn) ? visitorList() : [],
     trash: (emptyTrash(), trashOf(user)),
+    asks: requests.pending(user),                                    // access requests this person may answer
+    asked: reports.length ? null : requests.stateFor(user, ''),      // sees nothing yet: did they already ask?
     // Unread access-change notices, only the ones that mention the current viewer.
     // Anyone who manages some report needs to see the group list to grant access.
     nhoms: reports.some((r) => r.canOwn) ? listGroups().map((g) => ({

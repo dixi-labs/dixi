@@ -74,7 +74,7 @@ test('page: one page, also at the two old addresses; guests are refused; its scr
   assert.deepEqual(missing, []);
   const ck = (await call('/')).text;
   assert.match(ck, /navBtn\('entry', 'form', 'Data entry'/);
-  assert.match(ck, /'#portal': 'entry', '#forms': 'entry'/, 'old bookmarks open the new page');
+  assert.match(ck, /portal: 'entry', forms: 'entry'/, 'old bookmarks open the new page');
   assert.doesNotMatch(ck, /data-view="(portal|forms)"/);
 });
 

@@ -54,7 +54,9 @@
   /** «Keep every run» only matters when a day has several. */
   function syncKeep() {
     var n = Math.max.apply(null, ['Daily', 'Weekly', 'Monthly', 'Dates'].map(function (k) { return $('#sch' + k + 'En') && $('#sch' + k + 'En').checked ? readTimes(k).length : 0; }));
-    if ($('#schKeep')) $('#schKeep').hidden = n < 2;
+    var snap = (rep(S.cur) || {}).snap;
+    if ($('#schKeep')) $('#schKeep').hidden = n < 2 || !snap;
+    if ($('#schLast')) $('#schLast').hidden = n < 2 || !!snap;
   }
   /** Chips for the specific-dates rule. The chips ARE the list: Save reads them back from data-date. */
   function dayChips(list) {
@@ -194,9 +196,9 @@
     var L = ruleOf(r.sched);
     var active = ['daily', 'weekly', 'monthly', 'dates'].filter(function (k) { return L[k] && L[k].enabled; })[0];
     var gs = active ? (L[active].times || [L[active].time]) : [r.sched.time], timesOf = esc(gs.length > 2 ? gs.length + ' times a day' : gs.join(', '));
-    // A live report: the schedule only makes the kept snapshot (one period per day) — say so, so it does not read as
+    // A live report with snapshots: the schedule makes the kept version (one period per day) — say so, so it does not read as
     // «this report updates at 09:30» next to the Live badge.
-    if (r.live) return '<span class="badge b-mute" title="Keeps a full snapshot ' + esc(day) + ' (' + esc(tzName(r)) + ')">Daily snapshot ' + timesOf + '</span>';
+    if (r.live && r.snap) return '<span class="badge b-mute" title="Keeps a full snapshot ' + esc(day) + ' (' + esc(tzName(r)) + ')">Daily snapshot ' + timesOf + '</span>';
     return '<span class="badge b-mute" title="Refreshes ' + esc(day) + ' (' + esc(tzName(r)) + ')">Scheduled ' + timesOf + '</span>';
   }
   /** Direct queries (live.js): the report refreshes from the source while it is open. Green ONLY when the last

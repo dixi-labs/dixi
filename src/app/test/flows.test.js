@@ -340,3 +340,55 @@ test('the cockpit knows who may publish packages: admins only by default', async
   assert.equal((await setAccess('flow-editor', [OWNER, { kieu: 'nguoi', id: USER, vai: 'sua', den: '' }])).status, 200);
   assert.equal((await call('/_cockpit', { as: USER })).json.env.mayPackage, false);
 });
+
+// ── Access requests ──────────────────────────────────────────────────────────
+test('request access: from the «No access» page to the owner, once; allowed or declined; the title is never told', async () => {
+  const NEW = 'newcomer@example.com', LEAD = 'lead@example.com';
+  await newReport('ask-a', 'Board figures');
+  assert.equal((await setAccess('ask-a', [{ kieu: 'nguoi', id: LEAD, vai: 'chu', den: '' }])).status, 200);
+  let page = await call('/r/ask-a', { as: NEW });
+  assert.equal(page.status, 403); assert.match(page.text, /Request access/); assert.doesNotMatch(page.text, /Board figures|lead@example/);
+  assert.doesNotMatch((await call('/r/ask-a', { as: GUEST })).text, /Request access/);
+  assert.equal((await post('/_access_request', { id: 'ask-a' }, GUEST)).status, 403, 'a guest has no address to answer to');
+  assert.equal((await post('/_access_request', { id: 'no-such' }, NEW)).status, 404);
+  assert.equal((await post('/_access_request', { id: 'ask-a' }, LEAD)).status, 409, 'somebody with access asked for it');
+
+  assert.equal((await post('/_access_request', { id: 'ask-a', note: 'For the <b>December</b> close' }, NEW)).status, 200);
+  assert.equal((await post('/_access_request', { id: 'ask-a', note: 'again' }, NEW)).status, 200);
+  const asks = async (as) => (await call('/_cockpit', { as })).json.asks;
+  const seen = await asks(LEAD);
+  assert.deepEqual(seen.map((x) => [x.email, x.id, x.note]), [[NEW, 'ask-a', 'For the <b>December</b> close']], 'twice is one request');
+  assert.equal((await asks(OTHER)).length, 0); assert.equal((await asks(NEW)).length, 0);
+  page = await call('/r/ask-a', { as: NEW }); assert.match(page.text, /Request sent on/); assert.doesNotMatch(page.text, /id="rqGo"/);
+
+  assert.equal((await post('/_access_request/answer', { email: NEW, id: 'ask-a', allow: true }, OTHER)).status, 403);
+  assert.equal((await post('/_access_request/answer', { email: NEW, id: 'ask-a', allow: true }, NEW)).status, 403, 'nobody allows themself');
+  assert.equal((await post('/_access_request/answer', { email: OTHER, id: 'ask-a', allow: true }, LEAD)).status, 404, 'an answer without a request');
+  assert.equal((await post('/_access_request/answer', { email: NEW, id: 'ask-a', allow: true }, LEAD)).status, 200);
+  assert.equal((await report('ask-a', NEW)).vai, 'xem'); assert.equal((await asks(LEAD)).length, 0);
+  assert.equal((await post('/_access_request/answer', { email: NEW, id: 'ask-a', allow: true }, LEAD)).status, 404, 'answered once');
+
+  assert.equal((await post('/_access_request', { id: 'ask-a' }, OTHER)).status, 200);
+  assert.equal((await post('/_access_request/answer', { email: OTHER, id: 'ask-a' }, LEAD)).status, 200);
+  assert.equal(await report('ask-a', OTHER), null); assert.equal((await post('/_access_request', { id: 'ask-a' }, OTHER)).status, 409);
+  assert.match((await call('/r/ask-a', { as: OTHER })).text, /was declined/);
+});
+
+test('request access: somebody who sees no report asks the admins, who choose the report', async () => {
+  const NEW = 'first.day@example.com';
+  await newReport('ask-b', 'Store scorecard');
+  if (await report('share-d')) await setAccess('share-d', [OWNER]);      // an earlier test opened it to everyone
+  assert.equal((await post('/_access_request', { note: 'Store scorecard, please' }, NEW)).status, 200);
+  assert.ok((await call('/_cockpit', { as: NEW })).json.asked.at);
+  assert.ok((await call('/_cockpit')).json.asks.some((x) => x.email === NEW && x.id === ''));
+  assert.equal((await post('/_access_request/answer', { email: NEW, id: '', report: 'ask-b', allow: true }, 'lead@example.com')).status, 403, 'an owner is not an admin');
+  assert.equal((await post('/_access_request/answer', { email: NEW, id: '', allow: true })).status, 422, 'which report?');
+  assert.equal((await post('/_access_request/answer', { email: NEW, id: '', report: 'ask-b', allow: true })).status, 200);
+  assert.ok(await report('ask-b', NEW));
+  const snap = (await call('/_cockpit')).json; assert.equal(snap.asks.some((x) => x.email === NEW), false);
+  // Access given another way also ends the request.
+  const SIDE = 'side.door@example.com';
+  assert.equal((await post('/_access_request', { id: 'ask-b' }, SIDE)).status, 200);
+  await setAccess('ask-b', [OWNER, { kieu: 'nguoi', id: SIDE, vai: 'xem', den: '' }]);
+  assert.equal((await call('/_cockpit')).json.asks.some((x) => x.email === SIDE), false);
+});

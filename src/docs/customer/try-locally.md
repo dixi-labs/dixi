@@ -56,7 +56,10 @@ Open **https://localhost:8443** in your browser.
   domain obtains a trusted certificate automatically.
 - Sign in as `admin` with the printed password.
 
-Suggested first steps: **Reports → + Add report** (upload any HTML file), **Tools → Dashboard Builder**,
+Start with [first-report.md](first-report.md): an AI writes a report from sample data, and two people open the same link and see
+different numbers.
+
+Other first steps: **Reports → + Add report** (upload any HTML file), **Tools → Dashboard Builder**,
 **Connections** (connect a Google Sheet, a CSV link or your database), **Share links**.
 
 ## 5. Stop, start, remove

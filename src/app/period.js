@@ -336,18 +336,21 @@ function summary(spec, now, info) {
   return { reads, pastDates: old, compare: how, example: { when: now || Date.now(), key, queries: plan(spec, key, now, info) }, suggest: spec.suggest || null };
 }
 
-/** Advice on a package that is accepted: → [text]. `html` = the builder page, '' when Dixi's own is used. */
-function warnings(spec, html) {
-  const out = [];
+/** Advice on a package that is accepted: → [{ say, fix }]. `say` = what readers of the report will notice, for the person who
+ *  publishes; `fix` = the same for whoever wrote the package. `html` = the builder page, '' when Dixi's own is used. */
+function advice(spec, html) {
+  const out = [], add = (say, fix) => out.push({ say, fix });
   if (!applies(spec)) return out;
-  if (!declared(spec)) out.push('No reporting period is defined in spec.json ("period"). The report will show "data range not declared".');
-  else if (!spec.queries.some((q) => q.time) && spec.period.window !== 'state') out.push('No query declares its date column ("time"). The latest date in the data cannot be shown.');
+  if (!declared(spec)) add('The report does not say which dates it covers. Readers will see "data range not declared".', 'No reporting period is defined in spec.json ("period"). The report will show "data range not declared".');
+  else if (!spec.queries.some((q) => q.time) && spec.period.window !== 'state') add('Readers cannot see how recent the data is.', 'No query declares its date column ("time"). The latest date in the data cannot be shown.');
   if (html) {
-    if (!/data-dixi=["']?period|DIXI_PERIOD/.test(html)) out.push('The page does not show its data range. Add <span data-dixi="period"></span> to the header.');
-    if (/new Date\(\s*\)|Date\.now\(\)/.test(html)) out.push('The page uses today\'s date (new Date()) and will show an incorrect period when opened later. Use dates from the data or window.DIXI_PERIOD.');
+    if (!/data-dixi=["']?period|DIXI_PERIOD/.test(html)) add('The page does not show which dates its data covers.', 'The page does not show its data range. Add <span data-dixi="period"></span> to the header.');
+    if (/new Date\(\s*\)|Date\.now\(\)/.test(html)) add('The page shows today\'s date instead of the date of its data, so an old report looks current.', 'The page uses today\'s date (new Date()) and will show an incorrect period when opened later. Use dates from the data or window.DIXI_PERIOD.');
   }
   return out;
 }
+/** The advice for an AI or a developer, as text. */
+const warnings = (spec, html) => advice(spec, html).map((x) => x.fix);
 
 // ── schedule: which runs a day has (cockpit-core/schedule.js scheduleOf → the four rules) ───
 const RULES = ['daily', 'weekly', 'monthly', 'dates'];
@@ -367,5 +370,5 @@ function slots(s, t) {
  *  unless somebody says otherwise. */
 const keepOf = (s) => (s && (s.keep === 'run' || s.keep === 'day') ? s.keep : RULES.some((k) => s && s[k] && s[k].enabled && (s[k].times || []).length > 1) ? 'run' : 'day');
 
-module.exports = { applies, declared, history, mark, about, check, keyNow, snap, range, vars, parse, measure, behind, payload, line, words, plan, summary, warnings,
+module.exports = { applies, declared, history, mark, about, check, keyNow, snap, range, vars, parse, measure, behind, payload, line, words, plan, summary, warnings, advice,
   windowOf, untilOf, dayPart, timePart, verName, verKey, times, slots, keepOf, VER_RE, TIME_RE, MAX_TIMES, KEY_RE, WINDOWS, Q_WINDOWS, UNTILS, COMPARES, DATE_VARS, DAY, tzOf, local, epoch };

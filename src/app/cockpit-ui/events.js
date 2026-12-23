@@ -27,7 +27,20 @@
     if (t.id === 'avatar' || t.closest('#avatar')) { $('#meMenu').classList.toggle('on'); return; }
 
     var nav = t.closest('[data-go]');
-    if (nav) { if (nav.closest('#modal')) $('#modal').classList.remove('on'); if (nav.closest('#drawer')) closeDrawer(); if (nav.dataset.lock) S.lock = nav.dataset.lock; return go(nav.dataset.go); }
+    if (nav) { if (nav.tagName === 'A') e.preventDefault(); if (nav.closest('#modal')) $('#modal').classList.remove('on'); if (nav.closest('#drawer')) closeDrawer(); if (nav.dataset.lock) S.lock = nav.dataset.lock; return go(nav.dataset.go); }
+    var answerBtn = t.closest('[data-asky]');
+    if (answerBtn) {
+      var askRow = answerBtn.closest('[data-ask]'), chosen = askRow.querySelector('[data-askrep]'), allow = !!answerBtn.dataset.asky;
+      if (allow && chosen && !chosen.value) { chosen.focus(); return toast('Select a report.', true); }
+      return post('_access_request/answer', { email: askRow.dataset.ask, id: askRow.dataset.askid, report: chosen ? chosen.value : '', allow: allow })
+        .then(function (j) { toast(j.message, j.noRows); S.sig = ''; return load().then(function () { if (j.noRows) openDrawer(j.id, 'acl'); }); })
+        .catch(function (e) { toast(e.message, true); S.sig = ''; load(); });
+    }
+    if (t.id === 'askGo') {
+      t.disabled = true;
+      return post('_access_request', { note: $('#askNote').value }).then(function (j) { toast(j.message); $('#askNote').remove(); S.sig = ''; return load(); })
+        .catch(function (e) { toast(e.message, true); t.disabled = false; });
+    }
     if (t.id === 'burger') return $('#nav').classList.toggle('on');
     if (t.id === 'usageReload') return renderUsage();
     if (t.id === 'stHide') { try { localStorage.setItem('dixi-start-hidden', '1'); } catch (x) {} return renderStart(); }
@@ -693,8 +706,13 @@
       // KEEP the File object: when the Manage drawer redraws, the file input is empty while the green box
       // still says «selected» — pressing Upload then said «pick a file first», the opposite of what
       // is on screen (it happened on 05.12.2026). The File object survives redraws.
-      S.up = f ? { id: S.cur, phase: 'chon', file: f, fileName: f.name, fileSize: f.size, period: ($('#upPeriod') || {}).value } : null;
+      S.up = f ? { id: S.cur, phase: 'chon', file: f, fileName: f.name, fileSize: f.size, period: ($('#upPeriod') || {}).value, time: ($('#upTime') || {}).value } : null;
       return paintUp();
+    }
+    if (e.target && e.target.id === 'upTime' && S.up && S.up.phase === 'chon') { S.up.time = e.target.value; return; }
+    if (e.target && e.target.id === 'snapOn') {
+      return post('_snapshot', { id: S.cur, on: e.target.checked }).then(function (j) { toast(j.message); S.sig = ''; return load(); })
+        .catch(function (err) { e.target.checked = !e.target.checked; toast(err.message, true); });
     }
     if (e.target && e.target.id === 'upPeriod' && S.up && S.up.phase === 'chon') {
       S.up.period = e.target.value;

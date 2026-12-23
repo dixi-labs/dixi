@@ -217,7 +217,7 @@ function myReports(user) {
   return ctx.reports()
     .filter((r) => !r.preview && ctx.cockpit.canOwn(user, r.id))
     .map((r) => ({ id: r.id, title: r.title || r.id,
-      periods: ((ctx.cockpit.listPeriods && ctx.cockpit.listPeriods(r.id)) || []).map((p) => ({ id: p.date, ten: p.day + (p.ten ? ' · ' + p.ten : '') })).slice(0, 60),
+      periods: (!ctx.cockpit.isSnap(r.id) ? [] : (ctx.cockpit.listPeriods && ctx.cockpit.listPeriods(r.id)) || []).map((p) => ({ id: p.date, ten: p.day + (p.ten ? ' · ' + p.ten : '') })).slice(0, 60),
       rls: ctx.rls && ctx.rls.isOn(r.id) ? ctx.rls.dimsOf(r.id) : [] }));
 }
 
@@ -256,6 +256,7 @@ function api(req, res, url, user) {
       if (!reportExists(report)) return json(404, { error: 'No such report.' });
       if (!ctx.cockpit.canOwn(user, report)) return json(403, { error: 'Only the report owner can share it.' });
       const period = String(b.period || '');
+      if (period && !ctx.cockpit.isSnap(report)) return json(400, { error: 'This report keeps only its latest data. Leave the period empty, or turn on Snapshots first.' });
       if (period) {
         if (!P.VER_RE.test(period)) return json(400, { error: 'Period must be YYYY-MM-DD, a version of the report, or empty for the latest.' });
         const hasPeriod = ((ctx.cockpit.listPeriods && ctx.cockpit.listPeriods(report)) || []).some((x) => x.date === period);

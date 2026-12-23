@@ -3,7 +3,7 @@
 const TZ = require('../tz.js');
 const PERIOD = require('../period.js');
 const { ctx, books, writeJson, schedFile } = require('./books.js');
-const { specOf } = require('./periods.js');
+const { specOf, isSnap } = require('./periods.js');
 
 // ── run schedule ─────────────────────────────────────────────────────────────
 // The schedule used to be fixed in env REBUILD_AT for EVERY report. Now each report has its own schedule,
@@ -75,7 +75,7 @@ function scheduleOf(id) {
   return {
     enabled: !!freq || sd.enabled,
     daily: d, weekly: w, monthly: m, dates: sd,
-    keep: PERIOD.keepOf({ keep: s.keep, daily: d, weekly: w, monthly: m, dates: sd }), savedAt: Number(s.savedAt) || 0,
+    keep: !isSnap(id) ? 'day' : PERIOD.keepOf({ keep: s.keep, daily: d, weekly: w, monthly: m, dates: sd }), savedAt: Number(s.savedAt) || 0,
     freq: freq || 'daily',
     time: chosen.time,
     dows: w.dows, doms: m.doms, dow: w.dows[0],

@@ -12,7 +12,15 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   function post(p, b) {
     return fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); });
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { answer: j }); return j; }); });
+  }
+  /** Save a table or a form. When reports read a column that this save takes out, the server says which ones: the person decides. */
+  function postColumns(p, b) {
+    return post(p, b).catch(function (e) {
+      if (!e.answer || !e.answer.needColumns) throw e;
+      if (!confirm(e.message + '\n\nSave anyway?')) throw new Error('Not saved.');
+      return post(p, Object.assign({}, b, { columnsOk: true }));
+    });
   }
   var flashT;
   function flash(msg, bad) { var f = $('#flash'); f.className = 'on ' + (bad ? 'bad' : 'ok'); f.textContent = msg; clearTimeout(flashT); flashT = setTimeout(function () { f.className = ''; }, bad ? 7000 : 3500); }
@@ -351,7 +359,7 @@
     if (S.edit && S.edit.form && S.edit.form.enabled && b.mode !== 'append'
       && !confirm('Replace removes all rows on each upload, so a form cannot be used with it. Switching to Replace closes the form. Continue?')) return;
     $('#edMsg').textContent = 'Saving…'; $('#edSave').disabled = true;
-    post('_datasets/save', b).then(function () {
+    postColumns('_datasets/save', b).then(function () {
       S.dirty = false; flash('Saved.');
       return load().then(function () { var t = item(code); if (t) openTab(t, S.edit ? 'settings' : 'upload'); else list(); });
     })
@@ -695,7 +703,7 @@
     if (!b.title) { tabB('edit'); $('#bTitle').focus(); $('#bMsg').innerHTML = '<span class="bad">A form title is required.</span>'; return; }
     if (!b.questions.length) { $('#bMsg').innerHTML = '<span class="bad">Add at least one question.</span>'; return; }
     $('#bSave').disabled = true; $('#bMsg').textContent = 'Saving…';
-    post('_datasets/form/save', b).then(function (r) {
+    postColumns('_datasets/form/save', b).then(function (r) {
       var next = !S.cur || !hasForm(S.cur); flash('Form saved.'); S.dirty = false;
       return load().then(function () {
         var t = item(r.code); if (!t) return list();

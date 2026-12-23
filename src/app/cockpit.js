@@ -25,6 +25,7 @@ const periods = require('./cockpit-core/periods.js');
 const records = require('./cockpit-core/records.js');
 const schedule = require('./cockpit-core/schedule.js');
 const workspaces = require('./cockpit-core/workspaces.js');
+const requests = require('./cockpit-core/requests.js');
 const { snapshot } = require('./cockpit-core/snapshot.js');
 const { page } = require('./cockpit-core/page.js');
 
@@ -63,13 +64,14 @@ const { pkgDirFor, restorePkg, receivePackage, registerVersion, activePkgDir, ac
 const { logOpen, openLog, logBuild, buildLog, saveModel, modelOf, modelPeriods, logBoot, bootLog } = records;
 const { scheduleOf, setSchedule, slotsOn, nextRun } = schedule;
 const {
-  lockOf, resolveKey, oldBuilds, listPeriods, activePeriod, newestPeriod, activePath, resolvePath, savePeriod, hasPeriod, periodPath, periodInfo,
+  lockOf, isSnap, resolveKey, oldBuilds, listPeriods, activePeriod, newestPeriod, activePath, resolvePath, savePeriod, hasPeriod, periodPath, periodInfo,
   specOf, freshOf, refreshPlan,
 } = periods;
 
 module.exports = {
   init, api, page, snapshot,
   emailOk: (e) => access.DOMAIN_OK_RE.test(mail(e)),
+  askedAccess: requests.stateFor,                  // the «No access» page: did this person already ask?
   canView, canEdit, canOwn, roleText, visibleReports, setAcl, BOOKS, applyBooks, inTrash, markReady, externalList, setExternal,
   reportsBookList, setReportsBook, pkgDirFor, restorePkg, receivePackage, codeInUse: labels.codeInUse,
   listSets: workspaces.listSets, getSet: workspaces.getSet, codeOf: labels.codeOf,
@@ -87,7 +89,7 @@ module.exports = {
   addedAdminsList,
   logOpen, openLog, logBuild, buildLog, saveModel, modelOf, modelPeriods, logBoot, bootLog,
   lockOf, scheduleOf, setSchedule, slotsOn, nextRun, resolveKey, oldBuilds,
-  listPeriods, activePeriod, newestPeriod, activePath, resolvePath, savePeriod, hasPeriod, periodPath, periodInfo, specOf, freshOf, refreshPlan,
+  isSnap, listPeriods, activePeriod, newestPeriod, activePath, resolvePath, savePeriod, hasPeriod, periodPath, periodInfo, specOf, freshOf, refreshPlan,
   registerVersion, activePkgDir, activateVersion, versionList, restoreActivePkgs,
   get MAX_PERIODS() { return periods.MAX_PERIODS; },
   get EPHEMERAL() { return books.EPHEMERAL; },

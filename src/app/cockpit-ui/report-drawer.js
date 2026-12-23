@@ -62,14 +62,14 @@
     var per = (r.periods || []).map(function (p) {
       var isAct = p.date === r.activePeriod;
       // The published period cannot be deleted: to delete it, make another period published first.
-      return '<tr><td><b>' + esc(periodName(p)) + '</b>' + (isAct ? ' <span class="badge b-ok">Published</span>' : '') + (p.partial ? ' <span class="badge b-warn" title="The source data was incomplete at the time of this run">Partial</span>' : '')
+      return '<tr><td><b>' + esc(periodName(p)) + '</b>' + (isAct ? ' <span class="badge b-ok">' + (r.snap ? 'Published' : 'Latest') + '</span>' : '') + (p.partial ? ' <span class="badge b-warn" title="The source data was incomplete at the time of this run">Partial</span>' : '')
         + (p.lock ? ' <span class="badge b-mute" title="' + esc('Locked by ' + p.lock.by + (p.lock.note ? ': ' + p.lock.note : '')) + '">' + ic('lock') + 'Locked</span>' : '') + '</td>'
         + '<td class="note">' + esc(clock(p.at)) + ' on ' + esc(fmtDM(vnISO(p.at).slice(0, 10))) + (p.text ? '<br>' + esc(p.text.replace(/ · read .*$/, '')) : '') + '</td>'
-        + '<td><div class="actions"><a class="btn sm" href="r/' + esc(r.id) + '?period=' + esc(p.date) + '' + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>'
-        + (isAct ? '' : '<button class="btn sm" data-setper="' + esc(p.date) + '">Publish</button>')
+        + '<td><div class="actions"><a class="btn sm" href="r/' + esc(r.id) + (r.snap || !isAct ? '?period=' + esc(p.date) : '') + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>'
+        + (isAct || !r.snap ? '' : '<button class="btn sm" data-setper="' + esc(p.date) + '">Publish</button>')
         + (r.canOwn && !r.isPreview ? '<button class="btn sm" data-khoaky="' + esc(p.date) + '" data-khoa="' + (p.lock ? '' : '1') + '" title="' + (p.lock ? 'Allow this version to be refreshed or removed' : 'Final version: cannot be replaced or removed') + '">' + (p.lock ? 'Unlock' : 'Lock') + '</button>' : '')
         + (p.lock ? '' : isAct
-          ? '<button class="btn sm" disabled title="Publish another period before deleting this one">Delete</button>'
+          ? '<button class="btn sm" disabled title="' + (r.snap ? 'Publish another period before deleting this one' : 'The latest data cannot be deleted') + '">Delete</button>'
           : '<button class="btn sm danger" data-delper="' + esc(p.date) + '">Delete</button>')
         + '</div></td></tr>';
     }).join('');
@@ -82,9 +82,11 @@
       ? '<div class="card"><h3>Update this report</h3>'
         + '<div class="grid2"><div class="field"><label>Report file (.html)</label><input type="file" id="upFile" accept=".html,.htm"></div>'
         + '<div class="field"><label>Data period <span class="note">required</span></label>'
-        + '<input type="date" id="upPeriod" value="' + esc((S.up && S.up.period) || '') + '">'
+        + '<input type="date" id="upPeriod" value="' + esc(String((S.up && S.up.period) || (r.snap ? '' : d.env.today)).slice(0, 10)) + '">'
         + '<span class="note">For a monthly report, select the first day of the month.</span></div></div>'
-        + '<label class="check"><input type="checkbox" id="upGhiDe"> Overwrite existing period</label>'
+        + (r.snap ? '<div class="field"><label for="upTime">Time <span class="note">optional</span></label><input type="time" id="upTime" value="' + esc((S.up && S.up.time) || '') + '" style="max-width:160px">'
+          + '<span class="note">With a time, the file is a separate version of that day. Without one, there is one file per day.</span></div>'
+          + '<label class="check"><input type="checkbox" id="upGhiDe"> Overwrite existing period</label>' : '<p class="note">Replaces the current file.</p>')
         + '<div class="actions"><button class="btn primary" id="upBtn">Upload</button></div>'
         + '<div id="upBox">' + upBoxHtml() + '</div>' + uploadDetails + '</div>'
       : !d.env.mayPackage ? '<div class="card"><h3>Update report package</h3><p class="note" style="margin:0">Only an admin can upload and publish a report package. '
@@ -146,7 +148,10 @@
       + (runningKeys.length ? '<p class="note">Refreshing period ' + runningKeys.map(fmtD).join(', ')
         + '. You can refresh another period at the same time.</p>' : '')
       + '</div>')
-      + '<div class="card"><h3>Periods <span class="note" style="text-transform:none;letter-spacing:0">last ' + d.env.maxPeriods + ' kept</span></h3>'
+      + '<div class="card"><h3>' + (r.snap ? 'Periods <span class="note" style="text-transform:none;letter-spacing:0">last ' + d.env.maxPeriods + ' kept</span>' : 'Data') + '</h3>'
+      + (r.isPreview ? '' : '<label class="check"><input type="checkbox" id="snapOn"' + (r.snap ? ' checked' : '') + (r.canOwn ? '' : ' disabled') + '> <span><b>Snapshots</b>: keep a version of each period</span></label>'
+        + '<p class="note">' + (r.snap ? 'One version per day, or one per run when several runs a day are scheduled (Schedule tab). Readers can choose a period.'
+          : 'Off: a refresh replaces the data, and the report link always opens the latest.' + ((r.periods || []).length > 1 ? ' Earlier versions stay until you delete them.' : '')) + '</p>')
       + (per ? '<div style="overflow-x:auto"><table class="t"><thead><tr><th>Data period</th><th>Refreshed</th><th></th></tr></thead><tbody>' + per + '</tbody></table></div>'
         : '<p class="note">No periods.</p>')
       + ((r.old || []).length ? '<details class="ky-cu"><summary>Replaced versions (' + r.old.length + ')</summary><p class="note">Versions of past dates replaced by a refresh, retained for 30 days.</p>'
@@ -215,8 +220,8 @@
           + (p.sha ? '<br><span class="note">sha256 ' + esc(p.sha.slice(0, 16)) + '…</span>' : '')
           + '</td>'
           + '<td><div class="actions" style="justify-content:flex-end">'
-          + '<a class="btn sm" href="r/' + esc(r.id) + '?period=' + esc(p.date) + '' + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>'
-          + '<a class="btn sm" href="r/' + esc(r.id) + '?period=' + esc(p.date) + '" download="' + esc(fileName) + '">Download .html</a>'
+          + '<a class="btn sm" href="r/' + esc(r.id) + (r.snap || p.date !== r.activePeriod ? '?period=' + esc(p.date) : '') + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>'
+          + '<a class="btn sm" href="r/' + esc(r.id) + (r.snap || p.date !== r.activePeriod ? '?period=' + esc(p.date) : '') + '" download="' + esc(fileName) + '">Download .html</a>'
           + '</div></td></tr>';
       }).join('');
       $('#paneVer').innerHTML = '<div class="card"><h3>Uploaded files</h3>'
@@ -274,6 +279,7 @@
       + '<label class="check"><input type="radio" name="schKeep" value="run"' + (keepLast ? '' : ' checked') + '> <span>Retain every run as a separate version, for example 10:00 and 15:00</span></label>'
       + '<label class="check"><input type="radio" name="schKeep" value="day"' + (keepLast ? ' checked' : '') + '> <span>Retain one version per day: the last run replaces earlier runs</span></label>'
       + '<p class="note" style="margin:0">Every run is retained for 14 days; after that, only the last run of each day. Failed runs are retried after 5, 15 and 45 minutes.</p></div>'
+      + '<p class="note" id="schLast" hidden>Each run replaces the previous one. To keep every run, turn on Snapshots in the Overview tab.</p>'
       + '<div class="actions"><button class="btn primary" id="schSave">Save schedule</button>'
       + '<button class="btn" id="schPause"' + (sc.enabled ? '' : ' disabled') + '>Pause all</button></div>'
 

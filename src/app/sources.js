@@ -183,6 +183,27 @@ function collect() {
   }
   return (collected = { at: Date.now(), v: { tables, blind } }).v;
 }
+/** Who uses these columns of a Dixi table (datasets.js asks before a column is removed): published reports and models, by name.
+ *  A query that reads the table and has the column's name in it counts, even where the reader is not sure whose column it is:
+ *  the answer is a question to a person, and asking once too often is the cheaper mistake. */
+function usersOfColumns(table, columns) {
+  const wordIn = (text, w) => new RegExp(`(^|[^A-Za-z0-9_])${String(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9_])`, 'i').test(text);
+  const isTable = (n) => String(n).toLowerCase().split('.').pop().replace(/["`]/g, '') === table.toLowerCase(), out = [];
+  const add = (kind, id, name, cols) => { if (cols.length) out.push({ kind, id, name, columns: cols }); };
+  for (const r of ctx.REPORTS) {
+    if (r.preview || r.external || !r.dir) continue;
+    let g; try { g = readPackage(r); } catch { continue; }
+    const texts = g.queries.filter((q) => q.type === 'dixi' && q.kind === 'sql').filter((q) => (q.read && q.read.ok ? q.read.tables.some((t) => isTable(t.name)) : wordIn(q.text, table)))
+      .map((q) => q.text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' '));
+    add('report', r.id, `${ctx.cockpit.codeOf(r.id)} ${ctx.cockpit.titleOf(r.id) || r.title || ''}`.trim(), columns.filter((c) => texts.some((t) => wordIn(t, c))));
+  }
+  for (const m of (ctx.models && ctx.models.all()) || []) {
+    if (ctx.connectors.typeOf(m.source.conn) !== 'dixi') continue;
+    let names = []; try { names = tablesOfModel(m); } catch { continue; }
+    if (names.some(isTable)) add('model', m.id, m.name, columns.filter((c) => (m.columns || []).some((x) => !x.hidden && String(x.src || x.name).toLowerCase() === c.toLowerCase())));
+  }
+  return out;
+}
 const NOT_COLUMNS = new Set(('SUM COUNT AVG MIN MAX DISTINCT CASE WHEN THEN ELSE END AS AND OR NOT NULL IS IN DATE DATE_TRUNC TIMESTAMP DATETIME MONTH YEAR DAY WEEK QUARTER CAST COALESCE IF IFNULL NULLIF EXTRACT FROM INTERVAL STRING INT64 FLOAT64 NUMERIC '
   + 'ROUND ABS UPPER LOWER TRIM CONCAT COUNTIF SAFE_DIVIDE SAFE_CAST LEFT RIGHT SUBSTR SUBSTRING FORMAT_DATE STRFTIME TO_CHAR TRUE FALSE BETWEEN LIKE VARCHAR TEXT INTEGER DECIMAL DOUBLE OVER PARTITION BY ORDER').split(' '));
 function content(user) {
@@ -378,7 +399,7 @@ function api(req, res, url, user) {
 /** Differences after a refresh that nobody has looked at: the mark on the report's row (owners and editors) and Health. */
 const openIssues = (id) => CK.open(id);
 
-module.exports = { init, api, afterPreview, beforePublish, preparePublish, reportView,
+module.exports = { init, api, usersOfColumns, afterPreview, beforePublish, preparePublish, reportView,
   /** The numbers of a package next to its SQL and to the catalog, before anything is built. */
   lookAt(files) { const v = viewOf(readFilesOf(files), null); return { described: v.described, warnings: v.warnings.map((w) => w.text), catalog: v.described && ctx.metrics ? ctx.metrics.review(v).filter((x) => x.state !== 'ok') : [] }; },
   // For the handbook (handbook.js): which tables an answer is about.

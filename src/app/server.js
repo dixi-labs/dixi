@@ -306,6 +306,7 @@ cockpit.init({
   createSampleTable: (...a) => datasets.createSampleTable(...a),   // Getting started → sample table for Explore
   ROOT, WORK, REPORTS, state, PHASE, esc, vnDate, vnStamp, REBUILD_AT, ADMINS, building, BOOT_AT, live,
   isAdmin: userIsAdmin, isGuest: isGuest, slotsToday: (id) => slotsToday(id), runlog, backfill, pinned: (id) => sharelinks.pinned(id),
+  notifyMail: (to, message) => { email.notify(to, message).catch((e) => console.log('[email] notice:', e.message)); },
   // Which extra tools (Data entry, builder, catalog) this person sees in the menu — datasets.js decides.
   // The Builder for the guest too (live demo): they build in the browser; dashboards.js refuses every save of a guest.
   tools: (u) => Object.assign({}, datasets.tools(u), { builder: true, metrics: metrics.mayRead(u), builderStats: isGuest(u) ? null : dashboards.stats(u) }),
@@ -441,7 +442,9 @@ analyses.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin:
 datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest,
   groups: () => cockpit.listGroups(), inGroup: (gid, email) => cockpit.inGroupId(gid, email),
   // Forms → «Save to Google Sheet»: which connections can add rows, and the call that adds them (connectors.js).
-  sheetConnections: () => connectors.sheetConnections(), sheetAppend: connectors.sheetAppend });
+  sheetConnections: () => connectors.sheetConnections(), sheetAppend: connectors.sheetAppend,
+  // Asked before a column is removed: the reports and models that read it (sources.js).
+  usersOf: (code, cols) => sources.usersOfColumns(code, cols) });
 mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics, handbook, compare });
 compare.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, REPORTS, rls, note, parseFile: datasets.readFile });
 oauth.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), mcp, isGuest: isGuest });
@@ -486,7 +489,7 @@ telegram.init({
   DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin,
   reports: () => REPORTS.filter((r) => !r.preview),
   rlsOn: (id) => rls.isOn(id),
-  filePath: (id) => cockpit.activePath(id), periodOf: (id) => cockpit.activePeriod(id), codeOf: (id) => cockpit.codeOf(id),
+  filePath: (id) => cockpit.activePath(id), periodOf: (id) => cockpit.activePeriod(id), isSnap: (id) => cockpit.isSnap(id), codeOf: (id) => cockpit.codeOf(id),
   titleOf: (id) => cockpit.titleOf(id) || ((REPORTS.find((r) => r.id === id) || {}).title || ''),
 });
 usage.init({ cockpit, state, isAdmin: userIsAdmin, reports: () => REPORTS, shareNames: () => sharelinks.names() });
@@ -495,7 +498,7 @@ email.init({
   canEdit: (u, id) => cockpit.canEdit(u, id), canView: (u, id) => cockpit.canView(u, id),
   groups: () => cockpit.listGroups(), members: (gid) => cockpit.groupEmails(gid),
   exists: (id) => !!state[id] && !String(id).endsWith('-preview'), rlsOn: (id) => rls.isOn(id),
-  filePath: (id) => cockpit.activePath(id), periodOf: (id) => cockpit.activePeriod(id), codeOf: (id) => cockpit.codeOf(id),
+  filePath: (id) => cockpit.activePath(id), periodOf: (id) => cockpit.activePeriod(id), isSnap: (id) => cockpit.isSnap(id), codeOf: (id) => cockpit.codeOf(id),
   titleOf: (id) => cockpit.titleOf(id) || ((REPORTS.find((r) => r.id === id) || {}).title || ''),
   publicUrl: () => { const g = String(process.env.DIXI_PUBLIC_URL || (process.env.DIXI_DOMAIN ? `https://${process.env.DIXI_DOMAIN}/` : '')).trim(); return g ? g.replace(/\/?$/, '/') : ''; },
   workbook: (f) => exportx.workbookFor(f),
@@ -544,7 +547,7 @@ const workspacePage = require('./server-routes/workspace.js')({
   userIsAdmin, REPORTS, esc, vnDate, page,
 });
 const report = require('./server-routes/report.js')({
-  SANDBOX_CSP, canSandbox, REPORTS, esc, vnStamp, state, note, fileForUser, PHASE, page, slotsToday,
+  SANDBOX_CSP, canSandbox, REPORTS, esc, vnStamp, state, note, fileForUser, PHASE, page, slotsToday, isGuest,
 });
 const preview = require('./server-routes/preview.js')({
   WORK, REPORTS, RENAMES, previewId, state, findReport, userIsAdmin,

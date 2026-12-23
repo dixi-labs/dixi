@@ -231,6 +231,7 @@ const mk = async (code, sp, sql) => {
   assert.ok(!r.error, r.error);
   await until('preview ' + code, async () => { const x = await rep(code + '-preview'); return x && x.phase === 'san-sang'; });
   assert.equal((await post('/_pkg_activate', { id: code, periodOk: true })).status, 200);
+  assert.equal((await post('/_snapshot', { id: code, on: true })).status, 200);      // these tests are about kept periods; snapshot.test.js has the other kind
 };
 
 test('MCP: plan_refresh measures the table, asks what is still open, then returns the block', async () => {
@@ -266,8 +267,12 @@ test('Publish: the person confirms the dates; the suggested time becomes the sch
   assert.equal(pl.needConfirm, true); assert.equal(pl.summary.example.queries[0].reads.split(' → ').length, 2);
   const no = await post('/_pkg_activate', { id: 'sales-7' });
   assert.equal(no.status, 409); assert.equal(no.json.needPeriod, true);
+  assert.deepEqual(pl.starts, { on: 'daily', times: ['08:15'], keep: '' }); assert.equal(pl.warnings.length, pl.fixes.length);
+  assert.equal((await post('/_pkg_activate', { id: 'sales-7', periodOk: true, schedule: { on: true, time: '25:99' } })).status, 422);
   const ok = await post('/_pkg_activate', { id: 'sales-7', periodOk: true, useSuggested: true });
   assert.equal(ok.status, 200, ok.text);
+  assert.equal((await rep('sales-7')).snap, false, 'a new report keeps only its latest data');
+  assert.equal((await post('/_snapshot', { id: 'sales-7', on: true })).status, 200);
   const r = await rep('sales-7');
   assert.equal(r.sched.daily.enabled, true); assert.equal(r.sched.daily.time, '08:15');
   assert.match(r.periods[0].text, new RegExp(`^Data ${dmy(day(6))} → ${dmy(day(1))} · read `), 'the period travels with what it covers');
@@ -328,12 +333,31 @@ test('reports without a connection: nothing asked, nothing added', async () => {
   const u = await post('/_preview?id=code-only', { files: f, note: 'no connection' });
   assert.equal(u.status, 200, u.text);
   await until('preview', async () => { const x = await rep('code-only-preview'); return x && x.phase === 'san-sang'; });
-  assert.deepEqual((await call('/_publish_plan?id=code-only')).json, { applies: false });
-  assert.equal((await post('/_pkg_activate', { id: 'code-only' })).status, 200);
+  assert.deepEqual((await call('/_publish_plan?id=code-only')).json, { applies: false, isNew: true, starts: { on: 'daily', times: ['23:59'], keep: '' } });
+  assert.equal((await post('/_pkg_activate', { id: 'code-only', schedule: { on: true, time: '06:45' } })).status, 200);
+  assert.deepEqual([(await rep('code-only')).sched.daily.enabled, (await rep('code-only')).sched.daily.time], [true, '06:45'], 'the time chosen in the Publish dialog');
   const r = await rep('code-only');
   assert.equal(r.fresh, null); assert.equal(r.periods[0].text, '');
   assert.doesNotMatch((await call('/r/code-only')).text, /id="dixi-period"/);
+  assert.match((await call(`/_refresh_plan?id=code-only&date=${day(3)}`)).json.why, /only its latest data/);
+  assert.equal((await post('/_snapshot', { id: 'code-only', on: true })).status, 200);
   assert.equal((await call(`/_refresh_plan?id=code-only&date=${day(3)}`)).json.allowed, true);
+});
+
+test('without snapshots: refreshes and scheduled runs replace the one copy; past dates are refused, also in bulk', async () => {
+  await mk('latest-only', { title: 'Latest', period: { window: '7_days', history: true }, queries: [Q] });
+  assert.equal((await post('/_snapshot', { id: 'latest-only', on: false })).status, 200);
+  const f = path.join(pdir('latest-only'), day(0) + '.json'), first = Date.now() - 7200000, t = nowHm();      // read two hours ago, so the run is due
+  const m = Object.assign(JSON.parse(fs.readFileSync(f)), { builtAt: first });
+  fs.rmSync(f); fs.writeFileSync(f, JSON.stringify(m));                     // a new file, so the list of periods is read again
+  assert.equal((await post('/_schedule', { id: 'latest-only', daily: { enabled: true, times: ['00:00', t] } })).json.keep, 'day', 'no version by hour');
+  const r = await until('the run', async () => { const x = await rep('latest-only'); return x.phase === 'san-sang' && !x.chay.length && x.periods[0].at > first && x.periods[0].only && x; });
+  assert.deepEqual(r.periods.map((p) => p.date), [day(0)]);
+  assert.equal((await post('/_rebuild?id=latest-only', {})).status, 200, 'refreshing again needs no overwrite');
+  await until('by hand', async () => { const x = await rep('latest-only'); return x.phase === 'san-sang' && !x.chay.length && x.periods[0].at > r.periods[0].at; });
+  assert.equal((await post('/_rebuild?id=latest-only', { run_date: day(5) })).status, 422);
+  assert.match((await call(`/_backfill?id=latest-only&from=${day(5)}&to=${day(3)}`)).json.why, /only its latest data/);
+  const o = await call(`/r/latest-only?period=${day(9)}`); assert.equal(o.status, 302);
 });
 
 // ── several runs a day (R3) ───────────────────────────────────────────────────

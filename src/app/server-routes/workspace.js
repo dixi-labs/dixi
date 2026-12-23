@@ -105,13 +105,14 @@ module.exports = (server) => {
         + `<span class="dem">${g.items.length}</span></button>`
         + `<div class="ds" id="${idDs}">${ds}</div>`;
     }).join('');
-    const src = `${baseId}r/${encodeURIComponent(picked)}${shownPeriod ? `?period=${encodeURIComponent(shownPeriod)}` : ''}`;
+    const src = `${baseId}r/${encodeURIComponent(picked)}${shownPeriod && cockpit.isSnap(picked) ? `?period=${encodeURIComponent(shownPeriod)}` : ''}`;
     // Dates are shown as 30/11/2026 to match the All reports page; the VALUE is still ISO because
     // the ?period= path and the /r/ route both read ISO.
     const day = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : d);
     // Always a select box, even with only ONE period (UI review 12.12.2026, item 1): plain text looks
     // fixed, so readers would not know to pick a new period here once there is one. Applies to the open report.
-    const periodBox = periodKeys.length
+    // A report that keeps only its latest data has nothing to choose.
+    const periodBox = periodKeys.length && cockpit.isSnap(picked)
       ? `<div class="kyhop"><label for="ky">Period</label>`
         + `<select id="ky"${periodKeys.length < 2 ? ' title="Only one period available"' : ''}>`
         + periodList.map((p) => `<option value="${esc(p.date)}"${p.date === shownPeriod ? ' selected' : ''}>${esc(day(p.day))}${p.ten ? ' · ' + esc(p.ten) : ''}${p.date === defaultPeriod && !/^latest/.test(p.ten) ? ' (latest)' : ''}</option>`).join('')

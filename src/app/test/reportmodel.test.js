@@ -109,7 +109,23 @@ test('refresh: quiet when all is well, one line when it is not', () => {
   assert.deepEqual(ds(gap((x) => { x[3].region = null; })), ['empty']);
   assert.ok(ds(gap((x) => { x.length = 5; })).includes('rows'));
   assert.deepEqual(ds(Object.assign(gap((x) => { x[2].revenue = 400; }), { pkg: 'other' })), [], 'another SQL is not compared with the old one');
-  assert.deepEqual(CK.compute(new Array(CK.MAX_ROWS + 1).fill({ a: 1 }), plan.trend), { rows: CK.MAX_ROWS + 1, big: true });
+  assert.deepEqual(CK.compute(new Array(CK.MAX_ROWS + 1).fill({ a: 1 }), plan.trend), { rows: CK.MAX_ROWS + 1, blank: [], big: true });
+  // A metric with no value in any row: reported on the very first run, once, and again only as «blank» when there is a history.
+  const none = (key) => run(key, base().map((r) => Object.assign(r, { revenue: null })));
+  const blankOf = (r, p) => CK.judge(sp, r, p).filter((i) => i.kind === 'blank' || i.code.startsWith('sum:'));
+  assert.deepEqual(blankOf(none('2026-12-18'), []).map((i) => i.code), ['blank:trend:revenue']);
+  assert.match(blankOf(none('2026-12-18'), [])[0].title, /has no values$/);
+  assert.deepEqual(blankOf(none('2026-12-18'), past).map((i) => i.code), ['blank:trend:revenue']);
+  // With one earlier run: only a fall to nothing.
+  const zero = run('2026-12-18', base().map((r) => Object.assign(r, { revenue: 0 })), [{ store: 'A', revenue: 0 }]);
+  assert.deepEqual(blankOf(zero, past.slice(0, 1)).map((i) => i.code), ['sum:trend:revenue', 'sum:stores:revenue']);
+  assert.ok(ds(run('2026-12-18', []), past.slice(0, 1)).includes('rows'));
+  assert.deepEqual(ds(run('2026-12-18', base()), past.slice(0, 1)), []);
+  // A column that is always empty is not news, except a metric; an older book without «blank» is not compared.
+  const note = (key, v) => run(key, base().map((r) => Object.assign(r, { memo: v })));
+  assert.deepEqual(ds(note('2026-12-18', null), [note('2026-12-17', null)]), []);
+  assert.deepEqual(ds(note('2026-12-18', null), [note('2026-12-17', 'x')]), ['blank']);
+  const old = note('2026-12-17', 'x'); delete old.stats.trend.blank; assert.deepEqual(ds(note('2026-12-18', null), [old]), []);
 });
 
 test('the sample report of the Claude plugin describes its numbers, and its SQL agrees', () => {

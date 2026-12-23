@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const filecache = require('../filecache.js');
 const PERIOD = require('../period.js');
-const { ctx, readJson, writeJson, VER_RE } = require('./books.js');
+const { ctx, books, readJson, writeJson, VER_RE, snapsFile } = require('./books.js');
 const { canOwn } = require('./access.js');
 const { activePkgDir } = require('./packages.js');
 
@@ -13,6 +13,25 @@ const { activePkgDir } = require('./packages.js');
 const MAX_PERIODS = Math.max(1, Number(process.env.MAX_PERIODS || 3));      // days with data kept per report
 const KEEP_RUNS_DAYS = Math.max(1, Number(process.env.DIXI_KEEP_RUNS_DAYS || 14));   // how long EVERY run of a day is kept; then the last one
 const KEEP_OLD_DAYS = Math.max(1, Number(process.env.DIXI_KEEP_REPLACED_DAYS || 30)); // versions of past dates replaced on purpose
+
+// ── snapshots: keep the periods, or only the latest data ─────────────────────
+/** A report marked «snapshot» keeps a version per period (per run when its schedule says so). Any other report has ONE copy, the
+ *  latest: a refresh replaces it and its links carry no ?period=. Not chosen yet = marked when its schedule was told to keep every
+ *  run. A preview keeps what it is asked to build, so a past date can be tried before publishing. */
+function isSnap(id) {
+  if (/-preview$/.test(id)) return true;
+  const c = books.snaps[id];
+  return c ? !!c.on : (books.sched[id] || {}).keep === 'run';
+}
+/** Turning it off deletes nothing: versions kept so far stay until somebody deletes them. Turning it on makes the current copy the
+ *  first kept period. */
+function setSnap(id, on, by) {
+  if (on) for (const p of listPeriods(id)) if (p.only) { const m = readJson(periodMeta(id, p.date), {}) || {}; delete m.only; writeJson(periodMeta(id, p.date), m, false); }
+  books.snaps[id] = { on: !!on, by, at: Date.now() };
+  writeJson(snapsFile(), books.snaps);
+  periodCache.delete(id);
+  ctx.state[id].activePeriod = activePeriod(id);
+}
 
 // ── data periods ─────────────────────────────────────────────────────────────
 const periodsDir = (id) => path.join(ctx.WORK, id, 'periods');
@@ -47,7 +66,7 @@ function readPeriods(id) {
       const m = filecache.json(periodMeta(id, d));
       const period = m && m.period, mainTo = period && period.main && period.main.to;
       return { date: d, day: d.slice(0, 10), time: PERIOD.timePart(d), bytes: st.size, at: (m && m.builtAt) || st.mtimeMs, nguon: (m && m.nguon) || '',
-        slot: (m && m.slot) || '', by: (m && m.by) || '', partial: !!(period && period.partial), lock: (m && m.lock) || null, moc: mainTo ? Date.parse(mainTo) : 0,
+        slot: (m && m.slot) || '', by: (m && m.by) || '', partial: !!(period && period.partial), lock: (m && m.lock) || null, only: !!(m && m.only), moc: mainTo ? Date.parse(mainTo) : 0,
         sha: (m && m.sha256) || '', text: (m && m.period && m.period.text) || '' };
     })
     .filter(Boolean)
@@ -73,6 +92,8 @@ function newestPeriod(id, ps) {
 function activePeriod(id) {
   const ps = listPeriods(id);
   if (!ps.length) return '';
+  // Only the latest data: the copy saved last, whatever date it carries. None saved that way yet = the newest one.
+  if (!isSnap(id)) { const last = ps.filter((p) => p.only).sort((a, b) => b.at - a.at)[0]; return last ? last.date : newestPeriod(id, ps); }
   const want = ctx.state[id] && ctx.state[id].activePeriod;
   return want && ps.some(p => p.date === want) ? want : newestPeriod(id, ps);
 }
@@ -99,7 +120,7 @@ function resolveKey(id, period) {
 /** `tin` = what this build covers (period.js payload), null for reports without a connection. */
 function savePeriod(id, runDate, builtFile, source, at, info, o) {
   o = o || {};                                       // { slot, by } of a scheduled run; { giu: { by, reason } } = keep what is replaced
-  const d = VER_RE.test(String(runDate)) ? runDate : ctx.vnDate();
+  const d = VER_RE.test(String(runDate)) ? runDate : ctx.vnDate(), snap = isSnap(id);
   fs.mkdirSync(periodsDir(id), { recursive: true });
   const dst = periodPath(id, d);
   if (o.giu && fs.existsSync(dst)) { try { keepOldBuild(id, d, o.giu); } catch (e) { ctx.note(id, `could not keep the replaced version of ${d}: ${e.message}`); } }
@@ -108,10 +129,19 @@ function savePeriod(id, runDate, builtFile, source, at, info, o) {
   if (ctx.rls) ctx.rls.drop(id, d);                  // and so is its row-level security data (rls.js): never serve stale rows
   fs.renameSync(builtFile, dst);
   // The period's birth certificate: real build time and where it came from. Travels with the file to the store.
-  writeJson(periodMeta(id, d), { builtAt: at || Date.now(), bytes: fs.statSync(dst).size, nguon: source || 'app build', ...(o.slot ? { slot: o.slot } : {}), ...(o.by ? { by: o.by } : {}), ...(o.so ? { so: o.so } : {}), ...(info ? { period: info } : {}) }, false);
+  writeJson(periodMeta(id, d), { builtAt: at || Date.now(), bytes: fs.statSync(dst).size, nguon: source || 'app build', ...(snap ? {} : { only: true }), ...(o.slot ? { slot: o.slot } : {}), ...(o.by ? { by: o.by } : {}), ...(o.so ? { so: o.so } : {}), ...(info ? { period: info } : {}) }, false);
   periodCache.delete(id);
+  if (!snap) {
+    // The copy this one replaces goes away. Versions kept while the report was a snapshot (no `only`) are not touched.
+    const g = pinPeriod(id, true);
+    listPeriods(id).forEach((p) => { if (p.only && p.date !== d && !g.has(p.date)) removePeriod(id, p.date); });
+    if (ctx.state[id]) ctx.state[id].activePeriod = d;
+    pruneBuilds(id);
+    return d;
+  }
   // «Latest» is one place: the copy somebody refreshed by hand steps aside once a scheduled run of the same day goes further.
-  if (d.length > 10 && hasPeriod(id, d.slice(0, 10))) {
+  // Only a scheduled run does that: a file uploaded for 10:00 leaves the file of that day alone.
+  if (o.slot && d.length > 10 && hasPeriod(id, d.slice(0, 10))) {
     const ds = listPeriods(id), sameDay = ds.findIndex((p) => p.date === d.slice(0, 10)), idx = ds.findIndex((p) => p.date === d);
     if (sameDay > idx && !ds[sameDay].slot && !((ctx.pinned ? ctx.pinned(id) : []) || []).includes(ds[sameDay].date)) removePeriod(id, ds[sameDay].date);
   }
@@ -129,10 +159,10 @@ function savePeriod(id, runDate, builtFile, source, at, info, o) {
   return d;
 }
 /** Versions that must never disappear on their own: the official one, locked ones, and those a share link is pinned to. */
-function pinPeriod(id) {
+function pinPeriod(id, notOfficial) {
   const g = new Set((ctx.pinned ? ctx.pinned(id) : []) || []);
   const st = ctx.state[id];
-  if (st && st.activePeriod) g.add(st.activePeriod);
+  if (!notOfficial && st && st.activePeriod) g.add(st.activePeriod);
   listPeriods(id).forEach((p) => { if (p.lock) g.add(p.date); });
   return g;
 }
@@ -250,6 +280,7 @@ function refreshPlan(user, id, date) {
   if (key > newest) return refuse(newest === ctx.vnDate() ? 'Period cannot be in the future.' : `This report covers closed days only. The latest available date is ${newest}.`);
   if (current && current.lock) return refuse(`This period is locked by ${current.lock.by}. Unlock it first to refresh it.`);
   if (!out.past) return out;
+  if (!isSnap(id)) return refuse('This report keeps only its latest data. Turn on Snapshots to keep past dates.');
   if (PERIOD.history(spec) === false) return refuse('Past dates cannot be refreshed: the source provides only its current state.');
   if (dated && !out.declared && spec.queries.every((q) => !q.file || q.file.endsWith('.sql'))) {
     const dir = activePkgDir(ctx.REPORTS.find((x) => x.id === id)) || '';
@@ -262,6 +293,6 @@ function refreshPlan(user, id, date) {
 function hasPeriod(id, d) { return VER_RE.test(String(d)) && fs.existsSync(periodPath(id, d)); }
 
 module.exports = {
-  MAX_PERIODS, periodsDir, periodPath, periodMeta, periodCache, listPeriods, newestPeriod, activePeriod, activePath, resolvePath, resolveKey,
+  MAX_PERIODS, isSnap, setSnap, periodsDir, periodPath, periodMeta, periodCache, listPeriods, newestPeriod, activePeriod, activePath, resolvePath, resolveKey,
   savePeriod, removePeriod, oldBuilds, restoreOldBuild, periodInfo, lockOf, specOf, freshOf, refreshPlan, hasPeriod,
 };
