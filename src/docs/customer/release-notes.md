@@ -25,8 +25,8 @@ Read this before every upgrade: what changed, and whether a backup is required f
   off. After publishing: **Open report** and **Share**.
 - **Better samples.** **Load samples** now adds a sales report with charts that refreshes and shows each person only their region. Samples loaded
   before the upgrade stay as they are.
-- **Help is ordered by task**, and `first-report.md` has pictures. New guides in Vietnamese: `vi-xem-bao-cao.md` for readers and
-  `vi-lam-bao-cao.md` for people who build reports.
+- **Help is ordered by task**, and the guides have pictures. New: `read-reports.md` for readers, one page to forward, and
+  `build-reports.md` for people who build reports.
 - **Every page has its own address.** Reload stays on the open page, and Back and Forward move between pages.
 - **An AI did not know that a metric covered only part of the rows.** `query_metrics` now says so when row-level security limits the person.
 - **An editor could put an unpublished version in use** with **History → Use this version**, without the checks of Publish.

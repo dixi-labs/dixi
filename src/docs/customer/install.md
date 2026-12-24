@@ -141,7 +141,7 @@ provider.
 
 Signing in only confirms a person's identity. Inside Dixi, a new report is visible to admins only until you
 grant access (per report, per person or group). Root admins come from `ADMIN_EMAILS`; more admins can be
-added in **Sharing & access → Admins**.
+added in **People → Admins**.
 
 ## 5. First steps in Dixi
 
@@ -153,6 +153,8 @@ added in **Sharing & access → Admins**.
 4. Optional: **Share links** for people without an account, **Telegram delivery**, **Data entry** (file uploads and forms).
 5. **Settings → Branding**: your app name, organization name, main color, top bar, logo and favicon. Saved in the
    data folder, so upgrades and backups keep it. `APP_TITLE` and `DIXI_ORG_NAME` in `.env` are used only as defaults.
+
+![The Health page: what needs attention, and the state of every report](img/health.png)
 
 ## 6. Public addresses
 
@@ -225,6 +227,8 @@ Take a backup first (section 9): some versions change how data is stored. The cu
 **Settings → Backups**, can take one at any time (**Back up now**) and download any of them. A failed or missing
 backup is reported on the **Health** page. Settings in `.env`: `DIXI_BACKUP_AT` (time, default `02:30`), `DIXI_BACKUP_KEEP`
 (how many to keep, default `14`), `DIXI_BACKUP=0` to turn it off.
+
+![Settings, Backups: the last backup, Back up now, and Download](img/backups.png)
 
 These copies are stored on the **same disk** as Dixi. They protect against user errors, not against the loss of the server.
 

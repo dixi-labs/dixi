@@ -29,6 +29,8 @@ A single figure, such as a card, can be typed as it is shown: `1.2M`, `12.5%`, `
 **Reports → Add report → Move from another tool.** Enter the name, the code and the current tool, then add the files. The report does
 not have to exist yet. For a report that is already in Dixi: open it, **Overview → Compare with the old report**.
 
+![Add report: upload a finished page, refresh from a data source, or move from another tool](img/move-start.png)
+
 Limits: 60 charts per report, 5 MB per file, 20,000 rows and 60 columns per chart.
 
 Who can see these numbers: editors and owners of the report. A person whose rows are limited by row-level security cannot, because the
@@ -57,6 +59,8 @@ When the preview is ready, Dixi suggests which old column belongs to which new c
 
 Where the pattern is clear, Dixi names a likely cause: another unit, rows counted twice, a constant share such as tax, a name spelled
 differently, only the last date differs. It is an indication; check it in the SQL.
+
+![14 of 15 numbers match; revenue of the South is 3.8% lower than in the old report](img/move-compare.png)
 
 ## 5. Correct or accept each difference
 

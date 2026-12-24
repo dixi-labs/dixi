@@ -13,6 +13,8 @@ model owners, who can add them to the model for everyone.
 The line under the box says which kind it is, and the first values appear below it. A formula cannot mix both:
 `[Net sales] / SUM([Net sales])` is refused. For a share of the total, use the quick calculation **Percent of total**.
 
+![The dialog: a formula, the line that says it gives a text for each row, and how many rows have each value](img/field-calculated.png)
+
 A condition can stand inside a total: `SUM(IF [Channel] = "Online" THEN [Net sales] ELSE 0 END)`.
 
 ## 2. What a formula can contain
@@ -58,6 +60,8 @@ on the calendar: from 31 January to 1 February is one month.
   convert the time in the SELECT of the model instead. On very large tables, reports made from a dashboard read the whole table
   for such a field.
 
+![Two stores are in the group Pilot stores, every other store goes to Other](img/field-group.png)
+
 ## 5. Comparing with another period
 
 Right-click a measure (or ▾ on its pill). To see the number and its change side by side, add the measure twice and set the second one.
@@ -69,6 +73,8 @@ Right-click a measure (or ▾ on its pill). To see the number and its change sid
 | **Same weekday last year** (by day) | 364 days earlier, so that a Monday is compared with a Monday |
 | **Year / Quarter / Month to date** | the total since the start of the year, quarter or month |
 | **Moving average…** | the average of the last 2 to 60 periods |
+
+![Revenue by month, and below it the change against last year; the current month is compared day by day](img/field-last-year.png)
 
 - **The same number of days is compared.** With data up to 21 December, December is compared with 1–21 December of last year and with
   1–21 November, never with the whole month. A line above the chart says so. “Up to” is the latest day that has data, not today.

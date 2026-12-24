@@ -1,0 +1,112 @@
+# Build a report
+
+For people who **make** reports. You describe the report in words, an AI writes it, Dixi runs it and shows a preview, and you check the
+numbers before it is published. There is no formula language to learn, but you must know what the right number is.
+
+To practice with sample data and a ready answer to paste, follow [first-report.md](first-report.md).
+
+| Role | May |
+|---|---|
+| **Viewer** | Open, filter, print, download Excel |
+| **Editor** | Also build reports and send drafts, refresh the data, set the schedule |
+| **Report owner** | Also share and rename the report |
+| **Admin** | Also connect data sources and publish |
+
+## 1. Have the data ready
+
+- **To try right away:** an admin clicks **Load samples** in the **Get started** box of the **Reports** page. Dixi adds four sample
+  reports and the table `sample_sales`. All numbers are fictional.
+- **Your own data:** an admin connects the database, Google Sheets or Excel under **Connections**. See
+  [connect-your-data.md](connect-your-data.md).
+- **Not stored anywhere yet:** create a table under **Data entry** and fill it in.
+
+## 2. Describe the report
+
+Click **Build with AI**, then **Start** under **Use any AI chat**. Write as if you gave the task to a new colleague. Any language works.
+
+![Describe the report and choose the data](img/first-report-describe.png)
+
+A good request answers five questions:
+
+| Question | Example |
+|---|---|
+| Who reads it, to decide what? | Regional managers, in the Monday morning meeting |
+| Which numbers, and how are they calculated? | Revenue without returns, number of orders, average order value |
+| Broken down by what? | By month and by store |
+| Which period, compared with what? | This month to date, against the same days last year |
+| Who may see which part? | Each regional manager sees only their own region |
+
+The last one matters most: without it, everybody who can open the report sees all the data.
+
+Click **Next: choose the data**, name the report, select the connection and the main table, then click **Generate brief**.
+
+## 3. Let the AI write it
+
+1. Click **Copy and open ChatGPT**, or Gemini or Claude. Paste into the chat and send. The text contains table names, column names and
+   the notes of your company handbook that apply. It contains **no rows of data**.
+2. If the AI asks something, answer in the chat.
+3. Copy the answer with the **Copy** button under it, not by selecting text with the mouse.
+4. Paste it into Dixi and click **Check and preview**.
+
+![The preview appears in Dixi](img/first-report-preview.png)
+
+If something is wrong, Dixi writes the message to send back to the AI. To change something, write it in **Requested change** and send the
+new request in the same chat.
+
+## 4. Check the numbers, then publish
+
+So far, only you and the admins see the report. Before it is published, check:
+
+- Does the total of a closed period match a number you trust?
+- Which days does the data cover?
+- Is something counted that should be left out, such as test stores or canceled orders?
+
+An admin opens **Reports → Drafts**, clicks **Publish**, reads the dates of the data, ticks the confirmation and clicks **Publish**. If you
+are an editor, the draft waits for an admin; afterwards you own the report.
+
+From now on Dixi refreshes the report on its schedule, without an AI. Change the time in the **Schedule** tab.
+
+![The Schedule tab: every day at 07:00, with weekly, monthly and fixed dates as further choices](img/schedule.png)
+
+## 5. Share it, and decide who sees which rows
+
+Click the row of the report and open the **Sharing** tab.
+
+![The Sharing tab: Ana sees the North, Ben sees the South](img/first-report-sharing.png)
+
+1. **Report access:** add a person or a group and select **Viewer**.
+2. **Row-level security:** select each person and the part of the data they may see, then click **+ Add**.
+3. Click the eye next to a name, then **Open as this person**, to see exactly what that person will see.
+4. **Copy report link:** send one address to everybody.
+
+![One address: Ana sees the North, Ben sees the South](img/first-report-two-people.png)
+
+> The report should be split by person, but there is no **Row-level security** box? **Do not share it yet.** This report shows all the data
+> to everybody. Open **Build with AI → Change a report**, write “each person sees only their own region”, and publish the new version.
+
+A person who is added to the report but has no rule sees no numbers.
+
+## 6. Change a report that is in use
+
+Open **Build with AI → Change a report**. The change is a draft too: readers keep the current version until the new one is published. The
+**Publish** dialog lists what changed and which numbers are different now.
+
+![The Publish dialog: a row filter changed, and revenue of November is 18.5% lower than in the published version](img/publish-changes.png)
+
+To go back, open the **History** tab and click **Use this version**.
+
+## Common problems
+
+| Problem | What to do |
+|---|---|
+| **No files found in this answer** | Part of the answer is missing. Copy it again with the **Copy** button of the chat. |
+| **The answer is cut off** | Write “Continue exactly where you stopped” in the chat, then paste both parts in order. |
+| A number is wrong | Write the right number and how it is calculated in **Requested change**. A rule for many reports belongs in **Catalog → Handbook**. |
+| A reader sees no numbers | There is no rule for this person, or its value does not match the data (`North` is not `north region`). |
+| The report is not refreshed | The **Activity** tab shows the reason. Admins also see it under **Health**. |
+
+## Read more
+
+- Row rules once for all reports, from Excel or your HR system: [data-scopes.md](data-scopes.md)
+- Move a report from Power BI, Tableau or Excel and compare the numbers: [move-a-report.md](move-a-report.md)
+- One definition of each number for every report: [metrics-catalog.md](metrics-catalog.md)

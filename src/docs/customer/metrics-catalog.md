@@ -7,6 +7,8 @@ your definitions, the SQL of your reports, and row counts.
 
 **Data → Catalog → Metrics.** A metric is a name, a meaning and a formula.
 
+![The metrics of a company: three are certified, one is still a draft](img/metrics.png)
+
 | | Company | Department |
 |---|---|---|
 | Example | `net_revenue` | `marketing.cac` |
@@ -39,6 +41,8 @@ Two departments with the same calculation are listed under **Review**. An admin 
 Everyone who can edit a report may propose a metric. It remains a draft until it is certified. A certified version is never
 edited: each change creates a new version. Reports keep the version they were built with, and their owners are informed when a
 newer version exists.
+
+![One metric: its meaning, formula, reference figures and certified version](img/metric-figures.png)
 
 ## 4. Metric descriptions in a report
 

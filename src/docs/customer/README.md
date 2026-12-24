@@ -7,7 +7,9 @@ administrator: English, no internal names, example addresses only (`dixi.example
 |---|---|
 | [`what-dixi-does.md`](what-dixi-does.md) | First, to see what Dixi covers and what it does not: one page with a link to the guide for each part |
 | [`first-report.md`](first-report.md) | Right after installing: an AI writes a report from the sample data, you publish it, and two people open the same link and see different numbers. No database needed |
-| [`user-guide.md`](user-guide.md) | For the people who use Dixi: part 1 reading reports (open, periods, print, Excel), part 2 exploring data and building charts, part 3 managing reports (new period, refresh, share, schedule, email) and the company handbook. Intended to be forwarded to these users |
+| [`read-reports.md`](read-reports.md) | For everyone who opens reports: the list, periods, print, Excel, what to do when a number looks wrong. One page to forward |
+| [`build-reports.md`](build-reports.md) | For people who build reports: describe, preview, check, publish, share, change |
+| [`user-guide.md`](user-guide.md) | For the people who do more than read: part 2 exploring data and building charts, part 3 managing reports (new period, refresh, share, schedule, email) and the company handbook. Intended to be forwarded to these users |
 | [`move-a-report.md`](move-a-report.md) | Rebuilding a report from Power BI, Tableau, Looker or Excel: exporting the old numbers, comparing them with the new report, publishing |
 | [`metrics-catalog.md`](metrics-catalog.md) | One definition per metric: company metrics, department metrics, import from dbt, metric descriptions in reports, checks before Publish and after each refresh |
 | [`calculated-fields.md`](calculated-fields.md) | Making new fields in Explore: formulas with IF, text and date functions, groups and ranges, comparing with last year or the previous period |
@@ -20,5 +22,3 @@ administrator: English, no internal names, example addresses only (`dixi.example
 | [`install.md`](install.md) | Installing, sign-in for people, upgrade, backup, own reverse proxy, troubleshooting. Read this first |
 | [`sign-in-connections.md`](sign-in-connections.md) | Before using “Sign in with Microsoft / Google / Databricks” on the Connections page: OAuth app registration with each provider, the `.env` settings, troubleshooting |
 | [`release-notes.md`](release-notes.md) | Before every upgrade: what changed, and whether a backup is required first |
-| [`vi-xem-bao-cao.md`](vi-xem-bao-cao.md) | In Vietnamese, for people who read reports: one page to forward |
-| [`vi-lam-bao-cao.md`](vi-lam-bao-cao.md) | In Vietnamese, for people who build reports: describe, preview, check, publish, share |
