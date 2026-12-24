@@ -23,6 +23,8 @@ export DIXI_TOKEN=...                        # your token
 
 Never write the token in a file of the repository or in the command itself.
 
+![Account, AI access: the command to download, the address to set, and the tokens](img/git-setup.png)
+
 ## The folders
 
 ```text
@@ -89,6 +91,8 @@ Exit codes: `0` done, or nothing to do · `1` a report was refused · `2` wrong 
 
 The draft and **History** show the name of the token that sent the files, so give each token a clear name, for example `CI reports`. They also show the commit, the branch and the commit message, with a link to the commit and the address it leads to,
 when the address of the repository starts with `https://`. If the files were not the same as in the commit, they say **with uncommitted changes**.
+
+![A draft from git: the token, the commit and its message, what changed, and the numbers before and after](img/publish-changes.png)
 
 The **sender is the owner of the token**. Anyone can write any name in a git commit, so Dixi does not show the author of a commit and
 never uses it for an approval.

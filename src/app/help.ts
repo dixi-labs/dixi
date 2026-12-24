@@ -20,8 +20,11 @@ const GROUPS: [string, [string, string][]][] = [
   ['Start here', [
     ['what-dixi-does', 'Reports written by AI, checked by a person, read through one link.'],
     ['first-report', 'An AI writes a report from sample data, you publish it, and two people open one link and see different numbers.']]],
-  ['For readers', [['user-guide', 'Open, filter, print and download reports. Explore data and build charts. Manage reports.']]],
+  ['For readers', [
+    ['read-reports', 'Open, filter, print and download reports. One page to forward to colleagues.'],
+    ['user-guide', 'Explore data and build charts. Share, schedule and manage reports.']]],
   ['For report builders', [
+    ['build-reports', 'Describe a report, check the preview, publish it and share it.'],
     ['move-a-report', 'Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones.'],
     ['metrics-catalog', 'Agree on one definition of revenue for every report. Import definitions from dbt.'],
     ['calculated-fields', 'New fields in Explore: groups, ranges, ratios, last year.'],
@@ -36,7 +39,6 @@ const GROUPS: [string, [string, string][]][] = [
     ['install', 'Requirements, sign-in, upgrade, backup.'],
     ['sign-in-connections', 'Register “Sign in with Microsoft / Google / Databricks”.'],
     ['release-notes', 'What changed in each version.']]],
-  ['Tiếng Việt', [['vi-xem-bao-cao', 'Dành cho người xem báo cáo.'], ['vi-lam-bao-cao', 'Dành cho người làm và phát hành báo cáo.']]],
 ];
 const esc = (v: any) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Dict<string>)[c]);
 
@@ -135,8 +137,8 @@ function render(md: string) {
   return out.join('\n');
 }
 
-function shell(title: string, body: string, back: string, lang?: string | undefined) {
-  return `<!doctype html><html lang="${lang || 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Dixi help</title><script src="_i18n.js"></script>
+function shell(title: string, body: string, back: string) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Dixi help</title><script src="_i18n.js"></script>
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}body{font-family:system-ui,'Segoe UI',sans-serif;margin:0;background:#f5f7fb;color:#16233b;line-height:1.55}
 main{max-width:860px;margin:0 auto;padding:24px 18px 60px}.top{display:flex;gap:16px;font-size:14px;margin-bottom:18px}.top a{color:#4C3FE0;text-decoration:none}.top a:hover{text-decoration:underline}
 h1{font-size:26px;margin:0 0 12px}h2{font-size:20px;margin:34px 0 10px;padding-top:6px;border-top:1px solid #dfe5ef}h3{font-size:16.5px;margin:24px 0 8px}
@@ -162,12 +164,9 @@ function serve(req: Req, res: Res, url: URL) {
   let name = '';
   try { name = decodeURIComponent(m[1] || '').toLowerCase(); } catch (e) { name = '\u0000'; }
   if (!name) {
-    const items = groups().map((g) => { const vi = g.title === 'Tiếng Việt';
-      return '<section' + (vi ? ' id="vi" lang="vi" translate="no"' : '') + '><h2 class="g">' + esc(g.title) + '</h2><ul class="docs">'
-        + g.items.map((d: Dict) => '<li><a href="' + esc(d.name) + '">' + inline(d.title) + '</a>' + (d.about ? '<span>' + esc(d.about) + '</span>' : '') + '</li>').join('') + '</ul></section>'; }).join('');
-    // Somebody who reads Dixi in Vietnamese finds the Vietnamese guides first.
-    const first = '<script>(function(){var v=document.getElementById("vi");if(v&&window.DIXI_I18N&&DIXI_I18N.lang==="vi")v.parentNode.insertBefore(v,document.querySelector("section"));})()</script>';
-    send(200, shell('Help', '<h1>Help</h1>' + (items ? items + first : '<p>No guides in this installation.</p>'), '../'));
+    const items = groups().map((g) => '<section><h2 class="g">' + esc(g.title) + '</h2><ul class="docs">'
+        + g.items.map((d: Dict) => '<li><a href="' + esc(d.name) + '">' + inline(d.title) + '</a>' + (d.about ? '<span>' + esc(d.about) + '</span>' : '') + '</li>').join('') + '</ul></section>').join('');
+    send(200, shell('Help', '<h1>Help</h1>' + (items || '<p>No guides in this installation.</p>'), '../'));
     return true;
   }
   const d = dir();
@@ -177,7 +176,7 @@ function serve(req: Req, res: Res, url: URL) {
   }
   const md = fs.readFileSync(path.join(d, name + '.md'), 'utf8');
   const t = /^#\s+(.+)$/m.exec(md);
-  send(200, shell(t ? t[1].trim() : name, render(md), '../', name.startsWith('vi-') ? 'vi' : ''));
+  send(200, shell(t ? t[1].trim() : name, render(md), '../'));
   return true;
 }
 

@@ -70,15 +70,14 @@ test('months written without a day («2026-07») are grouped like full dates', (
 test('help: guides by task, every guide listed once, pictures served', async () => {
   const { groups, list } = require('../help.js');
   const g = groups();
-  assert.deepEqual(g.map((x) => x.title), ['Start here', 'For readers', 'For report builders', 'Data and access', 'Install and run', 'Tiếng Việt'], 'a guide under «More» needs a place in GROUPS');
+  assert.deepEqual(g.map((x) => x.title), ['Start here', 'For readers', 'For report builders', 'Data and access', 'Install and run'], 'a guide under «More» needs a place in GROUPS');
   assert.deepEqual(g.flatMap((x) => x.items.map((d) => d.name)).sort(), list().map((d) => d.name), 'none missing, none twice');
   const index = await call('/help/', { as: ANA });
-  assert.equal(index.status, 200); assert.match(index.text, /<section id="vi" lang="vi" translate="no">/);
+  assert.equal(index.status, 200);
   let pictures = 0;
   for (const d of list()) {
     const page = await call('/help/' + d.name, { as: ANA });
     assert.equal(page.status, 200, d.name);
-    if (d.name.startsWith('vi-')) assert.match(page.text, /<html lang="vi">/);
     for (const m of page.text.matchAll(/<img src="([^"]+)" alt="([^"]*)"/g)) {
       assert.ok(m[2], 'every picture has a description');
       const r = await fetch(`http://127.0.0.1:${PORT}/help/${m[1]}`, { headers: { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': ANA } });

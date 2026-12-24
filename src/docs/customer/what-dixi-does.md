@@ -3,6 +3,8 @@
 Dixi publishes reports that an AI writes. You describe the report, an AI writes it as a web page, a person approves it, and
 everyone opens the same link. Dixi runs on your own server, refreshes the numbers on a schedule and shows each person only the rows they may see.
 
+![A report in Dixi: filters, four numbers with their change, and a chart](img/report.png)
+
 It suits reports that come back every day, week or month and are read by many people. Dixi is free and open source, under the AGPL-3.0 license.
 
 ## How a report comes to life
@@ -38,6 +40,8 @@ many rows opens slowly in the browser: summarize the data in the query first.
 | **Finished pages** | Upload a report you already have as one HTML file. |
 | **Git** | Keep reports as files and send them from a command line or CI. See [git.md](git.md). |
 
+![Explore: drag fields to build a chart](img/explore.png)
+
 ## Trust the numbers
 
 - **Metrics catalog.** One definition of revenue for every report. A report that calculates it differently is marked. See
@@ -56,6 +60,8 @@ many rows opens slowly in the browser: summarize the data in the query first.
 - **Delivery** by email, Telegram, Slack or Microsoft Teams, and alerts when a number crosses a limit. See [slack-teams.md](slack-teams.md).
 - **Ask.** Readers ask questions beside a report. Dixi calculates the numbers; the AI chooses the calculation and writes the sentence. Off until you
   add your own key. See [ai-assistant.md](ai-assistant.md).
+
+![One link: Ana sees the North, Ben sees the South](img/first-report-two-people.png)
 
 ## Run
 

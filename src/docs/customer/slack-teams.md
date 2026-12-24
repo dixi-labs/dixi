@@ -39,10 +39,14 @@ Notes:
 **Send test**, then **Save**. The URL is stored encrypted and is not displayed again. To replace it, edit the channel and paste
 a new one.
 
+![Add channel: the service, a name and the webhook URL](img/channel.png)
+
 Then use it:
 
 - **Alerts:** report → **Schedule → Alerts → + Add alert**, and select the channel under **To**.
 - **Scheduled link:** **Channels → Schedules → + Add schedule**, and select the channel under **Send to**.
+
+![An alert that writes to the channel Leadership when revenue of the latest month falls below 600,000](img/alert.png)
 
 An alert uses the total of all rows, also in a report that limits rows per person. Consider who is in the channel.
 

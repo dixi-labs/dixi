@@ -20,6 +20,8 @@ the sign-in takes place between your users, the provider and your own Dixi insta
    The Connections form shows the exact value under **Account → Redirect URI to register**. Copy it from there.
 3. Access to the `.env` file of your Dixi installation (next to `docker-compose.yml`).
 
+![The form of an Excel 365 connection: the redirect URI to register is under Account](img/connection-sign-in.png)
+
 After editing `.env`, apply it with:
 
 ```bash

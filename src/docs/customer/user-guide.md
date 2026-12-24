@@ -8,47 +8,17 @@ editors and report owners. Your Dixi administrator provides the address, for exa
 
 ## Part 1: Reading reports
 
-**Your report list.** After you sign in, **Reports** lists only the reports shared with you. Each row shows:
-
-| On the row | Meaning |
-|---|---|
-| `A001`, `A002` … | The report's code. It never changes and can be used as a reference in messages. |
-| **Today** … | Data freshness: green is current, amber and red are older. A weekly or monthly report shows its period instead, e.g. **Nov 2026**. Point to the badge to see the exact age. |
-| Date picker | The data period, on a report with **Snapshots**. Any other report always opens its latest data. |
-| **Open** | Opens the report in a new tab, for the selected period. |
-| **⋯** | **Print / PDF** and **Download data (Excel)**, for the selected period. |
-
-**Find a report.** Enter a name, code or tag in the search box at the top (keyboard shortcut: `/`).
-**Group by** and the sort menu change how the list is arranged; **Workspaces** groups reports by team or topic.
-
-**Inside a report.** Filters, tabs and charts belong to the report itself and work like any web page. Links to a
-report (`/r/<report>`) can be bookmarked and sent to colleagues: each person sees only what they are permitted to see.
-
-**Print or save as PDF.** **⋯ → Print / PDF** opens the report with the print dialog. Choose **Save as PDF** as the
-printer. Wait for the charts to appear before printing a long report.
-
-**Download the data.** **⋯ → Download data (Excel)** exports the data behind the report, one sheet per table.
-Reports uploaded as a finished page may have no data to download; Dixi shows a message in this case.
-
-**Row-level security.** Some reports show each person only their own region, store or team. Printing,
-the Excel download and emails follow the same rule: no one receives rows they are not permitted to see.
-
-**Reports by email.** You may receive a report by email after each refresh, or on a fixed day. The email contains a
-link and, in some cases, the data as an Excel file. The link requires you to sign in as usual.
-
-**Common problems**
-
-| Problem | What to do |
-|---|---|
-| A report a colleague mentioned is not in your list | Open the link you were sent and click **Request access**: the request goes to the report owner. Without a link, ask its owner or your Dixi administrator. Access can have an end date and may have expired. |
-| The numbers appear outdated | Check the freshness badge and the date picker: an older period may be selected. |
-| The report says “No data access” or shows an error | Inform the report's owner: the data source needs attention. |
+The list of reports, filters, printing, Excel and what to do when a report is missing or empty have their own page:
+[read-reports.md](read-reports.md).
 
 ---
 
 ## Part 2: Exploring data and building charts
 
 **Explore** (left menu, Data) opens on the models shared with you.
+
+![Explore: the fields on the left, the shelves and the chart in the middle, Show Me on the right](img/explore.png)
+
 - Select the model at the top left. Its fields are listed on the left: dimensions (text, dates) and measures (numbers).
 - **Double-click** a field, or **drag** it to Columns or Rows. Drag a field to **Color** to split by it.
 - For a chart suggestion, select several fields with Ctrl-click, then select a chart in **Show Me** on the right.
@@ -106,6 +76,8 @@ each for the week it falls in and shows a warning. If your weeks start on Sunday
 
 ### Treemap, sunburst, maps, funnel plot and other charts
 
+![A treemap of revenue: one color for each region, one tile for each store](img/explore-treemap.png)
+
 Select the fields, then the chart in **Show Me**. The same charts are in the **Marks** list.
 
 | Chart | Use it for | How it reads your fields |
@@ -140,6 +112,8 @@ moves more than it usually does:
 - A lower limit below zero is shown as calculated, also when the number itself cannot be negative.
 - You need one line with at least 10 points, on a date, a number, or a field with an order in the model.
 
+![Orders by month with control limits: no month is outside the usual range](img/explore-control-limits.png)
+
 **Maps** (admins): **Settings → Maps → Add a map**. Dixi has no borders of its own. Upload a GeoJSON file with the areas your data uses, such as
 sales regions, provinces or store zones, and select the property that holds their names. The names must match the values in your data;
 case and accents do not matter. Check the drawing, enter a name and click **Save**.
@@ -155,6 +129,8 @@ case and accents do not matter. Check the drawing, enter a name and click **Save
 
 The model owner sets these once, under **Explore → Models → Edit → Fields**. Every chart, table, filter list and report made from a
 dashboard then uses them.
+
+![The dialog for the values of Region: drag to order them, click a square for a color](img/values-order.png)
 
 - **Order:** click **Order and colors…** next to a text field and drag the values into order, for example S, M, L, XL. On a phone or with the
   keyboard, use **↑** and **↓**. Values that are not in the list follow it, A to Z. In Explore, **▾ on the field → Sort** shows **Model
@@ -266,6 +242,8 @@ Teams that keep their reports in git send packages from a command line or CI; se
   show others. Report files over 80 MB are not compared, and the dialog says so.
 People whose rows are limited by row-level security see the changes, not the numbers.
 
+![The Publish dialog: why, what changed, and the published numbers next to those of the draft](img/publish-changes.png)
+
 **Approvals** (admins, **Settings → Approvals**, off by default). When on, a draft that can alter numbers needs a second person: the report owner or an
 admin, other than whoever sent it. An owner who cannot publish has **Approve** on the page of the draft; an admin gets **Approve and publish**.
 **Request changes** blocks the draft until a new version is sent; the sender and their AI assistant can read the reason. An approval ends when a new draft
@@ -291,10 +269,14 @@ runs are complete, being retried or missed. **Pause all** stops the schedule wit
 **+ Schedule email** sends the report after each refresh or on fixed days: the link only, the data as Excel, or
 the report file. Only people who have access to the report receive it. Email must first be set up by your administrator.
 
+![The Schedule tab: every day at 07:00, with weekly, monthly and fixed dates as further choices](img/schedule.png)
+
 **Alerts.** At the bottom of the **Schedule** tab, admins add a message (Telegram, Slack or Teams) for when a number crosses a limit: select the
 number, the rows it counts (for example the latest day, region North), the condition and the channel. The current value is shown
 next to the limit. **Send test** shows the message in the channel before you save. Alerts are checked after every refresh, not
 between refreshes, and not when the source delivered only part of the data.
+
+![A new alert: revenue of the latest month below 600,000, sent to a Slack channel; the current value is next to the limit](img/alert.png)
 
 **Usage.** **Activity** shows the views in the last 30 days, the viewers, and the recent refreshes with their
 results. A report without views is a candidate for retirement.
@@ -310,6 +292,8 @@ before it is published. For a report that is already in Dixi: **Overview → Com
 
 **The company handbook.** **Catalog → Handbook** holds what people at your company know and the data does not say, so that every AI
 connected to Dixi knows it too. Each entry holds one fact:
+
+![The handbook: terms, exclusions, events and thresholds, and when each one is sent to an AI](img/handbook.png)
 
 | Type | Example |
 |---|---|
@@ -344,6 +328,8 @@ month again. Give each important metric a few numbers from closed books, and Dix
 - **Where it comes from:** required, e.g. “Finance closing file, Nov 2026”.
 
 A good start is three figures: a recent month, the same month last year, and one region.
+
+![Net revenue with three reference figures: November of both years match, October is 1.8% lower](img/metric-figures.png)
 
 - **Who:** the people who certify the metric (an admin, or an owner of its department), if they see every row of its models. People who see
   part of the rows see only whether a figure matches. AI assistants read the status, never the figure.

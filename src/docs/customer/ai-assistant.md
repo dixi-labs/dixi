@@ -6,6 +6,8 @@ People who can open a report see an **Ask** button at the top. They ask in their
 the table behind it, and **How this was calculated**. Dixi calculates every number from the data of the report. The AI selects what
 to calculate and writes the sentences; a number that the AI types itself is refused.
 
+![A report with the panel Ask: a question about November, a short answer and the table behind it](img/assistant.png)
+
 ## What you need
 
 1. `DIXI_SECRET_KEY` in `.env` (install.md). Dixi encrypts the API key with it.
@@ -30,6 +32,8 @@ Create a key for Dixi alone and set a spending limit at the provider as well.
 4. For each report, its owner opens the report's **Sharing** tab and turns on **Ask on this report**.
 
 A report needs metric definitions (the `model` block of `spec.json`). Reports without them say so in the same place.
+
+![Settings, AI assistant: the model, the monthly limit and the questions per person](img/assistant-settings.png)
 
 **A server inside your network.** Add its host and port to `.env`, then restart: `DIXI_AI_HOSTS=ai.internal.example:8000`. Without this,
 Dixi refuses private addresses and plain `http://`.

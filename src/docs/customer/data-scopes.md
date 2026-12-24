@@ -7,6 +7,8 @@ database, or from all three.
 
 Permission to **open** a report is separate and is managed on the report's **Sharing** tab.
 
+![Data scopes: two groups see all data, three store managers see one region each](img/scopes.png)
+
 ## How a row works
 
 | User or group | Dimension | Allowed values | Until |
@@ -55,10 +57,12 @@ figures.
 
 Let a lower dimension belong to an upper one, and give people the upper one only:
 
-1. **Data scopes → Dimensions → store → Upper dimension: region.**
+1. Open **Data scopes → Dimensions**, click **store**, and under **Belongs to** select the **Upper dimension** region.
 2. Provide the list of stores and their region: paste two columns from Excel, upload a file, or enter a query that returns
    `value` and `parent` and runs once a day.
 3. Check the result, then **Save list**.
+
+![The dimension store belongs to region: nine stores in three regions](img/scopes-levels.png)
 
 From then on, `region = North` also covers every store of the North in reports limited by store. A new store only has to be
 added to the list. In a report limited by region and store together, a person who also has stores of their own sees only those
@@ -124,6 +128,8 @@ After a genuine change, such as a reorganization, click **Apply changes…**. An
 - **In the report itself**, a person who sees part of the data gets a small label, “Your data: region North”, also on paper,
   so that a partial total is not taken for the company total.
 - **History**: every addition, removal, upload and undo, with its author, and the changes made by each sync.
+
+![Check a person: a store manager sees the North, its three stores, and 216 of 648 rows of the report](img/scopes-person.png)
 
 The table is stored in Dixi's data folder (`rls.sqlite`), is included in every backup, and is not accessible from reports or the
 Dashboard Builder. Only admins can open the page.

@@ -13,6 +13,8 @@ manages Dixi (an admin, or an editor allowed to add connections).
 
 The methods can be combined: a report can read sales from your warehouse and targets from an uploaded table.
 
+![Add connection: the nine types of data source](img/connection-types.png)
+
 ## Before you add a connection
 
 1. **Use a read-only account.** Dixi only reads data, so provide an account with read access only: a SELECT-only database
@@ -45,6 +47,8 @@ Passwords, keys and tokens are encrypted on the server and never shown again aft
    connection that cannot be reached yet (for example while the firewall rule is pending). When you later change only the name
    or **Shared with**, the button reads **Save** and nothing is tested.
 5. **Shared with**: the people or groups allowed to use this connection in their reports and models.
+
+![A PostgreSQL connection with a read-only user, shared with the group Finance](img/connection-form.png)
 
 ## Each type
 
@@ -193,6 +197,8 @@ empty), **JSON rows path** (e.g. `data.items`), **CSV delimiter**, and an option
 For data that is not stored in a database. The data is stored in Dixi, and no installation is required. Each item on
 the **Data entry** page collects one set of data, in two ways: people upload a file, or fill in a form. Both ways write
 to the same rows, so an item can use either one or both.
+
+![The Data entry page: two items people upload a file to, and one they fill in as a form](img/data-entry.png)
 
 1. **Data → Data entry → + New** (admins), then choose how people will send the data:
    - **Upload file**: name the item, list its columns with their rules (type, required, key, allowed values…) or read them
