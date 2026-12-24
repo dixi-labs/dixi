@@ -1,0 +1,17 @@
+{
+ "figures": [
+  {"where": "Card: Net revenue", "shows": "$483.7K", "metric": "net_revenue", "query": "sales", "filter": {"month": "2026-11-01"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "+12.8%"}},
+  {"where": "Card: Orders", "shows": "19,919", "metric": "orders", "query": "sales", "filter": {"month": "2026-11-01"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "+11.9%"}},
+  {"where": "Card: Average basket", "shows": "$24.28", "metric": "basket", "query": "sales", "filter": {"month": "2026-11-01"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "+0.9%"}},
+  {"where": "Card: Refund rate", "shows": "2.96%", "metric": "refund_rate", "query": "sales", "filter": {"month": "2026-11-01"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "−0.29 pts", "as": "points"}},
+  {"where": "Chart: highest month", "shows": "$557.9K", "metric": "net_revenue", "query": "sales", "filter": {"month": "2025-12-01"}},
+  {"where": "Table: Harbor Point", "shows": "$163,863", "metric": "net_revenue", "query": "sales", "filter": {"month": "2026-11-01", "store": "Harbor Point"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "+14.6%"}},
+  {"where": "Table: Riverside", "shows": "$131,562", "metric": "net_revenue", "query": "sales", "filter": {"month": "2026-11-01", "store": "Riverside"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "+11.3%"}},
+  {"where": "Table: Old Town", "shows": "$97,182", "metric": "net_revenue", "query": "sales", "filter": {"month": "2026-11-01", "store": "Old Town"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "+8.0%"}},
+  {"where": "Table: Market Hall", "shows": "$91,069", "metric": "net_revenue", "query": "sales", "filter": {"month": "2026-11-01", "store": "Market Hall"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "+17.4%"}},
+  {"where": "Table: total", "shows": "$483,676", "metric": "net_revenue", "query": "sales", "filter": {"month": "2026-11-01"}, "compare": {"filter": {"month": "2025-11-01"}, "shows": "+12.8%"}}
+ ],
+ "controls": [
+  {"metric": "orders", "query": "sales", "filter": {"month": "2026-11-01"}, "value": 19919, "tolerance": 0, "from": "SELECT COUNT(*) FROM orders WHERE status = 'completed' AND order_date >= '2026-11-01' AND order_date < '2026-12-01'"}
+ ]
+}

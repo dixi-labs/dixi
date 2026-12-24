@@ -47,6 +47,7 @@ src/
   deploy/           sign-in proxy settings (Caddy)
   integrations/     the plugin for Claude
   samples/          sample reports
+skills/             free report skills for AI assistants (MIT), work without Dixi
 examples/           demo company
 docs/               documentation
 ```

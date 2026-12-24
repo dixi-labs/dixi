@@ -22,6 +22,11 @@ jobs:
       - name: Name the failed tests
         if: failure()
         run: node ../../.github/scripts/annotate-failures.mjs "$RUNNER_TEMP/tests.tap"
+  skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m unittest discover -s skills/tests
   installer:
     runs-on: ubuntu-latest
     steps:
