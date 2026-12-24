@@ -51,6 +51,9 @@ After editing `.env`, apply it with:
 Graph **Application permissions** `Files.Read.All` or `Sites.Read.All`, grant admin consent, then choose
 **Authentication → App registration** on the Excel 365 connection and enter tenant ID, client ID and secret.
 
+**All files of a folder** need no other permission: listing a folder and reading its files are covered by the same `Files.Read.All` or
+`Sites.Read.All`, delegated or application. An account that is already signed in does not need to sign in again.
+
 **National clouds** (e.g. US Government): also set `DIXI_MS_AUTHORITY` and `DIXI_GRAPH_URL`
 (see `.env.example`).
 
@@ -119,3 +122,4 @@ A Databricks sign-in belongs to one workspace: if you change the host of a conne
 | *“… returned no refresh token”* | Microsoft: add the `offline_access` permission. Google: sign in again (Dixi requests consent each time so that Google returns one). |
 | *“sign-in has expired”* after one week (Google) | The Google consent screen is still in *Testing*. Publish the app, then sign in again. |
 | Excel: *“cannot find the file from this link”* | Use **Copy link** in Excel / OneDrive / SharePoint, and check that the signed-in account (or the app registration) can open the file. |
+| Excel: *“no folder found for this link”* | Use **Copy link** on the folder itself, and check that the signed-in account (or the app registration) can open it. |

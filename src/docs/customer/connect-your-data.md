@@ -7,7 +7,7 @@ manages Dixi (an admin, or an editor allowed to add connections).
 
 | Way | Where in Dixi | Use it when |
 |---|---|---|
-| **Connect a source** | **Data → Connections** | The data is already stored in a database, a data warehouse, a Google Sheet, an Excel file in OneDrive / SharePoint or a CSV / JSON link. Reports and Explore read them directly, and refresh on a schedule. |
+| **Connect a source** | **Data → Connections** | The data is already stored in a database, a data warehouse, a Google Sheet, an Excel file (or a folder of files) in OneDrive / SharePoint or a CSV / JSON link. Reports read all of them on a schedule. Explore reads databases and warehouses only: to explore a spreadsheet, load it through **Data entry**. |
 | **Let people send it** | **Data → Data entry** | There is no database: targets, budgets, price lists, a weekly count. Users upload Excel or CSV files, or fill in a web form; the data is stored in Dixi. |
 | **Upload a finished report** | **Reports → + Add report** | The report is already built elsewhere as one HTML page. No connection is needed: Dixi shares it, keeps each period and controls access to it. |
 
@@ -18,6 +18,9 @@ The methods can be combined: a report can read sales from your warehouse and tar
 1. **Use a read-only account.** Dixi only reads data, so provide an account with read access only: a SELECT-only database
    user, a read-only role, a service account with viewer rights. The data available to a connection is determined by that
    account's own grants at the source. Dixi controls only *which Dixi users* may query through it.
+   Dixi also refuses SQL that writes, and functions it knows to read server files, reach other systems or hold up the
+   database (`pg_read_file`, `dblink`, `LOAD_FILE`, `OPENROWSET`…). That is an extra check on a list of names. **The rights
+   of the database account remain the real protection**: do not use a superuser or an administrator account.
 2. **Let the Dixi server reach the source.** The connection is made from the Dixi server, not from the browser.
    For a database behind a firewall, allow the Dixi server's outbound IP address (firewall, security group,
    `pg_hba.conf`, Azure SQL firewall rules…). Cloud services reached over https (BigQuery, Google Sheets,
@@ -67,15 +70,56 @@ must exist. **Allow Forms to add rows** = yes only if a Dixi form must write to 
 
 ### Excel 365 / SharePoint
 
-Reads an Excel workbook (`.xlsx`) or a CSV file stored in OneDrive or SharePoint.
+Reads an Excel workbook (`.xlsx`) or a CSV file stored in OneDrive or SharePoint, or **all files of one folder** as one table.
 
 | Method | What you need |
 |---|---|
-| Sign in with Microsoft | Your own access to the file. Requires the Microsoft OAuth app (see sign-in-connections.md). |
+| Sign in with Microsoft | Your own access to the file or folder. Requires the Microsoft OAuth app (see sign-in-connections.md). |
 | App registration | An Entra ID app with the Microsoft Graph **application** permission `Files.Read.All` or `Sites.Read.All`, with admin consent. Fields: **Tenant ID**, **Client ID**, **Client secret**. Best for scheduled reports. |
 
-Fields: **File link** (“Copy link” in Excel or OneDrive) and **Sheet / range**, e.g. `Sheet1` or `Sheet1!A1:F500`
-(empty = the first sheet).
+Fields: **Read** = *One file*, **File link** (“Copy link” in Excel or OneDrive) and **Sheet / range**, e.g. `Sheet1` or
+`Sheet1!A1:F500` (empty = the first sheet).
+
+#### All files of a folder
+
+For files that look alike, such as one workbook per month or per store. The first row must hold the column names. For files with title
+rows, totals or one column per month, use **Data entry** with cleaning steps. Set **Read** to *All files of a folder*:
+
+| Field | Meaning |
+|---|---|
+| **Folder link** | **Copy link** on the folder in OneDrive or SharePoint. |
+| **File name pattern** | Which files to read, e.g. `sales-*.xlsx`. `*` = any characters, `?` = one character; capital letters do not matter. Empty = `*.xlsx`. |
+| **Subfolders** | *Do not read* (default) or *Read too*. Shortcuts to folders in another place are not followed; with *Read too* they stop the load. |
+| **Missing columns** | *Stop the load and name the file* (default) or *Stay empty*. |
+| **Sheet / range** | The same sheet and range in every workbook. Empty = the first sheet of each. It does not apply to CSV files. |
+
+The result is one table with the rows of all files and two more columns: `_file` (the file name, with its subfolder) and
+`_modified` (when the file was last changed, in UTC). Reports use it like a single file: `"connection": "monthly-sales", "range": ""`
+reads the sheet or range set in the connection.
+
+How it works:
+
+- **The first row of every file holds the column names.** Columns are matched by name, in any order. A name that is missing,
+  used twice or spelled differently stops the load, and the message names the file and the columns. Two names that differ only in capital
+  letters or spaces (a double space, a line break, a non-breaking space) also stop it, with **Stay empty** too: use one spelling.
+- **Stay empty** keeps the rows of files with fewer or more columns; the cells they do not have are empty. A file that has no column in
+  common with the others still stops the load.
+- **No file is skipped silently.** Excel's temporary files (`~$…`) are ignored. Every other file that fits the pattern
+  must be readable: a locked, empty or damaged file, or a PDF that fits the pattern, stops the load with its name. The report then
+  keeps its previous numbers.
+- **Every refresh reads the folder again.** New files are included, and the rows of a deleted or renamed file disappear at the next
+  refresh. Periods that Dixi already keeps do not change. To keep old rows, keep the files.
+- **Dates and numbers.** A column that holds both dates and plain numbers, in one file or in two, stops the load: give the column the
+  same cell format in all rows and files. Leave a cell without a date empty: a `0` counts as a number. Numbers and text in one column
+  are reported by the test and in the log of the refresh.
+- **CSV files.** Save them as **CSV UTF-8**. A file in which a quoted cell is never closed stops the load, with the number of the row.
+- **The test** shows how many files fit the pattern, the first names, the total rows and the columns. With many files it may stop
+  after about 80 seconds and says how many it read; a refresh always reads all of them.
+- **Limits**: 500 files and 500 MB for one connection (`DIXI_FOLDER_MAX_FILES`, `DIXI_FOLDER_MAX_MB` in `.env`), 2,000,000 rows. Dixi
+  reads four files at a time and waits when Microsoft asks it to slow down. For large folders, allow several minutes per refresh.
+
+A folder needs the same permission as a file: `Files.Read.All` or `Sites.Read.All` (see the table above). The signed-in account
+needs at least view access to the folder and every file in it.
 
 ### SQL Server / Azure SQL
 
@@ -158,7 +202,10 @@ to the same rows, so an item can use either one or both.
    The other way can be added later: the **Form** tab adds a form to an item, and **Upload file** is available for every
    item. A form requires **Append**.
 2. **Upload file**: users upload an `.xlsx` or `.csv` (up to 12 MB and 50,000 rows per file). Dixi checks every cell and
-   shows errors by row and column before any data is written; **Submit** writes the data.
+   shows errors by row and column before any data is written; **Submit** writes the data. A comma may only separate thousands
+   (`1,234.5`), and a column where every number looks like `1.234` gets a warning, because the point may separate thousands. When the
+   columns or rules of the item change between the check and Submit, nothing is saved: choose the file again.
+   When the file needs tidying first, add **cleaning steps** (below): people then upload it as they receive it.
 3. **Fill in form**: one entry at a time. Colleagues open the form in Dixi; people without an account use a link from
    **Form → Share**. People who only fill in the form see the form and their own entries, not the data.
    With **Keep the answer for the next entry** on a question (e.g. the store), the next entry starts with the same answer.
@@ -167,8 +214,55 @@ to the same rows, so an item can use either one or both.
 5. **Changing a form**: removing a question keeps its column and the answers already collected; it is listed under **Not in
    the form** and can be added back.
 
+### Cleaning steps for messy files
+
+Many Excel files have title rows above the table, a total at the bottom, merged cells, or one column per month. An admin sets up
+the cleaning once, and every later upload goes through the same steps.
+
+1. **Settings → Cleaning steps → Set up steps → Choose a sample file**. Use a file as you usually receive it. It is only used to
+   try the steps; its rows are not saved.
+2. **Found in this file** lists the steps that the file seems to need. Click **Add** for one, or **Add all**. Nothing is added
+   without a click. **+ Add step** has all the steps:
+
+| Step | What it does |
+|---|---|
+| **Pick the sheet** | Reads the sheet with this name instead of the first one. |
+| **Header row** | The row number of the header; the rows above are skipped. Two header rows can be joined («2026» over «Jan» becomes «2026 Jan»). |
+| **Drop empty rows**, **Drop rows** | Drops rows without any value, or rows where a column is empty or equals, contains or starts with a text («Total»). |
+| **Fill down** | An empty cell takes the value above, for merged cells and groups that are named once. A row with only numbers stops the file, because it may be a total without a label: drop that row first, or tick **Also fill rows that have only numbers**. |
+| **Trim spaces**, **Replace text** | Removes extra spaces; replaces one text with another, exactly as typed. |
+| **Split a column**, **Join columns** | Cuts a column at a separator; puts several columns into one. |
+| **Turn columns into rows** | Jan, Feb, Mar… become one column with the month and one with the value. |
+| **Rename columns**, **Remove columns** | Changes or leaves out columns. |
+| **Read numbers**, **Read dates** | Reads `1.234,56`, `31/12/2026`, `12/31/2026`, `Jan 2026`. |
+
+3. Each step shows what it did: rows in and out, the rows it dropped, examples. **Show rows** shows the rows before and after that
+   step. Steps can be edited, moved, switched off and removed.
+4. A new item gets its columns from the result. For an item that has columns, choose under **Match the columns** where each one
+   comes from.
+5. **Use these steps**, then **Save**.
+
+Good to know:
+
+- **Every upload shows what the steps did before Submit.** Errors name the row and the column of the original file.
+- **A file that does not fit is refused**, with the step and what it expected, for example when the sheet was renamed or the header
+  moved. Nothing is saved. Correct the file, or change the step.
+- **New months**: with **All other columns, new ones too**, an April column is taken in by itself. The same goes for weeks, quarters
+  and other names with a number. A total or an average is always refused, and so is a column that does not fit the others («Jan
+  plan» between months), so no value is counted twice.
+- **Columns that are not a series** (North, South): the step remembers the names of the sample. A new one is refused until an admin
+  chooses a sample file with it and clicks **Take the columns of this file**. With **Only the ones that are here now**, every new
+  column of the file is refused, also the ones to keep.
+- **Totals with another name**: a suggested **Drop rows** step drops the exact text it found («Total»). When a row such as «Total Feb»
+  is left, the result shows it under **Still looks like a total** before Submit.
+- **The same header twice**: refused when the item uses one of the two columns. Remove or rename one of them in a step.
+- Empty cells do not become rows, unless **Keep empty cells as rows** is on.
+- **Data → History** shows which version of the steps each upload used. Changing the steps does not change rows already stored.
+- Limits: 30 steps, 50,000 rows after the steps, 12 MB per file. Formulas are not supported; Excel's calculated values are read.
+  One sheet may unpack to 160 MB and hold 10 million cells, counting the empty ones.
+
 Reports and Explore read the data through the built-in connection `dixi`, e.g.
-`SELECT * FROM store_targets`. **Data → Use in a report** on the item shows the exact SQL.
+`SELECT * FROM store_targets`. In Explore only admins can use `dixi`; they make a model of the table and share it with the others. **Data → Use in a report** on the item shows the exact SQL.
 
 ## Use the data
 
@@ -178,6 +272,23 @@ Reports and Explore read the data through the built-in connection `dixi`, e.g.
   holds the SQL; Dixi runs it on schedule and keeps each period.
 - **Use in a report** on a connection shows a ready-to-copy example for that type.
 
+## Write SQL and go to a chart
+
+**Explore → Models → New from SQL** is for people who may create models. Select the connection, then write one SELECT.
+
+- **Suggestions** appear while you type: tables after `FROM`, columns after an alias such as `s.`, keywords of the database,
+  names given with `AS` in `ORDER BY`. Ctrl+Space opens the list. Tab takes the first name; Enter takes a name only after you moved to it
+  with an arrow key, otherwise it starts a new line. Only names that the connection may read are listed.
+- **Run** (Ctrl+Enter) shows the first 200 rows, the type of each column and the time taken. Select a part of the text to run only that part.
+  An error is shown beside its line when the database says where it is.
+- **Create model and explore** saves the SELECT as a model and opens it in Explore. Only you and admins can open the model until you share it
+  under **Models → Edit → Build access**. Columns that look like personal data are hidden in it.
+- **Keyboard:** Tab indents, Shift+Tab goes back, Ctrl+/ turns lines into comments. Press Esc, then Tab, to leave the editor.
+
+Only reading is allowed: one `SELECT` or `WITH … SELECT`, at most 60 seconds, and a limited number of queries per person and minute. On
+SQL Server, `WITH` is not supported: create a view instead. A model does not keep `ORDER BY`; sort in the chart. The query boxes under
+**People → Data scopes** use the same editor; Ctrl+Enter tests the query there.
+
 ## When the test fails
 
 | Message or symptom | Usual cause |
@@ -186,6 +297,9 @@ Reports and Explore read the data through the built-in connection `dixi`, e.g.
 | “password authentication failed”, “Login failed” | Wrong user or password, or (PostgreSQL) no `pg_hba.conf` line for the Dixi server IP. |
 | SSL / certificate errors | Try `require` instead of `verify-full`; use `disable` only if the server has no TLS. |
 | Google Sheets “permission denied” / 403 | Share the sheet with the service account email, or sign in with an account that can open it. |
+| “File … does not have the same columns as …” | A file of the folder has other column names. Correct its first row, or set **Missing columns** to *Stay empty*. |
+| “No file in the folder fits the pattern …” | Check the file name pattern, and whether the files are in a subfolder. |
+| “Microsoft limits the number of requests (HTTP 429)” | Too many reads in a short time. Refresh later, or use a narrower file name pattern. |
 | BigQuery “Access Denied” | The account lacks BigQuery Job User (billing project) or Data Viewer (dataset). |
 | “Sign in with …” is missing | This installation has no OAuth app for that provider yet; see [sign-in-connections.md](sign-in-connections.md). |
 | A connection added by an editor cannot reach a private address | `DIXI_BLOCK_PRIVATE` stops non-admins from reaching private / loopback addresses. An admin must add that connection. |

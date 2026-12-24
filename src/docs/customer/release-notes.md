@@ -4,6 +4,8 @@ Read this before every upgrade: what changed, and whether a backup is required f
 
 ## Unreleased
 
+- **Security, Snowflake connections only.** Filter values are now quoted correctly; before, row-level security could be bypassed. **Upgrade if you
+  use Snowflake.** The filter **contains** now works on Snowflake too.
 - **Reports keep only their latest data unless Snapshots is on.** Links to such a report have no `?period=`, and each refresh or upload replaces
   the previous one. To keep a version per day, or per run, turn on **Overview → Snapshots** on the report. Reports whose schedule was
   set to keep every run start with it on. The upgrade deletes no existing period: earlier ones stay in **Overview** until somebody
@@ -37,8 +39,40 @@ Read this before every upgrade: what changed, and whether a backup is required f
   that way, check that **Sharing** has a **Row-level security** card.
 - **Links in live reports.** A link to another report or period now opens in the whole page. Before, it opened inside the report frame and could
   ask people to sign in again.
+- **Why a refresh failed** is shown to people who can edit the report. Readers, and editors who see only part of the rows, see that it failed; the
+  reason could name data outside their rows.
+- **Reports compared with certified metrics.** Values are now compared as written: `'NORTH'` is not `'North'`. Tables are compared with their schema and
+  database. A report that passed before can now show **uses a different calculation**: check the value or the table it reads, or certify a
+  version that says the same. Too long formulas and conditions are refused when you save a metric; before, they were cut.
+- **Decimal commas in uploaded files.** `1234,56` was stored as 123456 when a column was a number. Such a value is now refused with its row, or read
+  correctly with the cleaning step **Read numbers**. **Check items whose files use decimal commas.**
+- **SQL in packages that arrive through AI or git** is refused when it calls a function known to read files of the database server or to reach other
+  systems, as in models.
+- A SELECT that ends with a comment now works as a model.
 - **Sharing a connection no longer tests it.** Changing only the name or **Shared with** saves at once. On a narrow screen, the buttons of
   the dialog no longer run past its edge.
+- **Cleaning steps for messy Excel files.** An item in **Data entry** can tidy a file before it is checked: skip title rows, drop totals, fill merged
+  cells, turn one column per month into rows, read `1.234,56`. An admin sets the steps once on a sample file, with suggestions; people then
+  upload the file as they receive it and see what each step did before **Submit**. A file that no longer fits is refused with the step and what
+  it expected. See `connect-your-data.md`.
+- **All files of a SharePoint or OneDrive folder.** An Excel 365 connection can read every file whose name fits a pattern, e.g. `sales-*.xlsx`, as one
+  table, with the file name and its time in two more columns. If one file has other columns or cannot be read, the refresh stops and names it.
+- **Write SQL and go straight to a chart.** **Explore → Models → New from SQL** opens an editor with suggestions of tables and columns. Run the
+  statement or a part of it, see the first rows, or the error beside its line, then click **Create model and explore**.
+- **Sales and targets in one model.** A model can hold up to three more fact tables, such as targets or stock. Each is totaled on its own and joined on
+  the fields you match, so nothing is counted twice, and a store with a target and no sales is shown. Row-level security applies to every
+  table. **Explore → Models → Edit → More fact tables**. Existing models do not change.
+- **Values in your order and your colors, times as times.** The owner of a model drags the values of a text field into order (S, M, L, XL) and gives
+  each a color, once; charts, tables, filter lists and reports made from a dashboard follow. Numbers that hold seconds, minutes or hours can
+  be shown as a duration, such as 5:30. Reports made earlier from a dashboard need a new report draft.
+- **Four charts for harder questions.** *Control limits* on a line show whether a number moves more than usual. The *funnel plot* compares rates between
+  stores of different size without blaming small ones for chance. The *sunburst* shows shares on 2 or 3 levels. The *filled map* colors
+  your own areas: an admin uploads a GeoJSON file under **Settings → Maps**; Dixi brings no borders.
+- **Import from dbt.** Admins import the descriptions, keys and metrics their team already wrote in dbt: **Catalog → Import from dbt**. Dixi lists what is
+  new, changed or removed before anything is stored. Metrics become drafts that a person certifies, definitions written in Dixi are never
+  overwritten, and metrics Dixi cannot calculate exactly are listed with the reason. See `metrics-catalog.md`.
+- **Reports in git.** Keep the files of your reports in git and send them to Dixi from a command line or from CI (**Account → AI access → Reports in
+  git**). A push makes a draft; the change summary, the approval and **Publish** stay as they are. See `git.md`.
 - **Reference figures.** Give a metric a few numbers from closed books (**Catalog → Metrics → the metric → Add figure**). Dixi calculates them every
   night at 06:00, and after a change of the model or of the certified version, and reports a difference on **Health** and in its Telegram message.
   Nothing runs until somebody enters a figure. The queries go to your source without a user's row limits; similar ones are combined. See `user-guide.md`.

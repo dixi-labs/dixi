@@ -299,7 +299,7 @@
           + (L.mode === 'paste' ? '<textarea id="lvT" data-l="text" spellcheck="false" translate="no" placeholder="' + esc(d.name + '\t' + P + '\nHarbor Point\tSouth\nRiverside\tNorth') + '">' + esc(L.text || '') + '</textarea><span class="note">Two columns copied from Excel: each ' + no(d.name) + ' and the ' + no(P) + ' it belongs to. The whole list, it replaces the present one.</span>'
             : L.mode === 'file' ? '<label class="sc-drop" data-drop="level">Drop the file here, or <b>click to choose</b><input type="file" data-file="level" accept=".xlsx,.csv,text/csv" hidden></label><span class="note">Excel or CSV with two columns, named ' + no(d.name) + ' and ' + no(P) + '.</span>'
               : !D.connections.length ? '<p class="note">A database connection is required. Add it in Data → Connections.</p>'
-                : connSel('lvConn', 'lv.connection', L.connection) + '<textarea id="lvSql" data-l="sql" spellcheck="false" translate="no" style="margin-top:8px" placeholder="' + esc('SELECT ' + d.key.replace(/\W+/g, '_') + '_name AS value,\n       ' + low(P).replace(/\W+/g, '_') + '_name AS parent\nFROM   master.' + d.key.replace(/\W+/g, '_')) + '">' + esc(L.sql || '') + '</textarea><span class="note">Two columns: <code>value</code> and <code>parent</code>. Read once a day.</span><div style="margin-top:8px"><input class="btn" type="time" id="lvTime" data-l="time" aria-label="Daily at" value="' + esc(L.time || '05:30') + '" style="max-width:130px"></div>') + '</div>';
+                : connSel('lvConn', 'lv.connection', L.connection) + '<div style="margin-top:8px"><textarea id="lvSql" data-l="sql" spellcheck="false" translate="no" placeholder="' + esc('SELECT ' + d.key.replace(/\W+/g, '_') + '_name AS value,\n       ' + low(P).replace(/\W+/g, '_') + '_name AS parent\nFROM   master.' + d.key.replace(/\W+/g, '_')) + '">' + esc(L.sql || '') + '</textarea></div><span class="note">Two columns: <code>value</code> and <code>parent</code>. Read once a day.</span><div style="margin-top:8px"><input class="btn" type="time" id="lvTime" data-l="time" aria-label="Daily at" value="' + esc(L.time || '05:30') + '" style="max-width:130px"></div>') + '</div>';
       }
       h += '</div>';
       var x = c || t;
@@ -346,7 +346,14 @@
       + '<div class="acts"><button type="button" class="btn" data-sc="open" data-p="check" aria-expanded="' + (S.panel === 'check') + '">Check a person</button><button type="button" class="btn' + (S.panel === 'add' ? '' : ' primary') + '" data-sc="open" data-p="add" aria-expanded="' + (S.panel === 'add') + '">+ Add access</button></div></div>'
       + (S.panel === 'add' ? addPanel() : S.panel === 'check' ? checkPanel() : '')
       + (S.tab === 'access' ? '<p class="note" style="margin:0 0 12px">Who may see which rows, for every report and model with row-level security. Rows add up; no row means no data. Permission to open a report is set on its Sharing tab.</p>' + access() : S.tab === 'dims' ? dims() : S.tab === 'reports' ? reportsTab() : history());
+    sqlBox('scSql', S.db, 'dbtest'); sqlBox('lvSql', S.lv, 'lvtest');
     if (id) { var e2 = document.getElementById(id); if (e2) { e2.focus(); if (at) { try { e2.setSelectionRange(at[0], at[1]); } catch (e) { /* date, time */ } } } }
+  }
+
+  /** The SQL editor (sql-editor.client.js) around a query box; the box and its buttons stay what they are. */
+  function sqlBox(id, of, test) {
+    var t = document.getElementById(id); if (!t || !window.DIXI_SQL) return;
+    window.DIXI_SQL.attach(t, { conn: function () { return of.connection; }, type: function () { return (D.connections.filter(function (c) { return c.id === of.connection; })[0] || {}).type; }, runs: 'tests the query', run: function () { if (!S.busy) DO[test](); } });
   }
 
   // ── actions ─────────────────────────────────────────────────────────────────

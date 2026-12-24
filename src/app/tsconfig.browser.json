@@ -6,5 +6,5 @@
     "types": [], "skipLibCheck": true
   },
   "include": ["types/browser.d.ts", "cockpit-ui/*.js", "*.client.js"],
-  "exclude": ["cockpit-ui/index.js", "node_modules"]
+  "exclude": ["node_modules"]
 }

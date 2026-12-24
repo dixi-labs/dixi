@@ -188,7 +188,7 @@
           + '<br><span class="note">' + (it.builtin ? 'Built-in'
             : esc(it.v) + ' · ' + esc(fmtD(vnISO(it.at).slice(0, 10))) + ' ' + esc(vnISO(it.at).slice(11, 16))
               + ' · ' + (it.review ? 'sent by ' : '') + esc(String(it.by).split('@')[0])
-              + (it.review && it.review.approved ? ' · approved by ' + esc(it.review.approved.split('@')[0]) : '') + (it.review && it.review.by ? ' · published by ' + esc(it.review.by.split('@')[0]) : '')) + '</span>'
+              + (it.review && it.review.approved ? ' · approved by ' + esc(it.review.approved.split('@')[0]) : '') + (it.review && it.review.by ? ' · published by ' + esc(it.review.by.split('@')[0]) : '') + (it.source ? ' · ' + sourceHtml(it.source) : '')) + '</span>'
           + (withNote(it.note)
             ? '<br><span class="note" style="color:var(--text)">' + esc(it.note) + '</span>'
             : '') + '</td>'

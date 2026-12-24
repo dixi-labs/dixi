@@ -46,10 +46,15 @@
           + '<p>Connect Claude, ChatGPT or another AI assistant to your reports. Its access is limited to your own permissions.'
           + (j.enabled !== false && (j.tokens || []).some(function (t) { return t.status === 'active' && t.email === me.email; }) ? ' <button class="lk" id="mcpBuild">Build a report with AI</button>' : '') + '</p>'
           + '<ul class="note" style="margin-top:0"><li>Read: list reports and read their data model and data.</li>'
-          + '<li>Edit: also propose changes. Changes take effect only after they are published.</li>'
+          + '<li>Read and propose changes: the same, and also send changes. Changes take effect only after they are published.</li>'
           + '<li>It cannot change access, connections, schedules or admins, or delete anything.</li></ul>';
         if (j.enabled === false) h += '<div class="empty">AI access is turned off (DIXI_MCP=0).</div>';
-        else h += '<details id="mcpSetup"' + (S.mcpSetup || !(j.tokens || []).length ? ' open' : '') + ' style="margin:0 0 12px"><summary style="cursor:pointer"><b>Connect an AI</b></summary><div id="mcpSetupBox" style="padding-top:10px"></div></details>';
+        else h += '<details id="mcpSetup"' + (S.mcpSetup || !(j.tokens || []).length ? ' open' : '') + ' style="margin:0 0 12px"><summary style="cursor:pointer"><b>Connect an AI</b></summary><div id="mcpSetupBox" style="padding-top:10px"></div></details>'
+          + '<details id="gitSetup"' + (S.gitSetup ? ' open' : '') + ' style="margin:0 0 12px"><summary style="cursor:pointer"><b>Reports in git</b></summary><div style="padding-top:10px">'
+          + '<p style="margin-top:0">Keep the files of your reports in git and send them from a command line or from CI. A push makes a draft. Readers see it after it is published.</p>'
+          + '<ol class="note"><li>Download the command and commit it next to your reports. It requires Node 18 or later.</li><li>Create a token below with the scope “Read and propose changes”.</li><li>Set the address and the token, then run the command:</li></ol>'
+          + '<pre translate="no" style="white-space:pre-wrap;word-break:break-all">DIXI_URL=' + esc(location.origin) + '\nDIXI_TOKEN=…\n\nnode dixi.mjs pull sales reports\nnode dixi.mjs push reports --dry-run\nnode dixi.mjs push reports</pre>'
+          + '<div class="actions"><a class="btn" href="_git/dixi.mjs" download="dixi.mjs">Download dixi.mjs</a><a class="btn" href="help/git" target="_blank" rel="noopener">Open the guide</a></div></div></details>';
         if (fresh) {
           h += '<div class="card" style="border-color:var(--ok,#0aac23)"><b>Copy your new token now. It will not be shown again.</b>'
             + '<div class="field" style="margin-top:8px"><input id="mcpTok" readonly value="' + esc(fresh) + '" style="font-family:ui-monospace,monospace"></div>'
@@ -59,7 +64,7 @@
             + '<p class="note">Claude Desktop (add to claude_desktop_config.json, then restart):</p>'
             + '<pre style="white-space:pre-wrap;word-break:break-all">' + esc(JSON.stringify({ mcpServers: { dixi: { command: 'npx', args: ['-y', 'mcp-remote', url, '--header', 'Authorization: Bearer ' + fresh] } } }, null, 2)) + '</pre></div>';
         }
-        h += '<h4 style="margin:16px 0 2px">Tokens</h4><p class="note" style="margin:0 0 8px">Only for apps that cannot sign in. Most AI apps sign in with your Dixi account and do not require a token.</p>'
+        h += '<h4 style="margin:16px 0 2px">Tokens</h4><p class="note" style="margin:0 0 8px">For the git command and for apps that cannot sign in. Most AI apps sign in with your Dixi account and do not require a token.</p>'
           + '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">'
           + '<div class="field" style="flex:1;min-width:160px"><label for="mcpName">Token name</label><input id="mcpName" maxlength="60" placeholder="e.g. Claude on my laptop"></div>'
           + '<div class="field"><label for="mcpScope">Scope</label><select id="mcpScope" class="sel"><option value="read">Read only (recommended)</option><option value="edit">Read and propose changes</option></select></div>'
@@ -74,7 +79,7 @@
             + '<th style="text-align:left">Name</th><th style="text-align:left">Scope</th><th style="text-align:left">Expires</th><th style="text-align:left">Last used</th><th style="text-align:right">Calls</th><th style="text-align:left">Status</th><th></th></tr></thead><tbody>'
             + ds.map(function (t) {
               return '<tr>' + (S.mcpAll ? '<td>' + esc(t.email) + '</td>' : '')
-                + '<td>' + esc(t.name) + (t.kind === 'app' ? ' <span class="note">(connected app)</span>' : '') + '</td><td>' + esc(t.scope === 'edit' ? 'Read + propose' : 'Read') + '</td>'
+                + '<td>' + esc(t.name) + (t.kind === 'app' ? ' <span class="note">(connected app)</span>' : '') + '</td><td>' + esc(t.scope === 'edit' ? 'Read and propose changes' : 'Read') + '</td>'
                 + '<td>' + dayOf(t.expires) + '</td><td>' + dayOf(t.lastUsed) + '</td><td style="text-align:right">' + (t.calls || 0) + '</td>'
                 + '<td>' + esc(t.status === 'active' ? 'Active' : t.status === 'expired' ? 'Expired' : 'Revoked') + '</td>'
                 + '<td>' + (t.status === 'active' ? '<button class="btn sm" data-mcprevoke="' + esc(t.id) + '">Revoke</button>' : '') + '</td></tr>';
@@ -88,6 +93,7 @@
         if (q('#mcpBuild')) q('#mcpBuild').onclick = function () { openAi(); };
         if (q('#mcpSetupBox') && window.DIXI_AI) window.DIXI_AI.setup(q('#mcpSetupBox'));
         if (q('#mcpSetup')) q('#mcpSetup').ontoggle = function () { S.mcpSetup = this.open; };
+        if (q('#gitSetup')) q('#gitSetup').ontoggle = function () { S.gitSetup = this.open; };
         if (q('#mcpAll')) q('#mcpAll').onchange = function () { S.mcpAll = this.checked; drawMcp(); };
         q('#mcpNew').onclick = function () {
           var b = this; b.disabled = true;

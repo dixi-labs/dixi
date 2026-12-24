@@ -3,10 +3,11 @@
  "version": "1.1.0",
  "private": true,
  "scripts": {
-  "start": "node server.js",
-  "test": "node --test test/*.test.js",
+  "build": "node build.mjs",
+  "start": "npm run build && cd ../build && node -r ./dixi-auth.js server.js",
+  "test": "npm run build && node --test --test-concurrency=4 ../build/test/*.test.js",
   "lint": "eslint .",
-  "typecheck": "tsc -p . && tsc -p tsconfig.browser.json",
+  "typecheck": "tsc -p . && tsc -p tsconfig.shared.json && tsc -p tsconfig.browser.json",
   "check": "npm run lint && npm run typecheck"
  },
  "dependencies": {

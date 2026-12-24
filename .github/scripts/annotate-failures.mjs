@@ -10,8 +10,8 @@ for (let i = 0; i < lines.length && shown < 10; i++) {
   if (!m) continue;
   const end = lines.findIndex((l, j) => j > i && l.trim() === '...');
   const body = lines.slice(i + 1, end < 0 ? i + 40 : end);
-  const at = (body.find((l) => /^\s*location:/.test(l)) || '').match(/(src\/app\/test\/[^:']+):(\d+)/);
+  const at = (body.find((l) => /^\s*location:/.test(l)) || '').match(/src\/build\/(test\/[^:']+):(\d+)/);
   const why = body.filter((l) => !/^\s*(---|duration_ms|type|location|failureType):?/.test(l)).slice(0, 25).join('\n');
-  console.log(`::error ${at ? `file=${at[1]},line=${at[2]},` : ''}title=${enc(m[2]).replace(/[:,]/g, ' ')}::${enc(why)}`);
+  console.log(`::error ${at ? `file=src/app/${at[1]},line=${at[2]},` : ''}title=${enc(m[2]).replace(/[:,]/g, ' ')}::${enc(why)}`);
   shown++;
 }

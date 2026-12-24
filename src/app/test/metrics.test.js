@@ -94,6 +94,58 @@ test('a department does not define a company number again', async () => {
   ok(await post('/_metrics/certify', { ref: 'marketing.per_campaign', n: 1 }, MKT));
 });
 
+test('what counts as the same calculation: values as written, parts in any order, tables with their schema', async () => {
+  const { _canonText: c, _canonRow: r } = require('../metrics.js');
+  assert.equal(c('SUM( f."Net_Amount" )'), 'sum(net_amount)'); assert.notEqual(c("SUM(CASE WHEN a = 'A' THEN b END)"), c("SUM(CASE WHEN a = 'a' THEN b END)")); assert.notEqual(c("h = 'shop.com'"), c("h = 'net.com'")); assert.notEqual(c("k = 'a b'"), c("k = 'ab'"));
+  assert.equal(r('T.Status IN ("B", "A")'), r("status in ('A','B')")); assert.equal(r("s IN ('Done')"), r("S = 'Done'")); assert.equal(r('s = "Done"'), r("s = 'Done'")); assert.equal(r("s IN ('a,b', 'c')"), "sin('a,b','c')");
+  assert.notEqual(c("a = 'It\\'s A'"), c("a = 'It\\'s a'"), 'a text the reader cannot follow is never called the same');
+});
+
+test('a report and a metric on tables of one name: another schema is another number', () => {
+  const M = require('../metrics.js'), L = require('../query/lineage.js'); M.init({ DATA: path.join(work, 'none'), connectors: {} });
+  const v = { kind: 'sql', expr: 'SUM(amount)', rows: [], table: 'shop.eu.orders' };
+  const same = (sql, type) => { const r = L.read(sql, type); assert.ok(r.ok, r.why); return M.compare(M._canonReport({ id: 'rev', queries: ['q'], source: [] }, { comp: { ast: () => ({ t: 'agg', fn: 'sum', col: 'rev' }) }, queries: [{ label: 'q', read: r }] }), v).same; };
+  assert.equal(same('SELECT SUM(amount) AS rev FROM eu.orders', 'postgres'), true); assert.equal(same('SELECT SUM(amount) AS rev FROM orders', 'postgres'), true); assert.equal(same('SELECT SUM(amount) AS rev FROM us.orders', 'postgres'), false); assert.equal(same('SELECT SUM(amount) AS rev FROM other.eu.orders', 'postgres'), false);
+  assert.equal(same('SELECT SUM(amount) AS rev FROM `{{set}}.orders`', 'bigquery'), true, 'filled in later: not known'); assert.equal(same('SELECT SUM(amount) AS rev FROM shop..orders', 'sqlserver'), true, 'the schema is left out');
+});
+
+test('«contains» does not look at capitals, however a report asks for it; text in double quotes is a value on BigQuery', () => {
+  const M = require('../metrics.js'), L = require('../query/lineage.js'); let type = 'postgres';
+  M.init({ DATA: path.join(work, 'none'), models: { get: () => model }, connectors: { typeOf: () => type, configOf: () => ({}), kinds: () => ['postgres', 'bigquery'] } });
+  const report = (sql) => { const read = L.read(sql, type); assert.ok(read.ok, read.note); return M._canonReport({ id: 'rev', queries: ['q'], source: [] }, { comp: { ast: () => ({ t: 'agg', fn: 'sum', col: 'rev' }) }, queries: [{ label: 'q', read }] }); };
+  const on = (where, v) => M.compare(report(`SELECT SUM(f.cost) AS rev FROM main.sales f WHERE ${where}`), v).same;
+  const contains = (value) => ({ kind: 'model', model: model.id, expr: 'SUM([Cost])', filters: [{ col: 'status', op: 'contains', value }] }), typed = (row) => ({ kind: 'sql', expr: 'SUM(cost)', rows: [row] });
+  for (const w of ["f.status LIKE '%Don%'", "f.status LIKE '%don%'", "LOWER(f.status) LIKE '%don%' ESCAPE '\\'", "LOWER(CAST(f.status AS VARCHAR(4000))) LIKE '%don%' ESCAPE '\\'"]) assert.equal(on(w, contains('Don')), true, w);
+  for (const w of ["f.status LIKE '%Dan%'", "f.status NOT LIKE '%Don%'", "LOWER(f.status) LIKE '%Don%'", "f.store LIKE '%Don%'"]) assert.equal(on(w, contains('Don')), false, w);
+  // what Dixi itself sends to each kind of database
+  for (type of ['postgres', 'bigquery', 'mysql', 'databricks', 'sqlserver', 'snowflake', 'dixi']) for (const x of ['Don', '5%_a', 'a^b']) assert.equal(on(require('../query/sql.js').conditionExpr(type, { op: 'contains', value: x }, 'f.status', 'string'), contains(x)), true, type + ' ' + x);
+  // two conditions that both look at capitals are compared as written
+  type = 'postgres'; assert.equal(on("f.status LIKE '%Don%'", typed("status LIKE '%Don%'")), true); assert.equal(on("f.status LIKE '%Don%'", typed("status LIKE '%don%'")), false);
+  type = 'bigquery'; const bq = (w) => M.compare(report(`SELECT SUM(IF(STARTS_WITH(sku, ${w}), cost, 0)) AS rev FROM main.sales`), { kind: 'sql', expr: 'SUM(IF(STARTS_WITH(sales.sku, "AB"), sales.cost, 0))', rows: [] }).same;
+  assert.deepEqual([bq('"AB"'), bq("'AB'"), bq('"ab"')], [true, true, false]);
+});
+
+test('a view over the table of a company number does not make it a number of the department', async () => {
+  await table('sales_copy', [S('month'), N('amount'), N('cost')], 'month,amount,cost\n2026-01,1,1\n');
+  const copy = ok(await post('/_models/save', { model: { name: 'Copy', source: { conn: 'dixi', kind: 'table', schema: 'main', table: 'sales_copy' }, columns: [{ name: 'amount', label: 'Amount' }] } })).model;
+  ok(await metric({ id: 'gross_cost', name: 'Gross cost', kind: 'model', model: model.id, expr: 'SUM([Cost])' })); ok(await metric({ id: 'orders_all', name: 'Orders all', kind: 'model', model: model.id, expr: 'SUM([Orders])' }));
+  no(await metric({ dept: 'marketing', id: 'spent', name: 'Spent', kind: 'model', model: copy.id, expr: 'SUM([Cost])' }), /identical to the company metric gross_cost/);
+  ok(await metric({ id: 'copy_cost', name: 'Copy cost', kind: 'model', model: copy.id, expr: 'SUM([Cost])' }));                                     // two company numbers on two tables
+  no(await metric({ id: 'again', name: 'Again', kind: 'model', model: copy.id, expr: 'SUM([Cost])' }), /identical to the company metric copy_cost/);
+  ok(await metric({ id: 'both_costs', name: 'Both costs', kind: 'derived', expr: '[gross_cost] + [copy_cost]' }));
+  for (const as of [ADMIN, MKT]) no(await metric({ dept: as === MKT ? 'marketing' : '', id: 'swapped', name: 'Swapped', kind: 'derived', expr: '[copy_cost] + [gross_cost]' }, as), /identical to the company metric both_costs/);
+  ok(await metric({ id: 'cost_gap', name: 'Cost gap', kind: 'derived', expr: '[gross_cost] - [copy_cost]' })); ok(await metric({ id: 'cost_gap_back', name: 'Cost gap back', kind: 'derived', expr: '[copy_cost] - [gross_cost]' }));
+  for (const x of ['cost_gap_back', 'cost_gap', 'both_costs', 'copy_cost', 'orders_all', 'gross_cost']) ok(await post('/_metrics/drop', { ref: x }));
+});
+
+test('a definition is kept whole or refused with a sentence', async () => {
+  const sql = (o) => metric(Object.assign({ id: 'long_one', name: 'Long one', kind: 'sql', expr: 'SUM(sales.cost)' }, o)), onModel = (filters) => metric({ id: 'long_one', name: 'Long one', kind: 'model', model: model.id, expr: 'SUM([Cost])', filters });
+  no(await sql({ expr: `SUM(${'sales.cost + '.repeat(160)}0)` }), /longer than 2,000 characters/); no(await sql({ rows: ['x'.repeat(301)] }), /longer than 300 characters/); no(await sql({ rows: Array.from({ length: 11 }, (_, i) => `c${i} > 0`) }), /at most 10 conditions/);
+  no(await onModel(Array(11).fill({ col: 'Status', op: 'notnull' })), /at most 10 conditions/); no(await onModel([{ col: 'Status', op: 'in', values: Array.from({ length: 101 }, (_, i) => 'v' + i) }]), /at most 100 values/); no(await onModel([{ col: 'Status', op: 'in', values: ['x'.repeat(201)] }]), /longer than 200 characters/);
+  for (const expr of ['[net_revenue] +', '[net_revenue', '[net_revenue] ** 2', '([net_revenue]']) no(await metric({ id: 'long_one', name: 'Long one', kind: 'derived', expr }), /./);
+  no(await metric({ id: 'long_one', name: 'Long one', kind: 'derived', expr: '[constructor] * 2' }), /not found in the catalog/); assert.equal((await call('/_metrics/get?ref=constructor')).status, 422); no(await metric({ dept: 'constructor', id: 'a', name: 'A', kind: 'sql', expr: 'SUM(a.b)' }), /Department not found/);
+});
+
 test('values: every number with its own rows, then combined', async () => {
   const q = ok(await post('/_metrics/query', { metrics: ['net_revenue', 'marketing.campaigns', 'marketing.per_campaign'], by: ['store'] }));
   assert.deepEqual(q.rows.sort((a, b) => (a[0] < b[0] ? -1 : 1)), [['S1', 300, 4, 75], ['S2', 140, 6, 140 / 6]]);

@@ -4,8 +4,9 @@
 /* eslint-disable no-unused-vars -- ingestInlineGz is called by Dixi */
 var DixiPage = (function () {
   'use strict';
-  var R = window.DixiRows, C = window.DixiChart, esc = C.esc, $ = function (s, el) { return (el || document).querySelector(s); };
+  var R = window.DixiRows, C = window.DixiChart, L = window.DixiLook, esc = C.esc, $ = function (s, el) { return (el || document).querySelector(s); };
   var P = JSON.parse($('#dixi-page').textContent), F = R.formats(P), W = F.word;
+  var LOOK = JSON.parse($('#dixi-look').textContent).page || {};        // own order and colours of values, per column
   var rows = {}, columns = {}, state = {}, sorts = {}, opened = {}, metrics = {}, palettes = {}, loaded = false;
   (window.DIXI_MODEL ? window.DIXI_MODEL.metrics : []).forEach(function (m) { metrics[m.id] = m; });
   var metric = function (id, rs) { return window.Dixi.metric(id, rs); };
@@ -36,7 +37,7 @@ var DixiPage = (function () {
     Object.keys(rows).forEach(function (q) { if (columns[q].indexOf(f.by) >= 0) rows[q].forEach(function (r) { if (r[f.by] !== null && r[f.by] !== undefined && r[f.by] !== '') vals.push(r[f.by]); }); });
     if (R.isDate(vals)) { f.grain = grain = grain || R.grainOf(vals); f.date = true; vals = Array.from(R.groupBy(vals.map(function (v) { return { v: v }; }), 'v', grain).keys()); }
     vals.forEach(function (v) { seen[String(v)] = 1; });
-    var out = Object.keys(seen).sort(function (a, b) { return a.localeCompare(b, 'en', { numeric: true }); });
+    var out = Object.keys(seen).sort(L.comparer((L.own(LOOK, f.by) || {}).order));
     return f.date ? out.reverse() : out;
   }
   function drawFilters() {
@@ -66,17 +67,17 @@ var DixiPage = (function () {
   /** The colours of a column's items: one set for the whole page, from all rows, so neither a filter nor another chart changes them. */
   function palette(col) {
     return palettes[col] || (palettes[col] = R.palette(col, P.blocks.filter(function (b) { return b.split ? b.split === col && b.chart !== 'heatmap' : b.chart === 'donut' && b.by[0] === col; })
-      .map(function (b) { return { rows: rows[b.query] || [], value: function (rs) { return metric(b.metrics[0], rs); } }; })));
+      .map(function (b) { return { rows: rows[b.query] || [], value: function (rs) { return metric(b.metrics[0], rs); } }; }), (L.own(LOOK, col) || {}).colors));
   }
   function drawOne(b, i) {
     var card = grid.children[i], el = $('.bd', card), small = $('h2 small', card), w = el.clientWidth;
     try {
       if (b.chart === 'note') { el.innerHTML = '<div class="note">' + b.text.split(/\n+/).map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</div>'; return; }
-      var X = { rows: rows, columns: columns, metric: metric, metrics: metrics, filters: P.filters, state: state, period: window.DIXI_PERIOD || null, format: F, palette: palette };
+      var X = { rows: rows, columns: columns, metric: metric, metrics: metrics, filters: P.filters, state: state, period: window.DIXI_PERIOD || null, format: F, palette: palette, look: LOOK };
       var v = R.build(b, X), sub = function () { return [b.sub].concat(v.sub, v.notes, v.cut ? [W('axis does not start at zero')] : []).filter(Boolean).join(' · '); };
       small.textContent = sub(); card.classList.toggle('small', w < 170); card.classList.toggle('can', P.filters.some(function (f) { return f.by === b.by[0]; }) && !kinds[b.chart]);
       el.onpointermove = el.onpointerdown = el.onpointerleave = null;
-      C.draw(el, v, w, el.clientHeight, { format: F, hover: hover, axis: R.axis, block: b, metrics: metrics, labels: P.labels, title: b.title, sort: sorts[b.id], all: opened[b.id] });
+      C.draw(el, v, w, el.clientHeight, { format: F, hover: hover, axis: R.axis, block: b, metrics: metrics, labels: P.labels, title: b.title, sort: sorts[b.id] || R.sortOf(b, LOOK), all: opened[b.id] });
       if (v.cut) { var h = small.offsetHeight; small.textContent = sub(); if (small.offsetHeight !== h) C.draw(el, v, w, el.clientHeight, v.X); }
     } catch (e) {
       el.innerHTML = '<div class="empty">' + esc(W('Could not draw this chart')) + '</div>';
@@ -96,7 +97,7 @@ var DixiPage = (function () {
   grid.addEventListener('click', function (e) {
     var bd = e.target.closest('.bd'); if (!bd) return;
     var b = P.blocks[+bd.dataset.i], t = e.target.closest('[data-sort],[data-all],[data-pick]'); if (!t) return;
-    if (t.dataset.sort !== undefined) { var c = +t.dataset.sort, s = sorts[b.id] || { c: b.by.length, dir: -1 }; sorts[b.id] = { c: c, dir: s.c === c ? -s.dir : c < b.by.length ? 1 : -1 }; drawOne(b, +bd.dataset.i); $('[data-sort="' + c + '"]', bd).focus(); }
+    if (t.dataset.sort !== undefined) { var c = +t.dataset.sort, s = sorts[b.id] || R.sortOf(b, LOOK); sorts[b.id] = { c: c, dir: s.c === c ? -s.dir : c < b.by.length ? 1 : -1 }; drawOne(b, +bd.dataset.i); $('[data-sort="' + c + '"]', bd).focus(); }
     else if (t.dataset.all) { opened[b.id] = true; drawOne(b, +bd.dataset.i); }
     else { var f = P.filters.filter(function (x) { return x.by === b.by[0] && x.values.length > 1; })[0]; if (f) choose(f.by, state[f.by] === t.dataset.pick ? '' : t.dataset.pick); }
   });

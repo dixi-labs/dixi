@@ -35,9 +35,13 @@ footer{color:var(--muted);font-size:11.5px;margin-top:14px}
   <footer id="foot"></footer>
 </div>
 <script type="application/json" id="dixi-dashboard">@@LAYOUT@@</script>
+@@LOOK@@
+@@MAPS@@
 <script>/*@ENGINE@*/</script>
 <script>/*@TIME@*/</script>
 <script>/*@GRAIN@*/</script>
+<script>/*@LOOKJS@*/</script>
+<script>/*@MARKS@*/</script>
 <script>/*@VIZ@*/</script>
 <script>/*@PNG@*/</script>
 <script>/*@VIEW@*/</script>
@@ -53,7 +57,11 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
   'use strict';
   var L = JSON.parse(document.getElementById('dixi-dashboard').textContent);
   var Q = window.DixiQuery, Gr = window.DixiGrain, W = window.DixiView, V = window.DixiViz;
+  var MAPS = JSON.parse(document.getElementById('dixi-maps').textContent);      // areas of filled maps: nothing is loaded from outside
   var DATA = {}, META = {}, board = null, G = {};
+  // Own order and colours of values: only those of the values in this file (query/look.js).
+  var look = JSON.parse(document.getElementById('dixi-look').textContent);
+  Object.keys(look).forEach(function (lab) { L.models[lab].model.fields.forEach(function (f) { Object.assign(f, window.DixiLook.own(look[lab], f.name)); }); });
   var $ = function (s) { return document.querySelector(s); };
   var esc = V.esc;
   document.getElementById('t').textContent = L.title || 'Dashboard';
@@ -98,6 +106,7 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
         var lab = byModel[mid];
         try { return Promise.resolve(Gr.answer(DATA[lab] || [], G[lab], spec, today)); } catch (e) { return Promise.reject(e); }
       },
+      shapes: function (id) { return MAPS[id] || null; }, today: today.toISOString().slice(0, 10),
       canDrill: function (mid, col) { var g = G[byModel[mid]]; return !!g && g.has(col); },
       kpiGrow: true,
       onChange: function () { board.chips($('#chips')); }

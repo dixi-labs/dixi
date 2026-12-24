@@ -1,10 +1,12 @@
 {
-  // Type check of the server code. Plain JavaScript stays plain JavaScript: nothing is compiled, only checked.
+  // The server is TypeScript. `npm run typecheck` checks it, `npm run build` (build.mjs) turns it into the JavaScript that runs.
   "compilerOptions": {
-    "allowJs": true, "checkJs": true, "noEmit": true, "strict": false,
+    "strict": true, "useUnknownInCatchVariables": false, "noEmit": true,
+    "noUnusedLocals": true, "noFallthroughCasesInSwitch": true, "allowUnreachableCode": false,   // what ESLint reports in the JavaScript files
+    "allowJs": true, "checkJs": false,               // the JavaScript the server shares with the browser is checked by tsconfig.shared.json
     "target": "es2024", "lib": ["es2024"], "module": "nodenext", "moduleResolution": "nodenext",
-    "types": ["node"], "skipLibCheck": true
+    "types": ["node"], "skipLibCheck": true, "rootDir": "."
   },
-  "include": ["types/server.d.ts", "*.js", "*.mjs", "query/*.js", "cockpit-ui/index.js", "cockpit-api/*.js", "cockpit-core/*.js", "server-routes/*.js"],
-  "exclude": ["*.client.js", "node_modules"]
+  "include": ["**/*.ts", "**/*.mts"],
+  "exclude": ["node_modules"]
 }

@@ -35,6 +35,8 @@
   /** Made from questions, not from an uploaded table (the server decides). */
   function isFormFirst(t) { return hasForm(t) && !!t.form.first; }
   /** Entries go to a Google Sheet only: nothing is stored in Dixi, so there is no data to show and no file to upload. */
+  /** Files of this item go through cleaning steps first: people upload the file as they get it, so a template would not fit. */
+  function cleans(t) { return !!(t.prep && t.prep.on); }
   function sheetOnly(t) { return isFormFirst(t) && t.form.destination === 'sheet' && !t.rowCount; }
 
   // ── moving around ──
@@ -140,7 +142,7 @@
     var menuItem = function (k, label) { return '<button role="menuitem" data-mo="' + k + '" data-code="' + c + '">' + label + '</button>'; };
     if (fromFile) h += menuItem('data', 'View data');
     if (fromFile && t.canFill) h += menuItem('upload', 'Upload file');
-    if (fromFile) h += '<a role="menuitem" href="_datasets/template?code=' + encodeURIComponent(t.code) + '">Download template</a>';
+    if (fromFile && !cleans(t)) h += '<a role="menuitem" href="_datasets/template?code=' + encodeURIComponent(t.code) + '">Download template</a>';
     if (hasForm(t) && f.enabled) h += '<button role="menuitem" data-chep="' + c + '">Copy form link</button>';
     if (S.admin && t.mode === 'append') h += menuItem('form', hasForm(t) ? 'Edit form' : 'Create form');
     if (S.admin) h += menuItem('settings', 'Settings');
@@ -217,7 +219,7 @@
         return '<tr><td>' + esc(timeText(r.at)) + '</td>' + (forAll ? '<td class="notranslate">' + esc(names[r.code] || r.code) + '</td>' : '')
           + '<td class="' + (forAll ? 'c2' : '') + '">' + esc(String(r.by).split('@')[0]) + '</td><td class="c3">' + origin + '</td>'
           + '<td class="c2">' + (r.rows || 0).toLocaleString('en-US') + '</td>'
-          + '<td><span class="' + (badgeOf[r.status] || '') + '">' + esc(r.status) + '</span><div class="note">' + esc(r.message) + '</div></td>'
+          + '<td><span class="' + (badgeOf[r.status] || '') + '">' + esc(r.status) + '</span><div class="note">' + esc(r.message) + '</div>' + (r.prep ? '<button class="lnk" data-prepv="' + r.prep + '" data-code="' + esc(r.code) + '">Cleaning steps v' + r.prep + '</button>' : '') + '</td>'
           + '<td class="act">' + (r.undoable ? '<button data-undo="' + esc(r.batch_id) + '">Undo</button>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="' + span + '" class="note">No history.</td></tr>';
     });
@@ -227,7 +229,9 @@
   function openUpload(t) {
     S.up = t; S.token = null;
     $('#upInfo').innerHTML = (t.mode === 'replace' ? '<b>Replace:</b> a successful upload replaces all existing rows.' : '<b>Append:</b> the rows are added to the existing ones.')
-      + ' Columns: ' + t.columns.map(function (c) { return '<code>' + esc(c.name) + '</code>' + (c.required ? '*' : ''); }).join(' ') + ' — * required.';
+      + ' Columns: ' + t.columns.map(function (c) { return '<code>' + esc(c.name) + '</code>' + (c.required ? '*' : ''); }).join(' ') + ' — * required.'
+      + (cleans(t) ? '<br>This item cleans each file first. Upload the file as you receive it.' : '');
+    $('#upTpl').hidden = cleans(t);
     $('#upTpl').href = '_datasets/template?code=' + encodeURIComponent(t.code);
     $('#upOut').innerHTML = ''; $('#upGo').hidden = true; $('#upFile').value = '';
   }
@@ -240,11 +244,13 @@
       var b64 = String(rd.result).split(',')[1] || '';
       post('_datasets/check', { code: S.up.code, fileName: file.name, b64: b64 }).then(function (r) {
         var w = (r.warnings || []).map(function (x) { return '<div class="warn amber">' + esc(x) + '</div>'; }).join('');
+        w = DixiPrep.did(r.prep) + w;
+        if (r.prep && r.prep.failed && !r.errors.length) { $('#upOut').innerHTML = w; return; }
         if (!r.ok) {
           $('#upOut').innerHTML = w + '<p class="bad" style="margin:12px 0 4px"><b>' + r.errorCount + ' error(s)</b>. Correct the file and choose it again.'
             + (r.errorCount > r.errors.length ? ' Showing the first ' + r.errors.length + '.' : '') + '</p>'
             + '<div class="errs"><table class="mini"><thead><tr><th>Row</th><th>Column</th><th>Problem</th></tr></thead><tbody>'
-            + r.errors.map(function (e) { return '<tr><td>' + esc(e.row) + '</td><td>' + esc(e.column) + '</td><td>' + esc(e.message) + '</td></tr>'; }).join('')
+            + r.errors.map(function (e) { return '<tr><td>' + esc(e.row) + '</td><td>' + esc(e.column) + (e.to ? '<div class="note">→ ' + esc(e.to) + '</div>' : '') + '</td><td>' + esc(e.message) + '</td></tr>'; }).join('')
             + '</tbody></table></div>';
           return;
         }
@@ -322,7 +328,7 @@
   }
   function slug(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 't_$1').slice(0, 40); }
   function openEdit(t) {
-    S.edit = t || null;
+    S.edit = t || null; S.prep = null; prepNote();
     $$('#pSet .err').forEach(function (e) { e.textContent = ''; });
     $('#eName').value = t ? t.name : ''; $('#eCode').value = t ? t.code : ''; $('#eCode').disabled = !!t; $('#eCode').dataset.tay = t ? '1' : '';
     $('#eDesc').value = t ? t.description : ''; $('#eTags').value = t ? (t.tags || []).join(', ') : '';
@@ -336,6 +342,20 @@
     }).join('') : 'No user groups.';
     $('#eDanger').hidden = !t; $('#eDelCode').value = ''; $('#edMsg').textContent = '';
     if (!t) $('#eName').focus();
+  }
+  // Cleaning steps: edited in a dialog (datasets-prep.client.js), kept here until Save. null = not changed.
+  function prepSteps() { return S.prep || (S.edit && S.edit.prep && S.edit.prep.steps) || []; }
+  function prepNote() {
+    var L = prepSteps(), n = L.filter(function (s) { return !s.off; }).length, p = S.edit && S.edit.prep;
+    $('#ePrep').textContent = L.length ? 'Edit steps' : 'Set up steps';
+    $('#ePrepNote').textContent = (L.length ? n + (n === 1 ? ' step is on' : ' steps are on') + (p && !S.prep ? ', version ' + p.v : '') + '.' : 'No steps: files are read as they are.') + (S.prep ? ' Click Save to keep the change.' : '');
+  }
+  function editPrep() {
+    DixiPrep.open({ code: S.edit && S.edit.code, steps: prepSteps(), columns: readColumns(), hasFile: !!(S.edit && S.edit.rowCount), done: function (steps, cols) {
+      S.prep = steps; S.dirty = true; prepNote();
+      if (cols) $('#eCols').innerHTML = cols.map(columnRow).join('');
+      $('#ePrep').focus();
+    } });
   }
   function readColumns() {
     return $$('#eCols [data-col]').map(function (tr) {
@@ -355,6 +375,7 @@
       .concat($$('#eGroups [data-g]:checked').map(function (x) { return { kieu: 'nhom', id: x.dataset.g }; }));
     var b = { isNew: !S.edit, code: code, name: $('#eName').value.trim(), description: $('#eDesc').value.trim(), tags: $('#eTags').value,
       mode: $('#eMode').value, retentionDays: Number($('#eRet').value) || 0, active: $('#eActive').checked, columns: cols, uploaders: up };
+    if (S.prep) b.prep = { steps: S.prep };
     // No «form» field: the server keeps the form as built in the Form tab.
     if (S.edit && S.edit.form && S.edit.form.enabled && b.mode !== 'append'
       && !confirm('Replace removes all rows on each upload, so a form cannot be used with it. Switching to Replace closes the form. Continue?')) return;
@@ -772,6 +793,8 @@
       return;
     }
     if (t.id === 'eAddCol') { S.dirty = true; $('#eCols').insertAdjacentHTML('beforeend', columnRow(null)); }
+    if (t.id === 'ePrep') return editPrep();
+    if (d.prepv) return DixiPrep.version(d.code, Number(d.prepv));
     if (t.id === 'eFromFile') $('#eSample').click();
     if (d.cx) { S.dirty = true; t.closest('[data-col]').remove(); }
     if (d.cu) { var tr = t.closest('[data-col]'); if (tr.previousElementSibling) { S.dirty = true; tr.parentNode.insertBefore(tr, tr.previousElementSibling); } }

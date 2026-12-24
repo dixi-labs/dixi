@@ -41,11 +41,20 @@
       + ds.map(function (q) { return !q.text ? '<p style="margin:4px 0"><span>Query</span> <code translate="no">' + esc(q.query) + '</code> · <span class="note">reads everything the connection returns</span></p>'
         : '<details class="rv-sql"><summary>Query <code translate="no">' + esc(q.query) + '</code></summary><pre translate="no">' + esc(q.text) + '</pre></details>'; }).join('') : '';
   }
+  /** Sent with the git command (gitpush.js): with which token, from which commit. A token can be in the hands of a script or an AI, and what git says about
+   *  a commit is not checked: the token is named, an author never. The address of the link is shown, because the sender chose it. */
+  function sourceHtml(s) {
+    if (!s) return '';
+    var by = s.token ? 'with the token <span translate="no" style="overflow-wrap:anywhere">“' + esc(s.token) + '”</span>' : ''; if (!s.commit) return by;
+    var id = '<code translate="no">' + esc(s.commit.slice(0, 7)) + '</code>', link = /^https:\/\/([^\s"'<>\/]+)\/[^\s"'<>]+$/.exec(s.url || '');
+    return (by ? by + ' · ' : '') + 'from git, commit ' + (link ? '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(s.url) + '">' + id + '</a> <span translate="no" style="overflow-wrap:anywhere">(' + esc(link[1]) + ')</span>' : id)
+      + (s.branch ? ' on <span translate="no" style="overflow-wrap:anywhere">' + esc(s.branch) + '</span>' : '') + (s.changed ? ' <span class="badge b-warn" title="The files that were sent are not the same as in this commit">with uncommitted changes</span>' : '');
+  }
   /** The whole summary. `edit` = with a box for the reason when nobody gave one. */
   function reviewHtml(x, edit) {
-    var a = x.approval, h = '<p class="note"><b translate="no">' + esc(x.v) + '</b> · sent by <span translate="no">' + esc(x.sender) + '</span>' + (x.ai ? ' via AI' : '') + ' · ' + esc(whenText(x.at)) + '</p>';
+    var a = x.approval, h = '<p class="note"><b translate="no">' + esc(x.v) + '</b> · sent by <span translate="no">' + esc(x.sender) + '</span>' + (x.ai ? ' via AI' : '') + ' · ' + esc(whenText(x.at)) + (x.source ? ' · ' + sourceHtml(x.source) : '') + '</p>';
     if (a.ask) h += '<div class="callout loi"><b>Changes requested by <span translate="no">' + esc(a.ask.by) + '</span></b><p style="margin:6px 0 0;overflow-wrap:anywhere" translate="no">' + esc(a.ask.reason) + '</p><p style="margin:6px 0 0">This draft cannot be published. Send a corrected version.</p></div>';
-    h += '<h4>Why</h4>' + (x.why ? '<p style="overflow-wrap:anywhere;margin:4px 0"><span translate="no">“' + esc(x.why) + '”</span> <span class="note">' + (x.whyBy ? 'written by <span translate="no">' + esc(x.whyBy) + '</span>' : 'written by the sender') + '</span></p>'
+    h += '<h4>Why</h4>' + (x.why ? '<p style="overflow-wrap:anywhere;margin:4px 0"><span translate="no">“' + esc(x.why) + '”</span> <span class="note">' + (x.whyBy ? 'written by <span translate="no">' + esc(x.whyBy) + '</span>' : { commit: 'commit message, sent with the token', token: 'sent with the token', ai: 'sent via AI' }[x.whyFrom] || 'written by the sender') + '</span></p>'
       : '<p class="note">No reason given.</p>' + (edit ? '<div class="field"><input class="btn" style="width:100%;box-sizing:border-box;cursor:text" id="rvWhy" maxlength="280" aria-label="Reason for the change" placeholder="Why is this change made?"></div>' : ''));
     if (x.error) h += '<div class="callout loi">' + esc(x.error) + '</div>';
     else if (x.isNew) h += '<p class="note">This is a new report. Only the sender and the admins can open the draft.</p>' + readsHtml(x.reads || []);

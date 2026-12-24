@@ -2,7 +2,7 @@
   // ── tab Data model ─────────────────────────────────────────────────────────
   // Two different levels of certainty, and we MUST say which: a period built by the app is read from
   // the real data at build time; a manually uploaded file can only be scanned as text.
-  function fmtCount(n) { return (Number(n) || 0).toLocaleString('vi-VN'); }
+  function fmtCount(n) { return (Number(n) || 0).toLocaleString('en-US'); }
   function setTable(sets) {
     if (!sets || !sets.length) return '<p class="note">No readable datasets in this file.</p>';
     return '<div style="overflow-x:auto"><table class="t"><thead><tr><th>Dataset</th><th>Type</th>'

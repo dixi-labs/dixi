@@ -177,7 +177,7 @@
    * cell or slice filters the other charts on the same model; ↓ drills down. A report made from this version
    * («Make report draft») behaves the same, on its embedded data. */
   var LIVE = !!(window.DixiBoard && window.DixiView && window.DixiViz && window.DixiQuery);
-  var MODELS = {}, MLOAD = {}, QCACHE = {}, board = null;
+  var MODELS = {}, MLOAD = {}, QCACHE = {}, SHAPES = {}, board = null;
   if (LIVE) {
     var st = document.createElement('style'); st.textContent = window.DixiViz.CSS + window.DixiBoard.CSS + '.blk .bd[data-dxb]{padding:6px 8px;overflow:hidden}'; document.head.appendChild(st);
     board = window.DixiBoard.create({
@@ -187,9 +187,13 @@
         var k = mid + '|' + JSON.stringify(spec);
         if (!QCACHE[k]) QCACHE[k] = queued(function () {
           return fetch('../_models/query', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mid, spec: spec }) })
-            .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; } var rows = j.rows || []; rows.note = j.note; return rows; }); });
+            .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; } var rows = j.rows || []; rows.note = [j.note, j.truncated ? 'First 5,000 groups shown. Add a filter to narrow the result.' : ''].filter(Boolean).join(' '); rows.look = j.look; return rows; }); });
         }).catch(function (e) { delete QCACHE[k]; throw e; });
         return QCACHE[k];
+      },
+      shapes: function (id) {                           // areas of a filled map (areamaps.js)
+        if (!SHAPES[id]) SHAPES[id] = fetch('../_maps/get?id=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).catch(function (e) { delete SHAPES[id]; throw e; });
+        return SHAPES[id];
       },
       noModel: 'The model of this chart was deleted or is not shared with you (Build access).',
       onChange: function () { board.chips($('#xchips')); }

@@ -79,9 +79,82 @@ result rows and packages with `.mjs` scripts are not checked.
 **Catalog → Tables.** Before you change a table or a column, find it here to see the reports, charts and models that read it.
 The reports you can edit are listed; the others are only counted.
 
-## 7. Limitations
+## 7. Import from dbt
+
+If your team describes its tables and metrics in dbt, you do not need to type them again. An admin opens **Data → Catalog** and
+clicks **Import from dbt** on the tab **Metrics** or **Tables**. Dixi reads files that dbt has written. It does not run dbt and
+does not connect to it.
+
+| File | |
+|---|---|
+| `manifest.json` | Required. In the folder `target` of the project, written by `dbt build`, `dbt compile` or `dbt parse` |
+| `catalog.json` | Optional. Adds column types. Written by `dbt docs generate` |
+| `semantic_manifest.json` | Optional. Only needed when `manifest.json` contains no metrics |
+
+Use the files of your production target, so that the names of databases and schemas are the ones your reports read. Your browser
+reads the files and sends only the names, descriptions, tests and metrics. The SQL of the dbt models is not sent.
+
+**Versions.** Dixi reads manifest versions 10, 11 and 12 (dbt 1.6 and later). A newer version is read with a notice. For
+versions 7 to 9 (dbt 1.3 to 1.5) the tables are read and the metrics are not imported. Earlier versions are refused.
+
+**You see the changes first.** Dixi lists what is new, changed or removed since the last import, and what it cannot import with the
+reason. Nothing is stored until you click **Import**.
+
+**Tables.** Descriptions of tables and columns are shown in three places:
+
+- in **Catalog → Tables**;
+- as suggestions when somebody creates an Explore model on the table, together with the joins that dbt tests with `relationships`
+  and the keys that it tests with `unique`;
+- in the text that the AI of report authors receives. Everybody who can edit a report can therefore read these descriptions.
+  Readers of reports do not see them.
+
+Dixi recognizes a table when the name in the report or model includes its schema, for example `main.sales`. A name without a schema
+could be another table and gets no description. The connection must also be of the kind of database the project was built for, and
+the database name must agree where the connection has one. If two connections read tables of the same name and only one of them is the
+table of dbt, **Catalog → Tables** shows no description. Tests with a `where` condition are not used.
+
+Under **Described in dbt, not used here yet**, an editor sees only the tables that a connection they may use can read.
+A connection without a database (project, catalog) in its settings shows none.
+
+**Metrics become drafts.** A person certifies them; an import never does. Each one shows **From dbt** with its name in dbt. When an
+Explore model on the table has the column, the metric is linked to this model and Dixi can calculate it. Otherwise it is an SQL
+expression, which Dixi compares with reports.
+
+- If a person wrote or changed the definition in Dixi, both definitions are shown and you choose. Dixi keeps its own unless you
+  select the one of dbt.
+- If the same calculation on the same table already exists under another name, that metric is used and no second one is created. A
+  metric on another kind of database is never the same. For an SQL expression that somebody typed, Dixi does not know the database; if
+  you have more than one kind, it asks.
+- The name and meaning of a certified metric do not change by themselves. When they changed in dbt, Dixi asks which ones to show, once
+  for each change. Until you select dbt, the ones in Dixi stay.
+- Two metrics of the project whose labels Dixi reads as the same name, such as "Revenue" and "Revenue ($)", cannot both be imported.
+  The second is refused. Give it another label in dbt.
+- The rules in section 1 apply: a department cannot redefine a company metric.
+
+**Not imported**, and listed with the reason, because Dixi would not calculate exactly the same number:
+
+- cumulative and conversion metrics;
+- filters and expressions in the template language of dbt (`{{ … }}`), offsets to another period, and filled gaps;
+- measures with a non-additive dimension, medians and percentiles;
+- metrics that are marked as private in dbt (`is_private`);
+- a formula longer than 2,000 characters, more than 10 conditions, or a condition longer than 300 characters. Nothing is cut;
+- a division on a database that drops the decimals of whole numbers, such as PostgreSQL or SQL Server. Write it as a ratio metric
+  or multiply by `1.0` first;
+- a metric that is built on one of these.
+
+**The next import** updates what came from dbt and was not changed in Dixi. For a certified metric it adds a new draft version; the
+certified version stays in use. A table or metric that is no longer in dbt is marked **No longer in dbt**. It is not deleted.
+
+Limits: 400 MB for each file, 32 MB for the part that is sent, 5,000 tables and 500 metrics in a project, 10 projects. An import
+from a build pipeline is not available.
+
+## 8. Limitations
 
 - Calculations are compared as written. Two formulas that give the same result in different ways are reported as
   different; an admin can publish with a reason.
+- After an update to this version, a report that passed before can show "uses a different calculation" when it and the metric differ in
+  one of these: a value written with other capitals (`'North'` and `'north'`; a "contains" condition does not look at capitals), or a
+  table of the same name in another schema or database. A Databricks model that names no catalog counts as being in the
+  catalog of its connection: a report that reads the table from another catalog is different.
 - Some SQL dialect constructs cannot be read. In that case Dixi indicates this and makes no comparison.
 - Dixi cannot determine whether a definition is correct for your business. Certification serves this purpose.

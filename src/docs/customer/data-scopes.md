@@ -21,6 +21,8 @@ Permission to **open** a report is separate and is managed on the report's **Sha
 - **Rows are cumulative.** North from your database and South added manually give access to North and South. To reduce
   access, remove or change the row that grants it.
 - **A person without a row sees no data.** Admins and the owners of a report see every row.
+- **Editors are limited too.** An editor who does not see every row reads that a refresh failed, not why: the reason and the log can name
+  files, columns or values outside their rows. Ask the owner or an admin.
 - **Until** is required for people outside your organization (`DIXI_EMAIL_DOMAINS` in `.env`), one year at most. The
   last day is included. Ended rows remain in the list under “Ended” and grant no access.
 - A row can be limited to one report. Rules defined on a report's Sharing tab are rows of this type.
@@ -41,6 +43,13 @@ returns without a value, does not open anything. When you disconnect or change t
 
 Combinations that differ per region, such as "Fresh in the North, Dairy in the South", are not possible with two dimensions:
 that person would also see Dairy in the North. Use one combined dimension for it, for example `region_category`.
+
+## Models with several fact tables
+
+A model in Explore can show sales, targets and stock side by side. Its row-level security column limits **every** table, each through
+the column matched to it (or through a dimension table that its key reaches). If a table has no such column, people with limited
+rows see **no figures** from it, and a note says so; the model owner is told when saving. Match the column to give them their own
+figures.
 
 ## Regions and their stores
 

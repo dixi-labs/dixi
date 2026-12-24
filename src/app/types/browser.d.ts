@@ -8,7 +8,8 @@ interface ParentNode { classList: any }
 // Dixi's own marks: rows kept on a dialog (Explore), a click already handled.
 interface HTMLDivElement { _rows?: any; _cols?: any }
 interface Event { _xc?: any; rlsSeen?: any }
-// Put into the page by the server: tz.js, runtimes.js, datasets-formfill.client.js.
+// Put into the page by the server: tz.js, runtimes.js, datasets-formfill.client.js, datasets-prep.client.js.
 declare function dixiOff(ms: number, tz?: string): number;
 declare function dixiDur(seconds: any): string;
 declare const DixiForm: any;
+declare const DixiPrep: any;

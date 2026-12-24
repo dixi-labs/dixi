@@ -4,14 +4,20 @@
 (function () {
   'use strict';
   var S = { list: null, edit: null, err: '', busy: '', schemas: [], tables: [] };
-  var EL = null, OPTS = {};
+  var EL = null, OPTS = {}, BENCH = null;     // BENCH: the SQL editor of the model being edited (sql-editor.client.js)
   var ROLE = [['dimension', 'Dimension'], ['measure', 'Measure']];
   var AGG = [['sum', 'Sum'], ['avg', 'Average'], ['min', 'Minimum'], ['max', 'Maximum'], ['count', 'Count'], ['countd', 'Count distinct']];
-  var FMT = [['', 'Auto'], ['number', 'Number'], ['money', 'Money'], ['pct', 'Percent']];
+  var FMT = [['', 'Auto']].concat(window.DixiLook.FORMAT_NAMES);
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function getJson(r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }
-  function post(p, b) { return fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(getJson); }
+  var TURN = Promise.resolve();
+  /** Questions to a source go one after the other: a person has two places for queries, and opening a model with several tables needs more. */
+  function post(p, b) {
+    var ask = function () { return fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(getJson); };
+    if (!/^_explore\/|discover$|check-facts$|save$/.test(p)) return ask();
+    var mine = TURN.then(ask); TURN = mine.catch(function () { /* said by whoever asked */ }); return mine;
+  }
   function get(p) { return fetch(p).then(getJson); }
   function opt(list, v) { return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(v || '') ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join(''); }
   function when(t) { if (!t) return ''; var d = new Date(t); return d.toISOString().slice(0, 10); }
@@ -22,8 +28,8 @@
       + '.md-t th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}.md-t td .sel,.md-t td input.btn{max-width:none;width:100%}'
       + '.md-badge{display:inline-block;font-size:11px;border-radius:6px;padding:1px 6px;background:var(--surface-2);color:var(--muted);margin-left:6px}.md-badge.w{background:var(--warn-soft);color:var(--warn)}'
       + '.md-sec{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:0 0 12px}.md-sec h3{margin:0 0 4px;font-size:14px}.md-sec>p.note{margin:0 0 10px}'
-      + '.md-g{display:grid;grid-template-columns:150px 1fr;gap:8px 12px;align-items:center}.md-g>label{color:var(--muted);font-size:12.5px}'
-      + '.md-sql{width:100%;min-height:120px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface);color:var(--text)}'
+      + '.md-g{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 12px;align-items:center}.md-g>label{color:var(--muted);font-size:12.5px}'
+      + '.md-sec:has(.md-t){overflow-x:auto}'
       + '.md-err{background:var(--err-soft);color:var(--err);border-radius:8px;padding:8px 12px;margin:0 0 12px}.md-ok{background:var(--ok-soft);color:var(--ok);border-radius:8px;padding:8px 12px;margin:0 0 12px}'
       + '.md-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}.md-hid td{opacity:.55}.md-chk{width:16px;height:16px}'
       + '.md-jn{border:1px solid var(--line);border-radius:8px;padding:4px 10px;margin:0 0 8px;background:var(--surface-2)}';
@@ -45,9 +51,9 @@
     var L = S.list;
     if (!L) { EL.innerHTML = '<p class="note">Loading…</p>'; return; }
     var h = (S.err ? '<div class="md-err">' + esc(S.err) + '</div>' : '') + (S.okMsg ? '<div class="md-ok">' + esc(S.okMsg) + '</div>' : '');
-    h += '<div class="md-row" style="margin-bottom:12px"><span class="note">A model defines the fields, measures, drill paths, access and row-level security of one table or SELECT statement. Users explore models and have no access to the underlying connection.</span><span style="flex:1"></span>'
-      + (L.canCreate ? '<button class="btn primary" data-md="new">＋ New model</button>' : '') + '</div>';
-    if (!L.models.length) h += '<div class="md-sec"><p class="note" style="margin:0">' + (L.canCreate ? 'No models. Create a model from a table and share it with its users.' : 'No models are shared with you. Request access from a model owner.') + '</p></div>';
+    h += '<div class="md-row" style="margin-bottom:12px"><span class="note">A model names the fields and measures of a table or a SELECT, with the tables joined to it, and says who may see what. People explore the model; they get no access to the connection.</span><span style="flex:1"></span>'
+      + (L.canCreate ? '<button class="btn" data-md="newsql" title="Write a SELECT, run it and open the result in Explore">＋ New from SQL</button><button class="btn primary" data-md="new">＋ New model</button>' : '') + '</div>';
+    if (!L.models.length) h += '<div class="md-sec"><p class="note" style="margin:0">' + (L.canCreate ? 'No models yet. Choose a table with New model, or write a SELECT with New from SQL. Both open the same page.' : 'No models are shared with you. Request access from a model owner.') + '</p></div>';
     else h += '<table class="t fit"><thead><tr><th>Model</th><th class="c3" style="width:16%">Source</th><th class="c3" style="width:70px">Fields</th><th class="c2" style="width:15%">Owner</th><th class="c2" style="width:120px">Updated</th><th style="width:225px"></th></tr></thead><tbody>'
       + L.models.map(function (m) {
         var badges = (m.rls ? '<span class="md-badge" style="margin-left:0" title="Rows are limited by user">Row-level security</span> ' : '') + (m.proposals ? '<span class="md-badge w" style="margin-left:0">' + m.proposals + ' proposal' + (m.proposals > 1 ? 's' : '') + '</span> ' : '');
@@ -61,23 +67,24 @@
   }
 
   // ── editor ─────────────────────────────────────────────────────────────────────────────────────
-  function blankModel() {
+  function blankModel(sql) {
     var src = (S.list.sources || [])[0];
-    S.edit = { isNew: true, model: { name: '', description: '', source: { conn: src ? src.id : '', kind: 'table', schema: '', table: '', sql: '' }, columns: [], calcs: [], build: [], rls: { column: '', rules: [] }, dateFilter: '', allowExport: true, joins: [] } };
-    S.err = ''; S.okMsg = ''; S.schemas = []; S.tables = [];
-    if (src) napSchemas();
+    S.edit = { isNew: true, model: { name: '', description: '', source: { conn: src ? src.id : '', kind: sql ? 'sql' : 'table', schema: '', table: '', sql: '' }, columns: [], calcs: [], build: [], rls: { column: '', rules: [] }, dateFilter: '', allowExport: true, joins: [] } };
+    S.err = ''; S.okMsg = ''; S.schemas = []; S.tables = []; BENCH = null;
+    if (src && !sql) napSchemas();
     draw();
   }
   function editModel(id) {
-    S.busy = 'Loading…'; S.err = ''; S.okMsg = ''; draw();
+    BENCH = null; S.busy = 'Loading…'; S.err = ''; S.okMsg = ''; draw();
     get('_models/get?id=' + encodeURIComponent(id)).then(function (j) {
       var m = j.model;
-      S.edit = { isNew: false, model: { id: m.id, name: m.name, description: m.description, source: Object.assign({ schema: '', table: '', sql: '' }, m.source), columns: m.columns, calcs: m.calcs || [],
+      S.edit = { isNew: false, dateFilter: m.dateFilter, saved: m.columns.filter(function (c) { return !c.hidden; }).map(function (c) { return c.name; }), model: { id: m.id, name: m.name, description: m.description, source: Object.assign({ schema: '', table: '', sql: '' }, m.source), columns: m.columns, calcs: m.calcs || [],
         build: m.build || [], rls: m.rlsDef || { column: '', rules: [] }, dateFilter: m.dateFilter || '', allowExport: m.allowExport, spots: m.spots, guest: !!m.guest,
-        joins: (m.joins || []).map(function (j) { return Object.assign({}, j, { on: (j.on || []).map(function (p) { return { fact: p.fact, dim: p.dim }; }) }); }) } };
+        joins: (m.joins || []).map(function (j) { return Object.assign({}, j, { on: (j.on || []).map(function (p) { return { fact: p.fact, dim: p.dim }; }) }); }), facts: m.facts, factLabel: m.factLabel || '' } };
       S.busy = ''; S.schemas = []; S.tables = [];
       napSchemas();
       S.edit.model.joins.forEach(function (j, i) { napJTables(i); napJCols(i, false); });
+      FACTS.open(S.edit.model, FH);
       draw();
     }).catch(fail);
   }
@@ -86,9 +93,16 @@
     if (!s.conn) return;
     post('_explore/schemas', { conn: s.conn }).then(function (j) { S.schemas = j.schemas || []; if (s.schema) return napTables(); draw(); }).catch(fail);
   }
+  /** Tables of a schema. The source, the dimension tables and the fact tables mostly share one: it is asked once. */
+  var LISTS = {};
+  function tablesOf(conn, schema) {
+    var k = conn + '|' + schema, drop = function () { delete LISTS[k]; };
+    if (!LISTS[k]) { LISTS[k] = post('_explore/tables', { conn: conn, schema: schema }); LISTS[k].then(function () { setTimeout(drop, 30000); }, drop); }
+    return LISTS[k];
+  }
   function napTables() {
     var s = S.edit.model.source;
-    return post('_explore/tables', { conn: s.conn, schema: s.schema }).then(function (j) { S.tables = j.tables || []; draw(); }).catch(fail);
+    return tablesOf(s.conn, s.schema).then(function (j) { S.tables = j.tables || []; draw(); }).catch(fail);
   }
   function discover() {
     var s = S.edit.model.source;
@@ -99,9 +113,10 @@
       S.edit.model.columns = j.columns.map(function (c) {
         var o = byName[c.name]; if (o) return Object.assign({}, o, { srcType: c.type, time: c.time });
         var meas = c.type === 'number' && !/(^|_)(id|code|year|month|day|zip|phone)$/i.test(c.name);
-        return { name: c.name, srcType: c.type, type: c.type, time: c.time, label: c.name.replace(/[_\-.]+/g, ' ').replace(/\b\w/g, function (x) { return x.toUpperCase(); }),
+        return { name: c.name, srcType: c.type, type: c.type, time: c.time, description: c.description, label: c.label || c.name.replace(/[_\-.]+/g, ' ').replace(/\b\w/g, function (x) { return x.toUpperCase(); }),
           role: meas ? 'measure' : 'dimension', agg: meas ? 'sum' : undefined, hidden: PII.test(c.name) || /^_/.test(c.name) };
       }).concat(S.edit.model.columns.filter(function (c) { return c.t; }));
+      S.edit.dbt = j.dbt; if (j.dbt && !S.edit.model.description) S.edit.model.description = j.dbt.description;
       S.busy = ''; draw();
     }).catch(fail);
   }
@@ -112,7 +127,7 @@
   function napJTables(i) {
     var m = S.edit.model, j = m.joins[i]; if (!j) return;
     j._tables = null;
-    post('_explore/tables', { conn: m.source.conn, schema: j.schema || '' }).then(function (r) { j._tables = r.tables || []; draw(); }).catch(fail);
+    tablesOf(m.source.conn, j.schema || '').then(function (r) { j._tables = r.tables || []; draw(); }).catch(fail);
   }
   /** Columns of a dimension table; fresh = it was just picked (alias, label, key and fields are set from it). */
   function napJCols(i, fresh) {
@@ -128,7 +143,9 @@
       var fact = m.columns.filter(function (c) { return !c.t; }).map(function (c) { return c.name; });
       var same = j._cols.map(function (c) { return c.name; }).filter(function (n) { return fact.indexOf(n) >= 0; });
       same.sort(function (x, y) { return (/(id|code|key)$/i.test(y) ? 1 : 0) - (/(id|code|key)$/i.test(x) ? 1 : 0); });
-      j.on = same.length ? [{ fact: same[0], dim: same[0] }] : [{ fact: '', dim: '' }];
+      var key = ((r.dbt && r.dbt.keys) || []).filter(function (k) { return k.length === 1 && same.indexOf(k[0]) >= 0; })[0];      // dbt tests it as unique
+      if (j._on) j._on.forEach(function (o) { var c = j._cols.filter(function (x) { return x.name.toLowerCase() === o.dim.toLowerCase(); })[0]; o.dim = c ? c.name : ''; });      // as the source writes it
+      j.on = j._on || (key || same.length ? [{ fact: key ? key[0] : same[0], dim: key ? key[0] : same[0] }] : [{ fact: '', dim: '' }]); delete j._on;
       fieldsOf(j, oldAlias); draw();
     }).catch(fail);
   }
@@ -138,13 +155,13 @@
     var PII = /(phone|mobile|email|address|salary|passport|id_card|national_id|birth|bank|password|token)/i;
     m.columns = m.columns.filter(function (c) { return c.t !== j.alias && (!oldAlias || c.t !== oldAlias); }).concat((j._cols || []).map(function (c) {
       var meas = c.type === 'number' && !/(^|_)(id|code|year|month|day|zip|phone)$/i.test(c.name);
-      return { name: j.alias + '__' + c.name, t: j.alias, src: c.name, srcType: c.type, type: c.type, label: (j.label + ' · ' + nameOf(c.name)).slice(0, 80),
+      return { name: j.alias + '__' + c.name, t: j.alias, src: c.name, srcType: c.type, type: c.type, description: c.description, label: (j.label + ' · ' + (c.label || nameOf(c.name))).slice(0, 80),
         role: meas ? 'measure' : 'dimension', agg: meas ? 'sum' : undefined, hidden: keys.indexOf(c.name) >= 0 || PII.test(c.name) || /^_/.test(c.name) };
     }));
   }
   function drawJoins(m) {
     var fact = m.columns.filter(function (c) { return !c.t; });
-    var h = '<div class="md-sec"><h3>1b · Dimension tables</h3><p class="note">Lookup tables, such as stores, products or regions, joined to the fact table by a key. '
+    var h = '<div class="md-sec"><h3>2 · Dimension tables</h3><p class="note">Lookup tables, such as stores, products or regions, joined to the fact table by a key. '
       + 'Each key must be unique in its table; this is verified at the source on save. Rows without a match are retained and shown as (empty).</p>';
     h += (m.joins || []).map(function (j, i) {
       var cols = j._cols || [];
@@ -162,16 +179,42 @@
       }).join('');
       return r + '</div>';
     }).join('');
-    return h + '<div class="md-row"><button class="btn sm" data-md="addjoin"' + ((m.joins || []).length >= 8 ? ' disabled title="Maximum 8 dimension tables"' : '') + '>＋ Add a dimension table</button></div></div>';
+    var known = S.edit.dbt && window.DIXI_DBT ? window.DIXI_DBT.joins(S.edit.dbt, m) : '';
+    return h + known + '<div class="md-row"><button class="btn sm" data-md="addjoin"' + ((m.joins || []).length >= 8 ? ' disabled title="Maximum 8 dimension tables"' : '') + '>＋ Add a dimension table</button></div></div>';
   }
-  function saveModel() {
-    var m = S.edit.model;
+  /** The editor for the SELECT, with Run. It outlives the redraws of this page. */
+  function sqlBench() {
+    var type = function () { var s = S.edit.model.source, c = ((S.list && S.list.sources) || []).filter(function (x) { return x.id === s.conn; })[0]; return c ? c.type : ''; };
+    return window.DIXI_SQL.bench({ value: S.edit.model.source.sql, type: type, conn: function () { return S.edit ? S.edit.model.source.conn : ''; },
+      change: function (v) { var s = S.edit.model.source, b = EL.querySelector('[data-md=discover]'); s.sql = v; if (b) b.disabled = !(s.conn && v.trim()); },
+      // From a result to a chart in one click. A selected part becomes a new model, never the text of an existing one.
+      use: function (sql, part) { return fromRun(sql, part, type()); } });
+  }
+  // ── further fact tables: models-facts.client.js ──────────────────────────────────────────────────────────
+  var FACTS = window.DIXI_MODELFACTS, FH = { esc: esc, opt: opt, post: post, nameOf: nameOf, aliasOf: aliasOf, schemas: function () { return S.schemas; }, tablesOf: tablesOf, draw: function () { draw(); }, fail: fail, payload: function () { S.err = ''; return Object.assign(packed(S.edit.model), { name: S.edit.model.name || undefined }); } };
+  /** The button over a result: save what ran as a model and open it. The model on the page stays as it is until that succeeded: after a
+   *  failure «Save» must store what the editor shows, not the part that ran. */
+  function fromRun(sql, part, type) {
+    if (part && !S.edit.isNew) return null;
+    return { text: S.edit.isNew ? 'Create model and explore' : 'Save model and explore', title: S.edit.isNew ? 'Saves this SELECT as a model, open to you and admins until you share it, and opens it in Explore' : 'Saves the model and opens it in Explore',
+      go: function () {
+        var m = S.edit.model, t = window.DixiSqlText.tablesAt(sql, sql.length, type)[0], n = t && (t.parts ? t.parts[t.parts.length - 1] : t.alias);
+        var copy = Object.assign({}, m, { source: Object.assign({}, m.source, { sql: sql }), name: m.name.trim() ? m.name : n ? nameOf(n) + ' (SQL)' : 'SQL model' });
+        return post('_models/save', { model: packed(copy) }).then(function (j) { S.edit = null; S.list = null; BENCH = null; if (OPTS.open) OPTS.open(j.model.id); });
+      } };
+  }
+  /** The model as it is sent: without what the editor keeps for itself. */
+  function packed(m) {
+    return Object.assign({}, m, { _factNotes: undefined, facts: FACTS.out(m), columns: m.columns.map(function (c) { return Object.assign({}, c, { _lock: undefined }); }),
+      joins: (m.joins || []).filter(function (j) { return j.table; }).map(function (j) { return { alias: j.alias, label: j.label, schema: j.schema, table: j.table, on: j.on.filter(function (p) { return p.fact || p.dim; }) }; }) });
+  }
+  function saveModel(explore) {
     S.busy = 'Saving…'; S.err = ''; draw();
-    var out = Object.assign({}, m, { joins: (m.joins || []).filter(function (j) { return j.table; }).map(function (j) { return { alias: j.alias, label: j.label, schema: j.schema, table: j.table, on: j.on.filter(function (p) { return p.fact || p.dim; }) }; }) });
-    post('_models/save', { model: out }).then(function (j) {
+    post('_models/save', { model: packed(S.edit.model) }).then(function (j) {
       var lostFields = j.model.removedFields || [];
-      S.okMsg = 'Model "' + j.model.name + '" saved (version ' + j.model.version + ').' + (lostFields.length ? ' Fields no longer available to builders: ' + lostFields.join(', ') + '. Views that use them will show an error.' : '');
+      S.okMsg = 'Model "' + j.model.name + '" saved (version ' + j.model.version + ').' + (lostFields.length ? ' Fields no longer available to builders: ' + lostFields.join(', ') + '. Views that use them will show an error.' : '') + (j.model.warnings || []).map(function (x) { return ' ' + x; }).join('');
       S.edit = null; S.busy = ''; S.list = null;
+      if (explore && OPTS.open && !lostFields.length && !(j.model.warnings || []).length) { S.okMsg = ''; return OPTS.open(j.model.id); }      // with something to read, the list opens instead
       return napList().then(draw);
     }).catch(fail);
   }
@@ -186,53 +229,61 @@
   function drawEdit() {
     var E = S.edit, m = E.model, s = m.source, conns = (S.list && S.list.sources) || [];
     var h = '<div class="md-row" style="margin-bottom:10px"><button class="btn" data-md="back">← Models</button><h2 style="margin:0 8px;font-size:16px">' + (E.isNew ? 'New model' : esc(m.name)) + '</h2><span style="flex:1"></span>'
-      + (S.busy ? '<span class="note">' + esc(S.busy) + '</span>' : '') + '<button class="btn primary" data-md="save"' + (m.columns.length ? '' : ' disabled title="Load the columns before saving"') + '>Save model</button></div>';
+      + (S.busy ? '<span class="note">' + esc(S.busy) + '</span>' : '') + '<button class="btn' + (s.kind === 'sql' ? ' primary' : '') + '" data-md="save"' + (m.columns.length ? '' : ' disabled title="Load the columns before saving"') + '>Save model</button>'
+      + (s.kind === 'sql' ? '' : '<button class="btn primary" data-md="saveopen"' + (m.columns.length ? '' : ' disabled title="Load the columns before saving"') + '>Save and explore</button>') + '</div>';
     if (S.err) h += '<div class="md-err">' + esc(S.err) + '</div>';
     h += '<div class="md-sec"><h3>1 · Source</h3><p class="note">Queries run under the connection account. The connection and its other tables are not visible to builders.</p><div class="md-g">'
       + '<label>Name</label><input class="btn" style="text-align:left" data-mf="name" value="' + esc(m.name) + '" placeholder="e.g. Sales by store">'
       + '<label>Description</label><input class="btn" style="text-align:left" data-mf="description" value="' + esc(m.description) + '" placeholder="Content, refresh frequency and contact person">'
       + '<label>Connection</label><select class="sel" data-ms="conn">' + opt([['', 'Select…']].concat(conns.map(function (c) { return [c.id, c.name + ' · ' + (c.typeName || c.type)]; })), s.conn) + '</select>'
       + '<label>Defined by</label><span><select class="sel" data-ms="kind">' + opt([['table', 'Table or view'], ['sql', 'SELECT statement']], s.kind) + '</select></span>';
-    if (s.kind === 'sql') h += '<label>SELECT</label><textarea class="md-sql" data-ms="sql" spellcheck="false" placeholder="SELECT order_date, region, store, net_sales FROM sales WHERE …">' + esc(s.sql) + '</textarea>';
+    if (s.kind === 'sql') h += '<div data-sqlat style="grid-column:1/-1;min-width:0"></div>';
     else h += '<label>Schema</label><select class="sel" data-ms="schema">' + opt([['', 'Select…']].concat(S.schemas.map(function (x) { return [x, x]; })), s.schema) + '</select>'
       + '<label>Table</label><select class="sel" data-ms="table">' + opt([['', 'Select…']].concat(S.tables.map(function (x) { return [x.name, x.name + (x.type === 'view' ? ' (view)' : '')]; })), s.table) + '</select>';
     h += '<span></span><span><button class="btn" data-md="discover"' + (s.conn && (s.kind === 'sql' ? s.sql : s.table) ? '' : ' disabled') + '>' + (m.columns.length ? 'Reload columns' : 'Load columns') + '</button></span></div></div>';
-    if (m.columns.length) h += drawJoins(m);
+    if (m.columns.length) h += drawJoins(m) + FACTS.draw(m, FH);
     if (m.columns.length) {
       var dims = m.columns.filter(function (c) { return c.role === 'dimension'; });
-      h += '<div class="md-sec"><h3>2 · Fields</h3><p class="note">Labels are shown to users and used in formulas. Hidden columns cannot be viewed, filtered, grouped or downloaded. Columns that appear to contain personal data are hidden by default.</p>'
+      h += '<div class="md-sec"><h3>4 · Fields</h3><p class="note">Labels are shown to users and used in formulas. Hidden columns cannot be viewed, filtered, grouped or downloaded. Columns that appear to contain personal data are hidden by default.</p>'
         + '<table class="md-t"><thead><tr><th>Column</th><th>Label</th><th>Type</th><th>Role</th><th>Aggregation</th><th>Format</th><th>Drill down to</th><th title="Hidden">Hide</th></tr></thead><tbody>'
         + m.columns.map(function (c, i) {
           var types = c.srcType === 'string' || c.type === 'date' && c.srcType === 'string' ? [['string', 'Text'], ['date', 'Date (text)']] : [[c.type, { number: 'Number', date: 'Date', string: 'Text', boolean: 'Yes / no' }[c.type] || c.type]];
-          var tj = c.t && (m.joins || []).filter(function (j) { return j.alias === c.t; })[0];
-          return '<tr class="' + (c.hidden ? 'md-hid' : '') + '"><td>' + (c.t ? '<span class="md-badge" style="margin:0 6px 0 0">' + esc(tj ? tj.label : c.t) + '</span><code>' + esc(c.src) + '</code>' : '<code>' + esc(c.name) + '</code>') + '</td><td><input class="btn" style="text-align:left" data-mc="' + i + '" data-k="label" value="' + esc(c.label) + '"></td>'
+          var tj = c.t && (m.joins || []).concat(m.facts || []).filter(function (j) { return j.alias === c.t; })[0];
+          return '<tr class="' + (c.hidden ? 'md-hid' : '') + '"><td>' + (c.t ? '<span class="md-badge" style="margin:0 6px 0 0">' + esc(tj ? tj.label : c.t) + '</span><code>' + esc(c.src) + '</code>' : '<code>' + esc(c.name) + '</code>') + (c.description ? '<div class="note">' + esc(c.description) + '</div>' : '') + '</td><td><input class="btn" style="text-align:left" data-mc="' + i + '" data-k="label" value="' + esc(c.label) + '"></td>'
             + '<td><select class="sel" data-mc="' + i + '" data-k="type">' + opt(types, c.type) + '</select>' + (c.type === 'date' && c.time ? '<label class="note" style="display:block;white-space:nowrap" title="Select when the source stores these times in UTC. Days, weeks and hours are then read on the clock of this installation."><input type="checkbox" class="md-chk" data-mc="' + i + '" data-k="utc"' + (c.utc ? ' checked' : '') + '> Times are in UTC</label>' : '') + '</td>'
             + '<td><select class="sel" data-mc="' + i + '" data-k="role">' + opt(ROLE, c.role) + '</select></td>'
             + '<td>' + (c.role === 'measure' ? '<select class="sel" data-mc="' + i + '" data-k="agg">' + opt(c.type === 'number' ? AGG : AGG.slice(4), c.agg) + '</select>' : '') + '</td>'
-            + '<td>' + (c.role === 'measure' ? '<select class="sel" data-mc="' + i + '" data-k="format">' + opt(FMT, c.format) + '</select>' : '') + '</td>'
-            + '<td>' + (c.role === 'dimension' ? '<select class="sel" data-mc="' + i + '" data-k="drill">' + opt([['', '—']].concat(dims.filter(function (d) { return d.name !== c.name; }).map(function (d) { return [d.name, d.label]; })), c.drill) + '</select>' : '') + '</td>'
-            + '<td><input type="checkbox" class="md-chk" data-mc="' + i + '" data-k="hidden"' + (c.hidden ? ' checked' : '') + '></td></tr>';
+            + '<td>' + (c.role === 'measure' ? '<select class="sel" data-mc="' + i + '" data-k="format">' + opt(FMT, c.format) + '</select>' : c.type === 'string' && !c.hidden ? '<button class="btn sm" data-mv="' + i + '" title="Order and colors of the values">Order and colors…</button> <span class="note">' + esc(window.DIXI_VALUES.summary(c)) + '</span>' : '') + '</td>'
+            + '<td>' + (c.role === 'dimension' ? '<select class="sel" data-mc="' + i + '" data-k="drill">' + opt([['', '—']].concat(dims.filter(function (d) { return d.name !== c.name && (d.fact ? d.t : '') === (c.fact ? c.t : ''); }).map(function (d) { return [d.name, d.label]; })), c.drill) + '</select>' : '') + '</td>'
+            + '<td><input type="checkbox" class="md-chk" data-mc="' + i + '" data-k="hidden"' + (c.hidden ? ' checked' : '') + (c._lock ? ' disabled title="Matched to a field of the model, which stands for it"' : '') + '></td></tr>';
         }).join('') + '</tbody></table></div>';
-      h += '<div class="md-sec"><h3>3 · Calculated fields</h3><p class="note">Shared definitions. With a total, e.g. SUM([Gross profit]) / SUM([Net sales]), a field is a measure. Without one, e.g. IF [Net sales] >= 500 THEN "Large" ELSE "Small" END, it is calculated for each row and used to group and filter. Fields proposed by builders in Explore become available to all users after approval.</p>'
+      h += '<div class="md-sec"><h3>5 · Calculated fields</h3><p class="note">Shared definitions. With a total, e.g. SUM([Gross profit]) / SUM([Net sales]), a field is a measure. Without one, e.g. IF [Net sales] >= 500 THEN "Large" ELSE "Small" END, it is calculated for each row and used to group and filter. Fields proposed by builders in Explore become available to all users after approval.</p>'
         + (m.calcs.length ? '<table class="md-t"><thead><tr><th>Name</th><th>Formula</th><th>Format</th><th>Status</th><th></th></tr></thead><tbody>' + m.calcs.map(function (c, i) {
           return '<tr><td><input class="btn" style="text-align:left" data-cc="' + i + '" data-k="name" value="' + esc(c.name) + '"></td><td><input class="btn" style="text-align:left;font-family:ui-monospace,Consolas,monospace;min-width:320px" data-cc="' + i + '" data-k="expr" value="' + esc(c.expr) + '"></td>'
             + '<td><select class="sel" data-cc="' + i + '" data-k="format">' + opt(FMT, c.format) + '</select></td><td>' + (c.status === 'proposed' ? '<span class="md-badge w">Proposed by ' + esc(c.by) + '</span> <button class="btn sm" data-ca="' + i + '">Approve</button>' : '<span class="md-badge">Approved</span>') + '</td>'
             + '<td><button class="btn sm" data-cx="' + i + '" title="Remove">✕</button></td></tr>'; }).join('') + '</tbody></table>' : '')
         + '<div class="md-row"><button class="btn sm" data-md="addcalc">＋ Add a calculated field</button></div></div>';
-      var dates = m.columns.filter(function (c) { return c.type === 'date'; });
-      h += '<div class="md-sec"><h3>4 · Restrictions</h3><div class="md-g"><label>Required date filter</label><span><select class="sel" data-mf="dateFilter">' + opt([['', 'None']].concat(dates.map(function (c) { return [c.name, c.label]; })), m.dateFilter) + '</select> <span class="note">For large tables. Every query must filter on this date, usually the partition column.</span></span>'
+      var dates = m.columns.filter(function (c) { return c.type === 'date' && !c.fact; });
+      h += '<div class="md-sec"><h3>6 · Restrictions</h3><div class="md-g"><label>Required date filter</label><span><select class="sel" data-mf="dateFilter">' + opt([['', 'None']].concat(dates.map(function (c) { return [c.name, c.label]; })), m.dateFilter) + '</select> <span class="note">For large tables. Every query must filter on this date, usually the partition column.</span></span>'
         + '<label>Row-level detail</label><label style="color:var(--text)"><input type="checkbox" class="md-chk" data-mf="allowExport"' + (m.allowExport !== false ? ' checked' : '') + '> Allow builders to view and download the underlying rows</label>'
         + '<label>Worth a look</label><label style="color:var(--text)"><input type="checkbox" class="md-chk" data-mf="spots"' + (m.spots !== false ? ' checked' : '') + '> Point out unusual values when the model is opened (up to 5 queries every 4 hours)</label>'
         + (S.list && S.list.guestOn ? '<label>Live demo</label><label style="color:var(--text)"><input type="checkbox" class="md-chk" data-mf="guest"' + (m.guest ? ' checked' : '') + '> Allow visitors who are not signed in to explore this model (read-only). Its figures become public.</label>' : '')
         + '</div></div>';
-      h += '<div class="md-sec"><h3>5 · Build access</h3><p class="note">Builders can explore the model, use it in views and dashboards, and query it through AI, within their permitted rows. The model owner and admins always have access.</p>'
+      h += '<div class="md-sec"><h3>7 · Build access</h3><p class="note">Builders can explore the model, use it in views and dashboards, and query it through AI, within their permitted rows. The model owner and admins always have access.</p>'
         + m.build.map(function (g, i) { return personRow(g, i, 'b'); }).join('') + '<div class="md-row"><button class="btn sm" data-md="addb">＋ Add</button></div></div>';
-      h += '<div class="md-sec"><h3>6 · Row-level security</h3><p class="note">Select the column that determines row access, such as Region. When a column is selected, builders without a rule see no rows. The model owner and admins see all rows.</p>'
-        + '<div class="md-g"><label>Column</label><select class="sel" data-rlscol="1">' + opt([['', 'Off: all builders see all rows']].concat(m.columns.map(function (c) { return [c.name, c.label + (c.hidden ? ' (hidden)' : '')]; })), m.rls.column) + '</select></div>'
+      h += '<div class="md-sec"><h3>8 · Row-level security</h3><p class="note">Select the column that determines row access, such as Region. When a column is selected, builders without a rule see no rows. The model owner and admins see all rows.</p>'
+        + '<div class="md-g"><label>Column</label><select class="sel" data-rlscol="1">' + opt([['', 'Off: all builders see all rows']].concat(m.columns.filter(function (c) { return !c.fact; }).map(function (c) { return [c.name, c.label + (c.hidden ? ' (hidden)' : '')]; })), m.rls.column) + '</select></div>'
         + (m.rls.column ? m.rls.rules.map(function (g, i) { return personRow(g, i, 'r'); }).join('') + '<div class="md-row"><button class="btn sm" data-md="addr">＋ Add a rule</button></div>'
           + ((S.list && S.list.scopeDims || []).length || m.rls.shared ? '<div class="md-g"><label>Shared table</label><span><select class="sel" data-rlsshared="1">' + opt([['', 'Not used (rules above only)']].concat((S.list.scopeDims || []).concat(m.rls.shared && (S.list.scopeDims || []).indexOf(m.rls.shared) < 0 ? [m.rls.shared] : []).map(function (d) { return [d, 'Data scopes: ' + d]; })), m.rls.shared || '') + '</select> <span class="note">Users also see the values assigned to them in People → Data scopes.</span></span></div>' : '') : '') + '</div>';
     }
-    EL.innerHTML = h;
+    var held = BENCH && BENCH.hold(), slot; EL.innerHTML = h;
+    if ((slot = EL.querySelector('[data-sqlat]'))) (BENCH = BENCH || sqlBench()).mount(slot, held);
+  }
+
+  /** Own order and colors of the values of a field (models-values.client.js); kept with the model when it is saved. */
+  function valuesOf(c) {
+    var m = S.edit.model, was = (S.edit.saved || []).indexOf(c.name) >= 0;
+    window.DIXI_VALUES.open({ column: c, modelId: m.id, changed: !was, dateFilter: S.edit.dateFilter, modal: OPTS.modal, post: post, done: function (order, colors) { c.order = order; c.colors = colors; draw(); } });
   }
 
   function wire(el) {
@@ -240,19 +291,23 @@
       var b = e.target.closest('[data-md]'), x;
       if (b) {
         var k = b.getAttribute('data-md'), id = b.getAttribute('data-id');
-        if (k === 'new') return blankModel();
+        if (k === 'new' || k === 'newsql') return blankModel(k === 'newsql');
         if (k === 'edit') return editModel(id);
         if (k === 'open') return OPTS.open && OPTS.open(id);
         if (k === 'back') { S.edit = null; S.err = ''; return draw(); }
         if (k === 'discover') return discover();
         if (k === 'save') return saveModel();
+        if (k === 'saveopen') return saveModel(true);
         if (k === 'del') { if (!confirm('Delete this model? Users lose access immediately. The model can be restored within 30 days.')) return; return post('_models/delete', { id: id }).then(function () { S.list = null; return napList(); }).then(draw).catch(fail); }
         if (k === 'restore') return post('_models/restore', { id: id }).then(function () { S.list = null; return napList(); }).then(draw).catch(fail);
         if (k === 'addcalc') { S.edit.model.calcs.push({ name: '', expr: '', format: '', status: 'approved' }); return draw(); }
         if (k === 'addb') { S.edit.model.build.push({ kieu: 'nguoi', id: '' }); return draw(); }
         if (k === 'addr') { S.edit.model.rls.rules.push({ kieu: 'nguoi', id: '', values: [] }); return draw(); }
-        if (k === 'addjoin') { var mm = S.edit.model; mm.joins = mm.joins || []; mm.joins.push({ schema: mm.source.kind === 'table' ? mm.source.schema : '', table: '', label: '', on: [] }); napJTables(mm.joins.length - 1); return draw(); }
+        if (k === 'dbtjoin') { var dj = S.edit.dbt.joins[+id]; S.edit.model.joins = (S.edit.model.joins || []).concat([{ schema: dj.schema, table: dj.table, label: '', _on: [{ fact: dj.fact, dim: dj.dim }], on: [] }]); napJTables(S.edit.model.joins.length - 1); return napJCols(S.edit.model.joins.length - 1, true); }
+        if (k === 'addjoin') { var mm = S.edit.model; mm.joins = mm.joins || []; mm.joins.push({ schema: mm.source.kind === 'table' ? mm.source.schema : '', table: '', label: '', on: [] }); if (S.schemas.length) napJTables(mm.joins.length - 1); else napSchemas(); return draw(); }
       }
+      if ((x = e.target.getAttribute('data-mv')) !== null) return valuesOf(S.edit.model.columns[+x]);
+      if (S.edit && FACTS.click(e, S.edit.model, FH)) return;
       if ((x = e.target.getAttribute('data-ca')) !== null) { S.edit.model.calcs[+x].status = 'approved'; return draw(); }
       if ((x = e.target.getAttribute('data-cx')) !== null) { S.edit.model.calcs.splice(+x, 1); return draw(); }
       if ((x = e.target.getAttribute('data-bx')) !== null) { S.edit.model.build.splice(+x, 1); return draw(); }
@@ -265,7 +320,7 @@
     });
     el.addEventListener('change', function (e) {
       var t = e.target, m = S.edit && S.edit.model, x;
-      if (!m) return;
+      if (!m || FACTS.change(t, m, FH)) return;
       if ((x = t.getAttribute('data-mf'))) { m[x] = t.type === 'checkbox' ? t.checked : t.value; return; }
       if ((x = t.getAttribute('data-ms'))) {
         m.source[x] = t.value;
@@ -309,7 +364,6 @@
     });
     el.addEventListener('input', function (e) {
       var t = e.target, m = S.edit && S.edit.model;
-      if (m && t.getAttribute('data-ms') === 'sql') { m.source.sql = t.value; var btn = EL.querySelector('[data-md=discover]'); if (btn) btn.disabled = !(m.source.conn && t.value.trim()); }
       if (m && t.getAttribute('data-mf') === 'name') m.name = t.value;
     });
   }

@@ -5,7 +5,7 @@
 // UI text is English; other languages come from the i18n layer.
 (function () {
   'use strict';
-  var Q = window.DixiQuery, V = window.DixiViz, W = window.DixiView;
+  var Q = window.DixiQuery, V = window.DixiViz, W = window.DixiView, L = window.DixiLook;
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function getJson(r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }
   function post(p, b, signal) { return fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b), signal: signal }).then(getJson); }
@@ -72,7 +72,7 @@
     body.innerHTML = '<div id="xcTab-' + HUB.tab + '"></div>';
     var t = body.firstChild;
     if (HUB.tab === 'tables' && window.DIXI_EXPLORE) window.DIXI_EXPLORE.render(t);
-    if (HUB.tab === 'models' && window.DIXI_MODELS) window.DIXI_MODELS.render(t, { open: function (id) { HUB.tab = 'canvas'; C.modelId = id; C.model = null; hubDraw(); } });
+    if (HUB.tab === 'models' && window.DIXI_MODELS) window.DIXI_MODELS.render(t, { modal: modal, open: function (id) { HUB.tab = 'canvas'; C.modelId = id; C.model = null; hubDraw(); } });
     if (HUB.tab === 'analyses') window.DIXI_ANALYSES.list(t, U(), function (id) { HUB.tab = 'canvas'; if (id) { if (!(C.an && C.an.id === id)) C.pendingAn = id; } else { C.fresh = true; C.an = null; C.model = null; } hubDraw(); });
     if (HUB.tab === 'canvas') { C.models = null; canvasRender(t); }   // fresh list: a model made or shared since must show
   }
@@ -93,7 +93,7 @@
   function removePill(id) { SHELVES.forEach(function (s) { C.S.sh[s] = C.S.sh[s].filter(function (x) { return x.id !== id; }); }); }
   function pname(p) { return W.pname(C.F, p); }
   function vizPill(p) { return W.vizPill(C.F, p); }
-  function buildFields() { C.F = W.fields(C.model, C.S); }
+  function buildFields() { C.F = W.fields(C.model, C.S); if (C.look && C.look.id === C.modelId) L.apply(C.F, C.look.of); }
   function resolver(except) { return W.resolver(C.F, except); }
   function measDef(p) { return W.measDef(C.F, p); }
   function dimDef(p) { return W.dimDef(C.F, p); }
@@ -103,7 +103,22 @@
   function schedule() { clearTimeout(C.timer); C.timer = setTimeout(run, 220); }
   function vm(groups) {
     var cv = $('#xcCanvas', C.el);
-    return W.vm(C.F, C.S, groups, Math.max(320, (cv ? cv.clientWidth : 800) - 26), Math.max(240, (cv ? cv.clientHeight : 420) - 24 - (histField() || (C.res && C.res.note) ? 24 : 0)));
+    return W.vm(C.F, C.S, groups, Math.max(320, (cv ? cv.clientWidth : 800) - 26), Math.max(240, (cv ? cv.clientHeight : 420) - 24 - (histField() || (C.res && C.res.note) ? 24 : 0)), { shapes: shapes() });
+  }
+  /** The areas of a filled map: loaded once per map; until then, or when there are none, a sentence in place of the chart. */
+  function shapes() {
+    if (C.S.mark !== 'areas') return undefined;
+    var id = C.S.map, m = (C.maps || []).filter(function (x) { return x.id === id; })[0], key = m && m.id + ':' + m.updated;
+    if (!C.maps) return { error: 'Loading the map…' };
+    if (!C.maps.length) return { error: 'There are no maps yet. An admin adds one under Settings → Maps.' };
+    if (!m) return { error: id ? 'The map of this view was deleted. Select another one under Marks.' : 'Select a map under Marks.' };
+    if (!C.shapes[key]) { C.shapes[key] = { error: 'Loading the map…' }; get('_maps/get?id=' + id).then(function (j) { C.shapes[key] = j; }, function (e) { C.shapes[key] = { error: e.message }; setTimeout(function () { delete C.shapes[key]; }, 5000); }).then(function () { if (C.res && C.S.mark === 'areas') drawCanvas(); }); }
+    return C.shapes[key];
+  }
+  /** The map a new filled map starts with: the one used last in this browser, else the first. */
+  function firstMap() {
+    var last = ''; try { last = localStorage.getItem('dixi-explore:map') || ''; } catch (e) { /* ignore */ }
+    return ((C.maps || []).filter(function (m) { return m.id === last; })[0] || (C.maps || [])[0] || {}).id;
   }
   function run() {
     if (C.ctrl) C.ctrl.abort();
@@ -115,6 +130,7 @@
     var t0 = Date.now();
     Promise.all([post('_models/query', { id: C.modelId, spec: P.plan.spec }, C.ctrl && C.ctrl.signal), P.plan2 ? post('_models/query', { id: C.modelId, spec: P.plan2.spec }, C.ctrl && C.ctrl.signal) : null]).then(function (r) {
       if (my !== C.seq) return;
+      r[0].rows.look = r[0].look; C.look = { id: C.modelId, of: r[0].look };
       var j = r[0], a = W.answer(C.F, C.S, P, j.rows, r[1] && r[1].rows);
       C.res = { groups: a.groups, grand: a.grand, note: j.note, sql: j.sql, ms: j.ms, cached: j.cached, truncated: j.truncated, wall: Date.now() - t0, plan: P.plan, rows: j.rows };
       C.err = ''; C.busy = false; drawCanvas();
@@ -224,7 +240,9 @@
   /* ── rendering the canvas ───────────────────────────────────────────────────────────────────── */
   function canvasRender(el) {
     C.el = el;
-    if (!C.models) { el.innerHTML = '<p class="note">Loading models…</p>'; get('_models/list').then(function (j) { C.models = j.models || []; C.canCreate = j.canCreate; canvasRender(el); }).catch(function (e) { el.innerHTML = '<p class="note">' + esc(e.message) + '</p>'; }); return; }
+    if (!C.models) { el.innerHTML = '<p class="note">Loading models…</p>'; C.shapes = C.shapes || {};
+      get('_maps/list').then(function (j) { C.maps = j.maps || []; }, function () { C.maps = []; }).then(function () { if (C.S && $('#xcRoot', C.el)) { drawShelves(); drawRight(); if (C.S.mark === 'areas' && C.res) drawCanvas(); } });
+      get('_models/list').then(function (j) { C.models = j.models || []; C.canCreate = j.canCreate; canvasRender(el); }).catch(function (e) { el.innerHTML = '<p class="note">' + esc(e.message) + '</p>'; }); return; }
     if (C.pendingAn) {
       var id = C.pendingAn; C.pendingAn = null; el.innerHTML = '<p class="note">Loading the analysis…</p>';
       var stop = function (t) { C.an = null; el.innerHTML = '<div class="xc-emptyhub"><b>' + esc(t[0]) + '</b><p class="note">' + esc(t[1]) + '</p></div>'; };
@@ -235,7 +253,7 @@
       }).catch(function (e) { stop([e.message, 'Ask the person who sent you the link to share it with you.']); });
     }
     if (!C.models.length && HUB.info && HUB.info.guest) { var cfg = window.DIXI_CFG || {}; el.innerHTML = '<div class="xc-emptyhub"><b>Explore data by dragging fields</b><p class="note">No sample model is available in this demo. In your own installation of Dixi, define a table as a model, then build charts, tables, filters and drill-downs, ask questions in plain language and explain changes.</p>' + (cfg.tryUrl ? '<p><a class="btn primary" href="' + esc(cfg.tryUrl) + '">Get a free admin copy</a></p>' : '') + '</div>'; return; }
-    if (!C.models.length) { el.innerHTML = '<div class="xc-emptyhub"><b>No models available.</b><p class="note">' + (C.canCreate ? 'Open <b>Models</b> to define a table as a model and share it.' : 'Request access from a model owner.') + '</p></div>'; return; }
+    if (!C.models.length) { el.innerHTML = '<div class="xc-emptyhub"><b>No models available.</b><p class="note">' + (C.canCreate ? 'Open <b>Models</b>, then <b>New model</b> (choose a table) or <b>New from SQL</b> (write a SELECT).' : 'Request access from a model owner.') + '</p></div>'; return; }
     var link = C.pendingLink; C.pendingLink = null; if (link) C.an = null;
     if (link && link.m) C.modelId = link.m;
     if (!C.modelId || !C.models.some(function (m) { return m.id === C.modelId; })) {
@@ -285,9 +303,9 @@
       + '<div id="xcOffer"></div><div class="xc-mtabs" id="xcMTabs" role="tablist">' + MPANELS.map(function (x) { return '<button role="tab" data-mp="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'
       + '<div class="xc-main"><aside class="xc-left"><input class="xc-search" id="xcSearch" placeholder="Search fields" aria-label="Search fields"><div class="xc-flist" id="xcFields"></div>'
       + '<button class="xc-addcalc" data-act="calc">＝ Create calculated field</button>'
-      + '<div class="xc-antitle">Analytics <span class="note">Drag onto the chart</span></div><div class="xc-an" data-an="avg">┄ Average line</div><div class="xc-an" data-an="median">┄ Median line</div><div class="xc-an" data-an="const">┄ Target line</div><div class="xc-an" data-an="trend">⟋ Trend line</div></aside>'
+      + '<div class="xc-antitle">Analytics <span class="note">Double-click, or drag onto the chart</span></div><div class="xc-an" data-an="avg">┄ Average line</div><div class="xc-an" data-an="median">┄ Median line</div><div class="xc-an" data-an="const">┄ Target line</div><div class="xc-an" data-an="trend">⟋ Trend line</div><div class="xc-an" data-an="control" title="Individuals chart: mean ± 2.66 × the average difference between neighboring points">┇ Control limits</div></aside>'
       + '<aside class="xc-cards"><div class="xc-card"><h4>Filters</h4><div class="xc-drop" data-drop="filters" id="xcsh-filters"></div></div>'
-      + '<div class="xc-card"><h4>Marks</h4><select class="sel xc-mark" id="xcMark"><option value="auto">Automatic</option><option value="bar">Bar</option><option value="line">Line</option><option value="area">Area</option><option value="circle">Circle</option><option value="square">Square (highlight table)</option><option value="text">Text (table)</option><option value="pie">Pie</option><option value="treemap">Treemap</option><option value="box">Box plot</option><option value="map">Map</option><option value="dual">Dual axis</option></select>'
+      + '<div class="xc-card"><h4>Marks</h4><select class="sel xc-mark" id="xcMark"><option value="auto">Automatic</option><option value="bar">Bar</option><option value="line">Line</option><option value="area">Area</option><option value="circle">Circle</option><option value="square">Square (highlight table)</option><option value="text">Text (table)</option><option value="pie">Pie</option><option value="treemap">Treemap</option><option value="box">Box plot</option><option value="map">Map</option><option value="dual">Dual axis</option><option value="funnel">Funnel plot</option><option value="sunburst">Sunburst</option><option value="areas">Filled map</option></select><select class="sel xc-mark" id="xcArea" aria-label="Map" title="Map" hidden></select>'
       + ['color', 'size', 'label', 'detail', 'tooltip'].map(function (s) { return '<div class="xc-mrow"><label>' + { color: 'Color', size: 'Size', label: 'Label', detail: 'Detail', tooltip: 'Tooltip' }[s] + '</label><div class="xc-drop" data-drop="' + s + '" id="xcsh-' + s + '"></div></div>'; }).join('') + '</div></aside>'
       + '<section class="xc-work"><div class="xc-ask"><label for="xcAsk">✦ Ask</label><input id="xcAsk" autocomplete="off" placeholder="e.g. revenue by month last 12 months · top 5 stores by revenue · number of stores by region"><button data-act="ask" title="Convert the question into fields on the shelves">Apply</button></div><div class="xc-askout" id="xcAskOut" hidden></div>'
       + '<div class="xc-shelf"><label>Columns</label><div class="xc-drop" data-drop="cols" id="xcsh-cols"></div></div><div class="xc-shelf"><label>Rows</label><div class="xc-drop" data-drop="rows" id="xcsh-rows"></div></div>'
@@ -314,7 +332,14 @@
     });
     keys.filter(function (k) { return C.F[k].role === 'd' && C.F[k].parent && dims.indexOf(C.F[k]) < 0 && hit(C.F[k]); }).forEach(function (k) { dims.push(C.F[k]); });
     keys.filter(function (k) { return C.F[k].role === 'm' && hit(C.F[k]); }).sort(function (a, b) { var A = C.F[a], B = C.F[b]; return (A.rows ? 1 : 0) - (B.rows ? 1 : 0) || (A.col ? 0 : 1) - (B.col ? 0 : 1) || A.label.localeCompare(B.label); }).forEach(function (k) { ms.push(C.F[k]); });
-    $('#xcFields', C.el).innerHTML = '<div class="xc-grp">Dimensions<span>' + dims.length + '</span></div>' + dims.map(row).join('') + '<div class="xc-grp">Measures<span>' + ms.length + '</span></div>' + ms.map(row).join('')
+    // Several fact tables: whose measure is it? Fields that only one of them has stand under its name.
+    var T = C.model.tables || [], more = T.some(function (t) { return t.fact; }), under = function (list, ms) {
+      if (!more) return list.map(row).join('');
+      var part = function (name, fs) { return fs.length ? (name ? '<div class="xc-tbl">' + esc(name) + '</div>' : '') + fs.map(row).join('') : ''; }, own = function (F) { return F.fact ? F.table : F.col && !F.row || F.rows ? '' : null; };
+      return part(ms ? T[0].label : '', list.filter(function (F) { return ms ? own(F) === '' : !F.fact; })) + T.filter(function (t) { return t.fact; }).map(function (t) { return part(t.label, list.filter(function (F) { return own(F) === t.alias; })); }).join('')
+        + (ms ? part('Calculated fields', list.filter(function (F) { return own(F) === null; })) : '');
+    };
+    $('#xcFields', C.el).innerHTML = '<div class="xc-grp">Dimensions<span>' + dims.length + '</span></div>' + under(dims) + '<div class="xc-grp">Measures<span>' + ms.length + '</span></div>' + under(ms, true)
       + '<div class="xc-hint">Double-click to add, drag to a shelf, or right-click for options. Ctrl-click to select several fields for Show Me.</div>';
   }
   function drillSign(p, shelf) {
@@ -325,7 +350,7 @@
   }
   function filterName(p) {
     var F = C.F[p.f]; if (!F) return '(missing field)';
-    if (F.role === 'm') return pname(p) + (p.min != null ? ' ≥ ' + V.fmt(p.min, F.fmt) : '') + (p.max != null ? ' ≤ ' + V.fmt(p.max, F.fmt) : '') + (p.min == null && p.max == null ? ': all' : '');
+    if (F.role === 'm') return pname(p) + (p.min != null ? ' ≥ ' + V.fmt(p.min, W.fmtOf(F, p)) : '') + (p.max != null ? ' ≤ ' + V.fmt(p.max, W.fmtOf(F, p)) : '') + (p.min == null && p.max == null ? ': all' : '');
     if (p.rel) return F.label + ': ' + Q.RELATIVE[p.rel];
     if (p.top) return F.label + ': ' + (p.top.dir === 'bottom' ? 'Bottom ' : 'Top ') + p.top.n + ' by ' + ((C.F[p.top.by] || {}).label || '?');
     if (p.contains) return F.label + ' contains "' + p.contains + '"';
@@ -342,6 +367,8 @@
   }
   function drawShelves() {
     SHELVES.forEach(function (s) { var e = $('#xcsh-' + s, C.el); if (e) e.innerHTML = C.S.sh[s].map(function (p) { return pillHtml(p, s); }).join('') || ({ cols: '<span class="ph">' + (phone() ? 'Tap a field in Fields' : 'Drop fields here') + '</span>', rows: '<span class="ph">' + (phone() ? 'Tap a field in Fields' : 'Drop fields here') + '</span>', filters: '<span class="ph">' + (phone() ? 'Tap a field in Fields → Add to Filters' : 'Drop a field to filter') + '</span>' }[s] || ''); });
+    var am = $('#xcArea', C.el), known = (C.maps || []).some(function (m) { return m.id === C.S.map; }); am.hidden = C.S.mark !== 'areas' || !(C.maps || []).length;
+    am.innerHTML = (known ? '' : '<option value="">Select a map</option>') + (C.maps || []).map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === C.S.map ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('');
     $('#xcMark', C.el).value = C.S.mark; $('#xcFit', C.el).value = C.S.fit;
     var rankB = $('#xcTb', C.el);
     rankB.querySelector('[data-act=labels]').classList.toggle('on', C.S.labels); rankB.querySelector('[data-act=totals]').classList.toggle('on', C.S.totals);
@@ -364,6 +391,9 @@
     { id: 'box', name: 'Box plot', need: '1+ dimension, 1 measure', ok: function (c) { return c.d >= 1 && c.m >= 1; } },
     { id: 'map', name: 'Map', need: '1+ dimension, and number fields named latitude and longitude in the model', ok: function (c) { return !!W.geo(C.F) && c.d >= 1; } },
     { id: 'hist', name: 'Histogram', need: '1 number, no dimension', ok: function (c) { return c.d === 0 && c.m === 1 && histOf(c); } }, { id: 'dual', name: 'Dual axis', need: '1+ dimension, 2 measures', ok: function (c) { return c.d >= 1 && c.m >= 2; } },
+    { id: 'funnel', name: 'Funnel plot', need: '1+ dimension and 2 counts: a part and its whole', ok: function (c) { return c.d >= 1 && c.m >= 2; } },
+    { id: 'sunburst', name: 'Sunburst', need: '2–3 dimensions, 1 measure', ok: function (c) { return c.d >= 2 && c.m >= 1; } },
+    { id: 'areas', name: 'Filled map', need: '1 dimension, 1 measure, and a map under Settings → Maps', ok: function (c) { return c.d >= 1 && c.m >= 1 && (C.maps || []).length > 0; } },
   ];
   function histOf(c) { var F = c.fields.map(function (k) { return C.F[k]; }).filter(function (x) { return x.role === 'm' && x.type === 'number' && x.col; })[0]; return F || null; }
   function smCounts() {
@@ -372,7 +402,7 @@
     return { d: a.filter(function (k) { return C.F[k].role === 'd'; }).length, m: a.filter(function (k) { return C.F[k].role === 'm'; }).length, date: a.some(function (k) { return C.F[k].role === 'd' && C.F[k].type === 'date'; }), fields: a };
   }
   function recommend(c) { if (c.date && c.m) return 'line'; if (c.d && c.m) return 'hbar'; if (c.m >= 2) return 'scatter'; if (c.m) return 'kpi'; if (c.d) return 'text'; return ''; }
-  var CURMAP = { Bars: 'hbar', Columns: 'vbar', Line: 'line', Area: 'area', Scatter: 'scatter', Pie: 'pie', Treemap: 'treemap', 'Box plot': 'box', Map: 'map', 'Dual axis': 'dual', 'Text table': 'text', 'Highlight table': 'heat', 'Big number': 'kpi', Circle: 'vbar' };
+  var CURMAP = { Bars: 'hbar', Columns: 'vbar', Line: 'line', Area: 'area', Scatter: 'scatter', Pie: 'pie', Treemap: 'treemap', 'Box plot': 'box', Map: 'map', 'Dual axis': 'dual', 'Text table': 'text', 'Highlight table': 'heat', 'Big number': 'kpi', Circle: 'vbar', 'Funnel plot': 'funnel', Sunburst: 'sunburst', 'Filled map': 'areas' };
   function drawRight() {
     var h = '', fp = C.S.sh.filters.filter(function (p) { return !p.hidden; });
     if (fp.length) h += '<div class="xc-sect"><h3>Filters<span>' + fp.length + '</span></h3>' + fp.map(filterCard).join('') + '</div>';
@@ -416,7 +446,7 @@
   function drawCanvas() {
     var cv = $('#xcCanvas', C.el), head = $('#xcHead', C.el);
     if (!cv) return;
-    var anchips = C.S.an.map(function (a, i) { return '<span class="xc-anchip">' + { avg: 'Average', median: 'Median', const: 'Target ' + a.v, trend: 'Trend' }[a.t] + '<b data-anrm="' + i + '" title="Remove">✕</b></span>'; }).join('');
+    var anchips = C.S.an.map(function (a, i) { return '<span class="xc-anchip">' + { avg: 'Average', median: 'Median', const: 'Target ' + a.v, trend: 'Trend', control: 'Control limits' }[a.t] + '<b data-anrm="' + i + '" title="Remove">✕</b></span>'; }).join('');
     if (!viewPills().length) {
       C.lastLabel = ''; C.nMarks = 0; C.MK = [];
       head.innerHTML = '<span class="xc-title">New view</span>';
@@ -477,10 +507,15 @@
         var g = W.geo(C.F), at = function (k) { return mk(k, C.F[k].role === 'm' ? { agg: 'avg' } : {}); }, rest = function (a) { return a.filter(function (p) { return p.f !== g.lat && p.f !== g.lon; }); };
         D = rest(D); M = rest(M); sh.cols = [at(g.lon)]; sh.rows = [at(g.lat)]; sh.detail = D; if (M[0]) sh.size = [M[0]]; if (M[1]) sh.color = [M[1]]; else if (D[1]) { sh.color = [D[0]]; sh.detail = D.slice(1); } mark = 'map'; break;
       case 'dual': var ax = dt || D[0]; sh.cols = [ax]; sh.rows = M.slice(0, 2); sh.color = D.filter(function (p) { return p !== ax; }).slice(0, 1); mark = 'dual'; break;
+      // Rows ÷ Columns: of two counts the smaller is the part, when the numbers on screen tell.
+      case 'funnel': var tot = function (p) { var q = viewPills().filter(function (x) { return x.f === p.f && isM(x); })[0]; return q && C.res ? C.res.groups.reduce(function (s, g) { return s + (Number(g.m[q.id]) || 0); }, 0) : 0; }, flip = tot(M[0]) > tot(M[1]);
+        sh.rows = [M[flip ? 1 : 0]]; sh.cols = [M[flip ? 0 : 1]]; sh.detail = D; mark = 'funnel'; break;
+      case 'sunburst': sh.color = [D[0]]; sh.detail = D.slice(1, 3); sh.size = [M[0]]; mark = 'sunburst'; break;
+      case 'areas': sh.detail = [nd[0] || D[0]]; sh.color = [M[0]]; mark = 'areas'; break;
     }
     if (id === 'kpi' && D.length) { sh.label = M; sh.rows = []; mark = 'auto'; }
-    if (id === 'hbar' || id === 'sbar') { var last = sh.rows[sh.rows.length - 1]; if (last && C.F[last.f].type !== 'date') last.sort = 'md'; }
-    commit(function () { C.S.sh = sh; C.S.mark = mark; C.sel = {}; });
+    if (id === 'hbar' || id === 'sbar') { var last = sh.rows[sh.rows.length - 1]; if (last && C.F[last.f].type !== 'date' && !C.F[last.f].ordered) last.sort = 'md'; }
+    commit(function () { C.S.sh = sh; C.S.mark = mark; if (mark === 'areas' && !C.S.map) C.S.map = firstMap(); C.sel = {}; });
   }
   function drill(id) {
     commit(function () {
@@ -555,7 +590,7 @@
     } else {
       if (F.type === 'date') { it.push({ hd: 'Date level' }); Q.LEVELS.concat(Q.PARTS).forEach(function (k) { if (k === 'hour' && !F.time) return; if (k === 'weekday') it.push({ sep: 1 }); it.push({ label: Q.LEVEL_NAME[k], on: p.level === k, act: set(function (q) { q.level = k; }) }); }); }
       it.push({ hd: 'Sort' });
-      [['', 'Data order'], ['az', 'A → Z'], ['za', 'Z → A'], ['md', 'By measure, largest first'], ['ma', 'By measure, smallest first']].forEach(function (s) { it.push({ label: s[1], on: (p.sort || '') === s[0], act: set(function (q) { if (s[0]) q.sort = s[0]; else delete q.sort; }) }); });
+      [['', F.ordered ? 'Model order' : 'Data order'], ['az', 'A → Z'], ['za', 'Z → A'], ['md', 'By measure, largest first'], ['ma', 'By measure, smallest first']].forEach(function (s) { it.push({ label: s[1], on: (p.sort || '') === s[0], act: set(function (q) { if (s[0]) q.sort = s[0]; else delete q.sort; }) }); });
       it.push({ sep: 1 }); it.push({ label: 'Filter…', act: function () { var n = mk(p.f, { level: p.level }); commit(function () { C.S.sh.filters.push(n); }); openFilter(n.id); } });
     }
     it.push({ sep: 1 }); it.push({ label: 'Remove', act: function () { commit(function () { removePill(id); }); } });
@@ -580,7 +615,7 @@
     var r = findPill(id), p = r[0]; if (!p) return;
     var F = C.F[p.f];
     if (F.role === 'm') {
-      return modal('Filter ' + pname(p), '<div>Show marks where <b>' + esc(pname(p)) + '</b> is</div><div class="xc-row">at least <input class="btn" id="xfmin" type="number" value="' + (p.min == null ? '' : p.min) + '"> and at most <input class="btn" id="xfmax" type="number" value="' + (p.max == null ? '' : p.max) + '"></div><div class="note">Applied after aggregation, at the level of detail of the view.</div>',
+      return modal('Filter ' + pname(p), '<div>Show marks where <b>' + esc(pname(p)) + '</b> is</div><div class="xc-row">at least <input class="btn" id="xfmin" type="number" value="' + (p.min == null ? '' : p.min) + '"> and at most <input class="btn" id="xfmax" type="number" value="' + (p.max == null ? '' : p.max) + '"></div><div class="note">' + (L.isDuration(W.fmtOf(F, p)) ? '<span>Enter ' + L.UNIT_NAME[F.fmt] + '.</span> ' : '') + '<span>Applied after aggregation, at the level of detail of the view.</span></div>',
         [{ label: 'Cancel' }, { label: 'Apply', pri: 1, act: function (ov) { commit(function () { var q = findPill(id)[0]; var a = $('#xfmin', ov).value, b = $('#xfmax', ov).value; q.min = a === '' ? null : +a; q.max = b === '' ? null : +b; }); } }]);
     }
     var tab = p.top ? 'top' : p.rel ? 'rel' : p.contains ? 'contains' : 'list', vals = null;
@@ -607,6 +642,8 @@
       var show = function () { $$('[data-pane]', ov).forEach(function (x) { x.style.display = x.getAttribute('data-pane') === tab ? '' : 'none'; }); $$('#xftab button', ov).forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-t') === tab); }); };
       $('#xftab', ov).addEventListener('click', function (e) { var t = e.target.getAttribute('data-t'); if (t) { tab = t; show(); } }); show();
       post('_models/values', { id: C.modelId, col: F.col, level: F.type === 'date' ? p.level : undefined, spec: { filters: relevantFilters(id), calcs: calcList() } }).then(function (j) {
+        var F2 = {}; F2['c:' + F.col] = F; L.apply(F2, j.look);
+        if (L.isList(F.order) && F.type !== 'date') { var by = L.comparer(F.order); j.rows.sort(function (a, b) { return by(a[0], b[0]); }); }
         vals = j.rows.map(function (x) { return F.type === 'date' && p.level ? Q.levelOf(x[0], p.level) : x[0]; });
         var isOn = function (v) { return !p.vals ? true : p.mode === 'out' ? !p.vals.some(function (x) { return String(x) === String(v); }) : p.vals.some(function (x) { return String(x) === String(v); }); };
         $('#xfvals', ov).innerHTML = j.rows.map(function (x, i) { var v = vals[i], lb = V.dimLabel(vizPill(p), v);
@@ -689,7 +726,7 @@
     var same = function (x) { return others.every(function (p) { return JSON.stringify(x.v[p.id]) === JSON.stringify(g.v[p.id]); }); };
     var vals = [], seen = {};
     C.res.groups.filter(same).forEach(function (x) { var k = JSON.stringify(x.v[ax.id]); if (!seen[k]) { seen[k] = 1; vals.push(x.v[ax.id]); } });
-    vals.sort(Q.compare);
+    vals.sort(L.comparer(C.F[ax.f].order));
     var at = vals.findIndex(function (v) { return JSON.stringify(v) === JSON.stringify(g.v[ax.id]); });
     // The same period last year is a choice even when the view does not show it.
     var axF = C.F[ax.f], ly = axF.type === 'date' && Q.LEVELS.indexOf(ax.level) >= 0 && g.v[ax.id] ? (ax.level === 'week' ? Q.shiftLevel(g.v[ax.id], 'day', -364) : Q.addDate(g.v[ax.id], 'year', -1)) : null;
@@ -744,11 +781,17 @@
     var fd = filterDefs();
     dims.forEach(function (p) { var d = dimDef(p); fd.filters.push(Object.assign(d, g.v[p.id] === null || g.v[p.id] === undefined ? { op: 'isnull' } : { op: 'in', values: [g.v[p.id]] })); });
     var ov = modal('View data', '<p class="note">Loading…</p>', [{ label: 'Download CSV', act: function () { if (ov._rows) dl('rows.csv', [ov._cols.map(function (c) { return c.label; })].concat(ov._rows)); return false; } }, { label: 'Close', pri: 1 }]);
-    post('_models/rows', { id: C.modelId, spec: { filters: fd.filters, calcs: calcList() } }).then(function (j) {
+    // Several fact tables: rows belong to one of them. First the one the view measures.
+    var T = (C.model.tables || []).filter(function (t) { return t.fact; }), used = viewPills().map(function (p) { return C.F[p.f]; }).filter(function (F) { return F && F.role === 'm'; }), of = T.length ? used.length && used.every(function (F) { return F.fact; }) ? used[0].table : '' : undefined;
+    var pick = T.length ? '<div class="xc-row"><label class="note" for="xcRowsOf">Rows of</label><select class="sel" id="xcRowsOf">' + [C.model.tables[0]].concat(T).map(function (t) { return '<option value="' + esc(t.alias) + '"' + (t.alias === of ? ' selected' : '') + '>' + esc(t.label) + '</option>'; }).join('') + '</select></div>' : '', turn = 0;
+    ov.addEventListener('change', function (e) { if (e.target.id === 'xcRowsOf') { of = e.target.value; pick = pick.replace(' selected', '').replace('value="' + esc(of) + '"', 'value="' + esc(of) + '" selected'); load(); } });
+    load();
+    function load() { var my = ++turn; post('_models/rows', { id: C.modelId, spec: { filters: fd.filters, calcs: calcList(), fact: of } }).then(function (j) {
+      if (my !== turn) return;
       ov._rows = j.rows; ov._cols = j.cols;
-      $('.bd', ov).innerHTML = '<p class="note">' + j.rows.length.toLocaleString('en-US') + (j.truncated ? '+ rows (first 1,000)' : ' rows') + ' · hidden columns are not included.</p><div style="overflow:auto;max-height:60vh"><table class="vz-xt"><tr>' + j.cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr>'
+      $('.bd', ov).innerHTML = pick + (j.note ? '<p class="note">' + esc(j.note) + '</p>' : '') + '<p class="note">' + j.rows.length.toLocaleString('en-US') + (j.truncated ? '+ rows (first 1,000)' : ' rows') + ' · hidden columns are not included.</p><div style="overflow:auto;max-height:60vh"><table class="vz-xt"><tr>' + j.cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr>'
         + j.rows.slice(0, 1000).map(function (r) { return '<tr>' + r.map(function (v) { return '<td' + (typeof v === 'number' ? '' : ' class="rh"') + '>' + esc(v === null ? '' : v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
-    }).catch(function (e) { $('.bd', ov).innerHTML = '<p class="note">' + esc(e.message) + '</p>'; });
+    }).catch(function (e) { if (my === turn) { ov._rows = null; $('.bd', ov).innerHTML = pick + '<p class="note">' + esc(e.message) + '</p>'; } }); }
   }
   function dl(name, rows) {
     var csv = rows.map(function (r) { return r.map(function (v) { v = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\n');
@@ -786,7 +829,7 @@
     var F = histField(), my = C.seq, el0 = $('#xcFacts', C.el); if (!F || !el0) return;
     var key = JSON.stringify([C.modelId, F.key, filterDefs().filters, calcList()]);
     if (C.facts && C.facts.key === key) { el0.innerHTML = C.facts.html; return; }          // drawn again (resized, labels): nothing new to ask
-    post('_models/query', { id: C.modelId, spec: { dims: [], measures: [{ fn: 'count' }, { col: F.col, fn: 'count' }, { col: F.col, fn: 'min' }, { col: F.col, fn: 'avg' }, { col: F.col, fn: 'max' }], filters: filterDefs().filters, calcs: calcList() } }).then(function (j) {
+    post('_models/query', { id: C.modelId, spec: { dims: [], measures: [{ fn: 'count', fact: F.fact ? F.table : undefined }, { col: F.col, fn: 'count' }, { col: F.col, fn: 'min' }, { col: F.col, fn: 'avg' }, { col: F.col, fn: 'max' }], filters: filterDefs().filters, calcs: calcList() } }).then(function (j) {
       if (my !== C.seq || !j.rows[0]) return;
       var r = j.rows[0].map(Number), el = $('#xcFacts', C.el), f = function (x) { return '<b class="notranslate">' + V.fmt(x, F.fmt) + '</b>'; }; if (!el) return;
       C.facts = { key: key }; el.innerHTML = C.facts.html = '<span>Rows</span> <b class="notranslate">' + r[0].toLocaleString('en-US') + '</b> · <span>Lowest</span> ' + f(r[2]) + ' · <span>Average</span> ' + f(r[3]) + ' · <span>Highest</span> ' + f(r[4]) + ' · <span>Empty</span> <b class="notranslate">' + (r[0] - r[1]).toLocaleString('en-US') + '</b>';
@@ -829,7 +872,7 @@
     var enc = {}; ['cols', 'rows', 'color', 'size', 'label', 'detail', 'tooltip'].forEach(function (s) { if (C.S.sh[s].length) enc[s === 'cols' ? 'columns' : s] = C.S.sh[s].map(P); });
     return { model: C.modelId, modelName: C.model.name, modelVersion: C.model.version, mark: C.S.mark === 'auto' ? 'auto:' + (C.lastLabel || '').toLowerCase() : C.S.mark, encoding: enc, filters: C.S.sh.filters.map(P), analytics: C.S.an, calculatedFields: C.S.locals, state: C.S };
   }
-  var CHART = { Bars: 'hbar', Columns: 'bar', Line: 'line', Area: 'area', Circle: 'scatter', Scatter: 'scatter', Pie: 'donut', 'Big number': 'kpi', 'Text table': 'table', 'Highlight table': 'heatmap', 'Dual axis': 'combo', Map: 'scatter', 'Box plot': 'scatter', Treemap: 'donut' };
+  var CHART = { Bars: 'hbar', Columns: 'bar', Line: 'line', Area: 'area', Circle: 'scatter', Scatter: 'scatter', Pie: 'donut', 'Big number': 'kpi', 'Text table': 'table', 'Highlight table': 'heatmap', 'Dual axis': 'combo', Map: 'scatter', 'Box plot': 'scatter', Treemap: 'donut', 'Funnel plot': 'scatter', Sunburst: 'donut', 'Filled map': 'scatter' };
   function addToDashboard() {
     if (!viewPills().length) return toast('Create a view first.');
     var chart = CHART[C.lastLabel] || 'table'; if (chart === 'hbar' && C.S.sh.color.some(function (p) { return !isM(p); })) chart = 'stacked';
@@ -838,14 +881,15 @@
       modal('Add to dashboard', '<div class="xc-row"><select class="sel" id="xdd" style="flex:1"><option value="">＋ New dashboard</option>' + ds.map(function (d) { return '<option value="' + esc(d.id) + '">' + esc((d.code ? d.code + ' · ' : '') + (d.name || 'Untitled')) + '</option>'; }).join('') + '</select></div>'
         + '<div class="xc-row" id="xddn"><input class="btn" id="xddname" style="flex:1;text-align:left" placeholder="Name of the new dashboard" value="' + esc(C.model.name + ' (Explore)') + '"></div>'
         + '<div class="xc-row"><input class="btn" id="xdtitle" style="flex:1;text-align:left" value="' + esc(viewTitle()) + '" placeholder="Title of the chart"></div>'
-        + '<p class="note">The block stores this view (model, fields, filters) and shows live data in the Dashboard Builder. The dashboard is saved as a new version. To create a report from it, use "Make report draft" in its versions.</p>',
+        + '<p class="note">The block stores this view (model, fields, filters) and shows live data in the Dashboard Builder. The dashboard is saved as a new version. To create a report from it, use "Make report draft" in its versions.</p>'
+        + (viewPills().some(function (p) { return C.F[p.f] && C.F[p.f].fact; }) ? '<p class="note"><b>This chart reads a further fact table.</b> It works in the dashboard, but not in a report made from it.</p>' : ''),
         [{ label: 'Cancel' }, { label: 'Add', pri: 1, act: function (ov) {
           var id = $('#xdd', ov).value, title = $('#xdtitle', ov).value.trim() || viewTitle();
           var m = viewPills().filter(isM).map(function (p) { return pname(p); }), d = viewPills().filter(function (p) { return !isM(p); }).map(function (p) { return pname(p); });
           var block = { chart: chart, title: title, w: chart === 'kpi' ? 3 : 6, h: chart === 'kpi' ? 160 : 320, meta: { metric: m.join(', '), by: d.join(', '), filter: C.S.sh.filters.map(filterName).join('; '), note: 'From Explore · model ' + C.model.name }, view: specOut() };
           var p = id ? get('_dash/get?id=' + encodeURIComponent(id)).then(function (x) { var sp = x.spec; sp.blocks.push(block); return post('_dash/save', { id: id, spec: sp, note: 'Added "' + title + '" from Explore' }); })
             : post('_dash/save', { id: '', spec: { format: 'dixi-dashboard', version: 1, name: $('#xddname', ov).value.trim() || 'Explore', blocks: [block] }, note: 'Created from Explore' });
-          return p.then(function (r) { toast('Added to ' + (r.code || 'the dashboard') + ' (version ' + r.n + '). Open it from Tools → Dashboard Builder.'); return true; }).catch(function (e) { toast(e.message); return false; });
+          return p.then(function (r) { toast('Added to ' + (r.code || 'the dashboard') + ' (version ' + r.n + '). Open it from Reports → Dashboard builder.'); return true; }).catch(function (e) { toast(e.message); return false; });
         } }], function (ov) { var s = $('#xdd', ov); s.addEventListener('change', function () { $('#xddn', ov).style.display = s.value ? 'none' : ''; }); });
     }).catch(function (e) { toast(e.message); });
   }
@@ -869,7 +913,7 @@
     if (k === 'csv') {
       if (!C.res || !C.res.groups.length) return toast('No data to download.');
       var ps = viewPills(), seen = {}, cols = ps.filter(function (p) { var key = JSON.stringify(isM(p) ? measDef(p) : dimDef(p)) + (p.calc || ''); if (seen[key]) return false; seen[key] = 1; return true; });
-      return dl('explore.csv', [cols.map(function (p) { return (p.calc ? Q.CALCS[p.calc] + ' of ' : '') + pname(p); })].concat(C.res.groups.map(function (g) { return cols.map(function (p) { return isM(p) ? (p.calc ? g.c[p.id] : g.m[p.id]) : V.dimLabel(vizPill(p), g.v[p.id]); }); })));
+      return dl('explore.csv', [cols.map(function (p) { var u = L.UNIT_NAME[V.pfmt(vizPill(p))]; return (p.calc ? Q.CALCS[p.calc] + ' of ' : '') + pname(p) + (u ? ' (' + u + ')' : ''); })].concat(C.res.groups.map(function (g) { return cols.map(function (p) { return isM(p) ? (p.calc ? g.c[p.id] : g.m[p.id]) : V.dimLabel(vizPill(p), g.v[p.id]); }); })));
     }
     if (k === 'png') {
       if (!C.res || C.err || !C.res.groups.length) return toast('No view to download.');
@@ -991,7 +1035,8 @@
     el.addEventListener('change', function (e) {
       var t = e.target, id;
       if (t.id === 'xcModel') { C.an = null; C.modelId = t.value; C.model = null; C.res = null; return canvasRender(C.el); }
-      if (t.id === 'xcMark') return commit(function () { C.S.mark = t.value; });
+      if (t.id === 'xcMark') return commit(function () { C.S.mark = t.value; if (t.value === 'areas' && !C.S.map) C.S.map = firstMap(); });
+      if (t.id === 'xcArea') { if (!t.value) return; try { localStorage.setItem('dixi-explore:map', t.value); } catch (x) { /* ignore */ } return commit(function () { C.S.map = t.value; }); }
       if (t.id === 'xcFit') return commit(function () { C.S.fit = t.value; });
       id = t.getAttribute('data-frel') || t.getAttribute('data-ftopn') || t.getAttribute('data-ftopdir') || t.getAttribute('data-fmin') || t.getAttribute('data-fmax');
       if (!id) return;
@@ -1037,7 +1082,10 @@
       pie: '<circle cx="18" cy="11" r="8" fill="currentColor" fill-opacity=".35"/><path d="M18,11 L18,3 A8,8 0 0,1 25,15Z" fill="currentColor"/>', treemap: r(2, 2, 18, 17) + r(21, 2, 13, 9) + r(21, 12, 13, 7),
       box: r(6, 6, 9, 9, '#b9b4f7') + r(10, 2, 1, 4) + r(10, 15, 1, 4) + r(6, 10, 9, 2) + r(22, 8, 9, 8, '#b9b4f7') + r(26, 3, 1, 5) + r(26, 16, 1, 3) + r(22, 12, 9, 2),
       map: '<path d="M8,3 L16,5 L22,3 L28,6 L26,14 L18,18 L10,16 L6,9Z" fill="currentColor" fill-opacity=".5"/>', hist: r(3, 12, 6, 8) + r(10, 6, 6, 14) + r(17, 3, 6, 17) + r(24, 9, 6, 11),
-      dual: r(3, 9, 6, 11) + r(13, 5, 6, 15) + r(23, 11, 6, 9) + '<polyline points="4,6 16,12 28,4" fill="none" stroke="#FF6A3D" stroke-width="2"/>' };
+      dual: r(3, 9, 6, 11) + r(13, 5, 6, 15) + r(23, 11, 6, 9) + '<polyline points="4,6 16,12 28,4" fill="none" stroke="#FF6A3D" stroke-width="2"/>',
+      funnel: '<path d="M3,1 C8,7 18,8 34,8.5 M3,20 C8,14 18,13 34,12.5" fill="none" stroke="currentColor" stroke-width="1.3"/>' + [[8, 11], [13, 10], [19, 11.5], [26, 10]].map(function (p) { return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="1.7" fill="currentColor"/>'; }).join('') + '<path d="M24,1.5l2.6,2.6l-2.6,2.6l-2.6,-2.6Z" fill="#FF6A3D"/>',
+      sunburst: '<circle cx="18" cy="10.5" r="5" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="18" cy="10.5" r="8.6" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="2.4" stroke-dasharray="9 1.5 14 1.5 6 1.5"/>',
+      areas: '<path d="M5,5 L14,2 L16,11 L6,13Z" fill="currentColor"/><path d="M15,2 L26,4 L24,10 L17,11Z" fill="currentColor" fill-opacity=".35"/><path d="M7,14 L24,11 L31,9 L28,18 L14,19Z" fill="currentColor" fill-opacity=".65"/>' };
     return '<svg width="36" height="21" viewBox="0 0 36 21" aria-hidden="true">' + (g[id] || '') + '</svg>';
   }
   function css() {
@@ -1047,7 +1095,7 @@
       + '.xc-hubtabs{display:flex;align-items:center;gap:2px;margin:0 0 10px;border-bottom:1px solid var(--line)}'
       // full screen: the side menu as a drawer behind ☰ at every width (as on phones), no page title, no 1,320 px cap
       + 'body.xc-focus .app{grid-template-columns:1fr}body.xc-focus main{max-width:none;padding:10px 14px 12px}body.xc-focus .burger{display:block}body.xc-focus .xc-sec>.toolbar{display:none}'
-      + 'body.xc-focus nav{position:fixed;left:0;top:56px;width:240px;z-index:28;transform:translateX(-100%);transition:transform .2s;box-shadow:8px 0 24px rgba(0,0,0,.15)}body.xc-focus nav.on{transform:none}'
+      + 'body.xc-focus nav{position:fixed;left:0;top:56px;width:240px;z-index:28;transform:translateX(-100%);box-shadow:8px 0 24px rgba(0,0,0,.15)}body.xc-focus nav.on{transform:none;transition:transform .2s}'
       + 'body.xc-focus nav.on + main::after{content:"";position:fixed;inset:56px 0 0 0;background:rgba(10,14,25,.45);z-index:27}'
       + 'body.xc-focus .xc{height:calc(100vh - 126px);min-height:480px}body.xc-focus .xc-hubtabs{margin-bottom:8px}'
       + '.xc-hubfocus{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:8px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer;margin-bottom:4px}.xc-hubfocus:hover{border-color:var(--brand);color:var(--brand)}.xc-hubfocus{white-space:nowrap}@media (max-width:760px){.xc-hubtabs{overflow-x:auto;overflow-y:hidden}.xc-hubtabs>.note,.xc-hubtabs>.xc-hubfocus{display:none}}'
@@ -1060,12 +1108,12 @@
       + '.xc-tb .sel{max-width:220px}.xc-sep{width:1px;height:20px;background:var(--line);margin:0 6px}'
       + '.xc-main{flex:1;display:grid;grid-template-columns:210px 196px minmax(0,1fr) 236px;min-height:0}'
       + '.xc-left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}.xc-search{margin:8px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px}'
-      + '.xc-flist{overflow:auto;flex:1}.xc-grp{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:10px 12px 4px;font-weight:700;display:flex;justify-content:space-between}'
+      + '.xc-flist{overflow:auto;flex:1}.xc-tbl{font-size:11.5px;color:var(--muted);padding:6px 12px 2px}.xc-grp{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:10px 12px 4px;font-weight:700;display:flex;justify-content:space-between}'
       + '.xc-fld{display:flex;align-items:center;gap:7px;padding:4px 10px;margin:0 4px;border-radius:5px;cursor:grab;user-select:none;font-size:13px}.xc-fld:hover{background:var(--surface-2)}.xc-fld.sel{background:var(--brand-soft)}.xc-fld.child{padding-left:28px}'
       + '.xc-fld .ti{width:24px;font-size:10.5px;font-weight:700;text-align:center;border-radius:4px;padding:1px 0;flex:none}.xc-fld.d .ti{color:var(--brand);background:var(--brand-soft)}.xc-fld.m .ti{color:var(--ok);background:var(--ok-soft)}'
       + '.xc-fld .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.xc-fld .tag{margin-left:auto;font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px}'
       + '.xc-hint{font-size:11.5px;color:var(--muted);padding:8px 12px}.xc-addcalc{margin:6px 8px;border:1px dashed var(--line);background:none;border-radius:6px;padding:6px;cursor:pointer;color:var(--brand);font:inherit;font-weight:600;font-size:12.5px}'
-      + '.xc-antitle .note{text-transform:none;letter-spacing:0;font-weight:400}.xc-antitle{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:6px 12px 2px;font-weight:700}.xc-an{padding:4px 10px;margin:2px 6px;border:1px solid var(--line);border-radius:6px;cursor:grab;font-size:12.5px}'
+      + '.xc-antitle .note{text-transform:none;letter-spacing:0;font-weight:400}.xc-antitle{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:6px 12px 2px;font-weight:700}.xc-an{padding:4px 10px;margin:2px 6px;border:1px solid var(--line);border-radius:6px;cursor:grab;user-select:none;font-size:12.5px}'
       + '.xc-cards{background:var(--bg);border-right:1px solid var(--line);overflow:auto;padding:8px}.xc-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;margin-bottom:8px}'
       + '.xc-card h4{margin:0;padding:6px 10px;font-size:11.5px;color:var(--muted);border-bottom:1px solid var(--line);text-transform:uppercase;letter-spacing:.04em}.xc-card .xc-drop{flex-direction:column;align-items:stretch;min-height:38px}'
       + '.xc-mark{margin:8px;width:calc(100% - 16px);max-width:none}.xc-mrow{display:flex;align-items:flex-start;border-top:1px solid var(--line)}.xc-mrow>label{width:58px;flex:none;padding:9px 0 0 9px;font-size:12px;color:var(--muted)}.xc-mrow .xc-drop{flex:1;min-width:0;min-height:30px}'

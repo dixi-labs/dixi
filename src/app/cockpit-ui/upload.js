@@ -228,7 +228,7 @@
   }
   function arTakeFolder(fp, ds) {
     var packages = ds.filter(function (f) { return PKG_OK.test(String(f.webkitRelativePath || f.name).split('/').slice(1).join('/')); });
-    if (!packages.length) return arFpError(fp, 'This folder has no package files (needs spec.json, queries/, builder/).');
+    if (!packages.length) return arFpError(fp, 'This folder has no package files (needs spec.json and queries/).');
     fp._files = packages; fp._file = null;
     var root = String(ds[0].webkitRelativePath || '').split('/')[0] || 'package folder';
     arFpShow(fp, root + '/', packages.length + ' files in package' + (ds.length > packages.length ? ' · skipped ' + (ds.length - packages.length) + ' other files' : ''),
@@ -264,7 +264,7 @@
     var sameRoot = entries.length > 0 && entries.every(function (m) { return m.ten.indexOf(root + '/') === 0; });
     var picked = entries.map(function (m) { return { m: m, p: sameRoot ? m.ten.slice(root.length + 1) : m.ten }; })
       .filter(function (x) { return PKG_OK.test(x.p); });
-    if (!picked.length) throw new Error('The .zip has no package files (needs spec.json, queries/, builder/).');
+    if (!picked.length) throw new Error('The .zip has no package files (needs spec.json and queries/).');
     return Promise.all(picked.map(function (x) {
       return arInflate(x.m).then(function (content) { return { path: x.p, content: content }; });
     }));

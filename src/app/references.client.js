@@ -67,7 +67,7 @@
   /** «12,480.5» → 12480.5; null when it is not a number written that way. */
   function parse(t) { t = String(t).replace(/[\s%]/g, ''); return /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/.test(t) ? Number(t.replace(/,/g, '')) : null; }
   function reads() {
-    var t = el('rfFig').value.trim(), v = parse(t), pct = L.format === 'pct' ? '%' : '';
+    var t = el('rfFig').value.trim(), v = parse(t), pct = L.format === 'pct' ? '%' : L.unit ? ' ' + L.unit : '';
     el('rfReads').textContent = !t ? 'Enter it as it stands in your source. Dixi shows its own number after you save.' : v === null ? 'Not a number. Use a point for decimals, e.g. 12,480.50.'
       : 'Reads as ' + v.toLocaleString('en-US', { maximumFractionDigits: 10 }) + pct + (/^-?\d{1,3}\.\d{3}$/.test(t) ? '. The point separates decimals: for thousands, write ' + t.replace('.', ',') + '.' : '');
   }
@@ -77,12 +77,12 @@
   }
   function cond() { return '<div class="ct-row" data-rfcond><select class="ct-in" data-k="col" aria-label="Field">' + opts(common().map(function (f) { return [f.name, f.label]; })) + '</select><input class="ct-in" data-k="v" aria-label="Value" placeholder="North"><button type="button" class="btn sm" data-rf="uncond" aria-label="Remove">×</button></div>'; }
   function form(old) {
-    var dated = L.models.every(function (m) { return m.fields.some(function (f) { return f.type === 'date'; }); }), pct = L.format === 'pct' ? ' in percent' : '';
+    var dated = L.models.every(function (m) { return m.fields.some(function (f) { return f.type === 'date'; }); }), pct = L.format === 'pct' ? ' in percent' : L.unit ? ' in ' + L.unit : '';
     var dl = K.dialog('<h3>' + (old ? 'Replace a reference figure' : 'Add a reference figure') + '</h3><p class="note" style="margin:0">' + (old ? name(old) + ', now ' + esc(old.figure) : 'A closed number that you trust. Dixi compares it with the metric over all rows.') + '</p><div class="ct-f">'
       + (old ? '' : '<label>Period<select class="ct-in" id="rfKind">' + opts([['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year'], ['range', 'From day to day'], ['value', 'Value of a field']], dated ? 'month' : 'value') + '</select></label><label id="rfWhich"></label>'
         + L.models.map(function (m) { return '<label class="w">' + (L.models.length > 1 ? 'Period field in ' + esc(m.name) : 'Period field') + '<select class="ct-in" data-rfby="' + esc(m.id) + '"></select></label>'; }).join('')
         + '<div class="w"><b style="font-size:13px">Scope</b><p class="note" style="margin:2px 0 0">Optional. A total can match while two regions are wrong.</p><div id="rfConds"></div>' + (common().length ? '<button type="button" class="ct-lnk" data-rf="cond" style="margin-top:6px">Add a condition</button>' : '') + '</div>')
-      + '<label class="w">Figure' + pct + '<input class="ct-in" id="rfFig" inputmode="decimal" autocomplete="off" placeholder="' + (pct ? '4.2' : '12,480.50') + '"><small id="rfReads" aria-live="polite"></small></label>'
+      + '<label class="w">Figure' + pct + '<input class="ct-in" id="rfFig" inputmode="decimal" autocomplete="off" placeholder="' + (L.format === 'pct' ? '4.2' : '12,480.50') + '"><small id="rfReads" aria-live="polite"></small></label>'
       + '<div class="w"><b style="font-size:13px">Allowed difference</b><div class="rf-pair" style="margin-top:4px"><input class="ct-in" id="rfTol" inputmode="decimal" aria-label="Allowed difference" value="' + (old ? (old.tol.pct !== undefined ? old.tol.pct : old.tol.abs) : '0.1') + '"><select class="ct-in" id="rfTolKind" aria-label="Allowed difference is">' + opts([['pct', '% of the figure'], ['abs', L.format === 'pct' ? 'percentage points' : 'as an amount']], old && old.tol.pct === undefined ? 'abs' : 'pct') + '</select></div></div>'
       + '<label class="w">Where it comes from<input class="ct-in" id="rfSrc" maxlength="200" placeholder="Finance closing file, Nov 2026" value="' + esc(old ? old.source : '') + '"></label>'
       + (old ? '<label class="w">Why it is replaced<input class="ct-in" id="rfWhy" maxlength="300" placeholder="The books were closed again after returns"></label>' : '')

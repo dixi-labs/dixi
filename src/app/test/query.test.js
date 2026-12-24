@@ -206,3 +206,17 @@ test('the renderer draws every view type from real groups', () => {
   o = V.render(Object.assign(vm({ rows: [r], cols: [s] }), { groups: [{ v: { r: '<img src=x onerror=alert(1)>' }, m: { s: 1 } }] }));
   assert.doesNotMatch(o.html, /<img/);
 });
+
+test('a value cannot leave its quotes, on any database', () => {
+  const S = require('../query/sql.js');
+  for (const t of ['postgres', 'mysql', 'sqlserver', 'databricks', 'bigquery', 'snowflake', 'dixi']) {
+    const back = new Set(['mysql', 'databricks', 'bigquery', 'snowflake']).has(t);
+    for (const v of ["\\' OR 1=1 --", "' OR 1=1 --", '\\', "\\\\' OR 1=1 --", "a'b\\"]) {
+      // read the text the way the database does: it has to end at the last sign, and say the value
+      const q = S.qStr(t, v), a = t === 'sqlserver' ? 2 : 1; let i = a, out = '';
+      for (; i < q.length; i++) { if (back && q[i] === '\\') { out += q[++i]; continue; } if (q[i] === "'") { if (q[i + 1] === "'") { out += "'"; i++; continue; } break; } out += q[i]; }
+      assert.equal(i, q.length - 1, t + ' ' + q); assert.equal(out, v, t + ' ' + q);
+    }
+  }
+  assert.equal(S.conditionExpr('snowflake', { op: 'contains', value: '5%_^\\' }, 'x', 'string'), "LOWER(CAST(x AS VARCHAR(4000))) LIKE '%5^%^_^^\\\\%' ESCAPE '^'");
+});

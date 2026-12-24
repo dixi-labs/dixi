@@ -31,7 +31,7 @@
     var e = c.edit, d = c.d, s = setOf(c, e.dataset), m = e.metric ? metric(c, e.metric) : null;
     var dates = s.columns.filter(function (k) { return k.date && k.many > 1; }), rest = s.columns.filter(function (k) { return !k.num && dates.indexOf(k) < 0; });
     var fixed = Object.keys(e.where).filter(function (k) { return e.where[k] !== '@latest'; })[0] || e.fcol || '', late = dates.filter(function (k) { return e.where[k.name] === '@latest'; })[0];
-    var pct = e.op === 'drop' || e.op === 'rise', unit = pct ? '% from the previous day' : m && m.format === 'pct' ? '%' : '';
+    var pct = e.op === 'drop' || e.op === 'rise', unit = pct ? '% from the previous day' : m && m.format === 'pct' ? '%' : (m && window.DixiLook.UNIT_NAME[m.format]) || '';
     var h = '<div class="card" style="margin:10px 0 0;background:var(--surface-2)">'
       + '<div class="field"><label>Number</label><div class="actions" style="margin:0">'
       + pick('alNum', d.metrics.map(function (x) { return [x.id, x.name]; }).concat([['', d.metrics.length ? 'Another column…' : 'A column']]), e.metric, 'Number');

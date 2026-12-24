@@ -3,17 +3,18 @@
  *
  *   build(block, X) → { empty } or the numbers of the block, see the end of the file
  *   X = { rows: { query: [rows] }, columns: { query: [names] }, metric(id, rows), metrics: { id: definition },
- *         filters: [{ by, label, grain }], state: { column: chosen value }, period: DIXI_PERIOD, format: formats(…) }
+ *         filters: [{ by, label, grain }], state: { column: chosen value }, period: DIXI_PERIOD, format: formats(…),
+ *         look: { column: { order, colors } } — how the values of a column look (query/look.js) }
  *
  * The rules every page gets the same way:
  *   - a formula is calculated on the rows of each group, never on numbers that were already added up;
  *   - a period is compared with a whole one: while December runs, November is compared with October;
  *   - both sides of a comparison are named with their dates.
- * Browser: window.DixiRows (needs window.DixiQuery). Node: require('./page-kit/rows.js'). */
+ * Browser: window.DixiRows (needs window.DixiQuery and window.DixiLook). Node: require('./page-kit/rows.js'). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../query/engine.js'));
-  else root.DixiRows = factory(root.DixiQuery);
-})(typeof self !== 'undefined' ? self : this, function (Q) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../query/engine.js'), require('../query/look.js'));
+  else root.DixiRows = factory(root.DixiQuery, root.DixiLook);
+})(typeof self !== 'undefined' ? self : this, function (Q, L) {
   'use strict';
   var DAY = 86400000, COLOURS = 5;
   var num = function (v) { return typeof v === 'number' && isFinite(v) ? v : null; };
@@ -74,18 +75,23 @@
   var byValue = function (a, b) { return (b.v === null ? -Infinity : b.v) - (a.v === null ? -Infinity : a.v) || byText(a.k, b.k); };
 
   /** Which items of a column have a colour of their own: the five largest over ALL rows, so that a filter never repaints them. */
-  function palette(col, uses) {
+  function palette(col, uses, own) {
     var out = {};
     uses.forEach(function (u) {              // the charts of the page that colour by this column, first to last: an item keeps the number it has
-      var top = Array.from(groupBy(u.rows, col)).map(function (g) { return { k: g[0], v: num(u.value(g[1])) }; }).sort(byValue).slice(0, COLOURS).map(function (x) { return x.k; }), nr = colours(top, out);
-      top.forEach(function (k, i) { if (!out[k]) out[k] = nr[i]; });
+      var top = Array.from(groupBy(u.rows, col)).map(function (g) { return { k: g[0], v: num(u.value(g[1])) }; }).sort(byValue).slice(0, COLOURS).map(function (x) { return x.k; }), nr = colours(top, out, own);
+      top.forEach(function (k, i) { if (!out[k] && typeof nr[i] === 'number') out[k] = nr[i]; });
     });
     return out;
   }
-  /** Colour number of each item shown now; 0 = grey. Items outside the palette take the numbers nobody uses. */
-  function colours(ks, pal) {
-    var used = [], own = ks.map(function (k) { var n = pal[k] || 0; if (!n || used.indexOf(n) >= 0) return 0; used.push(n); return n; }), free = [1, 2, 3, 4, 5].filter(function (n) { return used.indexOf(n) < 0; });
-    return own.map(function (n) { return n || free.shift() || 0; });
+  // --c1 … --c5 of page.css, light and dark: to see which of them is (nearly) a colour somebody gave to a value.
+  var KIT = [['#4C3FE0', '#7b70ff'], ['#f0612e', '#e8672f'], ['#1a9ab8', '#22a5c4'], ['#c98a00', '#c08a10'], ['#c2418f', '#d0559f']];
+  /** Colour of each item shown now: a number, 0 = grey, or the «#…» the column gives this item. Items outside the palette take
+   *  the numbers nobody uses; a number that looks like a given colour goes last. */
+  function colours(ks, pal, given) {
+    var mine = ks.map(function (k) { var c = L.own(given, k); return c ? L.readable(c) : ''; }), hexes = Object.keys(given || {}).map(function (k) { return L.readable(given[k]); });
+    var taken = [1, 2, 3, 4, 5].filter(function (n) { return hexes.some(function (h) { return KIT[n - 1].some(function (c) { return L.near(c, h); }); }); });
+    var used = [], own = ks.map(function (k, i) { var n = pal[k] || 0; if (mine[i] || !n || used.indexOf(n) >= 0 || taken.indexOf(n) >= 0) return 0; used.push(n); return n; }), free = [1, 2, 3, 4, 5].filter(function (n) { return used.indexOf(n) < 0 && taken.indexOf(n) < 0; }).concat(taken);
+    return own.map(function (n, i) { return mine[i] || n || free.shift() || 0; });
   }
   /** At most `max` groups by name; the others become one group «Other», calculated on its own rows. */
   function fold(groups, max, order, word) {
@@ -99,6 +105,8 @@
   function build(b, X) {
     var W = function (s) { return X.format.word(s); }, F = X.format, all = X.rows[b.query] || [], cols = X.columns[b.query] || [];
     var by = b.by || [], T = b.time && cols.indexOf(b.time) >= 0 ? b.time : '', notes = [], pick = null;
+    var look = function (c) { return L.own(X.look, c) || {}; }, stand = function (c) { return L.isList(look(c).order) ? L.comparer(look(c).order) : null; };
+    var own = by.length && !b.sort ? stand(by[0]) : null;          // the order the column gives its values, unless the block sorts by something else
     var highlight = { bar: 1, hbar: 1, rank: 1, donut: 1, bullet: 1, funnel: 1 }[b.chart];
     var value = function (rows, id) { return rows.length ? num(X.metric(id || b.metrics[0], rows)) : null; };
     var dateAxis = by.length === 1 && b.chart !== 'table' && isDate(all.map(function (r) { return r[by[0]]; }));
@@ -154,6 +162,7 @@
       rShow.forEach(function (r) { var k = id(r), g = tg.get(k); if (g) g.push(r); else tg.set(k, [r]); });
       var tb = new Map(); if (kind && kind !== 'metric') rBefore.forEach(function (r) { var k = id(r), g = tb.get(k); if (g) g.push(r); else tb.set(k, [r]); });
       var line = function (r1, r2, k) { return { k: k, v: b.metrics.map(function (m) { return value(r1, m); }), b: kind ? value(r2, kind === 'metric' ? other : b.metrics[0]) : null }; };
+      out.stand = by.map(stand);
       out.items = Array.from(tg).map(function (g) { return line(g[1], kind === 'metric' ? g[1] : tb.get(g[0]) || [], JSON.parse(g[0])); });
       out.total = line(rShow, rBefore, null); out.dates = by.map(function (c) { return c === T ? grain : isDate(all.map(function (r) { return r[c]; })) ? grainOf(all.map(function (r) { return r[c]; })) : ''; });
       out.empty = !out.items.length; out.sub = [text.now, kind ? W('vs') + ' ' + text.before : '']; return out;
@@ -168,9 +177,10 @@
     if (b.chart === 'heatmap') {
       var side = Array.from(groupBy(rShow, by[0], onTime ? grain : '')), topg = groupBy(rShow, b.split);
       var sd = isDate(all.map(function (r) { return r[b.split]; })), sg = sd ? grainOf(all.map(function (r) { return r[b.split]; })) : '';
-      out.cols = Array.from(topg.keys()).sort(byText); out.colDates = sg; out.dates = onTime ? grain : '';
+      out.cols = Array.from(topg.keys()).sort(stand(b.split) || byText); out.colDates = sg; out.dates = onTime ? grain : '';
       out.items = side.map(function (g) { return { k: g[0], v: value(g[1]), cells: out.cols.map(function (c) { return value(g[1].filter(function (r) { return String(r[b.split]) === c; })); }) }; });
       out.items.sort(onTime ? function (x, y) { return byText(x.k, y.k); } : byValue); out.more = Math.max(0, out.items.length - (b.top || 20)); out.items = out.items.slice(0, b.top || 20);
+      if (own && !onTime) out.items.sort(function (x, y) { return own(x.k, y.k); });
       out.empty = !out.items.length; out.sub = [text.now, out.more ? F.topOf(b.top || 20, out.items.length + out.more) : '']; return out;
     }
 
@@ -186,6 +196,7 @@
       } else {
         axis = Array.from(groupBy(rShow, by[0])).map(function (g) { return { k: g[0], v: value(g[1]) }; }).sort(b.sort === 'label' ? function (x, y) { return byText(x.k, y.k); } : b.sort === 'data' ? function () { return 0; } : byValue).map(function (x) { return x.k; });
         if (b.top && axis.length > b.top) { notes.unshift(F.topOf(b.top, axis.length)); axis = axis.slice(0, b.top); }
+        if (own) axis.sort(own);
       }
       var map = function (list) { return onTime ? groupBy(list, T, grain) : groupBy(list, by[0]); }, base = map(onTime ? rows : rShow);
       var draw = function (m, idm) { return axis.map(function (a) { return value(m.get(a) || [], idm); }); };
@@ -193,7 +204,8 @@
         var gs = groupBy(onTime ? rows : rShow, b.split), pal = X.palette(b.split);
         var order = Array.from(gs).map(function (g) { return { k: g[0], v: value(g[1]) }; }).sort(byValue).map(function (x) { return x.k; }).sort(function (x, y) { return (pal[x] || 99) - (pal[y] || 99); });
         out.series = fold(gs, COLOURS, order, W('Other')).map(function (g) { return { name: g.k, other: g.other, values: draw(map(g.rows)) }; });
-        var nr = colours(out.series.filter(function (s) { return !s.other; }).map(function (s) { return s.name; }), pal), i = 0;
+        var st = stand(b.split); if (st) out.series.sort(function (x, y) { return (x.other ? 1 : 0) - (y.other ? 1 : 0) || st(x.name, y.name); });
+        var nr = colours(out.series.filter(function (s) { return !s.other; }).map(function (s) { return s.name; }), pal, look(b.split).colors), i = 0;
         out.series.forEach(function (s) { s.colour = s.other ? 0 : nr[i++]; });
         out.pal = b.split;
       } else out.series = b.metrics.map(function (m, n) { return { name: (X.metrics[m] || {}).name || m, metric: X.metrics[m], colour: n + 1, values: draw(base, m) }; });
@@ -230,14 +242,21 @@
         items = items.slice(0, max - 1).concat(o);
       }
     }
+    if (own && b.chart !== 'rank' && !onTime) items.sort(function (x, y) { return (x.other ? 1 : 0) - (y.other ? 1 : 0) || own(x.k, y.k); });
     out.items = items; out.dates = onTime ? grain : '';
     var shown = same ? rNow : rShow; out.total = value(shown); out.totalBefore = kind ? value(kind === 'metric' ? shown : rBefore, kind === 'metric' ? other : undefined) : null;
     if (b.chart === 'donut') {
-      var p2 = X.palette(by[0]), c2 = colours(items.filter(function (x) { return !x.other; }).map(function (x) { return x.k; }), p2), n2 = 0;
+      var p2 = X.palette(by[0]), c2 = colours(items.filter(function (x) { return !x.other; }).map(function (x) { return x.k; }), p2, look(by[0]).colors), n2 = 0;
       items.forEach(function (x) { x.colour = x.other ? 0 : c2[n2++]; });
     }
     out.empty = !items.some(function (x) { return x.v !== null; });
     out.sub = [text.now, kind ? W('vs') + ' ' + text.before : '']; return out;
+  }
+
+  /** What a table is sorted by before somebody clicks: the first column when its values have an order of their own. */
+  function sortOf(b, look) {
+    var c = L.own(look, b.by[0]), own = !b.sort && !b.top && c && L.isList(c.order);
+    return own || b.sort === 'label' ? { c: 0, dir: 1 } : { c: b.by.length, dir: -1 };
   }
 
   /* ── numbers and dates as text, one way for every chart ────────────────── */
@@ -259,11 +278,12 @@
     /** One formatter for the numbers that stand together (a column, an axis, a row of bars): the same decimals for all, and
      *  as many as it takes that different values do not read the same. mode: 'short' (charts, cards) | 'full' (tooltips, tables). */
     function numbers(metric, values, mode) {
-      var fmt = (metric && metric.format) || 'number', vs = (values || []).filter(function (v) { return num(v) !== null; }).slice(0, 300), n = 0;
+      var fmt = (metric && metric.format) || 'number', took = L.isDuration(fmt), vs = (values || []).filter(function (v) { return num(v) !== null; }).slice(0, 300), n = 0;
       var top = Math.max.apply(null, [0].concat(vs.map(Math.abs))), whole = vs.every(function (v) { return Number.isInteger(v); });
       var one = function (v) {
         if (num(v) === null) return '—';
         var a = Math.abs(v);
+        if (took) return part(v, fmt, mode === 'tick' ? L.tick(a, fmt, values) : L.duration(a, fmt));
         if (fmt === 'pct') return part(v, fmt, fixed(a * 100, 1 + n) + '%');
         if (mode !== 'full' && top >= 1000) { var c = compact(a, 3 + n, mode === 'tick'); return part(v, fmt, c || fixed(a, whole || top >= 1e4 ? 0 : Math.min(2, 1 + n), mode === 'tick' ? 0 : undefined)); }
         return part(v, fmt, fixed(a, top >= 1000 || whole ? 0 : Math.min(4, (fmt === 'money' || top < 10 ? 2 : 1) + n), mode === 'tick' ? 0 : undefined));
@@ -272,7 +292,7 @@
       var apart = fmt === 'pct' && top < 0.01 ? 0.001 : 0.005;          // three significant digits; under 1% that is 0.267%
       var clash = function () { return sorted.some(function (v, i) { return i > 0 && v - sorted[i - 1] > apart * Math.max(Math.abs(v), Math.abs(sorted[i - 1])) && one(v) === one(sorted[i - 1]); }); };
       if (vs.length === 1 && fmt === 'pct' && top && top < 0.01) n = 1;
-      while (n < 3 && clash()) n++;
+      while (!took && n < 3 && clash()) n++;
       return one;
     }
     /** ▲ 6.2% · ▼ 0.4 pt — a rate moves in points, an amount in percent. good: is the move good news? (null: neither) */
@@ -318,17 +338,18 @@
   }
 
   /** From, to and the round values between them. cut: the axis does not start at zero (lines whose values sit close together). */
-  function axis(values, count, line) {
+  function axis(values, count, line, metric) {
     var v = values.filter(function (x) { return num(x) !== null; });
     if (!v.length) return { from: 0, to: 1, ticks: [0, 1], cut: false };
     var lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), cut = !!line && lo > 0 && hi - lo < hi / 2 && v.length > 1;
     if (cut) { var pad = (hi - lo || hi) * 0.15; lo = Math.max(0, lo - pad); hi += pad; } else { lo = Math.min(0, lo); hi = Math.max(0, hi); }
     if (hi === lo) hi = lo + 1;
     var raw = (hi - lo) / Math.max(1, count), p = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(function (x) { return x * p; }).filter(function (x) { return x >= raw * 0.999; })[0];
+    if (metric && L.isDuration(metric.format)) step = L.stepOf(raw, metric.format);
     var a = Math.floor(lo / step + 1e-9) * step, b = Math.ceil(hi / step - 1e-9) * step, t = [];
     for (var x = a; x <= b + step / 2; x += step) t.push(+x.toPrecision(12));
     return { from: a, to: t[t.length - 1], ticks: t, cut: cut && a > 0 };
   }
 
-  return { build: build, formats: formats, axis: axis, palette: palette, grainOf: grainOf, isDate: isDate, yearBefore: yearBefore, groupBy: groupBy, COLOURS: COLOURS };
+  return { build: build, formats: formats, axis: axis, palette: palette, sortOf: sortOf, grainOf: grainOf, isDate: isDate, yearBefore: yearBefore, groupBy: groupBy, COLOURS: COLOURS };
 });

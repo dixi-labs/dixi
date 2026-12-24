@@ -14,10 +14,11 @@ jobs:
           cache: npm
           cache-dependency-path: src/app/package-lock.json
       - run: npm ci
-      # ESLint and the TypeScript check.
+      # ESLint and the TypeScript types.
       - run: npm run check
+      - run: npm run build
       # The same as `npm test`, plus a TAP file for the step below.
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/tests.tap" test/*.test.js
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination="$RUNNER_TEMP/tests.tap" ../build/test/*.test.js
       - name: Name the failed tests
         if: failure()
         run: node ../../.github/scripts/annotate-failures.mjs "$RUNNER_TEMP/tests.tap"

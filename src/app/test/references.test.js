@@ -205,6 +205,25 @@ test('on the server', { timeout: 120000 }, async (t) => {
     const no = await save({ ref: 'by_sql', figure: 1 }); assert.equal(no.status, 403); assert.match(no.json.error, /cannot calculate/);
   });
 
+  await t.test('a target and a duration: a further fact table is read on its own, and the unit is written', async () => {
+    // Targets of the East, where nobody came: rows of the target table only, and still not «no data».
+    await table('aims', [S('month'), S('region'), N('aim')], 'month,region,aim\n2026-11-01,North,50\n2026-11-01,South,20\n2026-11-01,East,7\n2026-12-01,North,60\n');
+    const src = (tb) => ({ conn: 'dixi', kind: 'table', schema: 'main', table: tb }), facts = [{ label: 'Aims', source: src('aims'), map: [{ col: 'day', src: 'month', level: 'month' }, { col: 'region', src: 'region' }] }];
+    const m = ok(await post('/_models/save', { model: { name: 'Visits and aims', source: src('visits'), facts } })).model, before = m.columns.find((c) => c.fact && c.src === 'aim');
+    await metric({ id: 'aim', name: 'Aim', kind: 'model', model: m.id, expr: `SUM([${before.label}])`, format: 'duration_min' });
+    await metric({ id: 'reached', name: 'Aim reached', kind: 'model', model: m.id, expr: `SUM([Visits]) / SUM([${before.label}])` });
+    const one = async (b) => { const x = ok(await save(b)), l = ok(await post('/_references/check', { ref: b.ref })); return l.figures.find((f) => f.id === x.saved); };
+    const f = await one({ ref: 'aim', figure: 77 }); assert.deepEqual([f.kind, f.value, f.figure], ['match', '77 minutes', '77 minutes'], JSON.stringify(f));
+    assert.equal((await list('aim')).unit, 'minutes');
+    assert.equal((await one({ ref: 'aim', figure: 7, scope: [{ col: 'Region', value: 'East' }] })).kind, 'match', 'no visit there, but a target');
+    assert.equal((await one({ ref: 'aim', figure: 7, scope: [{ col: 'Region', value: 'West' }] })).kind, 'nodata');
+    assert.equal((await one({ ref: 'reached', figure: 40 / 77 })).kind, 'match');
+    const sig = async () => (await list('aim')).figures[0].at, was = await sig();
+    ok(await post('/_models/save', { model: Object.assign({}, m, { facts: [Object.assign({}, m.facts[0], { source: { conn: 'dixi', kind: 'sql', sql: 'SELECT month, region, aim * 2 AS aim FROM aims' } })] }) }));
+    await until(async () => (await sig()) !== was && (await list('aim')).figures.some((x) => x.kind === 'differs' && /the model "Visits and aims" was changed/.test(x.why)), 'the changed target table is not named');
+    for (const r of ['aim', 'reached']) for (const x of (await list(r)).figures) ok(await post('/_references/remove', { id: x.id, reason: 'only a try' }));
+  });
+
   await t.test('who enters and who sees: nobody limited to some rows learns a figure, on any way in', async () => {
     ok(await post('/_references/check', { ref: 'net_revenue' }));
     assert.equal((await save({ ref: 'net_revenue', figure: 1 }, VIEWER)).status, 403);

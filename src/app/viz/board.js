@@ -8,7 +8,8 @@
  *   • a published report recomputes from the data embedded in it (query/grain.js) — no server, the viewer's rows only.
  *
  *   var b = DixiBoard.create({ models: { id: modelPublic }, run: function (modelId, spec) → Promise<rows>,
- *                              canDrill?: function (modelId, col) → bool, interactive?: bool, onChange?: fn,
+ *                              canDrill?: function (modelId, col) → bool, shapes?: function (mapId) → map | Promise (filled maps),
+ *                              today?: ISO day (which periods are unfinished), interactive?: bool, onChange?: fn,
  *                              kpiGrow?: bool (a block of big numbers grows to fit them) });
  *   b.draw(el, block)      el = the block body; block = { id, title, view: { model, state } }
  *   b.chips(el)            the cross-filter chips
@@ -55,10 +56,10 @@
       if (!P) { el.innerHTML = '<div class="dxb-msg">This view is empty.</div>'; return; }
       var my = B.seq[block.id] = (B.seq[block.id] || 0) + 1;
       if (!el.innerHTML) el.innerHTML = '<div class="dxb-msg">Loading…</div>';
-      Promise.all([o.run(block.view.model, P.plan.spec), P.plan2 ? o.run(block.view.model, P.plan2.spec) : null]).then(function (r) {
+      Promise.all([o.run(block.view.model, P.plan.spec), P.plan2 ? o.run(block.view.model, P.plan2.spec) : null, S.mark === 'areas' && S.map ? Promise.resolve(o.shapes ? o.shapes(S.map) : null).catch(function (e) { return { error: e.message }; }) : undefined]).then(function (r) {
         if (B.seq[block.id] !== my) return;
         var a = W.answer(F, S, P, r[0] || [], r[1]);
-        B.res[block.id] = { F: F, S: S, a: a };
+        B.res[block.id] = { F: F, S: S, a: a, o: { today: o.today, extra: extraFor(block), shapes: r[2] === null ? { error: 'The map of this chart is not available here.' } : r[2] } };
         paint(block.id);
       }).catch(function (e) {
         if (B.seq[block.id] !== my) return;
@@ -69,11 +70,11 @@
       var el = B.els[id], R = B.res[id], block = B.blocks[id];
       if (!el || !R) return;
       var top = drillButtons(block, R.F, R.S);
-      var probe = V.render(Object.assign(W.vm(R.F, R.S, R.a.groups, 600, 300), { grand: R.a.grand }));
+      var probe = V.render(Object.assign(W.vm(R.F, R.S, R.a.groups, 600, 300, R.o), { grand: R.a.grand }));
       var hasTop = !!(top || probe.legend);
       var cs = getComputedStyle(el), px = function (k) { return parseFloat(cs[k]) || 0; };
       var w = Math.max(160, el.clientWidth - px('paddingLeft') - px('paddingRight') - 6), h = Math.max(90, el.clientHeight - px('paddingTop') - px('paddingBottom') - (hasTop ? 32 : 4) - (R.a.note ? 30 : 0));
-      var v = W.vm(R.F, R.S, R.a.groups, w, h); v.grand = R.a.grand; v.minPanel = 70;      // a card is small: low charts first, then scroll
+      var v = W.vm(R.F, R.S, R.a.groups, w, h, R.o); v.grand = R.a.grand; v.minPanel = 70;      // a card is small: low charts first, then scroll
       var out = V.render(v);
       R.vm = v; R.marks = out.marks;
       el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + (R.a.note ? '<div class="dxb-n" title="' + esc(R.a.note) + '">' + esc(R.a.note) + '</div>' : '') + '<div class="dxb-c" style="max-height:' + (h + 6) + 'px">' + out.html + '</div>'
