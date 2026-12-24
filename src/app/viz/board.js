@@ -39,8 +39,8 @@
       W.DRAW.forEach(function (s) {
         S.sh[s].forEach(function (p) {
           var f = F[p.f]; if (!f || f.role !== 'd') return;
-          if (dr[p.id]) out.push('<button class="dxb-dr" data-up="' + esc(block.id) + '|' + esc(p.id) + '" title="Drill up">↑ ' + esc((F[dr[p.id].from] || {}).label || 'Up') + '</button>');
-          else if (f.drill && F[f.drill] && (!o.canDrill || o.canDrill(block.view.model, F[f.drill].col))) out.push('<button class="dxb-dr" data-down="' + esc(block.id) + '|' + esc(p.id) + '|' + esc(f.drill) + '" title="Drill down">↓ ' + esc(F[f.drill].label) + '</button>');
+          if (dr[p.id]) out.push('<button class="dxb-dr" data-up="' + esc(block.id) + '|' + esc(p.id) + '" title="Drill up">↑ ' + esc(F[dr[p.id].from] ? W.fname(F[dr[p.id].from]) : 'Up') + '</button>');
+          else if (f.drill && F[f.drill] && (!o.canDrill || o.canDrill(block.view.model, F[f.drill].col))) out.push('<button class="dxb-dr" data-down="' + esc(block.id) + '|' + esc(p.id) + '|' + esc(f.drill) + '" title="Drill down">↓ ' + esc(W.fname(F[f.drill])) + '</button>');
         });
       });
       return out.join('');
@@ -77,7 +77,7 @@
       var v = W.vm(R.F, R.S, R.a.groups, w, h, R.o); v.grand = R.a.grand; v.minPanel = 70;      // a card is small: low charts first, then scroll
       var out = V.render(v);
       R.vm = v; R.marks = out.marks;
-      el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + (R.a.note ? '<div class="dxb-n" title="' + esc(R.a.note) + '">' + esc(R.a.note) + '</div>' : '') + '<div class="dxb-c" style="max-height:' + (h + 6) + 'px">' + out.html + '</div>'
+      el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + (R.a.note ? '<div class="dxb-n" title="' + esc(V.note(R.a.note)) + '">' + esc(V.note(R.a.note)) + '</div>' : '') + '<div class="dxb-c" style="max-height:' + (h + 6) + 'px">' + out.html + '</div>'
         + (window.DixiPng && B.interactive && out.marks.length ? '<button class="dxb-png" data-png="' + esc(id) + '" title="Download as an image" aria-label="Download as an image">⤓</button>' : '');
       // Big numbers wrap onto more lines on a narrow screen: let their block grow instead of cutting cards off.
       if (o.kpiGrow && out.type === 'kpi') { var sec = el.closest('section'); if (sec) { sec.style.minHeight = sec.style.height; sec.style.height = 'auto'; } }
@@ -95,7 +95,7 @@
       ps.forEach(function (p) {
         var f = R.F[p.f]; if (!f || !f.col) return;
         var key = f.col + '|' + (p.level || ''); if (seen[key]) return; seen[key] = 1;
-        add.push({ model: block.view.model, from: id, def: f.row ? W.defOf(R.F, f) : undefined, col: f.col, level: f.type === 'date' ? p.level : undefined, values: [g.v[p.id]], text: f.label + ': ' + V.dimLabel(W.vizPill(R.F, p), g.v[p.id]) });
+        add.push({ model: block.view.model, from: id, def: f.row ? W.defOf(R.F, f) : undefined, col: f.col, level: f.type === 'date' ? p.level : undefined, values: [g.v[p.id]], text: W.fname(f) + ': ' + V.said(W.vizPill(R.F, p), g.v[p.id]) });
       });
       if (!add.length) return;
       var same = add.every(function (a) { return B.xf.some(function (x) { return x.from === id && x.col === a.col && JSON.stringify(x.values) === JSON.stringify(a.values); }); })
@@ -113,7 +113,7 @@
     function image(id, btn) {
       var R = B.res[id], el = B.els[id], b = B.blocks[id]; if (!R || !el) return;
       var on = B.xf.filter(function (x) { return x.model === b.view.model && x.from !== id; }).map(function (x) { return x.text; });
-      window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || W.title(R.F, R.S), sub: W.filterTexts(R.F, R.S).concat(on), legend: el.querySelector('.vz-legend') }).catch(function (e) { btn.title = e.message; btn.textContent = '!'; });
+      window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || V.shown(W.title(R.F, R.S)), sub: W.filterTexts(R.F, R.S).concat(on), legend: el.querySelector('.vz-legend') }).catch(function (e) { btn.title = e.message; btn.textContent = '!'; });
     }
     function onClick(e) {
       var t = e.target;

@@ -79,6 +79,7 @@ main{padding:20px 24px 48px;max-width:1320px;margin:0;min-width:0}   /* min-widt
 .badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;display:inline-flex;gap:5px;align-items:center}
 .b-ok{background:var(--ok-soft);color:var(--ok)}.b-warn{background:var(--warn-soft);color:var(--warn)}
 .b-err{background:var(--err-soft);color:var(--err)}
+.demo-note{display:flex;gap:10px 14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--surface-2);color:var(--text);font-size:13px}
 .lic-note{margin:0 0 12px;padding:9px 12px;border-radius:8px;background:var(--warn-soft);color:var(--text);font-size:13px}.b-mute{background:var(--surface-2);color:var(--muted)}
 .b-brand{background:var(--brand-soft);color:var(--brand)}
 .actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}

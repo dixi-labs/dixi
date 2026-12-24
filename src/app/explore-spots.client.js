@@ -12,19 +12,19 @@
     var pct = function (v) { return (v * 100).toFixed(1) + '%'; };
     function fmt(s) { var F = s.measure && C.F['c:' + s.measure]; return function (v) { return V.fmt(v, (F && F.fmt) || 'number'); }; }
     function title(s) {
-      var when = s.level === 'week' ? 'Week of ' + Q.levelLabel(s.period, 'day') : s.level === 'day' ? Q.levelLabel(s.period, 'weekday') + ' ' + Q.levelLabel(s.period, 'day') : Q.levelLabel(s.period, 'month');
-      return s.field ? (s.member === null ? '(empty)' : s.member) + ' · ' + when : when;
+      var at = function (l) { return V.said({ level: l }, s.period); }, when = V.part(s.level === 'week' ? 'Week of ' + at('day') : s.level === 'day' ? at('weekday') + ' ' + at('day') : at('month'));
+      return s.field ? V.said({}, s.member) + ' · ' + when : when;
     }
     /** What happened, as HTML. The names and numbers of the reader's data stand apart from the words, which are translated. */
     function text(s) {
-      var f = fmt(s), m = s.measureLabel, own = function (t) { return '<b class="notranslate">' + esc(t) + '</b> '; }, say = function (t) { return '<span>' + esc(t) + '</span>'; };
+      var f = fmt(s), m = s.measureLabel, own = function (t) { return '<b>' + esc((s.measure ? V.own(m) : V.part(m)) + ': ' + V.own(t)) + '</b> '; }, say = function (t) { return '<span>' + esc(t) + '</span>'; };
       switch (s.kind) {
         case 'gap': return say('No rows on this day. The same weekday had rows in each of the 8 weeks before.');
-        case 'stopped': return say('No rows in this month. Usually ' + pct(s.lo) + ' to ' + pct(s.hi) + ' of ' + m + '.');
-        case 'new': return own(m + ': ' + pct(s.value)) + say('of the total. No rows in the months before.');
-        case 'share': return own(m + ': ' + pct(s.value)) + say('of the total, usually ' + pct(s.lo) + ' to ' + pct(s.hi) + '.');
-        case 'week': return own(m + ': ' + f(s.value)) + say('usually ' + f(s.lo) + ' to ' + f(s.hi) + ' a week.');
-        default: return own(m + ': ' + f(s.value)) + say('usually ' + f(s.lo) + ' to ' + f(s.hi) + ' on the same weekday.');
+        case 'stopped': return say('No rows in this month. Usually ' + V.own(pct(s.lo)) + ' to ' + V.own(pct(s.hi)) + ' of ' + (s.measure ? V.own(m) : V.part(m)) + '.');
+        case 'new': return own(pct(s.value)) + say('of the total. No rows in the months before.');
+        case 'share': return own(pct(s.value)) + say('of the total, usually ' + pct(s.lo) + ' to ' + pct(s.hi) + '.');
+        case 'week': return own(f(s.value)) + say('usually ' + f(s.lo) + ' to ' + f(s.hi) + ' a week.');
+        default: return own(f(s.value)) + say('usually ' + f(s.lo) + ' to ' + f(s.hi) + ' on the same weekday.');
       }
     }
     var down = function (s) { return s.kind === 'gap' || s.kind === 'stopped' || (s.kind !== 'new' && s.value < s.lo); };
@@ -47,7 +47,7 @@
       if (!k.spots.length) { el.innerHTML = '<p class="note"><span>No unusual points in the data up to ' + esc(Q.levelLabel(k.asOf, 'day')) + '.</span> <button class="xc-link" data-spotnew="1">Check again</button></p>'; return; }
       el.innerHTML = '<h4>Worth a look</h4><div class="xc-spotg">' + k.spots.map(function (s, i) {
         var see = s.kind !== 'gap' && s.kind !== 'stopped';
-        return '<div class="xc-spot ' + (down(s) ? 'dn' : 'up') + '"><div class="t"><span aria-hidden="true">' + (down(s) ? '▼' : '▲') + '</span> <b class="notranslate">' + esc(title(s)) + '</b></div><div class="d">' + text(s) + '</div>'
+        return '<div class="xc-spot ' + (down(s) ? 'dn' : 'up') + '"><div class="t"><span aria-hidden="true">' + (down(s) ? '▼' : '▲') + '</span> <b>' + esc(title(s)) + '</b></div><div class="d">' + text(s) + '</div>'
           + '<div class="a"><button class="btn sm" data-spot="' + i + '">Open</button>' + (see ? '<button class="btn sm" data-spotx="' + i + '">Explain…</button>' : '') + '</div></div>'; }).join('') + '</div>'
         + '<p class="note"><span>Each point is compared with its own past, up to ' + esc(Q.levelLabel(k.asOf, 'day')) + '. It may have a good reason, such as a promotion or a holiday.</span> <button class="xc-link" data-spotnew="1">Check again</button></p>';
     }
@@ -71,7 +71,7 @@
       h.commit(function () {
         var sh = h.blank().sh, name = '', n = 1;
         if (share) {
-          var base = (s.member === null ? '(empty)' : String(s.member)).replace(/[[\]]/g, '').slice(0, 60) + ': share of ' + s.measureLabel.replace(/[[\]]/g, '').slice(0, 40);
+          var base = (s.member === null ? '(empty)' : String(s.member)).replace(/[[\]]/g, '').slice(0, 60); base = V.shown(V.own(base) + ': share of ' + V.own(s.measureLabel.replace(/[[\]]/g, '').slice(0, 40)));
           var same = C.S.locals.filter(function (l) { return l.expr === expr; })[0]; name = same ? same.name : base;
           if (!same) { while (h.nameTaken()(name)) name = base + ' (' + (++n) + ')'; C.S.locals.push({ name: name, expr: expr, format: 'pct' }); h.buildFields(); }
         }

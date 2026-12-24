@@ -15,12 +15,12 @@ const LOGOUT_URL = String(process.env.DIXI_LOGOUT_URL || '').trim().replace(/[<>
 // Sign-in link for guests (14.12.2026): one address serves guests and signed-in people alike; a guest who
 // signs in comes back to the same page with more functions. oauth2-proxy: «/oauth2/start?rd=/app/». Empty = no button.
 const LOGIN_URL = String(process.env.DIXI_LOGIN_URL || '').trim().replace(/[<>"'`\s]/g, '').slice(0, 300);
-// Live demo: the locked pages invite a guest to «Get your admin copy» — only where this install offers trial copies
-// (the try container shares DIXI_TRY_SECRET; DIXI_TRY_URL overrides). A customer's own guest page says «Sign in» instead.
+// Live demo: the locked pages invite a guest to «Get a free admin copy» — only where this
+// install offers trial copies (the try container shares DIXI_TRY_SECRET; DIXI_TRY_URL overrides). A customer's own guest page says «Sign in» instead.
 const TRY_URL = String(process.env.DIXI_TRY_URL || (process.env.DIXI_TRY_SECRET ? '../try/' : '')).trim().replace(/[<>"'`\s]/g, '').slice(0, 300);
 // The product's public website (17.12.2026), set only on Dixi's own instance (DIXI_SITE_URL=https://usedixi.com): the
-// top-left logo links to it and the account menu lists its Pricing, Terms, Privacy and Security pages. Empty on a
-// customer's install: their readers have no use for our price list.
+// top-left logo links to it and the account menu lists its Terms, Privacy and Security pages. Empty on a
+// customer's install: their readers have no use for our website.
 const SITE_URL = (/^https?:\/\/[^\s<>"'`]+$/.test(String(process.env.DIXI_SITE_URL || '').trim()) ? String(process.env.DIXI_SITE_URL).trim() : '').replace(/\/+$/, '').slice(0, 200);
 // Signed in through Dixi's own sign-in page (signin.js, user.via = form | sso): Sign out goes to _signout unless DIXI_LOGOUT_URL says otherwise.
 const DIXI_CFG_JSON = (user: User) => JSON.stringify({ tzName: TZ.name(), org: ORG_(), emailOk: EMAIL_OK_SRC, domainOk: DOMAIN_OK_SRC, viDu: EXAMPLE_DOMAIN, domains: DOMAIN_TEN, logout: LOGOUT_URL || (user && user.via ? '_signout' : ''), login: LOGIN_URL, tryUrl: TRY_URL, site: SITE_URL })

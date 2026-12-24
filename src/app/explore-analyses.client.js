@@ -4,11 +4,11 @@
 // UI text is English; other languages come from the i18n layer.
 (function () {
   'use strict';
-  var API = '_analyses/';
+  var API = '_analyses/', V = window.DixiViz;
   var ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4M4 20h16M8 16l4-5 3 3 5-7"/></svg>', LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
   function when(lead, t) {
     var d = new Date(t), n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
-    return lead + (n <= 0 ? ' today' : n === 1 ? ' yesterday' : n <= 60 ? ' ' + n + ' days ago' : ' ' + d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }));
+    return lead + (n <= 0 ? ' today' : n === 1 ? ' yesterday' : n <= 60 ? ' ' + V.own(n) + ' days ago' : ' ' + V.own(d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })));
   }
   function exact(t) { return new Date(t).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
   function link(id) { return location.origin + location.pathname + '#analysis=' + id; }
@@ -34,14 +34,14 @@
           var w = ov.querySelector('#xasw'), b = { id: a.id, grants: grants.filter(function (g) { return g.kieu === 'all' || g.id; }) }, key = JSON.stringify(b.grants);
           return U.post(API + 'share', Object.assign({ check: true }, b)).then(function (c) {
             // Said before it is shared, once: the second click shares anyway.
-            if (c.cannotOpen.length && warned !== key) { warned = key; w.textContent = 'Not able to open it yet, because the model is not shared with them: ' + c.cannotOpen.join(', ') + '. Ask the model owner (' + c.modelOwner + '). Click Save again to share anyway.'; return false; }
+            if (c.cannotOpen.length && warned !== key) { warned = key; w.textContent = 'Not able to open it yet, because the model is not shared with them: ' + V.own(c.cannotOpen.join(', ')) + '. Ask the model owner (' + V.own(c.modelOwner) + '). Click Save again to share anyway.'; return false; }
             return U.post(API + 'share', b).then(function (x) { U.toast(x.grants.length ? 'Analysis shared.' : 'This analysis is private now.'); if (done) done(x.analysis); });
           }).then(null, function (e) { w.textContent = e.message; return false; });
         } }], function (ov) {
           var draw = function () {
             ov.querySelector('#xasg').innerHTML = grants.map(function (g, i) {
               return '<div class="xc-row"><select class="sel" data-gk="' + i + '" aria-label="Who">' + opt([['nguoi', 'Person'], ['nhom', 'Group'], ['all', 'All signed-in users']], g.kieu) + '</select>'
-                + (g.kieu === 'nguoi' ? '<input class="btn notranslate" style="flex:1;min-width:190px;text-align:left" placeholder="name@company.com" aria-label="Email" data-gi="' + i + '" value="' + U.esc(g.id) + '">' : g.kieu === 'nhom' ? '<select class="sel" style="flex:1" aria-label="Group" data-gi="' + i + '">' + opt([['', 'Select a group']].concat(groups.map(function (x) { return [x.id, x.name]; })), g.id) + '</select>' : '<span style="flex:1"></span>')
+                + (g.kieu === 'nguoi' ? '<input class="btn notranslate" style="flex:1;min-width:190px;text-align:left" placeholder="name@company.com" aria-label="Email" data-gi="' + i + '" value="' + U.esc(g.id) + '">' : g.kieu === 'nhom' ? '<select class="sel" style="flex:1" aria-label="Group" data-gi="' + i + '">' + opt([['', 'Select a group']].concat(groups.map(function (x) { return [x.id, x.name === 'Another group' ? x.name : V.own(x.name)]; })), g.id) + '</select>' : '<span style="flex:1"></span>')
                 + '<select class="sel" data-gr="' + i + '" aria-label="Access">' + opt([['view', 'Can view'], ['edit', 'Can edit']], g.role) + '</select><button class="btn sm" data-gx="' + i + '" title="Remove" aria-label="Remove">✕</button></div>'; }).join('') || '<p class="note">Only you can open this analysis.</p>';
           };
           ov.querySelector('#xasa').addEventListener('click', function () { grants.push({ kieu: 'nguoi', id: '', role: 'view' }); draw(); });
@@ -58,7 +58,7 @@
   function versions(U, a, done) {
     U.get(API + 'versions?id=' + a.id).then(function (r) {
       var ov = U.modal('Versions', '<p class="note">The last 20 saves are kept. Restoring one adds it as the newest version.</p>' + r.versions.map(function (v) {
-        return '<div class="xc-row" style="border-bottom:1px solid var(--line);padding:4px 0"><b style="min-width:70px">Version ' + v.n + '</b><span style="flex:1"><span class="notranslate">' + U.esc(v.by) + '</span> · ' + exact(v.at) + ' · ' + v.views + (v.views === 1 ? ' view' : ' views') + (v.from ? ' · <span>restored from version ' + v.from + '</span>' : '') + '</span>'
+        return '<div class="xc-row" style="border-bottom:1px solid var(--line);padding:4px 0"><b style="min-width:88px">Version ' + v.n + '</b><span style="flex:1"><span class="notranslate">' + U.esc(v.by) + '</span> · ' + exact(v.at) + ' · <span>' + v.views + (v.views === 1 ? ' view' : ' views') + '</span>' + (v.from ? ' · <span>restored from version ' + v.from + '</span>' : '') + '</span>'
           + (v.n === r.rev ? '<span class="note">current</span>' : '<button class="btn sm" data-vr="' + v.n + '">Restore</button>') + '</div>'; }).join(''));
       ov.addEventListener('click', function (e) {
         var b = e.target.closest('[data-vr]'); if (!b) return; b.disabled = true;
@@ -72,9 +72,9 @@
     var S = { q: '', all: false, d: null };
     function load() { return U.get(API + 'list' + (S.all ? '?all=1' : '')).then(function (d) { S.d = d; draw(); }).catch(function (e) { el.innerHTML = '<p class="note">' + U.esc(e.message) + '</p>'; }); }
     function row(a) {
-      var sub = a.open ? '<span class="notranslate">' + U.esc(a.modelName) + '</span> · <span>' + a.views + (a.views === 1 ? ' view' : ' views') + '</span>' : a.modelGone ? '<span>The model was deleted</span>' : '<span>Ask ' + U.esc(a.modelOwner) + ' for access to the model</span>';
+      var sub = a.open ? '<span class="notranslate">' + U.esc(a.modelName) + '</span> · <span>' + a.views + (a.views === 1 ? ' view' : ' views') + '</span>' : a.modelGone ? '<span>The model was deleted</span>' : '<span>Ask ' + U.esc(V.own(a.modelOwner)) + ' for access to the model</span>';
       return '<div class="xl-r' + (a.open ? '' : ' off') + '" data-an="' + a.id + '"><span>' + (a.open ? ICON : LOCK) + '</span><div class="xl-n"><button class="lnk notranslate" data-an="' + a.id + '">' + U.esc(a.name) + '</button></div><div class="xl-m">' + sub + '</div>'
-        + '<div class="xl-m"><span title="' + U.esc(exact(a.updated) + ' · ' + a.by) + '">' + when('Updated', a.updated) + '</span></div><div class="xl-m">' + (a.yours ? a.shared ? 'Yours, shared' : 'Yours' : '<span title="' + U.esc(a.owner) + '">Shared by <span class="notranslate">' + U.esc(a.owner.split('@')[0]) + '</span></span>') + '</div>'
+        + '<div class="xl-m"><span title="' + U.esc(V.own(exact(a.updated) + ' · ' + a.by)) + '">' + when('Updated', a.updated) + '</span></div><div class="xl-m">' + (a.yours ? a.shared ? 'Yours, shared' : 'Yours' : '<span title="' + U.esc(V.own(a.owner)) + '">Shared by ' + U.esc(V.own(a.owner.split('@')[0])) + '</span>') + '</div>'
         + (a.canEdit ? '<button class="xl-x" data-more="' + a.id + '" title="More actions" aria-label="More actions" aria-haspopup="menu">⋯</button>' : '<span></span>') + '</div>';
     }
     function draw() {
@@ -98,9 +98,9 @@
           a = S.d.analyses.filter(function (y) { return y.id === m.getAttribute('data-more'); })[0]; var at = m.getBoundingClientRect(); e._xc = 1;
           return U.menu(at.right - 200, at.bottom + 4, /** @type {any[]} */ ([a.open ? { label: 'Open', act: function () { open(a.id); } } : { label: 'Open', dis: true },
             { label: 'Rename…', act: function () { name(U, 'Rename analysis', a.name, 'Rename', function (v) { return U.post(API + 'rename', { id: a.id, name: v }).then(redo); }); } }])
-            .concat(a.canManage ? [{ label: 'Share…', act: function () { share(U, a, redo); } }, { sep: 1 }, { label: 'Delete', act: function () { if (confirm('Delete "' + a.name + '"? It stays in the trash for 30 days.')) U.post(API + 'delete', { id: a.id }).then(redo, function (er) { U.toast(er.message); }); } }] : []));
+            .concat(a.canManage ? [{ label: 'Share…', act: function () { share(U, a, redo); } }, { sep: 1 }, { label: 'Delete', act: function () { if (confirm('Delete ' + V.own('"' + a.name + '"') + '? It stays in the trash for 30 days.')) U.post(API + 'delete', { id: a.id }).then(redo, function (er) { U.toast(er.message); }); } }] : []));
         }
-        if (r) { a = S.d.analyses.filter(function (y) { return y.id === r.getAttribute('data-an'); })[0]; if (a.open) open(a.id); else U.toast(a.modelGone ? 'The model of this analysis was deleted. It opens again when the model is restored.' : 'You have no access to the model of this analysis. Ask its owner: ' + a.modelOwner); }
+        if (r) { a = S.d.analyses.filter(function (y) { return y.id === r.getAttribute('data-an'); })[0]; if (a.open) open(a.id); else U.toast(a.modelGone ? 'The model of this analysis was deleted. It opens again when the model is restored.' : 'You have no access to the model of this analysis. Ask its owner: ' + V.own(a.modelOwner)); }
       });
     }
     load();

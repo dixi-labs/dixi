@@ -27,7 +27,7 @@
     function all(ds) { return C.res.truncated ? null : C.res.groups.map(function (g) { return valuesOf(g, ds); }); }
     var size = function (set) { return Object.keys(set || on).length; };
     var key = function (g) { return P.keyOf(valuesOf(g, dims())); };
-    var label = function (d, v) { return V.dimLabel(W.vizPill(C.F, d.p), v); };
+    var label = function (d, v) { return V.said(W.vizPill(C.F, d.p), v); };
     /** «Store 01, Store 04 +3 · Jan 2026». */
     function describe(ds, ms) {
       return ds.map(function (d, i) {
@@ -64,7 +64,7 @@
     function sum() {
       var p = W.pills(C.S).filter(function (q) { var f = C.F[q.f]; return h.isM(q) && !q.calc && !q.cmp && !q.over && C.res && q.id in C.res.plan.mi && (f.rows || (f.col && (q.agg || f.agg || 'sum') === 'sum')); })[0];
       if (!p || size() < 2) return '';
-      return W.pname(C.F, p) + ': ' + V.fmt(Object.keys(on).reduce(function (s, k) { return s + (Number(on[k].m[p.id]) || 0); }, 0), V.pfmt(W.vizPill(C.F, p)));
+      return V.part(W.said(C.F, p)) + ': ' + V.fmt(Object.keys(on).reduce(function (s, k) { return s + (Number(on[k].m[p.id]) || 0); }, 0), V.pfmt(W.vizPill(C.F, p)));
     }
     var can = function () { return !!(C.res && !C.err && dims().length); };
     function toggle(g) {                                  // an inner slice of a sunburst (part): the slices around it, all or none
@@ -139,7 +139,7 @@
       var r, ms = marks(ds), name = '', expr;
       try {
         r = P[k](ms, all(ds), ds);
-        if (r.cond) { expr = P.split(r.cond, null, ['Selected', 'Not selected']); Q.parse(expr, W.resolver(C.F), { rows: true }); }
+        if (r.cond) { expr = P.split(r.cond, null, [V.shown('Selected'), V.shown('Not selected')]); Q.parse(expr, W.resolver(C.F), { rows: true }); }
       } catch (e) { return h.toast(e.message); }
       h.commit(function () {
         if (r.lists) return r.lists.forEach(function (l) {
@@ -147,11 +147,11 @@
           if (e) e.vals = e.vals.concat(l.values); else if (k === 'drop') C.S.sh.filters.push(h.mk(p.f, { level: p.level, mode: 'out', vals: l.values })); else h.setFilter(p.f, p.level, { mode: 'in', vals: l.values });
         });
         // Not a block: the marks themselves become a field of the view, which the filter uses. It can be edited like any other.
-        var n = 1; name = 'Selection'; while (h.nameTaken()(name)) name = 'Selection ' + (++n);
+        var n = 1; var word = V.shown('Selection'); name = word; while (h.nameTaken()(name)) name = word + ' ' + (++n);
         C.S.locals.push({ name: name, expr: expr, format: 'number' }); h.buildFields();
-        C.S.sh.filters.push(h.mk('l:' + name, { mode: 'in', vals: [k === 'keep' ? 'Selected' : 'Not selected'] }));
+        C.S.sh.filters.push(h.mk('l:' + name, { mode: 'in', vals: [V.shown(k === 'keep' ? 'Selected' : 'Not selected')] }));
       });
-      if (name) h.toast('The field "' + name + '" holds these marks. The filter uses it.');
+      if (name) h.toast('The field ' + V.own('"' + name + '"') + ' holds these marks. The filter uses it.');
     }
 
     /** a = the marks of group A, b = those of group B, or null: everything else in the view. */
@@ -167,14 +167,14 @@
       diff.forEach(function (i) { skip.push(ds[i].F.col); if (ds[i].F.def && ds[i].F.def.col) skip.push(ds[i].F.def.col); });
       var count = function (n) { return n + (n === 1 ? ' mark' : ' marks'); }, nb = b ? b.length : rest ? rest.length - a.length : 0, today = new Date().toISOString().slice(0, 10);
       var open = ds.some(function (d, i) { return Q.LEVELS.indexOf(d.level) >= 0 && a.concat(b || rest || []).some(function (m) { return m[i] && m[i] <= today && Q.shiftLevel(m[i], d.level, 1) > today; }); });
-      var note = (nb && nb !== a.length ? 'The groups differ in size: ' + count(a.length) + ' and ' + count(nb) + '. Totals are compared, not averages. ' : '') + (open ? 'One of the periods is not over yet.' : '');
-      h.modal(b ? 'Compare two groups' : 'Compare the selection', '<div class="xc-row"><label>Measure</label><select class="sel" id="xpM">' + ms.map(function (p, i) { return '<option value="' + i + '">' + esc(W.pname(C.F, p)) + '</option>'; }).join('') + '</select></div>'
-        + '<p class="note"><b>' + names[0] + '</b>: <span class="notranslate">' + esc(describe(ds, a)) + '</span>' + (b ? '<br><b>' + names[1] + '</b>: <span class="notranslate">' + esc(describe(ds, b)) + '</span>' : '') + '</p>' + (note ? '<p class="note">' + note + '</p>' : '')
+      var note = (nb && nb !== a.length ? 'The groups differ in size: ' + V.part(count(a.length)) + ' and ' + V.part(count(nb)) + '. Totals are compared, not averages.' : ''), late = open ? 'One of the periods is not over yet.' : '';
+      h.modal(b ? 'Compare two groups' : 'Compare the selection', '<div class="xc-row"><label>Measure</label><select class="sel" id="xpM">' + ms.map(function (p, i) { return '<option value="' + i + '">' + esc(W.said(C.F, p)) + '</option>'; }).join('') + '</select></div>'
+        + '<p class="note"><b>' + names[0] + '</b>: <span>' + esc(describe(ds, a)) + '</span>' + (b ? '<br><b>' + names[1] + '</b>: <span>' + esc(describe(ds, b)) + '</span>' : '') + '</p>' + (note || late ? '<p class="note"><span>' + note + '</span> <span>' + late + '</span></p>' : '')
         + '<div id="xpOut"><p class="note">Calculating…</p></div>', [{ label: 'Close', pri: 1 }], function (o) {
         var run = function () {
           var p = ms[+h.$('#xpM', o).value], out = h.$('#xpOut', o); out.innerHTML = '<p class="note">Calculating…</p>';
           h.post('_models/explain', { id: C.modelId, spec: plan.spec, measure: plan.mi[p.id], by: { col: name }, this: names[0], base: names[1], skip: skip }).then(function (r) {
-            out.innerHTML = h.explainHtml(r, V.pfmt(W.vizPill(C.F, p)), function (v) { return v; }, true) + (r.additive ? '<p class="note">The percentages are shares of each group.</p>' : '');
+            out.innerHTML = h.explainHtml(r, V.pfmt(W.vizPill(C.F, p)), function (v) { return V.part(v); }, true) + (r.additive ? '<p class="note">The percentages are shares of each group.</p>' : '');
           }).catch(function (e) { out.innerHTML = '<p class="xc-errbox">' + esc(e.message) + '</p>'; });
         };
         h.$('#xpM', o).addEventListener('change', run);

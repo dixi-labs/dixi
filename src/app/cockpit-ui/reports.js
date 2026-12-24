@@ -128,7 +128,7 @@
     var box = $('#startCard'); if (!box || !S.data) return;
     var d = S.data, me = d.me || {};
     var hideStart = false; try { hideStart = localStorage.getItem('dixi-start-hidden') === '1'; } catch (e) {}
-    if (!me.isAdmin || hideStart || S.view !== 'catalog') { box.innerHTML = ''; return; }
+    if (!me.isAdmin || me.isDemo || hideStart || S.view !== 'catalog') { box.innerHTML = ''; return; }
     if (S.connN === undefined) {
       S.connN = 0;
       fetch('_connections').then(function (r) { return r.json(); }).then(function (j) { S.connN = (j.items || []).length; renderStart(); }).catch(function () {});

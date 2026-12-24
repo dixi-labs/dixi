@@ -20,6 +20,7 @@ import hide = require('./query/scopevalues.js');
 import E = require('./query/engine.js');
 import LOOK = require('./query/look.js');
 import TZ = require('./tz.js');
+import liveDemo = require('./livedemo.js');
 import T = require('./query/timecalc.js');
 import SP = require('./query/spots.js');
 import X = require('./query/sqltext.js');
@@ -114,6 +115,7 @@ async function discover(user: User, b: any) {
   if (!ctx.connectors.isSql(conn)) throw new Error('Models support only SQL connections and Dixi tables.');
   const t = ctx.connectors.typeOf(conn), R = ctx.explore;
   if (b.kind === 'sql') {
+    if (liveDemo.ON) throw new Error(liveDemo.MSG);              // anybody on the internet: no SQL of their own
     lintSql(b.sql, t);
     const sql = Q.limit(t, `SELECT * FROM (${X.body(b.sql, t)}) dixi_m`, 50);
     const result = await R.run(conn, sql, 50);

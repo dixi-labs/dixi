@@ -123,6 +123,8 @@ Read this before every upgrade: what changed, and whether a backup is required f
   Published reports keep their numbers until **Make report draft** is used again.
 - **Filters on a removed field.** A view or dashboard block that filters on a field no longer in the model now says so. Before, the filter was
   ignored and the numbers covered more rows.
+- **Explore in Vietnamese.** The four tabs of Explore, their menus, dialogs and formula messages are translated. Names and values of your own
+  data stay as they are, in every language; before, a field named “Region” or “Status” could be translated too.
 - In Explore, a chart with a legend on two lines no longer runs past the bottom of its area.
 - **Several runs per day.** Saving a schedule after adding a second run time had no effect and showed no message.
 - **Failed drafts.** A draft whose last run failed can no longer be published. The list shows **View error** in place of Publish.

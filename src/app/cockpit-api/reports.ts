@@ -63,9 +63,10 @@ export = () => {
 
     if (req.method === 'POST' && p === '/_samples/install') {
       if (!admin) { json(403, { error: 'Only admins can load sample reports.' }); return true; }
-      (async () => {
+      readBody(req).then(async (b) => {
         const added: any[] = [], dropped: any = [];
-        for (const { id, title, file } of samples.pages()) {
+        // only: 'live' = the report that refreshes and its table, without the finished pages (livedemo-seed.js brings its own).
+        for (const { id, title, file } of b && b.only === 'live' ? [] : samples.pages()) {
           if (ctx.state[id] || inTrash(id)) continue;
           if (refusal('beforeCreateReport', { id, title, user: user.email, source: 'sample' })) { dropped.push(id); continue; }
           setExternal(books.external.filter((e: Dict) => e.id !== id).concat([{ id, title, note: 'Sample report with fictional data. It can be deleted at any time.' }]));
@@ -95,7 +96,7 @@ export = () => {
         json(200, { ok: true, added: added, table: changed, skipped: dropped,
           message: added.length || changed ? `Added ${added.length} sample report${added.length === 1 ? '' : 's'}${changed ? ' and a sample table for Explore' : ''}.` + (dropped.length ? ` ${dropped.length} skipped: the limit on reports is reached.` : '')
             : 'The sample reports are already loaded.' });
-      })().catch((e) => json(500, { error: String((e && e.message) || e) }));
+      }).catch((e: any) => json(500, { error: String((e && e.message) || e) }));
       return true;
     }
 

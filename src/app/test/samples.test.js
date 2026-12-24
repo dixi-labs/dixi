@@ -94,3 +94,11 @@ test('help: a picture comes from the img/ folder only', () => {
   assert.match(render('![A "x"](img/a.png)'), /<img src="img\/a\.png" alt="A &quot;x&quot;" loading="lazy">/);
   for (const u of ['https://example.com/a.png', 'img/../a.png', 'javascript:alert(1)', 'img/a.svg']) assert.doesNotMatch(render('![a](' + u + ')'), /<img/, u);
 });
+
+test('help: <https://…> becomes a link, anything else in < > stays text; Vietnamese headings keep readable anchors', () => {
+  const { render } = require('../help.js');
+  assert.match(render('Open <https://localhost:8443/a?b=1&c=2>.'), /<a href="https:\/\/localhost:8443\/a\?b=1&amp;c=2" target="_blank" rel="noopener">/);
+  for (const bad of ['<javascript:alert(1)>', '<script>x</script>', '<https://a.b/"onclick=x>']) assert.doesNotMatch(render(bad), /<script|href="javascript|"onclick/, bad);
+  assert.match(render('## Chia sẻ và phân quyền'), /id="chia-se-va-phan-quyen"/);
+  assert.match(render('## Đưa cho AI'), /id="dua-cho-ai"/);
+});

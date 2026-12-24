@@ -5,6 +5,7 @@ administrator: English, no internal names, example addresses only (`dixi.example
 
 | Document | When the customer needs it |
 |---|---|
+| [`what-dixi-does.md`](what-dixi-does.md) | First, to see what Dixi covers and what it does not: one page with a link to the guide for each part |
 | [`first-report.md`](first-report.md) | Right after installing: an AI writes a report from the sample data, you publish it, and two people open the same link and see different numbers. No database needed |
 | [`user-guide.md`](user-guide.md) | For the people who use Dixi: part 1 reading reports (open, periods, print, Excel), part 2 exploring data and building charts, part 3 managing reports (new period, refresh, share, schedule, email) and the company handbook. Intended to be forwarded to these users |
 | [`move-a-report.md`](move-a-report.md) | Rebuilding a report from Power BI, Tableau, Looker or Excel: exporting the old numbers, comparing them with the new report, publishing |

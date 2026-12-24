@@ -36,7 +36,7 @@
     Object.keys(F).forEach(function (k) { if (F[k].drill && F[F[k].drill]) F[F[k].drill].parent = k; });
     (model.calcs || []).filter(function (c) { return c.status === 'approved'; }).forEach(function (c) { F['k:' + c.name] = { key: 'k:' + c.name, label: c.name, role: 'm', def: c.def, calcName: c.name, expr: c.expr, fmt: c.format || 'number', type: 'number' }; });
     (model.calcs || []).filter(function (c) { return c.status === 'proposed'; }).forEach(function (c) { F['p:' + c.name] = { key: 'p:' + c.name, label: c.name, role: 'm', expr: c.expr, fmt: c.format || 'number', type: 'number', proposed: true }; });
-    F['#rows'] = { key: '#rows', label: more ? model.tables[0].label + ' · Number of rows' : 'Number of rows', role: 'm', fmt: 'number', type: 'number', rows: true };
+    F['#rows'] = { key: '#rows', label: more ? model.tables[0].label + ' · Number of rows' : 'Number of rows', role: 'm', fmt: 'number', type: 'number', rows: true, of: more ? model.tables[0].label : '' };
     ((S && S.locals) || []).forEach(function (c) { F['l:' + c.name] = { key: 'l:' + c.name, label: c.name, role: 'm', def: c.def, expr: c.expr, fmt: c.format || 'number', type: 'number', local: true }; });
     // A formula worked out per row is a field like a column: text, dates and TRUE / FALSE group, numbers are aggregated.
     var res = resolver(F);
@@ -66,6 +66,13 @@
   function isM(F, p) { return !!F[p.f] && F[p.f].role === 'm'; }
   function pills(S) { var s = S.sh; return [].concat(s.cols, s.rows, s.color, s.size, s.label, s.tooltip, s.detail); }
   function timeOf(p) { return p.cmp || p.over ? time().label(p) : ''; }
+  /** Names for the screen, marked as data for the language layer (viz.js): of a field, of a pill. */
+  function fname(f) { return !f ? '?' : f.rows ? (f.of ? V.own(f.of) + ' · ' : '') + V.part('Number of rows') : V.own(f.label); }
+  function said(F, p) {
+    var f = F[p.f]; if (!f) return '(missing field)';
+    var s = pname(F, { f: p.f, agg: p.agg, level: p.level }), at = s.lastIndexOf(f.label);
+    return V.part(s.slice(0, at) + fname(f) + s.slice(at + f.label.length)) + (timeOf(p) ? ' · ' + V.part(timeOf(p)) : '');
+  }
   function pname(F, p) {
     var f = F[p.f]; if (!f) return '(missing field)';
     if (f.role === 'm') return (f.col ? AGGN[p.agg || f.agg || 'sum'] + '(' + f.label + ')' : f.label) + (timeOf(p) ? ' · ' + timeOf(p) : '');
@@ -88,7 +95,7 @@
   }
   /** The number format of a pill; how many there are of a duration is not a duration. */
   function fmtOf(f, p) { return L.isDuration(f.fmt) && /^count/.test(p.agg || f.agg || '') ? 'number' : f.fmt || 'number'; }
-  function vizPill(F, p) { var f = F[p.f] || {}; return { id: p.id, f: p.f, run: runOf(F, p) || undefined, bin: f.bin, kind: f.role === 'm' ? 'm' : 'd', label: pname(F, p), level: f.role === 'd' && f.type === 'date' ? p.level : undefined, fmt: p.cmp && p.cmp.show === 'pct' ? 'pct' : fmtOf(f, p), calc: p.calc, sort: p.sort, order: f.order, colors: f.colors,
+  function vizPill(F, p) { var f = F[p.f] || {}; return { id: p.id, f: p.f, run: runOf(F, p) || undefined, bin: f.bin, kind: f.role === 'm' ? 'm' : 'd', label: pname(F, p), said: said(F, p), level: f.role === 'd' && f.type === 'date' ? p.level : undefined, fmt: p.cmp && p.cmp.show === 'pct' ? 'pct' : fmtOf(f, p), calc: p.calc, sort: p.sort, order: f.order, colors: f.colors,
     adds: f.role === 'm' ? adds(F, p) : undefined, change: !!(p.cmp && p.cmp.show !== 'value') || p.calc === 'diff' || p.calc === 'pdiff' || undefined, carry: !!p.over || p.calc === 'run' || undefined, seq: f.role === 'd' && (f.type === 'date' || f.type === 'number' || !!f.bin || !!f.ordered || L.isList(f.order)) || undefined }; }
 
   /** The coordinate fields of a model, found by name: numbers called latitude / longitude (or lat, lng, vĩ độ, kinh độ …). */
@@ -217,28 +224,30 @@
     return { shelves: { cols: P(sh.cols), rows: P(sh.rows), color: P(sh.color), size: P(sh.size), label: P(sh.label), tooltip: P(sh.tooltip), detail: P(sh.detail) },
       groups: groups, mark: S.mark, labels: S.labels, fit: S.fit, totals: S.totals, analytics: S.an, today: day, cuts: cutsOf(F, S, o.extra, day), shapes: o.shapes, width: width, height: height };
   }
-  /** The filters of a view in words, for a picture of it: the values themselves, not only how many. */
-  function filterTexts(F, S) {
-    return S.sh.filters.filter(function (p) { return F[p.f]; }).map(function (p) {
-      var f = F[p.f], name = f.role === 'm' || (f.type === 'date' && p.level && !p.rel) ? pname(F, p) : f.label;
-      if (f.role === 'm') return p.min == null && p.max == null ? '' : name + (p.min != null ? ' ≥ ' + V.fmt(p.min, fmtOf(f, p)) : '') + (p.max != null ? ' ≤ ' + V.fmt(p.max, fmtOf(f, p)) : '');
-      if (p.rel) return name + ': ' + Q.RELATIVE[p.rel];
-      if (p.top) return name + ': ' + (p.top.dir === 'bottom' ? 'Bottom ' : 'Top ') + p.top.n + ' by ' + ((F[p.top.by] || {}).label || '?');
-      if (p.contains) return name + ' contains "' + p.contains + '"';
-      if (!p.vals) return '';
-      var shown = p.vals.slice(0, 5).map(function (v) { return V.dimLabel(vizPill(F, p), v); }).join(', ') + (p.vals.length > 5 ? ' +' + (p.vals.length - 5) : '');
-      return name + (p.mode === 'out' ? ': excluding ' : ': ') + shown;
-    }).filter(Boolean);
+  /** The filters of a view in words, for a picture of it: the values themselves, not only how many. Marked, as is the title. */
+  function filterTexts(F, S) { return S.sh.filters.filter(function (p) { return F[p.f]; }).map(function (p) { return filterText(F, p, 5); }).filter(Boolean); }
+  /** One filter in words; most = how many values are written out (none: their number). '' = it filters nothing. */
+  function filterText(F, p, most) {
+    var f = F[p.f], own = V.own, name = V.part(f.role === 'm' || (f.type === 'date' && p.level && !p.rel) ? said(F, p) : fname(f));
+    if (f.role === 'm') return p.min == null && p.max == null ? '' : name + (p.min != null ? ' ≥ ' + V.fmt(p.min, fmtOf(f, p)) : '') + (p.max != null ? ' ≤ ' + V.fmt(p.max, fmtOf(f, p)) : '');
+    if (p.rel) return name + ': ' + V.part(Q.RELATIVE[p.rel]);
+    if (p.top) return name + ': ' + V.part((p.top.dir === 'bottom' ? 'Bottom ' : 'Top ') + own(p.top.n) + ' by ' + fname(F[p.top.by]));
+    if (p.contains) return name + ' contains ' + own('"' + p.contains + '"');
+    if (!p.vals) return '';
+    if (!most) return name + ': ' + V.part(p.mode === 'out' ? 'excluding ' + own(p.vals.length) : own(p.vals.length) + ' selected');
+    var shown = p.vals.slice(0, most).map(function (v) { return V.said(vizPill(F, p), v); }).join(', ') + (p.vals.length > most ? ' +' + (p.vals.length - most) : '');
+    return name + ': ' + (p.mode === 'out' ? V.part('excluding ' + V.part(shown)) : shown);
   }
   function title(F, S) {
-    var map = S.mark === 'map', m = (map ? S.sh.size.concat(S.sh.color) : S.sh.rows.concat(S.sh.cols)).filter(function (p) { return isM(F, p); }); if (!m.length && !map) m = pills(S).filter(function (p) { return isM(F, p); });
+    var map = S.mark === 'map', part = V.part, m = (map ? S.sh.size.concat(S.sh.color) : S.sh.rows.concat(S.sh.cols)).filter(function (p) { return isM(F, p); }); if (!m.length && !map) m = pills(S).filter(function (p) { return isM(F, p); });
     var d = S.sh.rows.concat(S.sh.cols, S.sh.color, map || ['treemap', 'sunburst', 'funnel', 'areas'].indexOf(S.mark) >= 0 ? S.sh.detail : []).filter(function (p) { return !isM(F, p); });
-    var names = []; m.forEach(function (p) { var n = (p.calc ? Q.CALCS[p.calc] + ' of ' : '') + ((F[p.f] || {}).label || '?') + (timeOf(p) ? ' ' + timeOf(p) : ''); if (names.indexOf(n) < 0) names.push(n); });
-    var dn = []; d.forEach(function (p) { var f = F[p.f] || {}; var n = f.type === 'date' && p.level ? Q.LEVEL_NAME[p.level].toLowerCase() : f.label; if (dn.indexOf(n) < 0) dn.push(n); });
-    return (names.length ? names.join(S.mark === 'funnel' ? ' / ' : ', ') : map ? 'Map' : 'Rows') + (dn.length ? ' by ' + dn.join(', ') : '');
+    var names = []; m.forEach(function (p) { var n = (p.calc ? part(part(Q.CALCS[p.calc]) + ' of ' + fname(F[p.f])) : fname(F[p.f])) + (timeOf(p) ? ' ' + part(timeOf(p)) : ''); if (names.indexOf(n) < 0) names.push(n); });
+    var dn = []; d.forEach(function (p) { var f = F[p.f] || {}; var n = f.type === 'date' && p.level ? part(Q.LEVEL_NAME[p.level].toLowerCase()) : fname(F[p.f]); if (dn.indexOf(n) < 0) dn.push(n); });
+    var what = names.length ? names.join(S.mark === 'funnel' ? ' / ' : ', ') : map ? 'Map' : 'Rows';
+    return dn.length ? part(what) + ' by ' + part(dn.join(', ')) : what;
   }
 
   return { SHELVES: SHELVES, DRAW: DRAW, AGGN: AGGN, blank: blank, norm: norm, fields: fields, resolver: resolver, isM: isM, pills: pills,
-    defOf: defOf, geo: geo, pname: pname, fmtOf: fmtOf, vizPill: vizPill, measDef: measDef, dimDef: dimDef, filterDefs: filterDefs, specFor: specFor, plans: plans,
+    defOf: defOf, geo: geo, pname: pname, said: said, fname: fname, filterText: filterText, fmtOf: fmtOf, vizPill: vizPill, measDef: measDef, dimDef: dimDef, filterDefs: filterDefs, specFor: specFor, plans: plans,
     toGroups: toGroups, answer: answer, vm: vm, title: title, filterTexts: filterTexts };
 });

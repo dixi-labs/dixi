@@ -22,6 +22,7 @@
 import type { Dict, Req, Res, User } from './types/core.js';
 import fs = require('node:fs');
 import brandmark = require('./brandmark.js');
+import liveDemo = require('./livedemo.js');
 import webhooks = require('./webhooks.js');
 import path = require('node:path');
 import zlib = require('node:zlib');
@@ -211,6 +212,7 @@ async function send(j: Dict, reason: string) {
 
 // ── scheduler loop ───────────────────────────────────────────────────────────
 function tick() {
+  if (liveDemo.ON) return;                                     // the live demo shows schedules, it sends nothing
   const now = Date.now();
   for (const j of book.jobs) {
     if (!j.enabled || sending.has(j.id)) continue;

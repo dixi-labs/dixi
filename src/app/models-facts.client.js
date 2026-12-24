@@ -7,6 +7,7 @@
 // UI text is English; other languages come from the i18n layer.
 (function () {
   'use strict';
+  var own = (window.DIXI_I18N || {}).own || String;      // names of the data are marked: the language layer leaves them as they are (dixi-i18n.js)
   var MAX = 3, LEVEL = [['', 'Detect automatically'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']];
   var PII = /(phone|mobile|email|address|salary|passport|id_card|national_id|birth|bank|password|token)/i, KEY = /(^|_)(id|code|year|month|day|zip|postal|phone)$/i;
   /** The field names «alias__column» are known before saving: the same rule as on the server (modelfacts.js). */
@@ -43,8 +44,8 @@
       var d = mine.filter(function (x) { return x.name.toLowerCase() === c.name.toLowerCase() && (x.role !== 'measure' || KEY.test(x.name)) && (x.type === 'date') === (c.type === 'date'); })[0];
       if (d) out.push({ col: d.name, src: c.name, level: '' });
     });
-    var date = mine.filter(function (c) { return c.type === 'date' && !c.t; })[0], own = f._cols.filter(function (c) { return c.type === 'date'; })[0];
-    if (date && own && !out.some(function (p) { return p.col === date.name || p.src === own.name; })) out.push({ col: date.name, src: own.name, level: '' });
+    var date = mine.filter(function (c) { return c.type === 'date' && !c.t; })[0], theirs = f._cols.filter(function (c) { return c.type === 'date'; })[0];
+    if (date && theirs && !out.some(function (p) { return p.col === date.name || p.src === theirs.name; })) out.push({ col: date.name, src: theirs.name, level: '' });
     return out.length ? out : [{ col: '', src: '', level: '' }];
   }
   /** Its columns in the Fields list. A matched one stays hidden: the field of the model stands for it. */
@@ -68,7 +69,7 @@
       var cols = f._cols || [], sql = f.source.kind === 'sql', name = esc(f.label || 'table ' + (i + 2));
       var r = '<div class="md-jn"><div class="md-row"><b style="min-width:20px">' + (i + 1) + '.</b><select class="sel" data-mfs="' + i + '" data-k="kind" aria-label="Defined by">' + opt([['table', 'Table or view'], ['sql', 'SELECT statement']], f.source.kind) + '</select>'
         + (sql ? '' : '<select class="sel" data-mfs="' + i + '" data-k="schema" aria-label="Schema">' + opt([['', 'Select a schema']].concat(h.schemas().map(function (x) { return [x, x]; })).concat(f.source.schema && h.schemas().indexOf(f.source.schema) < 0 ? [[f.source.schema, f.source.schema]] : []), f.source.schema) + '</select>'
-          + '<select class="sel" data-mfs="' + i + '" data-k="table" aria-label="Table">' + opt([['', f._tables ? 'Select a table' : 'Loading…']].concat((f._tables || []).map(function (x) { return [x.name, x.name + (x.type === 'view' ? ' (view)' : '')]; })).concat(f.source.table && !(f._tables || []).some(function (x) { return x.name === f.source.table; }) ? [[f.source.table, f.source.table]] : []), f.source.table) + '</select>')
+          + '<select class="sel" data-mfs="' + i + '" data-k="table" aria-label="Table">' + opt([['', f._tables ? 'Select a table' : 'Loading…']].concat((f._tables || []).map(function (x) { return [x.name, own(x.name) + (x.type === 'view' ? ' (view)' : '')]; })).concat(f.source.table && !(f._tables || []).some(function (x) { return x.name === f.source.table; }) ? [[f.source.table, f.source.table]] : []), f.source.table) + '</select>')
         + (f.alias ? '<label class="note" for="mfL' + i + '">Display name</label><input id="mfL' + i + '" class="btn" style="text-align:left;width:160px" data-mfs="' + i + '" data-k="label" value="' + esc(f.label || '') + '">' : '')
         + '<span style="flex:1"></span><button class="btn sm" data-mfx="' + i + '" title="Remove this table and its fields" aria-label="Remove ' + name + '">✕</button></div>';
       if (sql) r += '<textarea class="md-sql" data-mfsql="' + i + '" spellcheck="false" aria-label="SELECT" placeholder="SELECT month_start, store_id, target FROM targets">' + esc(f.source.sql || '') + '</textarea><div class="md-row"><button class="btn sm" data-mfload="' + i + '">Load columns</button></div>';
@@ -77,7 +78,7 @@
         r += '<div class="md-row note">Which field of the model does each column hold?</div>' + f.map.map(function (p, k) {
           var c = colOf(m, p.col), at = ' data-mfp="' + i + '" data-p="' + k + '"', found = f._found && f._found[k];
           return '<div class="md-row" style="padding-left:28px"><select class="sel"' + at + ' data-side="src" aria-label="Column of ' + name + '">' + opt([['', cols.length ? 'Select a column' : 'Loading…']].concat(cols.map(function (x) { return [x.name, x.name]; })).concat(p.src && !cols.some(function (x) { return x.name === p.src; }) ? [[p.src, p.src]] : []), p.src) + '</select>'
-            + '<span>=</span><select class="sel"' + at + ' data-side="col" aria-label="Field of the model">' + opt([['', 'Select a field of the model']].concat(shared(m).map(function (x) { return [x.name, x.label + (x.hidden ? ' (hidden)' : '')]; })), p.col) + '</select>'
+            + '<span>=</span><select class="sel"' + at + ' data-side="col" aria-label="Field of the model">' + opt([['', 'Select a field of the model']].concat(shared(m).map(function (x) { return [x.name, own(x.label) + (x.hidden ? ' (hidden)' : '')]; })), p.col) + '</select>'
             + (c && c.type === 'date' ? '<label class="note">One value per</label><select class="sel"' + at + ' data-side="level" aria-label="One value per">' + opt(LEVEL, p.level) + '</select>' : '')
             + '<button class="btn sm" data-mfpx="' + i + '" data-p="' + k + '" title="Remove this match" aria-label="Remove this match">✕</button>' + (found ? result(found, h) : '') + '</div>';
         }).join('') + '<div class="md-row" style="padding-left:28px"><button class="btn sm" data-mfpa="' + i + '">＋ Match a column</button></div>';

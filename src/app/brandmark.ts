@@ -82,4 +82,7 @@ function emailHtml() {
 }
 const emailText = () => (on() ? `Powered by Dixi — ${SITE}` : 'Sent automatically.');
 
-export { on, tail, gzOk, gzipTo, pipeTo, withTail, emailHtml, emailText, SITE, TAIL };
+/** Everything Dixi may have put behind a report it served (livedemo-host.js takes it off again). */
+const TAILS_ALL = [TAILS.on, TAILS.off];
+
+export { TAILS_ALL, on, tail, gzOk, gzipTo, pipeTo, withTail, emailHtml, emailText, SITE, TAIL };
