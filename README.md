@@ -122,6 +122,9 @@ sales-monthly/
 number formats), a worked example and a checklist. Through MCP the AI looks up certified metrics, agrees the dates with you and has its
 numbers compared with the SQL and the catalog **before** it submits. Dixi checks again before Publish and after every refresh.
 
+**No Dixi yet?** [Three free report skills](skills) work with any database, CSV or Excel file and need no server: agree what each number means,
+build the page, and let a script recalculate every figure on it. MIT licensed.
+
 Details, with a full `spec.json`: [docs/report-structure.md](docs/report-structure.md).
 
 ## Quick start
@@ -211,5 +214,5 @@ Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 
 ## License
 
-Dixi is licensed under the [GNU AGPL-3.0](LICENSE).
+Dixi is licensed under the [GNU AGPL-3.0](LICENSE). The folder [`skills/`](skills) is under the [MIT License](skills/LICENSE).
 The name “Dixi” and the Dixi logo are trademarks and are not covered by this license — see [TRADEMARK.md](TRADEMARK.md).
