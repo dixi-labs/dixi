@@ -14,6 +14,7 @@ import crypto = require('node:crypto');
 import charts = require('./builder/charts.js');
 import reportpage = require('./reportpage.js');  // a layout as the «page» block of a report
 import branding = require('./branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
+import liveDemo = require('./livedemo.js');
 import { readBody, jsonTo } from './http-util.js';
 
 let ctx: any = null;            // { DATA, ROOT, isAdmin, isGuest, findReport, draftReport }
@@ -283,7 +284,8 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const v = d.versions.find((x: Dict) => x.n === d.current) || {};
       return { id: d.id, code: d.code, name: d.name, owner: d.owner, current: d.current, versions: d.versions.length, updatedAt: d.updatedAt,
         status: STATUS.includes(v.status) ? v.status : 'draft', report: v.report || '', canDelete: canPin(user, d) };
-    }), deleted: allIncl().filter((d) => d.archived && canPin(user, d)).length, templatesUrl: TEMPLATES_URL });
+    }), deleted: allIncl().filter((d) => d.archived && canPin(user, d)).length, templatesUrl: TEMPLATES_URL,
+      guest: liveDemo.ON || undefined });          // the Builder of the live demo keeps its drafts in the browser
     return true;
   }
   // Deleted dashboards this person may restore (owner or admin), newest delete first.

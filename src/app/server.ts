@@ -573,6 +573,7 @@ import previewModule = require('./server-routes/preview.js');
 const preview = previewModule({
   WORK, REPORTS, RENAMES, previewId, state, findReport, userIsAdmin,
 });
+import liveDemo = require('./livedemo.js');
 import storeModule = require('./server-routes/store.js');
 const store = storeModule({
   WORK, REPORTS, vnStamp, state, newState, note, addReportFromStore, BOOT_AT, isAdminUser,
@@ -609,8 +610,18 @@ const server = http.createServer((req: Req, res: Res) => {
   if (url.pathname === '/mcp') return mcp.handle(req, res);
   // OAuth discovery, client registration and the token endpoint are called by Claude's servers, not a signed-in browser.
   if (oauth.handlePublic(req, res, url)) return;
-  const user = verifyUser(req);
+  const feeder = liveDemo.feeder(req, url, GUEST), user = feeder || verifyUser(req);
   if (!user) { res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Not signed in. Open Dixi through its sign-in page.'); }
+  // Live demo (livedemo.ts): the copy refuses every change; the real Dixi sends its guests to the copy.
+  if (liveDemo.refuse(req, res, url)) return;
+  if (isGuest(user) && !feeder && liveDemo.forward(req, res, url, () => answer(req, res, url, user), (status: number, bytes: number, ms: number) => {
+    const id = url.pathname.slice(3);
+    if (state[id]) cockpit.logOpen({ luc: new Date().toISOString(), lucVN: vnStamp(Date.now()), id, ky: String(url.searchParams.get('period') || ''), ai: String(user.email), status, encoding: 'demo', bytes, msHeader: ms, msXong: ms });
+  })) return;
+  answer(req, res, url, user);
+});
+/** Everything a signed-in person (or the guest) asks for. */
+function answer(req: Req, res: Res, url: URL, user: User) {
   // Installed extensions get the request first, for signed-in people only (docs/extensions.md → onRequest). No extension: no-op.
   if (extensions.handleRequest(req, res, { url, user })) return;
   const send = (code: number, type: string, body: string) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
@@ -691,7 +702,7 @@ const server = http.createServer((req: Req, res: Res) => {
   if (branding.api(req, res, url, user)) return;
   if (cockpit.api(req, res, url, user)) return;
   send(404, 'text/plain', 'not found');
-});
+}
 (require('./shutdown.js') as typeof import('./shutdown.js')).onStop(server, () => building().so > 0);
 server.listen(PORT, () => startup({
   PORT, WORK, REBUILD_AT, REPORTS, TREE, previewId, vnDate, vnStamp, state, newState, note, newestPeriod, enqueue, tick, addReportFromStore,

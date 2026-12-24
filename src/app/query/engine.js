@@ -57,7 +57,7 @@
     while (i < src.length) {
       if (/\s/.test(src[i])) { i++; continue; }
       TOKEN.lastIndex = i; m = TOKEN.exec(src);
-      if (!m) throw new Error(/["']/.test(src[i]) ? 'Text is not closed: ' + src.slice(i, i + 20) : 'Unexpected "' + src.slice(i, i + 10) + '".');
+      if (!m) throw new Error(/["']/.test(src[i]) ? 'Text is not closed: ' + src.slice(i, i + 20) + ' …' : 'Unexpected "' + src.slice(i, i + 10) + '".');
       toks.push(m[1]); i = TOKEN.lastIndex;
     }
     if (!toks.length) throw new Error('Enter a formula, e.g. SUM([Gross profit]) / SUM([Net sales]).');

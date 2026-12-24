@@ -73,6 +73,8 @@
   function parse(text, F, opts) {
     opts = opts || {};
     var t = ' ' + norm(text) + ' ', said = [], used = [];
+    // The page passes how to mark names of the data (own) and words to translate (part), see viz/viz.js. Elsewhere: as is.
+    var own = opts.own || String, part = opts.part || String, nm = function (f) { return f.key === '#rows' ? (f.of ? own(f.of) + ' · ' : '') + part('Number of rows') : own(f.label); };
     var take = function (re) { var m = re.exec(t); if (!m) return null; used.push(m[0]); t = t.slice(0, m.index) + ' '.repeat(m[0].length) + t.slice(m.index + m[0].length); return m; };
     // Names people may say for each field: its label, its column name with spaces, a simple plural.
     var names = [];
@@ -114,7 +116,7 @@
       });
       if (hits.length) {
         picks.filters.push({ id: pid(), f: k, vals: hits });
-        said.push(F[k].label + ' = ' + hits.join(', '));
+        said.push(own(F[k].label + ' = ' + hits.join(', ')));
       }
     });
     // Fields, longest names first; an aggregation word just before a field applies to it.
@@ -159,16 +161,16 @@
       if (td) {
         var by = picks.measures[0] ? picks.measures[0].f : '#rows';
         picks.filters.push({ id: pid(), f: td.f, top: { n: Math.min(1000, +top[2]), dir: top[1] === 'bottom' ? 'bottom' : 'top', by: by } });
-        said.push((top[1] === 'bottom' ? 'Bottom ' : 'Top ') + top[2] + ' ' + F[td.f].label + ' by ' + F[by].label);
+        said.push((top[1] === 'bottom' ? 'Bottom ' : 'Top ') + own(top[2] + ' ' + F[td.f].label) + ' by ' + nm(F[by]));
       }
     }
     if (rel && dateKey) {
       picks.filters.push({ id: pid(), f: dateKey, rel: rel.rel });
-      said.push(F[dateKey].label + ': ' + Q.RELATIVE[rel.rel]);
+      said.push(own(F[dateKey].label) + ': ' + part(Q.RELATIVE[rel.rel]));
     }
     if (cmp && picks.measures.length) {
       var hasDate = picks.dims.some(function (d) { return F[d.f].type === 'date'; }) || picks.filters.some(function (p) { return F[p.f] && F[p.f].type === 'date'; });
-      if (!hasDate && dateKey) { picks.filters.push({ id: pid(), f: dateKey, rel: 'mtd' }); said.push(F[dateKey].label + ': ' + Q.RELATIVE.mtd); }       // compare what? This month, said and shown
+      if (!hasDate && dateKey) { picks.filters.push({ id: pid(), f: dateKey, rel: 'mtd' }); said.push(own(F[dateKey].label) + ': ' + part(Q.RELATIVE.mtd)); }       // compare what? This month, said and shown
       picks.measures = picks.measures.concat(picks.measures.slice(0, 2).map(function (m) { return Object.assign({}, m, { cmp: { to: cmp, show: 'pct' } }); }));
       said.push(cmp === 'ly' ? '% vs last year' : '% vs previous period');
     }
@@ -176,8 +178,8 @@
     var ok = picks.measures.length > 0 || picks.dims.length > 0;
     var S = place(F, picks);
     S.locals = picks.locals;
-    var desc = picks.measures.map(function (m) { var f = F[m.f]; return f.col ? (m.agg || f.agg || 'sum').toUpperCase() + '(' + f.label + ')' : f.label; }).join(', ')
-      + (picks.dims.length ? ' by ' + picks.dims.map(function (d) { var f = F[d.f]; return f.type === 'date' ? (d.level || 'month') + ' of ' + f.label : f.label; }).join(', ') : '');
+    var desc = picks.measures.map(function (m) { var f = F[m.f]; return f.col ? own((m.agg || f.agg || 'sum').toUpperCase() + '(' + f.label + ')') : nm(f); }).filter(function (x, i, all) { return all.indexOf(x) === i; }).join(', ');
+    if (picks.dims.length) desc = part(desc) + ' by ' + part(picks.dims.map(function (d) { var f = F[d.f]; return f.type === 'date' ? part(part(d.level || 'month') + ' of ' + own(f.label)) : own(f.label); }).join(', '));
     if (ok) said.unshift(desc);
     if (chart) said.push({ line: 'Line', pie: 'Pie', bar: 'Bars', table: 'Table' }[chart]);
     var unknown = t.split(' ').filter(function (w) { return w && w.length > 2 && STOP.indexOf(w) < 0 && !/^\d+$/.test(w); });

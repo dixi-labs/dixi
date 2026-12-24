@@ -92,6 +92,10 @@
   function findPill(id) { for (var i = 0; i < SHELVES.length; i++) { var a = C.S.sh[SHELVES[i]]; for (var j = 0; j < a.length; j++) if (a[j].id === id) return [a[j], SHELVES[i]]; } return [null, null]; }
   function removePill(id) { SHELVES.forEach(function (s) { C.S.sh[s] = C.S.sh[s].filter(function (x) { return x.id !== id; }); }); }
   function pname(p) { return W.pname(C.F, p); }
+  // On screen: names and values of the data are marked, so that the language layer leaves them as they are (viz/viz.js, own).
+  var own = V.own, part = V.part;
+  function said(p) { return W.said(C.F, p); }
+  function viewName(n) { return /^(View( \d+)?|New view|Shared view)$/.test(n) ? part(n) : own(n); }        // the names Dixi gives itself
   function vizPill(p) { return W.vizPill(C.F, p); }
   function buildFields() { C.F = W.fields(C.model, C.S); if (C.look && C.look.id === C.modelId) L.apply(C.F, C.look.of); }
   function resolver(except) { return W.resolver(C.F, except); }
@@ -182,7 +186,7 @@
   }
   function send(b) { return post('_analyses/save', Object.assign({ views: viewsOut(), cur: C.cur }, b)); }
   function saveAs(title, value) {
-    window.DIXI_ANALYSES.name(U(), title, value, 'Save', function (n) {
+    window.DIXI_ANALYSES.name(U(), title, V.shown(value), 'Save', function (n) {
       return send({ name: n, model: C.modelId }).then(function (j) {
         try { localStorage.removeItem(storeKey()); } catch (e) { /* blocked */ }          // these views now live in the analysis
         took(j.analysis); save(); drawAll(); toast('Analysis saved.');
@@ -192,14 +196,14 @@
   function saveAnalysis() {
     if (HUB.info && HUB.info.guest) return toast('Live demo: saving is available in your own installation of Dixi. Your views remain in this browser.');
     if (!C.an) return saveAs('Save analysis', viewTitle());
-    if (!C.an.canEdit) return saveAs('Save a copy', C.an.name + ' (copy)');
+    if (!C.an.canEdit) return saveAs('Save a copy', own(C.an.name) + ' (copy)');
     if (C.saving) return; C.saving = true;
     fetch('_analyses/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: C.an.id, rev: C.an.rev, views: viewsOut(), cur: C.cur }) }).then(function (r) { return r.json().then(function (j) { return [r.ok, j]; }); }).then(function (r) {
       C.saving = false; var j = r[1];
       if (r[0]) { took(j.analysis); save(); drawAn(); return toast('Analysis saved.'); }
-      if (!j.conflict) return modal('Not saved', '<p>' + esc(j.error) + '</p>', [{ label: 'Close' }, { label: 'Save a copy', pri: 1, act: function () { saveAs('Save a copy', C.an.name + ' (copy)'); } }]);
-      modal('Not saved', '<p>' + esc(j.error) + '</p><p class="note">' + window.DIXI_ANALYSES.when('Saved', j.at) + ', ' + new Date(j.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '</p>', [{ label: 'Close' },
-        { label: 'Discard mine, open theirs', act: function () { dropDraft(); openAnalysis(C.an.id); } }, { label: 'Save mine as a copy', pri: 1, act: function () { saveAs('Save a copy', C.an.name + ' (copy)'); } }]);
+      if (!j.conflict) return modal('Not saved', '<p>' + esc(j.error) + '</p>', [{ label: 'Close' }, { label: 'Save a copy', pri: 1, act: function () { saveAs('Save a copy', own(C.an.name) + ' (copy)'); } }]);
+      modal('Not saved', '<p>' + esc(j.error) + '</p><p class="note"><span>' + window.DIXI_ANALYSES.when('Saved', j.at) + '</span>, ' + new Date(j.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '</p>', [{ label: 'Close' },
+        { label: 'Discard mine, open theirs', act: function () { dropDraft(); openAnalysis(C.an.id); } }, { label: 'Save mine as a copy', pri: 1, act: function () { saveAs('Save a copy', own(C.an.name) + ' (copy)'); } }]);
     }).catch(function (e) { C.saving = false; toast(e.message); });
   }
   function dropDraft() { try { localStorage.removeItem(storeKey()); } catch (e) { /* blocked */ } }
@@ -208,7 +212,7 @@
   function analysisMenu(b) {
     var r = b.getBoundingClientRect(), A = C.an, D = window.DIXI_ANALYSES, it = [];
     var renamed = function (v) { return post('_analyses/rename', { id: A.id, name: v }).then(function (j) { A.name = j.analysis.name; drawAn(); }); };
-    if (A) it.push({ label: 'Save a copy…', act: function () { saveAs('Save a copy', A.name + ' (copy)'); } });
+    if (A) it.push({ label: 'Save a copy…', act: function () { saveAs('Save a copy', own(A.name) + ' (copy)'); } });
     if (A && A.canEdit) it.push({ label: 'Rename…', act: function () { D.name(U(), 'Rename analysis', A.name, 'Rename', renamed); } }, { label: 'Versions…', act: function () { D.versions(U(), A, function () { dropDraft(); openAnalysis(A.id); }); } });
     if (A && A.canManage) it.push({ label: 'Share…', act: function () { D.share(U(), A); } });
     if (A) it.push({ sep: 1 }, dirty() ? { label: 'Discard changes', act: function () { if (confirm('Discard the changes since the last save?')) { dropDraft(); openAnalysis(A.id); } } } : { label: 'Discard changes', dis: true }, { label: 'Close analysis', act: closeAnalysis });
@@ -248,7 +252,7 @@
       var stop = function (t) { C.an = null; el.innerHTML = '<div class="xc-emptyhub"><b>' + esc(t[0]) + '</b><p class="note">' + esc(t[1]) + '</p></div>'; };
       return get('_analyses/get?id=' + id).then(function (j) {
         var a = j.analysis;
-        if (!a.open) return stop([a.name, a.modelGone ? 'The model of this analysis was deleted. It opens again when the model is restored.' : 'You have no access to the model of this analysis. Ask its owner: ' + a.modelOwner]);
+        if (!a.open) return stop([own(a.name), a.modelGone ? 'The model of this analysis was deleted. It opens again when the model is restored.' : 'You have no access to the model of this analysis. Ask its owner: ' + own(a.modelOwner)]);
         C.modelId = a.model; C.model = null; C.opening = a; canvasRender(el);
       }).catch(function (e) { stop([e.message, 'Ask the person who sent you the link to share it with you.']); });
     }
@@ -292,7 +296,7 @@
     var el = C.el;
     el.innerHTML = '<div class="xc" id="xcRoot">'
       + '<div class="xc-tb" id="xcTb">'
-      + '<select class="sel" id="xcModel" title="Model">' + C.models.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === C.modelId ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select><span class="xc-sep"></span><span id="xcAn" class="xc-anm"></span>'
+      + '<select class="sel" id="xcModel" title="Model">' + C.models.map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === C.modelId ? ' selected' : '') + '>' + esc(own(m.name)) + '</option>'; }).join('') + '</select><span class="xc-sep"></span><span id="xcAn" class="xc-anm"></span>'
       + '<button data-act="undo" title="Undo (Ctrl+Z)">↶</button><button data-act="redo" title="Redo (Ctrl+Y)">↷</button><span class="xc-sep"></span>'
       + '<button data-act="swap" title="Swap rows and columns">⇄ Swap</button><button data-act="sortasc" title="Sort ascending by the measure">↑</button><button data-act="sortdesc" title="Sort descending by the measure">↓</button>'
       + '<button data-act="labels" title="Show mark labels">T Labels</button><button data-act="totals" title="Grand totals (tables)">Σ Totals</button>'
@@ -321,8 +325,8 @@
     var hit = function (F) { return !ql || F.label.toLowerCase().indexOf(ql) >= 0; };
     var row = function (F) {
       var ic = F.role === 'm' ? (F.row ? '=#' : F.col ? '#' : '=#') : F.row ? '=' + (F.type === 'date' ? 'D' : 'Abc') : (F.type === 'date' ? ICON.date : ICON[F.type] || 'Abc');
-      return '<div class="xc-fld ' + (F.role === 'm' ? 'm' : 'd') + (F.parent ? ' child' : '') + (C.sel[F.key] ? ' sel' : '') + '" tabindex="0" data-field="' + esc(F.key) + '" title="' + esc(F.label + (F.expr ? ' = ' + F.expr : '') + (F.desc ? ' — ' + F.desc : '') + (F.proposed ? ' (pending approval)' : '')) + '">'
-        + '<span class="ti">' + ic + '</span><span class="nm">' + esc(F.label) + '</span>' + (F.local ? '<span class="tag">local</span>' : F.proposed ? '<span class="tag">proposed</span>' : '') + '</div>';
+      return '<div class="xc-fld ' + (F.role === 'm' ? 'm' : 'd') + (F.parent ? ' child' : '') + (C.sel[F.key] ? ' sel' : '') + '" tabindex="0" data-field="' + esc(F.key) + '" title="' + esc((F.rows ? W.fname(F) : own(F.label + (F.expr ? ' = ' + F.expr : '') + (F.desc ? ' — ' + F.desc : ''))) + (F.proposed ? ' (pending approval)' : '')) + '">'
+        + '<span class="ti">' + ic + '</span><span class="nm">' + esc(W.fname(F)) + '</span>' + (F.local ? '<span class="tag">local</span>' : F.proposed ? '<span class="tag">proposed</span>' : '') + '</div>';
     };
     var keys = Object.keys(C.F), dims = [], ms = [];
     // Dimensions with their drill children right under them.
@@ -335,9 +339,9 @@
     // Several fact tables: whose measure is it? Fields that only one of them has stand under its name.
     var T = C.model.tables || [], more = T.some(function (t) { return t.fact; }), under = function (list, ms) {
       if (!more) return list.map(row).join('');
-      var part = function (name, fs) { return fs.length ? (name ? '<div class="xc-tbl">' + esc(name) + '</div>' : '') + fs.map(row).join('') : ''; }, own = function (F) { return F.fact ? F.table : F.col && !F.row || F.rows ? '' : null; };
-      return part(ms ? T[0].label : '', list.filter(function (F) { return ms ? own(F) === '' : !F.fact; })) + T.filter(function (t) { return t.fact; }).map(function (t) { return part(t.label, list.filter(function (F) { return own(F) === t.alias; })); }).join('')
-        + (ms ? part('Calculated fields', list.filter(function (F) { return own(F) === null; })) : '');
+      var group = function (name, fs) { return fs.length ? (name ? '<div class="xc-tbl">' + esc(name) + '</div>' : '') + fs.map(row).join('') : ''; }, whose = function (F) { return F.fact ? F.table : F.col && !F.row || F.rows ? '' : null; };
+      return group(ms ? own(T[0].label) : '', list.filter(function (F) { return ms ? whose(F) === '' : !F.fact; })) + T.filter(function (t) { return t.fact; }).map(function (t) { return group(own(t.label), list.filter(function (F) { return whose(F) === t.alias; })); }).join('')
+        + (ms ? group('Calculated fields', list.filter(function (F) { return whose(F) === null; })) : '');
     };
     $('#xcFields', C.el).innerHTML = '<div class="xc-grp">Dimensions<span>' + dims.length + '</span></div>' + under(dims) + '<div class="xc-grp">Measures<span>' + ms.length + '</span></div>' + under(ms, true)
       + '<div class="xc-hint">Double-click to add, drag to a shelf, or right-click for options. Ctrl-click to select several fields for Show Me.</div>';
@@ -350,25 +354,19 @@
   }
   function filterName(p) {
     var F = C.F[p.f]; if (!F) return '(missing field)';
-    if (F.role === 'm') return pname(p) + (p.min != null ? ' ≥ ' + V.fmt(p.min, W.fmtOf(F, p)) : '') + (p.max != null ? ' ≤ ' + V.fmt(p.max, W.fmtOf(F, p)) : '') + (p.min == null && p.max == null ? ': all' : '');
-    if (p.rel) return F.label + ': ' + Q.RELATIVE[p.rel];
-    if (p.top) return F.label + ': ' + (p.top.dir === 'bottom' ? 'Bottom ' : 'Top ') + p.top.n + ' by ' + ((C.F[p.top.by] || {}).label || '?');
-    if (p.contains) return F.label + ' contains "' + p.contains + '"';
-    var nm = F.type === 'date' && p.level ? pname(p) : F.label;
-    if (!p.vals) return nm + ': all';
-    return nm + (p.mode === 'out' ? ': excluding ' + p.vals.length : ': ' + p.vals.length + ' selected');
+    return W.filterText(C.F, p) || part(F.role === 'm' || (F.type === 'date' && p.level) ? said(p) : W.fname(F)) + ': all';
   }
   function pillHtml(p, shelf) {
     var F = C.F[p.f], filt = shelf === 'filters', dr = drillSign(p, shelf), kind = !F ? 'x' : filt ? 'f' : F.role === 'm' ? 'm' : 'd';
     return '<span class="xc-pill ' + kind + '" tabindex="0" data-pid="' + p.id + '" data-shelf="' + shelf + '" title="Drag to move · drag off to remove · ▾ for options">'
       + (dr ? '<b class="dr" data-drill="' + p.id + '" title="' + (dr === '+' ? 'Drill down' : 'Drill up') + '">' + dr + '</b>' : '')
-      + (p.calc ? '<i class="tc" title="' + esc(Q.CALCS[p.calc]) + '">Δ</i>' : '') + '<span class="pn">' + esc(filt ? filterName(p) : pname(p)) + '</span>'
+      + (p.calc ? '<i class="tc" title="' + esc(Q.CALCS[p.calc]) + '">Δ</i>' : '') + '<span class="pn">' + esc(filt ? filterName(p) : said(p)) + '</span>'
       + (p.sort ? '<span>' + (p.sort === 'md' || p.sort === 'za' ? '↓' : '↑') + '</span>' : '') + '<b class="cv" data-pmenu="' + p.id + '">▾</b></span>';
   }
   function drawShelves() {
     SHELVES.forEach(function (s) { var e = $('#xcsh-' + s, C.el); if (e) e.innerHTML = C.S.sh[s].map(function (p) { return pillHtml(p, s); }).join('') || ({ cols: '<span class="ph">' + (phone() ? 'Tap a field in Fields' : 'Drop fields here') + '</span>', rows: '<span class="ph">' + (phone() ? 'Tap a field in Fields' : 'Drop fields here') + '</span>', filters: '<span class="ph">' + (phone() ? 'Tap a field in Fields → Add to Filters' : 'Drop a field to filter') + '</span>' }[s] || ''); });
     var am = $('#xcArea', C.el), known = (C.maps || []).some(function (m) { return m.id === C.S.map; }); am.hidden = C.S.mark !== 'areas' || !(C.maps || []).length;
-    am.innerHTML = (known ? '' : '<option value="">Select a map</option>') + (C.maps || []).map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === C.S.map ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('');
+    am.innerHTML = (known ? '' : '<option value="">Select a map</option>') + (C.maps || []).map(function (m) { return '<option value="' + esc(m.id) + '"' + (m.id === C.S.map ? ' selected' : '') + '>' + esc(own(m.name)) + '</option>'; }).join('');
     $('#xcMark', C.el).value = C.S.mark; $('#xcFit', C.el).value = C.S.fit;
     var rankB = $('#xcTb', C.el);
     rankB.querySelector('[data-act=labels]').classList.toggle('on', C.S.labels); rankB.querySelector('[data-act=totals]').classList.toggle('on', C.S.totals);
@@ -410,11 +408,11 @@
     if (cur === 'vbar' && histField()) cur = 'hist';
     if (cur === 'hbar' && C.S.sh.color.some(function (p) { return !isM(p); })) cur = 'sbar';
     h += '<div class="xc-sect"><h3>Show Me</h3><div class="xc-sm">' + SM.map(function (t) {
-      return '<button data-sm="' + t.id + '" class="' + (t.id === cur ? 'cur' : '') + (t.id === rec ? ' rec' : '') + '"' + (!t.ok(c) ? ' disabled' : '') + ' title="' + esc(t.name + ': requires ' + t.need) + '">' + glyph(t.id) + esc(t.name) + '</button>'; }).join('')
-      + '</div><div class="xc-smhint">' + (c.fields.length ? 'For ' + c.d + ' dimension(s), ' + c.m + ' measure(s): <b>' + esc((SM.filter(function (t) { return t.id === rec; })[0] || {}).name || '—') + '</b> recommended.' : 'Select fields (Ctrl-click) or add them to the view.') + '</div></div>';
+      return '<button data-sm="' + t.id + '" class="' + (t.id === cur ? 'cur' : '') + (t.id === rec ? ' rec' : '') + '"' + (!t.ok(c) ? ' disabled' : '') + ' title="' + esc(part(t.name) + ': requires ' + part(t.need)) + '">' + glyph(t.id) + esc(t.name) + '</button>'; }).join('')
+      + '</div><div class="xc-smhint">' + (c.fields.length ? '<span>Recommended for ' + c.d + ' dimension(s), ' + c.m + ' measure(s):</span> <b>' + esc((SM.filter(function (t) { return t.id === rec; })[0] || {}).name || '—') + '</b>' : 'Select fields (Ctrl-click) or add them to the view.') + '</div></div>';
     var m = C.model;
-    h += '<div class="xc-sect"><h3>About this model</h3><div class="note"><b style="color:var(--text)">' + esc(m.name) + '</b> · version ' + m.version + (m.description ? '<br>' + esc(m.description) : '')
-      + (m.rls ? '<br>Row-level security is enabled. Only your permitted rows are shown.' : '') + (m.dateFilter ? '<br>Every query requires a filter on ' + esc((C.F['c:' + m.dateFilter] || {}).label || m.dateFilter) + '.' : '') + '</div></div>';
+    h += '<div class="xc-sect"><h3>About this model</h3><div class="note"><b class="notranslate" style="color:var(--text)">' + esc(m.name) + '</b> · <span>version ' + m.version + '</span>' + (m.description ? '<br>' + esc(own(m.description)) : '')
+      + (m.rls ? '<br>Row-level security is enabled. Only your permitted rows are shown.' : '') + (m.dateFilter ? '<br>Every query requires a filter on ' + esc(own((C.F['c:' + m.dateFilter] || {}).label || m.dateFilter)) + '.' : '') + '</div></div>';
     $('#xcRight', C.el).innerHTML = h;
   }
   function filterCard(p) {
@@ -422,14 +420,14 @@
     var b = '';
     if (F.role === 'm') b = '<div class="note">At least</div><input type="number" class="btn" data-fmin="' + p.id + '" value="' + (p.min == null ? '' : p.min) + '" placeholder="no minimum"><div class="note">At most</div><input type="number" class="btn" data-fmax="' + p.id + '" value="' + (p.max == null ? '' : p.max) + '" placeholder="no maximum">';
     else if (p.rel) b = '<select class="sel" data-frel="' + p.id + '">' + Object.keys(Q.RELATIVE).map(function (k) { return '<option value="' + k + '"' + (k === p.rel ? ' selected' : '') + '>' + Q.RELATIVE[k] + '</option>'; }).join('') + '</select>';
-    else if (p.top) b = '<div class="xc-row"><select class="sel" data-ftopdir="' + p.id + '"><option value="top">Top</option><option value="bottom"' + (p.top.dir === 'bottom' ? ' selected' : '') + '>Bottom</option></select><input type="number" min="1" class="btn" style="width:70px" data-ftopn="' + p.id + '" value="' + p.top.n + '"></div><div class="note">by ' + esc((C.F[p.top.by] || {}).label || '') + '</div>';
+    else if (p.top) b = '<div class="xc-row"><select class="sel" data-ftopdir="' + p.id + '"><option value="top">Top</option><option value="bottom"' + (p.top.dir === 'bottom' ? ' selected' : '') + '>Bottom</option></select><input type="number" min="1" class="btn" style="width:70px" data-ftopn="' + p.id + '" value="' + p.top.n + '"></div><div class="note">by ' + esc(W.fname(C.F[p.top.by])) + '</div>';
     else if (p.vals || p.contains) b = '<div class="note">' + esc(filterName(p)) + '</div><button class="btn sm" data-fedit="' + p.id + '">Edit…</button>';
     else b = '<div class="note">All values</div><button class="btn sm" data-fedit="' + p.id + '">Edit…</button>';
-    return '<div class="xc-fcard"><div class="fh"><span>' + esc(F.type === 'date' && p.level && !p.rel ? pname(p) : F.role === 'm' ? pname(p) : F.label) + '</span><b class="cv" data-pmenu="' + p.id + '">▾</b></div><div class="fb">' + b + '</div></div>';
+    return '<div class="xc-fcard"><div class="fh"><span>' + esc(F.type === 'date' && p.level && !p.rel || F.role === 'm' ? said(p) : W.fname(F)) + '</span><b class="cv" data-pmenu="' + p.id + '">▾</b></div><div class="fb">' + b + '</div></div>';
   }
   function drawTabs() {
     drawAn();
-    $('#xcTabs', C.el).innerHTML = C.views.map(function (v, i) { return '<button class="xc-vtab' + (i === C.cur ? ' on' : '') + '" data-xview="' + i + '" title="Double-click to rename">' + esc(v.name) + '</button>'; }).join('') + '<button class="xc-vadd" data-act="newview" title="New view">＋</button>'
+    $('#xcTabs', C.el).innerHTML = C.views.map(function (v, i) { return '<button class="xc-vtab' + (i === C.cur ? ' on' : '') + '" data-xview="' + i + '" title="Double-click to rename">' + esc(viewName(v.name)) + '</button>'; }).join('') + '<button class="xc-vadd" data-act="newview" title="New view">＋</button>'
       + (C.views.length > 1 ? '<button class="xc-vadd" data-act="delview" title="Close this view">✕</button>' : '');
   }
   function drawStatus() {
@@ -450,7 +448,7 @@
     if (!viewPills().length) {
       C.lastLabel = ''; C.nMarks = 0; C.MK = [];
       head.innerHTML = '<span class="xc-title">New view</span>';
-      cv.innerHTML = '<div class="xc-empty tall"><div class="big">Drag fields to Columns and Rows</div><div>Alternatively, double-click a field, or select several fields and a chart type in Show Me.</div><div class="note">Data source: <b>' + esc(C.model.name) + '</b>, limited to your permitted rows.</div></div>';
+      cv.innerHTML = '<div class="xc-empty tall"><div class="big">Drag fields to Columns and Rows</div><div>Alternatively, double-click a field, or select several fields and a chart type in Show Me.</div><div class="note"><span>Data source:</span> <b class="notranslate">' + esc(C.model.name) + '</b><span>, limited to your permitted rows.</span></div></div>';
       SPOTS.draw($('.xc-empty', cv)); drawStatus(); drawRight(); PICK.reset(); return;
     }
     if (C.err) {
@@ -467,9 +465,9 @@
     if (head.offsetHeight !== size) paint();         // a legend on two lines leaves less room for the chart
     C.MK = o.marks; C.nMarks = o.nMarks; C.lastLabel = o.label;
     cv.innerHTML = (histField() ? '<div class="note" id="xcFacts" style="min-height:18px;margin-bottom:4px"></div>' : '') + o.html;
-    if (C.res.note) cv.insertAdjacentHTML('afterbegin', '<div class="note" style="margin-bottom:4px">' + esc(C.res.note) + '</div>');
+    if (C.res.note) cv.insertAdjacentHTML('afterbegin', '<div class="note" style="margin-bottom:4px">' + esc(V.note(C.res.note)) + '</div>');
     histFacts();
-    var mk = $('#xcMark', C.el); if (mk) mk.options[0].text = 'Automatic' + (C.S.mark === 'auto' && o.label ? ' (' + o.label + ')' : '');
+    var mk = $('#xcMark', C.el); if (mk) mk.options[0].text = 'Automatic' + (C.S.mark === 'auto' && o.label ? ' (' + part(o.label) + ')' : '');
     drawStatus(); drawRight(); PICK.draw();
   }
 
@@ -615,7 +613,7 @@
     var r = findPill(id), p = r[0]; if (!p) return;
     var F = C.F[p.f];
     if (F.role === 'm') {
-      return modal('Filter ' + pname(p), '<div>Show marks where <b>' + esc(pname(p)) + '</b> is</div><div class="xc-row">at least <input class="btn" id="xfmin" type="number" value="' + (p.min == null ? '' : p.min) + '"> and at most <input class="btn" id="xfmax" type="number" value="' + (p.max == null ? '' : p.max) + '"></div><div class="note">' + (L.isDuration(W.fmtOf(F, p)) ? '<span>Enter ' + L.UNIT_NAME[F.fmt] + '.</span> ' : '') + '<span>Applied after aggregation, at the level of detail of the view.</span></div>',
+      return modal('Filter ' + part(said(p)), '<div>Show marks where ' + esc(part(said(p))) + ' is</div><div class="xc-row">at least <input class="btn" id="xfmin" type="number" value="' + (p.min == null ? '' : p.min) + '"> and at most <input class="btn" id="xfmax" type="number" value="' + (p.max == null ? '' : p.max) + '"></div><div class="note">' + (L.isDuration(W.fmtOf(F, p)) ? '<span>Enter ' + L.UNIT_NAME[F.fmt] + '.</span> ' : '') + '<span>Applied after aggregation, at the level of detail of the view.</span></div>',
         [{ label: 'Cancel' }, { label: 'Apply', pri: 1, act: function (ov) { commit(function () { var q = findPill(id)[0]; var a = $('#xfmin', ov).value, b = $('#xfmax', ov).value; q.min = a === '' ? null : +a; q.max = b === '' ? null : +b; }); } }]);
     }
     var tab = p.top ? 'top' : p.rel ? 'rel' : p.contains ? 'contains' : 'list', vals = null;
@@ -624,9 +622,9 @@
       + '<div data-pane="list"><div class="xc-row"><input class="btn" id="xfq" placeholder="Search values" style="flex:1;text-align:left"><select class="sel" id="xfmode"><option value="in">Include</option><option value="out"' + (p.mode === 'out' ? ' selected' : '') + '>Exclude</option></select><button class="btn sm" id="xfall">All</button><button class="btn sm" id="xfnone">None</button></div><div class="xc-vals" id="xfvals"><span class="note">Loading values…</span></div></div>'
       + '<div data-pane="rel">' + Object.keys(Q.RELATIVE).map(function (k) { return '<label class="xc-radio"><input type="radio" name="xfrel" value="' + k + '"' + ((p.rel || 'l12') === k ? ' checked' : '') + '> ' + Q.RELATIVE[k] + '</label>'; }).join('') + '<div class="note">Relative to the current date.</div></div>'
       + '<div data-pane="top"><div class="xc-row"><select class="sel" id="xftdir"><option value="top">Top</option><option value="bottom"' + (p.top && p.top.dir === 'bottom' ? ' selected' : '') + '>Bottom</option></select><input class="btn" id="xftn" type="number" min="1" value="' + (p.top ? p.top.n : 10) + '" style="width:80px"> by <select class="sel" id="xftby">'
-      + measures.map(function (k) { return '<option value="' + esc(k) + '"' + (p.top && p.top.by === k ? ' selected' : '') + '>' + esc(C.F[k].col ? 'SUM(' + C.F[k].label + ')' : C.F[k].label) + '</option>'; }).join('') + '</select></div></div>'
+      + measures.map(function (k) { return '<option value="' + esc(k) + '"' + (p.top && p.top.by === k ? ' selected' : '') + '>' + esc(C.F[k].col ? 'SUM(' + own(C.F[k].label) + ')' : W.fname(C.F[k])) + '</option>'; }).join('') + '</select></div></div>'
       + '<div data-pane="contains"><input class="btn" id="xfcont" style="width:100%;text-align:left" placeholder="Text contained in the value" value="' + esc(p.contains || '') + '"></div>';
-    modal('Filter ' + (F.type === 'date' && p.level ? pname(p) : F.label), html, [{ label: 'Cancel' }, { label: 'Apply', pri: 1, act: function (ov) {
+    modal('Filter ' + part(F.type === 'date' && p.level ? said(p) : W.fname(F)), html, [{ label: 'Cancel' }, { label: 'Apply', pri: 1, act: function (ov) {
       commit(function () {
         var q = findPill(id)[0]; delete q.vals; delete q.rel; delete q.top; delete q.mode; delete q.contains;
         if (tab === 'rel') q.rel = $('[name=xfrel]:checked', ov).value;
@@ -646,8 +644,8 @@
         if (L.isList(F.order) && F.type !== 'date') { var by = L.comparer(F.order); j.rows.sort(function (a, b) { return by(a[0], b[0]); }); }
         vals = j.rows.map(function (x) { return F.type === 'date' && p.level ? Q.levelOf(x[0], p.level) : x[0]; });
         var isOn = function (v) { return !p.vals ? true : p.mode === 'out' ? !p.vals.some(function (x) { return String(x) === String(v); }) : p.vals.some(function (x) { return String(x) === String(v); }); };
-        $('#xfvals', ov).innerHTML = j.rows.map(function (x, i) { var v = vals[i], lb = V.dimLabel(vizPill(p), v);
-          return '<label data-v="' + esc(String(lb).toLowerCase()) + '"><input type="checkbox" value="' + i + '"' + (isOn(v) ? ' checked' : '') + '> ' + esc(lb) + ' <span class="note">' + Number(x[1]).toLocaleString('en-US') + '</span></label>'; }).join('')
+        $('#xfvals', ov).innerHTML = j.rows.map(function (x, i) { var v = vals[i], lb = V.said(vizPill(p), v);
+          return '<label data-v="' + esc(V.shown(lb).toLowerCase()) + '"><input type="checkbox" value="' + i + '"' + (isOn(v) ? ' checked' : '') + '> ' + esc(lb) + ' <span class="note">' + Number(x[1]).toLocaleString('en-US') + '</span></label>'; }).join('')
           + (j.truncated ? '<div class="note">First 1,000 values shown. Use Contains or Top N for other values.</div>' : '');
       }).catch(function (e) { $('#xfvals', ov).innerHTML = '<span class="note">' + esc(e.message) + '</span>'; });
       $('#xfq', ov).addEventListener('input', function (e) { var s = e.target.value.toLowerCase(); $$('#xfvals label', ov).forEach(function (l) { l.style.display = l.getAttribute('data-v').indexOf(s) >= 0 ? '' : 'none'; }); });
@@ -662,7 +660,7 @@
     var it = [];
     if (dims.length) {
       it.push({ label: 'Keep only', act: function () { commit(function () { var seen = {}; dims.forEach(function (p) { var key = p.f + (p.level || ''); if (seen[key]) return; seen[key] = 1; setFilter(p.f, p.level, { mode: 'in', vals: [g.v[p.id]] }); }); }); } });
-      it.push({ label: 'Exclude ' + V.dimLabel(vizPill(last), g.v[last.id]), act: function () { commit(function () { var e = C.S.sh.filters.filter(function (p) { return p.f === last.f && (p.level || '') === (last.level || '') && p.mode === 'out'; })[0]; if (e) e.vals.push(g.v[last.id]); else C.S.sh.filters.push(mk(last.f, { level: last.level, mode: 'out', vals: [g.v[last.id]] })); }); } });
+      it.push({ label: 'Exclude ' + V.said(vizPill(last), g.v[last.id]), act: function () { commit(function () { var e = C.S.sh.filters.filter(function (p) { return p.f === last.f && (p.level || '') === (last.level || '') && p.mode === 'out'; })[0]; if (e) e.vals.push(g.v[last.id]); else C.S.sh.filters.push(mk(last.f, { level: last.level, mode: 'out', vals: [g.v[last.id]] })); }); } });
       var dp = C.S.sh.rows.concat(C.S.sh.cols).filter(function (p) { return drillSign(p, C.S.sh.rows.indexOf(p) >= 0 ? 'rows' : 'cols') === '+'; }).pop();
       if (dp) it.push({ label: 'Drill down', act: function () { drill(dp.id); } });
       it.push({ sep: 1 });
@@ -690,12 +688,12 @@
   function ask() {
     var q = (($('#xcAsk', C.el) || {}).value || '').trim(); if (!q) return;
     var A = window.DixiAsk; if (!A) return askOut('Ask is not available.');
-    var r = A.parse(q, C.F, { dateField: C.model.dateFilter, values: ASKV[C.modelId] || {} });
+    var r = A.parse(q, C.F, { dateField: C.model.dateFilter, values: ASKV[C.modelId] || {}, own: own, part: part });
     if (!ASKV[C.modelId]) {
       askOut('<span class="muted">Searching values…</span>');
       return askValues().then(function (v) { ASKV[C.modelId] = v; ask(); });
     }
-    if (!r.ok) return askOut('<span class="err">No field of "' + esc(C.model.name) + '" was found in the question.</span> Include a measure or a dimension, e.g. <i>' + esc(exampleAsk()) + '</i>.');
+    if (!r.ok) return askOut('<span class="err">No field of ' + esc(own('"' + C.model.name + '"')) + ' was found in the question.</span> Include a measure or a dimension, e.g. <i class="notranslate">' + esc(exampleAsk()) + '</i>.');
     commit(function () {
       var S = r.state, old = C.S;
       S.locals = old.locals.concat(S.locals.filter(function (l) { return !old.locals.some(function (x) { return x.name === l.name; }); }));
@@ -708,7 +706,7 @@
       C.S = S;
     });
     askOut('Interpreted as: ' + r.said.map(function (x) { return '<span class="xc-askchip">' + esc(x) + '</span>'; }).join(' ')
-      + (r.unknown.length ? ' <span class="muted">· not recognized: ' + esc(r.unknown.join(', ')) + '</span>' : '') + ' <span class="muted">· fields can be edited on the shelves.</span>');
+      + (r.unknown.length ? ' <span class="muted">· not recognized: ' + esc(own(r.unknown.join(', '))) + '</span>' : '') + ' <span class="muted">· fields can be edited on the shelves.</span>');
   }
   function exampleAsk() {
     var m = Object.keys(C.F).filter(function (k) { return C.F[k].role === 'm' && C.F[k].col; })[0], d = Object.keys(C.F).filter(function (k) { return C.F[k].role === 'd' && C.F[k].type !== 'date'; })[0];
@@ -733,12 +731,12 @@
     var base = at > 0 ? vals[at - 1] : vals[at + 1];
     if (ly && !vals.some(function (v) { return String(v) === ly; })) { vals.unshift(ly); at++; if (base === undefined) base = ly; }
     if (want !== undefined && vals.some(function (v) { return String(v) === String(want); })) base = want;
-    if (base === undefined) return toast('This view has no other value of ' + C.F[ax.f].label + ' for comparison.');
-    var axP = vizPill(ax), lab = function (v) { return V.dimLabel(axP, v); };
-    var fixed = [], held = []; others.forEach(function (p) { var f = C.F[p.f]; if (!fixed.some(function (x) { return x.col === f.col; })) { fixed.push({ col: f.col, level: f.type === 'date' ? p.level : undefined, value: g.v[p.id] }); held.push(f.label + ' = ' + V.dimLabel(vizPill(p), g.v[p.id])); } });
-    var html = '<div class="xc-row"><label>Measure</label><select class="sel" id="xeM">' + mp.map(function (p, i) { return '<option value="' + i + '">' + esc(pname(p)) + '</option>'; }).join('') + '</select>'
+    if (base === undefined) return toast('This view has no other value of ' + own(C.F[ax.f].label) + ' for comparison.');
+    var axP = vizPill(ax), lab = function (v) { return V.said(axP, v); };
+    var fixed = [], held = []; others.forEach(function (p) { var f = C.F[p.f]; if (!fixed.some(function (x) { return x.col === f.col; })) { fixed.push({ col: f.col, level: f.type === 'date' ? p.level : undefined, value: g.v[p.id] }); held.push(own(f.label) + ' = ' + V.said(vizPill(p), g.v[p.id])); } });
+    var html = '<div class="xc-row"><label>Measure</label><select class="sel" id="xeM">' + mp.map(function (p, i) { return '<option value="' + i + '">' + esc(said(p)) + '</option>'; }).join('') + '</select>'
       + '<label>' + esc(lab(g.v[ax.id])) + ' compared with</label><select class="sel" id="xeB">' + vals.filter(function (v, i) { return i !== at; }).map(function (v) { return '<option value="' + esc(JSON.stringify(v)) + '"' + (JSON.stringify(v) === JSON.stringify(base) ? ' selected' : '') + '>' + esc(lab(v)) + '</option>'; }).join('') + '</select></div>'
-      + (held.length ? '<p class="note">Fixed values: ' + held.map(esc).join(' · ') + '</p>' : '')
+      + (held.length ? '<p class="note"><span>Fixed values:</span> <span>' + held.map(esc).join(' · ') + '</span></p>' : '')
       + '<div id="xeOut"><p class="note">Calculating…</p></div>';
     var ov = modal('Explain ' + lab(g.v[ax.id]), html, [{ label: 'Close', pri: 1 }], function (o) {
       var run = function () {
@@ -762,20 +760,20 @@
   function explainHtml(r, fk, lab, mix) {
     var of = function (v, t) { return mix && r.additive && t ? ' <span class="note">' + (Number(v || 0) / t * 100).toFixed(0) + '%</span>' : ''; };
     var f = function (v) { return V.fmt(v, fk); }, sg = function (v) { return (v > 0 ? '+' : '') + f(v); };
-    var h = '<p class="xc-xehead"><b>' + esc(lab(r.this.value)) + ': ' + f(r.this.measure) + '</b> vs ' + esc(lab(r.base.value)) + ': ' + f(r.base.measure)
+    var h = '<p class="xc-xehead"><b>' + esc(lab(r.this.value)) + ': ' + f(r.this.measure) + '</b> <span>vs ' + esc(lab(r.base.value) + ': ' + own(f(r.base.measure))) + '</span>'
       + ' — <b class="' + (r.gap < 0 ? 'neg' : 'pos') + '">' + sg(r.gap) + (r.pct !== null ? ' (' + (r.pct > 0 ? '+' : '') + (r.pct * 100).toFixed(1) + '%)' : '') + '</b></p>';
     var ds = r.dims.filter(function (d) { return d.top && d.top.length > 1; });
     if (!ds.length) return h + '<p class="note">No other field of the model explains this difference, or each has a single value.</p>';
-    h += '<div class="xc-xetabs">' + ds.map(function (d, i) { return '<button class="' + (i ? '' : 'on') + '" data-xetab="' + esc(d.field) + '">' + esc(d.label) + (r.additive ? ' · ' + Math.round(Math.min(1, d.score) * 100) + '%' : '') + '</button>'; }).join('') + '</div>';
+    h += '<div class="xc-xetabs">' + ds.map(function (d, i) { return '<button class="' + (i ? '' : 'on') + '" data-xetab="' + esc(d.field) + '">' + esc(own(d.label)) + (r.additive ? ' · ' + Math.round(Math.min(1, d.score) * 100) + '%' : '') + '</button>'; }).join('') + '</div>';
     ds.forEach(function (d, i) {
       var mx = Math.max.apply(null, d.top.map(function (o) { return Math.abs(o.diff); })) || 1;
       h += '<div data-xedim="' + esc(d.field) + '"' + (i ? ' hidden' : '') + '>'
-        + '<p class="note">' + (r.additive ? (d.members <= 3 ? 'The ' + d.members + ' values of ' + esc(d.label) + ' explain <b>' : 'The 3 values of ' + esc(d.label) + ' with the largest change explain <b>') + Math.round(Math.min(1.5, d.score) * 100) + '%</b> of the difference.' : 'Largest changes by ' + esc(d.label) + '.') + ' ' + d.members + ' value' + (d.members > 1 ? 's' : '') + ' in total.</p>'
-        + '<table class="xc-xet"><tr><th>' + esc(d.label) + '</th><th>' + esc(lab(r.base.value)) + '</th><th>' + esc(lab(r.this.value)) + '</th><th>Change</th><th></th>' + (r.additive ? '<th>Share</th>' : '') + '</tr>'
-        + d.top.map(function (o) { var w = Math.round(Math.abs(o.diff) / mx * 100); return '<tr><td>' + esc(o.value === null ? '(empty)' : o.value) + '</td><td>' + f(o.base) + of(o.base, r.base.measure) + '</td><td>' + f(o.this) + of(o.this, r.this.measure) + '</td><td class="' + (o.diff < 0 ? 'neg' : 'pos') + '">' + sg(o.diff) + '</td><td><span class="xc-xebar ' + (o.diff < 0 ? 'neg' : 'pos') + '" style="width:' + w + 'px"></span></td>' + (r.additive ? '<td>' + (o.share === null ? '' : Math.round(o.share * 100) + '%') + '</td>' : '') + '</tr>'; }).join('')
-        + '</table><div class="xc-row" style="justify-content:flex-end"><button class="btn sm" data-xebreak="' + esc(d.field) + '">Split the view by ' + esc(d.label) + '</button></div></div>';
+        + '<p class="note">' + (r.additive ? (d.members <= 3 ? 'The ' + own(d.members) + ' values of ' + esc(own(d.label)) + ' explain <b>' : 'The 3 values of ' + esc(own(d.label)) + ' with the largest change explain <b>') + Math.round(Math.min(1.5, d.score) * 100) + '%</b> <span>of the difference.</span>' : '<span>Largest changes by ' + esc(own(d.label)) + '.</span>') + ' <span>' + d.members + ' value' + (d.members > 1 ? 's' : '') + ' in total.</span></p>'
+        + '<table class="xc-xet"><tr><th>' + esc(own(d.label)) + '</th><th>' + esc(lab(r.base.value)) + '</th><th>' + esc(lab(r.this.value)) + '</th><th>Difference</th><th></th>' + (r.additive ? '<th>Share of the difference</th>' : '') + '</tr>'
+        + d.top.map(function (o) { var w = Math.round(Math.abs(o.diff) / mx * 100); return '<tr><td>' + esc(o.value === null ? '(empty)' : own(o.value)) + '</td><td>' + f(o.base) + of(o.base, r.base.measure) + '</td><td>' + f(o.this) + of(o.this, r.this.measure) + '</td><td class="' + (o.diff < 0 ? 'neg' : 'pos') + '">' + sg(o.diff) + '</td><td><span class="xc-xebar ' + (o.diff < 0 ? 'neg' : 'pos') + '" style="width:' + w + 'px"></span></td>' + (r.additive ? '<td>' + (o.share === null ? '' : Math.round(o.share * 100) + '%') + '</td>' : '') + '</tr>'; }).join('')
+        + '</table><div class="xc-row" style="justify-content:flex-end"><button class="btn sm" data-xebreak="' + esc(d.field) + '">Split the view by ' + esc(own(d.label)) + '</button></div></div>';
     });
-    return h + '<p class="note">' + esc(r.note) + ' Calculated at the source, limited to your permitted rows.</p>';
+    return h + '<p class="note">' + String(r.note || '').split(/(?= The current period )/).map(function (x) { return '<span>' + esc(x) + '</span>'; }).join('') + ' <span>Calculated at the source, limited to your permitted rows.</span></p>';
   }
   function viewData(g, dims) {
     var fd = filterDefs();
@@ -783,13 +781,13 @@
     var ov = modal('View data', '<p class="note">Loading…</p>', [{ label: 'Download CSV', act: function () { if (ov._rows) dl('rows.csv', [ov._cols.map(function (c) { return c.label; })].concat(ov._rows)); return false; } }, { label: 'Close', pri: 1 }]);
     // Several fact tables: rows belong to one of them. First the one the view measures.
     var T = (C.model.tables || []).filter(function (t) { return t.fact; }), used = viewPills().map(function (p) { return C.F[p.f]; }).filter(function (F) { return F && F.role === 'm'; }), of = T.length ? used.length && used.every(function (F) { return F.fact; }) ? used[0].table : '' : undefined;
-    var pick = T.length ? '<div class="xc-row"><label class="note" for="xcRowsOf">Rows of</label><select class="sel" id="xcRowsOf">' + [C.model.tables[0]].concat(T).map(function (t) { return '<option value="' + esc(t.alias) + '"' + (t.alias === of ? ' selected' : '') + '>' + esc(t.label) + '</option>'; }).join('') + '</select></div>' : '', turn = 0;
+    var pick = T.length ? '<div class="xc-row"><label class="note" for="xcRowsOf">Rows of</label><select class="sel" id="xcRowsOf">' + [C.model.tables[0]].concat(T).map(function (t) { return '<option value="' + esc(t.alias) + '"' + (t.alias === of ? ' selected' : '') + '>' + esc(own(t.label)) + '</option>'; }).join('') + '</select></div>' : '', turn = 0;
     ov.addEventListener('change', function (e) { if (e.target.id === 'xcRowsOf') { of = e.target.value; pick = pick.replace(' selected', '').replace('value="' + esc(of) + '"', 'value="' + esc(of) + '" selected'); load(); } });
     load();
     function load() { var my = ++turn; post('_models/rows', { id: C.modelId, spec: { filters: fd.filters, calcs: calcList(), fact: of } }).then(function (j) {
       if (my !== turn) return;
       ov._rows = j.rows; ov._cols = j.cols;
-      $('.bd', ov).innerHTML = pick + (j.note ? '<p class="note">' + esc(j.note) + '</p>' : '') + '<p class="note">' + j.rows.length.toLocaleString('en-US') + (j.truncated ? '+ rows (first 1,000)' : ' rows') + ' · hidden columns are not included.</p><div style="overflow:auto;max-height:60vh"><table class="vz-xt"><tr>' + j.cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr>'
+      $('.bd', ov).innerHTML = pick + (j.note ? '<p class="note">' + esc(j.note) + '</p>' : '') + '<p class="note"><span>' + j.rows.length.toLocaleString('en-US') + (j.truncated ? '+ rows (first 1,000)' : ' rows') + '</span> · <span>hidden columns are not included.</span></p><div style="overflow:auto;max-height:60vh"><table class="vz-xt notranslate"><tr>' + j.cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr>'
         + j.rows.slice(0, 1000).map(function (r) { return '<tr>' + r.map(function (v) { return '<td' + (typeof v === 'number' ? '' : ' class="rh"') + '>' + esc(v === null ? '' : v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
     }).catch(function (e) { if (my === turn) { ov._rows = null; $('.bd', ov).innerHTML = pick + '<p class="note">' + esc(e.message) + '</p>'; } }); }
   }
@@ -810,9 +808,9 @@
   function histogram(F) {
     var o = groupOpts(F);
     window.DIXI_GROUPS.limits(o).then(function (r) {
-      var s = Q.suggestBins(r.lo, r.hi), def = { kind: 'bins', col: F.label, size: s.size, start: s.start }, name = F.label + ' (ranges)', same = C.S.locals.filter(function (x) { return x.def && x.def.kind === 'bins' && x.def.col === F.label; })[0];
+      var s = Q.suggestBins(r.lo, r.hi), def = { kind: 'bins', col: F.label, size: s.size, start: s.start }, name = V.shown(own(F.label) + ' (ranges)'), same = C.S.locals.filter(function (x) { return x.def && x.def.kind === 'bins' && x.def.col === F.label; })[0];
       commit(function () {
-        if (same) name = same.name; else { var n = 2; while (nameTaken()(name)) name = F.label + ' (ranges ' + (n++) + ')'; C.S.locals.push({ name: name, expr: Q.defExpr(def), format: 'number', def: def }); }
+        if (same) name = same.name; else { var n = 2; var base = name; while (nameTaken()(name)) name = base + ' ' + (n++); C.S.locals.push({ name: name, expr: Q.defExpr(def), format: 'number', def: def }); }
         buildFields();
         var sh = blank().sh; sh.filters = C.S.sh.filters; sh.cols = [mk('l:' + name)]; sh.rows = [mk('#rows')];
         C.S.sh = sh; C.S.mark = 'bar'; C.sel = {};
@@ -845,12 +843,12 @@
         C.S.locals.forEach(function (x) { if (x === c) return; x.expr = x.expr.split('[' + editing.label + ']').join('[' + name + ']'); if (x.def && x.def.col === editing.label) x.def.col = name; });
         SHELVES.forEach(function (s) { C.S.sh[s].forEach(function (p) { if (p.f === editing.key) p.f = 'l:' + name; }); });
       });
-      toast('"' + name + '" ' + (editing ? 'saved' : 'created and added to the view'));
+      toast(own('"' + name + '"') + (editing ? ' saved' : ' created and added to the view'));
     };
   }
   /** The editor itself: explore-calc.client.js. */
   function calcEditor(init, editing) {
-    window.DIXI_CALC.open({ esc: esc, modal: modal, post: post, modelId: C.modelId, fields: C.F, init: init, editing: editing, name: 'Calculation ' + (C.S.locals.length + 1),
+    window.DIXI_CALC.open({ esc: esc, modal: modal, post: post, modelId: C.modelId, fields: C.F, init: init, editing: editing, name: V.shown('Calculation ' + own(C.S.locals.length + 1)),
       resolver: resolver, calcs: calcList, filters: function () { return relevantFilters(); },
       names: nameTaken(editing), save: saveLocal(editing) });
   }
@@ -859,7 +857,7 @@
       if (j.status === 'approved') {
         C.model = j.model;
         commit(function () { C.S.locals = C.S.locals.filter(function (c) { return c.name !== F.label; }); SHELVES.forEach(function (s) { C.S.sh[s].forEach(function (p) { if (p.f === F.key) p.f = 'k:' + F.label; }); }); });
-        toast('"' + F.label + '" was added to the model. It is available to all users with Build access.');
+        toast(own('"' + F.label + '"') + ' was added to the model. It is available to all users with Build access.');
       } else { C.model = j.model; buildFields(); drawFields(); toast('Sent to the model owner for approval. The field remains local to this view until it is approved.'); }
     }).catch(function (e) { toast(e.message); });
   }
@@ -878,18 +876,18 @@
     var chart = CHART[C.lastLabel] || 'table'; if (chart === 'hbar' && C.S.sh.color.some(function (p) { return !isM(p); })) chart = 'stacked';
     get('_dash/list').then(function (j) {
       var ds = j.dashboards || [];
-      modal('Add to dashboard', '<div class="xc-row"><select class="sel" id="xdd" style="flex:1"><option value="">＋ New dashboard</option>' + ds.map(function (d) { return '<option value="' + esc(d.id) + '">' + esc((d.code ? d.code + ' · ' : '') + (d.name || 'Untitled')) + '</option>'; }).join('') + '</select></div>'
+      modal('Add to dashboard', '<div class="xc-row"><select class="sel" id="xdd" style="flex:1"><option value="">＋ New dashboard</option>' + ds.map(function (d) { return '<option value="' + esc(d.id) + '">' + esc(d.name ? own((d.code ? d.code + ' · ' : '') + d.name) : 'Untitled') + '</option>'; }).join('') + '</select></div>'
         + '<div class="xc-row" id="xddn"><input class="btn" id="xddname" style="flex:1;text-align:left" placeholder="Name of the new dashboard" value="' + esc(C.model.name + ' (Explore)') + '"></div>'
-        + '<div class="xc-row"><input class="btn" id="xdtitle" style="flex:1;text-align:left" value="' + esc(viewTitle()) + '" placeholder="Title of the chart"></div>'
+        + '<div class="xc-row"><input class="btn" id="xdtitle" style="flex:1;text-align:left" value="' + esc(V.shown(viewTitle())) + '" placeholder="Title of the chart"></div>'
         + '<p class="note">The block stores this view (model, fields, filters) and shows live data in the Dashboard Builder. The dashboard is saved as a new version. To create a report from it, use "Make report draft" in its versions.</p>'
         + (viewPills().some(function (p) { return C.F[p.f] && C.F[p.f].fact; }) ? '<p class="note"><b>This chart reads a further fact table.</b> It works in the dashboard, but not in a report made from it.</p>' : ''),
         [{ label: 'Cancel' }, { label: 'Add', pri: 1, act: function (ov) {
-          var id = $('#xdd', ov).value, title = $('#xdtitle', ov).value.trim() || viewTitle();
+          var id = $('#xdd', ov).value, title = $('#xdtitle', ov).value.trim() || V.shown(viewTitle());
           var m = viewPills().filter(isM).map(function (p) { return pname(p); }), d = viewPills().filter(function (p) { return !isM(p); }).map(function (p) { return pname(p); });
-          var block = { chart: chart, title: title, w: chart === 'kpi' ? 3 : 6, h: chart === 'kpi' ? 160 : 320, meta: { metric: m.join(', '), by: d.join(', '), filter: C.S.sh.filters.map(filterName).join('; '), note: 'From Explore · model ' + C.model.name }, view: specOut() };
+          var block = { chart: chart, title: title, w: chart === 'kpi' ? 3 : 6, h: chart === 'kpi' ? 160 : 320, meta: { metric: m.join(', '), by: d.join(', '), filter: V.bare(C.S.sh.filters.map(filterName).join('; ')), note: 'From Explore · model ' + C.model.name }, view: specOut() };
           var p = id ? get('_dash/get?id=' + encodeURIComponent(id)).then(function (x) { var sp = x.spec; sp.blocks.push(block); return post('_dash/save', { id: id, spec: sp, note: 'Added "' + title + '" from Explore' }); })
             : post('_dash/save', { id: '', spec: { format: 'dixi-dashboard', version: 1, name: $('#xddname', ov).value.trim() || 'Explore', blocks: [block] }, note: 'Created from Explore' });
-          return p.then(function (r) { toast('Added to ' + (r.code || 'the dashboard') + ' (version ' + r.n + '). Open it from Reports → Dashboard builder.'); return true; }).catch(function (e) { toast(e.message); return false; });
+          return p.then(function (r) { toast('Added to ' + (r.code ? own(r.code) : part('the dashboard')) + ' (version ' + own(r.n) + '). Open it from Reports → Dashboard builder.'); return true; }).catch(function (e) { toast(e.message); return false; });
         } }], function (ov) { var s = $('#xdd', ov); s.addEventListener('change', function () { $('#xddn', ov).style.display = s.value ? 'none' : ''; }); });
     }).catch(function (e) { toast(e.message); });
   }
@@ -907,7 +905,7 @@
     if (k === 'ask') return ask();
     if (k === 'adddate') return commit(function () { var F = C.F['c:' + C.model.dateFilter]; C.S.sh.filters.push(mk(F.key, { rel: 'l12', level: undefined })); });
     if (k === 'newview') { C.views[C.cur].S = C.S; C.views.push({ name: 'View ' + (C.views.length + 1), S: null }); C.cur = C.views.length - 1; C.S = startState(); C.views[C.cur].S = C.S; C.undo = []; C.redo = []; C.res = null; return afterChange(); }
-    if (k === 'delview') { if (!confirm('Close "' + C.views[C.cur].name + '"?')) return; C.views.splice(C.cur, 1); C.cur = Math.max(0, C.cur - 1); C.S = C.views[C.cur].S || startState(); C.undo = []; C.redo = []; C.res = null; return afterChange(); }
+    if (k === 'delview') { if (!confirm('Close ' + own('"' + V.shown(viewName(C.views[C.cur].name)) + '"') + '?')) return; C.views.splice(C.cur, 1); C.cur = Math.max(0, C.cur - 1); C.S = C.views[C.cur].S || startState(); C.undo = []; C.redo = []; C.res = null; return afterChange(); }
     if (k === 'spec') return modal('View specification', '<p class="note">This specification is stored in dashboard blocks and compiled to SQL at the source.</p><pre class="xc-pre">' + esc(JSON.stringify(Object.assign(specOut(), { state: undefined }), null, 2)) + '</pre>');
     if (k === 'sql') return modal('Query sent to the source', C.res ? '<p class="note">Generated from this view. Values are escaped, and your row-level security is applied in the WHERE clause.</p><pre class="xc-pre">' + esc(C.res.sql) + '</pre>' : '<p class="note">No query has been run.</p>');
     if (k === 'csv') {
@@ -918,7 +916,7 @@
     if (k === 'png') {
       if (!C.res || C.err || !C.res.groups.length) return toast('No view to download.');
       var fs = W.filterTexts(C.F, C.S);
-      return window.DixiPng.save($('#xcCanvas', C.el), { title: ($('.xc-title', C.el) || {}).innerText, sub: [C.model.name].concat(fs, [Q.levelLabel(new Date().toISOString().slice(0, 10), 'day')]), legend: $('#xcHead .vz-legend', C.el) }).catch(function (e) { toast(e.message); });
+      return window.DixiPng.save($('#xcCanvas', C.el), { title: ($('.xc-title', C.el) || {}).innerText, sub: [own(C.model.name)].concat(fs, [Q.levelLabel(new Date().toISOString().slice(0, 10), 'day')]), legend: $('#xcHead .vz-legend', C.el) }).catch(function (e) { toast(e.message); });
     }
     if (k === 'save') return saveAnalysis();
     if (k === 'anmenu') return analysisMenu($('[data-act=anmenu]', C.el));
@@ -935,7 +933,7 @@
     if (!t || !t.closest || t.closest('[data-pmenu]')) return null;
     var pe = t.closest('.xc-pill[data-pid]'), fe = t.closest('[data-field]'), anBtn = t.closest('[data-an]');
     if (pe) return { kind: 'pill', pid: pe.getAttribute('data-pid'), from: pe.getAttribute('data-shelf'), label: pe.textContent.replace('▾', '').trim() };
-    if (fe) return { kind: 'field', f: fe.getAttribute('data-field'), label: (C.F[fe.getAttribute('data-field')] || {}).label || fe.textContent.trim() };
+    if (fe) return { kind: 'field', f: fe.getAttribute('data-field'), label: fe.querySelector('.nm').textContent };
     if (anBtn) return { kind: 'an', t: anBtn.getAttribute('data-an'), label: anBtn.textContent.trim() };
     return null;
   }
@@ -952,7 +950,7 @@
       if (Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) < 5) return;
       drag = press.d; hideTip(); closeMenu();
       var r = $('#xcRoot', C.el); if (r) r.classList.add('dragging');
-      ghost = document.createElement('div'); ghost.className = 'xc-ghost' + (drag.kind === 'field' && C.F[drag.f] && C.F[drag.f].role === 'm' ? ' m' : ''); ghost.textContent = drag.label; document.body.appendChild(ghost);
+      ghost = document.createElement('div'); ghost.className = 'xc-ghost' + (drag.kind === 'field' && C.F[drag.f] && C.F[drag.f].role === 'm' ? ' m' : ''); ghost.textContent = own(drag.label); document.body.appendChild(ghost);
     }
     e.preventDefault();
     ghost.style.transform = 'translate(' + (e.clientX + 12) + 'px,' + (e.clientY + 10) + 'px)';
@@ -1116,7 +1114,7 @@
       + '.xc-antitle .note{text-transform:none;letter-spacing:0;font-weight:400}.xc-antitle{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:6px 12px 2px;font-weight:700}.xc-an{padding:4px 10px;margin:2px 6px;border:1px solid var(--line);border-radius:6px;cursor:grab;user-select:none;font-size:12.5px}'
       + '.xc-cards{background:var(--bg);border-right:1px solid var(--line);overflow:auto;padding:8px}.xc-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;margin-bottom:8px}'
       + '.xc-card h4{margin:0;padding:6px 10px;font-size:11.5px;color:var(--muted);border-bottom:1px solid var(--line);text-transform:uppercase;letter-spacing:.04em}.xc-card .xc-drop{flex-direction:column;align-items:stretch;min-height:38px}'
-      + '.xc-mark{margin:8px;width:calc(100% - 16px);max-width:none}.xc-mrow{display:flex;align-items:flex-start;border-top:1px solid var(--line)}.xc-mrow>label{width:58px;flex:none;padding:9px 0 0 9px;font-size:12px;color:var(--muted)}.xc-mrow .xc-drop{flex:1;min-width:0;min-height:30px}'
+      + '.xc-mark{margin:8px;width:calc(100% - 16px);max-width:none}.xc-mrow{display:flex;align-items:flex-start;border-top:1px solid var(--line)}.xc-mrow>label{min-width:58px;flex:none;padding:9px 0 0 9px;font-size:12px;color:var(--muted)}.xc-mrow .xc-drop{flex:1;min-width:0;min-height:30px}'
       + '.xc-ask{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line)}.xc-ask label{font-weight:700;color:var(--brand);font-size:12.5px;white-space:nowrap}.xc-ask input{flex:1;min-width:0;height:30px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--surface);color:var(--text);font:inherit;font-size:13px}.xc-ask input:focus{outline:none;border-color:var(--brand)}.xc-ask button{height:30px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;padding:0 12px;cursor:pointer}'
       + '.xc-askout{padding:4px 12px 6px;font-size:12px;color:var(--text);border-bottom:1px solid var(--line)}.xc-askout .muted{color:var(--muted)}.xc-askout .err{color:var(--err)}.xc-askchip{display:inline-block;background:var(--brand-soft);color:var(--brand);font-weight:600;border-radius:999px;padding:1px 8px;margin:1px 2px}'
       + '.xc-xehead{font-size:14px;margin:6px 0 10px}.xc-xehead .pos,.xc-xet .pos{color:var(--ok)}.xc-xehead .neg,.xc-xet .neg{color:var(--err)}.xc-xetabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}.xc-xetabs button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:999px;padding:2px 10px;cursor:pointer}.xc-xetabs button.on{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}'

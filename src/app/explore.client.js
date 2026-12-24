@@ -8,8 +8,10 @@
     filters: [], result: null, rows: null, profile: null, view: 'table', busy: '', err: '',
     sort: '', top: '', show: 'value', prev: false, recon: null };
   var EL = null;
+  // Names and values of the data are marked, so that the language layer leaves them as they are (dixi-i18n.js).
+  var I = window.DIXI_I18N || {}, own = I.own || String, part = I.part || String;
   var FN = [['count', 'Count rows'], ['sum', 'Sum'], ['avg', 'Average'], ['min', 'Min'], ['max', 'Max'], ['distinct', 'Count distinct']];
-  var OPS = [['in', 'is one of'], ['notin', 'is not'], ['contains', 'contains'], ['gte', '≥'], ['lte', '≤'], ['isnull', 'is empty'], ['notnull', 'is not empty']];
+  var OPS = [['in', 'is one of'], ['notin', 'is not'], ['contains', part('contains')], ['gte', '≥'], ['lte', '≤'], ['isnull', 'is empty'], ['notnull', 'is not empty']];
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function getJson(r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }
@@ -18,7 +20,7 @@
     if (v === null || v === undefined || v === '') return '<span class="note">—</span>';
     var n = Number(v);
     if (typeof v !== 'boolean' && v !== '' && isFinite(n) && /^-?[\d.eE+]+$/.test(String(v))) return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
-    return esc(v);
+    return esc(own(v));
   }
   function col(n) { return S.cols.filter(function (c) { return c.name === n; })[0] || null; }
   function css() {
@@ -114,16 +116,19 @@
 
   // ── drawing ─────────────────────────────────────────────────────────────────
   function measureName(m) { var f = FN.filter(function (x) { return x[0] === m.fn; })[0]; return m.fn === 'count' && !m.col ? 'Rows' : (f ? f[1] : m.fn) + ' of ' + m.col; }
+  /** The same names for the screen (the plain ones go into the CSV file). */
+  function said(m) { var f = FN.filter(function (x) { return x[0] === m.fn; })[0]; return m.fn === 'count' && !m.col ? 'Rows' : part(part(f ? f[1] : m.fn) + ' of ' + own(m.col)); }
+  function saidGroup(g) { return own(g.col) + (g.bucket ? ' (' + part(g.bucket) + ')' : ''); }
   function groupName(g) { return g.col + (g.bucket ? ' (' + g.bucket + ')' : ''); }
   /** Sources grouped: connections first, then «Report data» (the datasets inside reports you can edit). */
   function sourceGroups(ds, val) {
-    var o = function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === val ? ' selected' : '') + '>' + esc((s.code ? s.code + ' · ' : '') + s.name + (s.type === 'report' ? '' : ' · ' + s.typeName)) + '</option>'; };
+    var o = function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === val ? ' selected' : '') + '>' + esc(own((s.code ? s.code + ' · ' : '') + s.name) + (s.type === 'report' ? '' : ' · ' + s.typeName)) + '</option>'; };
     var kn = ds.filter(function (s) { return s.type !== 'report'; }), reportSources = ds.filter(function (s) { return s.type === 'report'; });
     return (kn.length ? '<optgroup label="Connections">' + kn.map(o).join('') + '</optgroup>' : '') + (reportSources.length ? '<optgroup label="Report data">' + reportSources.map(o).join('') + '</optgroup>' : '');
   }
   function selectHtml(id, opts, val, attr) {
     return '<select class="sel" ' + (attr || '') + ' id="' + id + '">' + opts.map(function (o) {
-      return '<option value="' + esc(o[0]) + '"' + (o[0] === val ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+      return '<option value="' + esc(o[0]) + '"' + (o[0] === val ? ' selected' : '') + '>' + esc(o[0] === o[1] ? own(o[1]) : o[1]) + '</option>'; }).join('') + '</select>';
   }
   function draw() {
     if (!EL) return;
@@ -152,18 +157,18 @@
   function drawTable() {
     var colOptions = S.cols.map(function (c) { return [c.name, c.name]; });
     var numCols = S.cols.filter(function (c) { return c.type === 'number'; }).map(function (c) { return [c.name, c.name]; });
-    var h = '<div class="card"><h3 style="margin-bottom:6px">' + esc(S.table) + ' <span class="note">· ' + S.cols.length + ' columns. Click a column to view its profile.</span></h3>'
+    var h = '<div class="card"><h3 style="margin-bottom:6px">' + esc(own(S.table)) + ' <span class="note">· ' + S.cols.length + ' columns. Click a column to view its profile.</span></h3>'
       + '<div class="ex-cols">' + S.cols.map(function (c) {
-        return '<span class="ex-col' + (S.profile && S.profile.col === c.name ? ' on' : '') + '" data-exprof="' + esc(c.name) + '" title="' + esc(c.source || c.type) + '">' + esc(c.name) + '<i>' + esc(c.type) + '</i></span>'; }).join('') + '</div>';
+        return '<span class="notranslate ex-col' + (S.profile && S.profile.col === c.name ? ' on' : '') + '" data-exprof="' + esc(c.name) + '" title="' + esc(c.source || c.type) + '">' + esc(c.name) + '<i>' + esc(c.type) + '</i></span>'; }).join('') + '</div>';
     if (S.profile) h += drawProfile();
     h += '</div><div class="card"><div class="ex-b">'
       // Group by
       + '<b>Group by</b><div class="ex-chips">' + S.groupBy.map(function (g, i) {
-        return '<span class="ex-chip">' + esc(groupName(g)) + '<button type="button" data-exgdel="' + i + '" aria-label="Remove">×</button></span>'; }).join('')
+        return '<span class="ex-chip">' + esc(saidGroup(g)) + '<button type="button" data-exgdel="' + i + '" aria-label="Remove">×</button></span>'; }).join('')
       + (S.groupBy.length < 3 ? selectHtml('exGCol', [['', '+ column']].concat(colOptions), '', 'aria-label="Group by column"') : '') + '</div>'
       // Measures
       + '<b>Measures</b><div class="ex-chips">' + S.measures.map(function (m, i) {
-        return '<span class="ex-chip">' + esc(measureName(m)) + (S.measures.length > 1 ? '<button type="button" data-exmdel="' + i + '" aria-label="Remove">×</button>' : '') + '</span>'; }).join('')
+        return '<span class="ex-chip">' + esc(said(m)) + (S.measures.length > 1 ? '<button type="button" data-exmdel="' + i + '" aria-label="Remove">×</button>' : '') + '</span>'; }).join('')
       + (S.measures.length < 8 ? selectHtml('exMFn', [['', '+ measure']].concat(FN.map(function (f) { return [f[0], f[1]]; })), '', 'aria-label="Measure"')
         + '<span id="exMColW"></span>' : '') + '</div>'
       // Filters
@@ -177,19 +182,19 @@
       }).join('') + '<button type="button" class="btn sm" id="exFAdd">+ Add filter</button></div>'
       + '<b>Order</b><div class="ex-chips">' + selectHtml('exSort', [['', 'By group'], ['desc', 'Largest first'], ['asc', 'Smallest first']], S.sort, 'aria-label="Order"')
       + '<span class="note">Top</span><input class="btn" id="exTop" type="number" min="1" max="2000" style="width:90px;text-align:left" placeholder="all" value="' + esc(S.top) + '"></div>'
-      + '</div><div class="actions" style="margin-top:12px"><button class="btn primary" id="exRun" type="button">Run</button>'
+      + '</div><div class="actions" style="margin-top:12px"><button class="btn primary" id="exRun" type="button">Run query</button>'
       + '<button class="btn" id="exRows" type="button">View rows</button>'
       + (numCols.length ? '' : '<span class="note">No numeric columns in this table. Sum and average are not available.</span>') + '</div></div>';
     return h;
   }
   function drawProfile() {
     var p = S.profile;
-    if (p.busy) return '<p class="note"><span class="spin"></span> Profiling ' + esc(p.col) + '…</p>';
+    if (p.busy) return '<p class="note"><span class="spin"></span> Profiling ' + esc(own(p.col)) + '…</p>';
     if (p.err) return '<p class="note" style="color:var(--err)">' + esc(p.err) + '</p>';
     var a = p.data.profile || [], n = Number(a[0]) || 0, filled = Number(a[1]) || 0;
     return '<div class="ex-prof"><div>Rows<b>' + fmtNum(n) + '</b></div><div>Empty<b>' + fmtNum(n - filled) + '</b><span class="note">' + (n ? Math.round((n - filled) / n * 1000) / 10 : 0) + '%</span></div>'
       + '<div>Distinct values<b>' + fmtNum(a[2]) + '</b></div><div>Min<b>' + fmtNum(a[3]) + '</b></div><div>Max<b>' + fmtNum(a[4]) + '</b></div></div>'
-      + '<table class="t"><thead><tr><th>Top values of ' + esc(p.col) + '</th><th class="n">Rows</th></tr></thead><tbody>'
+      + '<table class="t"><thead><tr><th>Top values of ' + esc(own(p.col)) + '</th><th class="n">Rows</th></tr></thead><tbody>'
       + (p.data.top || []).map(function (r) { return '<tr><td>' + fmtNum(r[0]) + '</td><td class="n">' + fmtNum(r[1]) + '</td></tr>'; }).join('') + '</tbody></table>';
   }
   /** Result: table (subtotals, % of total, change vs previous), pivot (two groups), or chart (bars / lines). */
@@ -215,7 +220,7 @@
     else {
       var rows = [], prevKey = null, sub = null;
       var subRow = function () {
-        if (sub && g.length > 1) rows.push('<tr class="sub"><td colspan="' + g.length + '">' + fmtNum(prevKey) + ' · subtotal</td>' + sub.map(function (v, i) { return '<td class="n">' + (additive[i] ? o(v, i) : '') + '</td>'; }).join('') + (S.prev ? '<td></td><td></td>' : '') + '</tr>');
+        if (sub && g.length > 1) rows.push('<tr class="sub"><td colspan="' + g.length + '">' + fmtNum(prevKey) + ' · <span>subtotal</span></td>' + sub.map(function (v, i) { return '<td class="n">' + (additive[i] ? o(v, i) : '') + '</td>'; }).join('') + (S.prev ? '<td></td><td></td>' : '') + '</tr>');
       };
       var prevOn = S.prev && g.length === 1 && isDate && !r.spec.sort;
       d.rows.forEach(function (row, idx) {
@@ -232,8 +237,8 @@
         rows.push('<tr class="dr" data-exdrill="' + idx + '" title="View these rows">' + row.map(function (v, i) { return '<td' + (i >= g.length ? ' class="n"' : '') + '>' + (i >= g.length ? o(v, i - g.length) : fmtNum(v)) + '</td>'; }).join('') + extraCls + '</tr>');
       });
       subRow();
-      bodyRows = '<div style="overflow-x:auto"><table class="t"><thead><tr>' + g.map(function (x) { return '<th>' + esc(groupName(x)) + '</th>'; }).join('')
-        + m.map(function (x) { return '<th class="n">' + esc(measureName(x)) + '</th>'; }).join('') + (prevOn ? '<th class="n">Change in ' + esc(measureName(m[measureIdx(m)])) + '</th><th class="n">%</th>' : '') + '</tr></thead><tbody>' + rows.join('')
+      bodyRows = '<div style="overflow-x:auto"><table class="t"><thead><tr>' + g.map(function (x) { return '<th>' + esc(saidGroup(x)) + '</th>'; }).join('')
+        + m.map(function (x) { return '<th class="n">' + esc(said(x)) + '</th>'; }).join('') + (prevOn ? '<th class="n">Change in ' + esc(part(said(m[measureIdx(m)]))) + '</th><th class="n">%</th>' : '') + '</tr></thead><tbody>' + rows.join('')
         + (d.total && g.length ? '<tr class="tot"><td colspan="' + g.length + '">Total</td>' + d.total.map(function (v, i) { return '<td class="n">' + (S.show === 'pct' && additive[i] ? '100%' : fmtNum(v)) + '</td>'; }).join('') + (prevOn ? '<td></td><td></td>' : '') + '</tr>' : '')
         + '</tbody></table></div>';
     }
@@ -260,17 +265,17 @@
       grandTotal += rowTotal;
       return '<tr><td>' + fmtNum(a === 'null' ? null : a) + '</td>' + tds + (additive ? '<td class="n"><b>' + o(rowTotal, mi) + '</b></td>' : '') + '</tr>';
     }).join('');
-    return '<p class="note" style="margin-top:0">' + esc(measureName(m[mi])) + ': ' + esc(groupName(g[0])) + ' in rows, ' + esc(groupName(g[1])) + ' in columns' + (tooMany ? ' (first 40 columns)' : '') + '</p>'
+    return '<p class="note" style="margin-top:0">' + esc(part(said(m[mi])) + ': ' + part(saidGroup(g[0])) + ' in rows, ' + part(saidGroup(g[1])) + ' in columns') + (tooMany ? ' <span>(first 40 columns)</span>' : '') + '</p>'
       + '<div style="overflow-x:auto"><table class="t"><thead><tr><th></th>' + cols.map(function (b) { return '<th class="n">' + fmtNum(b === 'null' ? null : b) + '</th>'; }).join('') + (additive ? '<th class="n">Total</th>' : '') + '</tr></thead><tbody>' + body
       + (additive ? '<tr class="tot"><td>Total</td>' + colTotals.map(function (v) { return '<td class="n">' + o(v, mi) + '</td>'; }).join('') + '<td class="n">' + o(grandTotal, mi) + '</td></tr>' : '') + '</tbody></table></div>';
   }
   function drawChart(d, g, m) {
     var ds = d.rows.slice(0, 40), mi = measureIdx(m);
     var max = Math.max.apply(null, ds.map(function (r) { return Math.abs(Number(r[g.length + mi]) || 0); }).concat([1]));
-    return '<p class="note" style="margin-top:0">' + esc(measureName(m[mi])) + ' by ' + esc(g.map(groupName).join(' · ')) + (d.rows.length > 40 ? ' (first 40)' : '') + '</p><div class="ex-bar">'
+    return '<p class="note" style="margin-top:0">' + esc(part(said(m[mi])) + ' by ' + part(g.map(saidGroup).join(' · '))) + (d.rows.length > 40 ? ' <span>(first 40)</span>' : '') + '</p><div class="ex-bar">'
       + ds.map(function (r) {
         var v = Number(r[g.length + mi]) || 0;
-        return '<span>' + esc(r.slice(0, g.length).join(' · ')) + '</span><span style="display:flex;gap:8px;align-items:center"><span class="b" style="width:' + Math.max(0.5, Math.abs(v) / max * 100) + '%"></span>' + fmtNum(v) + '</span>';
+        return '<span>' + esc(own(r.slice(0, g.length).join(' · '))) + '</span><span style="display:flex;gap:8px;align-items:center"><span class="b" style="width:' + Math.max(0.5, Math.abs(v) / max * 100) + '%"></span>' + fmtNum(v) + '</span>';
       }).join('') + '</div>';
   }
   /** Dates → a line per series (the second group, up to 8), first measure. */
@@ -295,8 +300,8 @@
       var pts = x.map(function (k, i) { return seri[s][k] == null ? null : px(i) + ',' + py(seri[s][k]); }).filter(Boolean);
       return '<polyline fill="none" stroke="' + PALETTE[j] + '" stroke-width="2" points="' + pts.join(' ') + '"/>';
     }).join('');
-    return '<p class="note" style="margin-top:0">' + esc(measureName(m[mi])) + (g.length > 1 ? ' by ' + esc(groupName(g[1])) : '') + '</p><svg class="ex-line" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + gridLines + xLabels + lines + '</svg>'
-      + '<div class="ex-leg">' + label.map(function (s, j) { return '<span><i style="background:' + PALETTE[j] + '"></i>' + esc(s) + '</span>'; }).join('') + '</div>';
+    return '<p class="note" style="margin-top:0">' + esc(g.length > 1 ? part(said(m[mi])) + ' by ' + part(saidGroup(g[1])) : said(m[mi])) + '</p><svg class="ex-line" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + gridLines + xLabels + lines + '</svg>'
+      + '<div class="ex-leg">' + label.map(function (s, j) { return '<span><i style="background:' + PALETTE[j] + '"></i>' + esc(g.length > 1 ? own(s) : said(m[mi])) + '</span>'; }).join('') + '</div>';
   }
 
   // ── Reconcile: the same number from two places, group by group ──────────────────────────────
@@ -304,13 +309,13 @@
     var c = S.recon, g = S.result.spec.groupBy[0], m = S.result.spec.measures[measureIdx(S.result.spec.measures)];
     if (!g) return '<div class="card" style="margin-top:10px;background:var(--surface-2)"><p class="note" style="margin:0">Comparison requires grouping by at least one column.</p></div>';
     var h = '<div class="card" style="margin-top:10px;background:var(--surface-2)"><h3 style="margin-bottom:6px">Compare with another table</h3>'
-      + '<p class="note" style="margin-top:0">Compares ' + esc(measureName(m)) + ' by ' + esc(groupName(g)) + ' with the same figure in another table, such as report data with its source. Filters are not applied to the other table.</p>'
+      + '<p class="note" style="margin-top:0">Compares ' + esc(part(said(m)) + ' by ' + part(saidGroup(g))) + ' with the same figure in another table, such as report data with its source. Filters are not applied to the other table.</p>'
       + '<div class="ex-row"><select class="sel" id="rcSrc"><option value="">Select a source…</option>' + sourceGroups(S.sources, c.src) + '</select>'
       + (c.schemas.length > 1 ? selectHtml('rcSch', [['', 'Schema…']].concat(c.schemas.map(function (x) { return [x, x]; })), c.schema) : '')
       + (c.tables.length ? selectHtml('rcTbl', [['', 'Table…']].concat(c.tables.map(function (t) { return [t.name, t.name]; })), c.table) : '') + '</div>';
     if (c.cols.length) {
       var colOptions = c.cols.map(function (x) { return [x.name, x.name]; });
-      h += '<div class="ex-row"><span class="note">Group by</span>' + selectHtml('rcG', colOptions, c.gcol) + (m.col ? '<span class="note">' + esc(m.fn === 'count' ? 'count' : m.fn) + ' of</span>' + selectHtml('rcM', colOptions, c.mcol) : '<span class="note">count rows</span>')
+      h += '<div class="ex-row"><span class="note">Group by</span>' + selectHtml('rcG', colOptions, c.gcol) + (m.col ? '<span class="note">' + esc(part((FN.filter(function (x) { return x[0] === m.fn; })[0] || [0, m.fn])[1]) + ' of') + '</span>' + selectHtml('rcM', colOptions, c.mcol) : '<span class="note">count rows</span>')
         + '<button class="btn primary sm" id="rcRun" type="button">Compare</button></div>';
     }
     if (c.busy) h += '<p class="note"><span class="spin"></span> Comparing…</p>';
@@ -318,7 +323,7 @@
     if (c.out) {
       var o = c.out, diffCount = o.filter(function (x) { return x.lech; }).length;
       h += '<p><b>' + (diffCount ? diffCount + ' of ' + o.length + ' groups differ' : 'All ' + o.length + ' groups match') + '</b> <span class="note">(difference above 0.5%, or group missing on one side)</span></p>'
-        + '<div style="overflow-x:auto;max-height:420px"><table class="t"><thead><tr><th>' + esc(groupName(g)) + '</th><th class="n">This table</th><th class="n">Other table</th><th class="n">Difference</th><th class="n">%</th></tr></thead><tbody>'
+        + '<div style="overflow-x:auto;max-height:420px"><table class="t"><thead><tr><th>' + esc(saidGroup(g)) + '</th><th class="n">This table</th><th class="n">Other table</th><th class="n">Difference</th><th class="n">%</th></tr></thead><tbody>'
         + o.map(function (x) {
           return '<tr' + (x.lech ? ' class="diff"' : '') + '><td>' + fmtNum(x.k) + '</td><td class="n">' + fmtNum(x.a) + '</td><td class="n">' + fmtNum(x.b) + '</td><td class="n">' + (x.d == null ? '—' : fmtNum(x.d)) + '</td><td class="n">' + (x.p == null ? '—' : x.p.toFixed(2) + '%') + '</td></tr>';
         }).join('') + '</tbody></table></div>';
@@ -364,7 +369,7 @@
     return '<div class="card ex-res" id="exRowsBox"><div class="actions" style="margin:0 0 8px"><b>' + d.rows.length + (d.truncated ? '+' : '') + ' rows</b>'
       + (d.truncated ? '<span class="note">first 1,000 shown</span>' : '') + '<span class="spacer" style="flex:1"></span><button class="btn sm" type="button" id="exRowsCsv">CSV</button>'
       + '<button class="btn sm" type="button" id="exRowsClose">Close</button></div><div style="overflow:auto;max-height:520px"><table class="t"><thead><tr>'
-      + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>'
+      + cols.map(function (c) { return '<th>' + esc(own(c)) + '</th>'; }).join('') + '</tr></thead><tbody>'
       + d.rows.map(function (r) { return '<tr>' + r.map(function (v) { return '<td>' + fmtNum(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div></div>';
   }
   function csv(head, rows, label) {

@@ -17,7 +17,9 @@ const HIDDEN = new Set(['readme']);   // the folder's index holds our own releas
 const PIC_RE = /^img\/[a-z0-9][a-z0-9-]{0,60}\.png$/;
 // The index follows what a person came to do, not the alphabet. A guide that is missing here still shows, under «More».
 const GROUPS: [string, [string, string][]][] = [
-  ['Start here', [['first-report', 'An AI writes a report from sample data, you publish it, and two people open one link and see different numbers.']]],
+  ['Start here', [
+    ['what-dixi-does', 'Reports written by AI, checked by a person, read through one link.'],
+    ['first-report', 'An AI writes a report from sample data, you publish it, and two people open one link and see different numbers.']]],
   ['For readers', [['user-guide', 'Open, filter, print and download reports. Explore data and build charts. Manage reports.']]],
   ['For report builders', [
     ['move-a-report', 'Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones.'],
@@ -54,7 +56,7 @@ function groups() {
   return out.concat([{ title: 'More', items: [...have.values()].map((d) => Object.assign({ about: '' }, d)) }]).filter((g) => g.items.length);
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slug = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/<[^>]+>/g, '').replace(/&[a-z#0-9]+;/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 function safeUrl(u: string) {
   u = u.trim();
   if (/^(https?:|mailto:)/i.test(u) || /^#/.test(u)) return u;
@@ -67,6 +69,7 @@ function inline(s: string) {
   const put = (h: string) => '\u0000' + (keep.push(h) - 1) + '\u0000';
   s = s.replace(/`([^`]+)`/g, (x: any, c: any) => put('<code>' + esc(c) + '</code>'));
   s = esc(s);
+  s = s.replace(/&lt;(https?:\/\/[^\s<>]+?)&gt;/g, (x: any, u: string) => put('<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'));
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (x: any, alt: string, u: string) => (PIC_RE.test(u) ? put('<img src="' + u + '" alt="' + alt + '" loading="lazy">') : alt));
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (x: any, t: string, u: string) => { const h = safeUrl(u.replace(/&amp;/g, '&')); return h ? put('<a href="' + esc(h) + '"' + (/^https?:/i.test(h) ? ' target="_blank" rel="noopener"' : '') + '>') + t + put('</a>') : t; });
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<em>$2</em>');
@@ -178,4 +181,4 @@ function serve(req: Req, res: Res, url: URL) {
   return true;
 }
 
-export { serve, render, list, groups };
+export { serve, render, list, groups, dir };

@@ -4,8 +4,8 @@
 // UI text is English; other languages come from the i18n layer.
 (function () {
   'use strict';
-  var Q = window.DixiQuery;
-  var bad = function (o, m) { return '<span style="color:var(--err)">✕ ' + o.esc(m) + '</span>'; };
+  var Q = window.DixiQuery, V = window.DixiViz;
+  var bad = function (o, m) { return '<span style="color:var(--err)">✕ <span>' + o.esc(m) + '</span></span>'; };
   function nameField(o, name) { return '<div class="xc-row"><input class="btn" id="xgn" style="flex:1;text-align:left" placeholder="Name" value="' + o.esc(name) + '"></div>'; }
   function finish(o, ov, def) {
     var name = ov.querySelector('#xgn').value.trim(), err = '';
@@ -17,17 +17,17 @@
 
   /** o = { esc, modal, post, modelId, F (the field), editing, name, names, save(name, expr, format, def), filters(), calcs() } */
   function groups(o) {
-    var esc = o.esc, d = o.editing ? JSON.parse(JSON.stringify(o.editing.def)) : { kind: 'group', col: o.F.label, groups: o.start && o.start.length ? [{ name: 'Group 1', values: o.start }] : [], other: 'Other' }, vals = null, picked = {}, search = '', known = o.editing ? o.editing.def.rest : null;
+    var esc = o.esc, d = o.editing ? JSON.parse(JSON.stringify(o.editing.def)) : { kind: 'group', col: o.F.label, groups: o.start && o.start.length ? [{ name: V.shown('Group ' + V.own(1)), values: o.start }] : [], other: V.shown('Other') }, vals = null, picked = {}, search = '', known = o.editing ? o.editing.def.rest : null;
     var where = function () { var m = {}; d.groups.forEach(function (g, i) { g.values.forEach(function (v) { m['=' + v] = i; }); }); return m; };
-    o.modal(o.editing ? 'Edit group' : 'Create group', nameField(o, o.editing ? o.editing.label : o.F.label + ' (group)') + '<div class="note">From the field <b class="notranslate">' + esc(d.col) + '</b>. Select values, then add them to a group.</div>'
+    o.modal(o.editing ? 'Edit group' : 'Create group', nameField(o, o.editing ? o.editing.label : V.shown(V.own(o.F.label) + ' (group)')) + '<div class="note">From the field ' + esc(V.own(d.col)) + '. Select values, then add them to a group.</div>'
       + '<div class="xg"><div><input class="btn" id="xgq" placeholder="Search values" style="width:100%;text-align:left;margin-bottom:6px"><div class="xc-vals" id="xgl"><p class="note">Loading…</p></div><button class="btn sm" id="xgnew">+ New group from the selection</button></div><div id="xgg"></div></div>'
       + '<div class="xc-row"><span>Everything else</span><label class="xc-radio"><input type="radio" name="xgo" value="other"> goes to</label><input class="btn" id="xgother" style="width:130px;text-align:left" aria-label="Name of the rest"><label class="xc-radio"><input type="radio" name="xgo" value="keep"> keeps its own name</label></div><div id="xgv" class="note"></div>',
       [{ label: 'Cancel' }, { label: o.editing ? 'Save' : 'Create', pri: 1, act: function (ov) {
-        d.other = ov.querySelector('[name=xgo]:checked').value === 'keep' ? null : ov.querySelector('#xgother').value.trim() || 'Other';
+        d.other = ov.querySelector('[name=xgo]:checked').value === 'keep' ? null : ov.querySelector('#xgother').value.trim() || V.shown('Other');
         var r = finish(o, ov, d); return r;
       } }], function (ov) {
         var $ = function (s) { return ov.querySelector(s); };
-        $('[name=xgo][value=' + (d.other === null ? 'keep' : 'other') + ']').checked = true; $('#xgother').value = d.other === null ? 'Other' : d.other;
+        $('[name=xgo][value=' + (d.other === null ? 'keep' : 'other') + ']').checked = true; $('#xgother').value = d.other === null ? V.shown('Other') : d.other;
         var draw = function () {
           var at = where();
           if (vals) {
@@ -51,7 +51,7 @@
         ov.addEventListener('input', function (e) { var i = e.target.getAttribute('data-gn'); if (i !== null) d.groups[+i].name = e.target.value; });
         ov.addEventListener('click', function (e) {
           var t = e.target, x, ks;
-          if (t.id === 'xgnew') { ks = take(); if (!ks.length) { $('#xgv').innerHTML = 'Select at least one value.'; return; } $('#xgv').innerHTML = ''; d.groups.push({ name: ks.length === 1 ? ks[0] : 'Group ' + (d.groups.length + 1), values: ks }); draw(); var n = $('[data-gn="' + (d.groups.length - 1) + '"]'); n.focus(); n.select(); }
+          if (t.id === 'xgnew') { ks = take(); if (!ks.length) { $('#xgv').innerHTML = 'Select at least one value.'; return; } $('#xgv').innerHTML = ''; d.groups.push({ name: ks.length === 1 ? ks[0] : V.shown('Group ' + V.own(d.groups.length + 1)), values: ks }); draw(); var n = $('[data-gn="' + (d.groups.length - 1) + '"]'); n.focus(); n.select(); }
           if ((x = t.getAttribute('data-ga')) !== null) { d.groups[+x].values = d.groups[+x].values.concat(take()); draw(); }
           if ((x = t.getAttribute('data-gd')) !== null) { d.groups.splice(+x, 1); draw(); }
           if ((x = t.getAttribute('data-gx')) !== null) { ks = x.split('|'); var g = d.groups[+ks[0]]; g.values.splice(+ks[1], 1); if (!g.values.length) d.groups.splice(+ks[0], 1); draw(); }
@@ -68,7 +68,7 @@
       if (ov.querySelector('[name=xgb]:checked').value === 'edges') return { kind: 'bins', col: d.col, edges: ov.querySelector('#xge').value.split(/[;,\s]+/).filter(Boolean).map(Number) };
       return { kind: 'bins', col: d.col, size: Number(ov.querySelector('#xgs').value), start: Number(ov.querySelector('#xgt').value) || 0 };
     };
-    o.modal(o.editing ? 'Edit ranges' : 'Create ranges', nameField(o, o.editing ? o.editing.label : o.F.label + ' (ranges)') + '<div class="note">Ranges of <b class="notranslate">' + esc(d.col) + '</b>. A range includes its lower bound and not its upper bound.</div>'
+    o.modal(o.editing ? 'Edit ranges' : 'Create ranges', nameField(o, o.editing ? o.editing.label : V.shown(V.own(o.F.label) + ' (ranges)')) + '<div class="note">Ranges of ' + esc(V.own(d.col)) + '. A range includes its lower bound and not its upper bound.</div>'
       + '<div class="xc-row"><label class="xc-radio"><input type="radio" name="xgb" value="size"> Same width:</label><input class="btn" id="xgs" type="number" step="any" style="width:110px" aria-label="Width"><span>starting at</span><input class="btn" id="xgt" type="number" step="any" style="width:100px" aria-label="Start"></div>'
       + '<div class="xc-row"><label class="xc-radio"><input type="radio" name="xgb" value="edges"> Own bounds:</label><input class="btn" id="xge" style="flex:1;text-align:left" placeholder="0, 100, 500, 1000"></div><div id="xgi" class="note"></div><div id="xgv" class="note"></div>',
       [{ label: 'Cancel' }, { label: o.editing ? 'Save' : 'Create', pri: 1, act: function (ov) { return finish(o, ov, read(ov)); } }], function (ov) {
@@ -84,7 +84,7 @@
   /** Lowest and highest value of a number field in the current date filter. */
   function limits(o) {
     return o.post('_models/query', { id: o.modelId, spec: { dims: [], measures: [{ col: o.F.col, fn: 'min' }, { col: o.F.col, fn: 'max' }], filters: o.filters(), calcs: o.calcs() } }).then(function (j) {
-      var r = j.rows[0] || []; if (r[0] === null || r[0] === undefined) throw new Error('"' + o.F.label + '" has no values for the current date filter.');
+      var r = j.rows[0] || []; if (r[0] === null || r[0] === undefined) throw new Error(V.own('"' + o.F.label + '"') + ' has no values for the current date filter.');
       return { lo: Number(r[0]), hi: Number(r[1]) };
     });
   }

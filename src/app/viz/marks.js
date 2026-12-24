@@ -131,8 +131,8 @@
     var vm = ctx.vm, sh = vm.shelves, D = K.dimsOf(sh), nm = sh.rows.filter(K.isM)[0], dm = sh.cols.filter(K.isM)[0], name = 'Funnel plot', no = function (t) { return K.need(K.esc(t), name); };
     if (!nm || !dm || !D.length) return no('A funnel plot requires two counts and a dimension: the part on Rows (such as returned orders), the whole on Columns (such as all orders), and the units to compare on Detail (such as stores).');
     var bad = [nm, dm].filter(function (p) { return !p.adds || p.fmt === 'money' || p.fmt === 'pct' || L.isDuration(p.fmt); })[0];
-    if (bad) return no('"' + K.title(bad) + '" is not a count. The limits of a funnel plot are those of a proportion: a number of cases out of a number of cases. Use sums of counts, or counts of rows.');
-    var unit = function (g) { return D.map(function (p) { return K.dimLabel(p, g.v[p.id]); }).join(' · '); };
+    if (bad) return no('"' + K.head(bad) + '" is not a count. The limits of a funnel plot are those of a proportion: a number of cases out of a number of cases. Use sums of counts, or counts of rows.');
+    var unit = function (g) { return D.map(function (p) { return K.said(p, g.v[p.id]); }).join(' · '); };
     // An empty count is not 0: such a unit would look like the best of all.
     var none = function (v) { return v === null || v === undefined || v === ''; }, full = vm.groups.filter(function (g) { return !none(g.m[nm.id]) && !none(g.m[dm.id]); }), empty = vm.groups.length - full.length;
     var gs = full.map(function (g) { return { g: g, k: Number(g.m[nm.id]), n: Number(g.m[dm.id]) }; }), pts = gs.filter(function (x) { return x.n > 0 || x.k; }), left = gs.length - pts.length;
@@ -145,10 +145,10 @@
     var W = vm.width || 800, H = Math.max(170, (vm.height || 400) - 10 - K.room(240 + (left ? 50 : 0) + (empty ? 80 : 0), W)), l = 72, B = 36, top = 24, R = 16, big = pts.reduce(function (m, x) { return Math.max(m, x.n); }, 1);
     var mid = lim(pts.map(function (x) { return x.n; }).sort(function (a, b) { return a - b; })[pts.length >> 1]), rates = pts.map(function (x) { return x.k / x.n; });
     var ax = K.nice(0, big, Math.max(2, Math.floor((W - l - R) / 90)), dm), ay = K.nice(Math.min(mid[1][0], rates.reduce(function (a, b) { return Math.min(a, b); })), Math.max(mid[1][1], rates.reduce(function (a, b) { return Math.max(a, b); })), Math.max(2, Math.floor((H - B - top) / 45)));
-    var X = function (v) { return l + (v - ax.lo) / (ax.hi - ax.lo) * (W - l - R); }, Y = function (v) { return H - B - (v - ay.lo) / (ay.hi - ay.lo) * (H - B - top); }, step = ay.ticks[1] - ay.ticks[0], s = K.T(4, 12, K.title(nm) + ' / ' + K.title(dm), { weight: 700, ink: 1 });
+    var X = function (v) { return l + (v - ax.lo) / (ax.hi - ax.lo) * (W - l - R); }, Y = function (v) { return H - B - (v - ay.lo) / (ay.hi - ay.lo) * (H - B - top); }, step = ay.ticks[1] - ay.ticks[0], s = K.T(4, 12, K.head(nm) + ' / ' + K.head(dm), { weight: 700, ink: 1 });
     ax.ticks.forEach(function (t) { s += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + top + '" y2="' + (H - B) + '" class="vz-grid"/>' + K.T(X(t), H - B + 14, K.tickV(ax, t, dm), { anchor: 'middle', size: 10 }); });
     ay.ticks.forEach(function (t) { s += '<line x1="' + l + '" x2="' + (W - R) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + K.T(l - 6, Y(t) + 3, pct(t, step), { anchor: 'end', size: 10 }); });
-    s += K.T((l + W) / 2, H - 4, K.title(dm), { anchor: 'middle', weight: 700, ink: 1 });
+    s += K.T((l + W) / 2, H - 4, K.head(dm), { anchor: 'middle', weight: 700, ink: 1 });
     // The limits, cut where the drawing ends: the ones of very small units reach from 0% to 100%.
     var ns = {}; for (var i = 1; i <= 120; i++) ns[Math.max(1, Math.round(ax.hi * i * i / 14400))] = 1;
     var curve = Object.keys(ns).map(Number).sort(function (a, b) { return a - b; }), inside = '';
@@ -169,8 +169,8 @@
     });
     var unnamed = 0;
     far.sort(function (a, b) { return b.lev - a.lev || b.n - a.n; }).forEach(function (x) {
-      var t = unit(x.g).slice(0, 28), w = 6 * t.length, y = x.y, at = [[x.x + 9, y, 'start'], [x.x - 9, y, 'end'], [x.x, y - 14, 'middle'], [x.x, y + 14, 'middle']].filter(function (a) { var x1 = a[2] === 'start' ? a[0] : a[2] === 'end' ? a[0] - w : a[0] - w / 2; a[3] = [x1, a[1] - 7, x1 + w, a[1] + 7]; return free(a[3]); })[0];
-      if (!at) { unnamed++; return; } used.push(at[3]); s += K.T(at[0], at[1] + 3.5, t, { anchor: at[2], size: 10, ink: 1, halo: 1 });
+      var t = K.shown(unit(x.g)).slice(0, 28), w = 6 * t.length, y = x.y, at = [[x.x + 9, y, 'start'], [x.x - 9, y, 'end'], [x.x, y - 14, 'middle'], [x.x, y + 14, 'middle']].filter(function (a) { var x1 = a[2] === 'start' ? a[0] : a[2] === 'end' ? a[0] - w : a[0] - w / 2; a[3] = [x1, a[1] - 7, x1 + w, a[1] + 7]; return free(a[3]); })[0];
+      if (!at) { unnamed++; return; } used.push(at[3]); s += K.T(at[0], at[1] + 3.5, K.own(t), { anchor: at[2], size: 10, ink: 1, halo: 1 });
     });
     // What the lines are, near their right end, where no unit is in the way. A name stands on its own line: above or below it, with
     // the lines this close, «95%» would be read as the name of the other one.
@@ -210,9 +210,9 @@
     var vm = ctx.vm, sh = vm.shelves, D = K.splitBy(sh, ['color', 'cols', 'rows', 'detail', 'label', 'size', 'tooltip'], []), M0 = sh.size.filter(K.isM)[0] || sh.label.filter(K.isM)[0] || ctx.ms[0], name = 'Sunburst';
     if (!M0 || D.length < 2) return K.need('A sunburst requires 2 or 3 dimensions, from the outer group to the detail (the first on Color, the others on Detail), and a measure on Size.', name);
     if (D.length > 3) return K.need('A sunburst shows at most 3 levels. Remove a dimension.', name);
-    if (!M0.adds) return K.need(K.esc('The parts of a sunburst must add up to a whole. "' + K.title(M0) + '" does not: use a sum or a count, without a table calculation.'), name);
+    if (!M0.adds) return K.need(K.esc('The parts of a sunburst must add up to a whole. "' + K.head(M0) + '" does not: use a sum or a count, without a table calculation.'), name);
     var all = vm.groups.map(function (g) { return { g: g, v: Number(g.m[M0.id]) || 0, keys: D.map(function (p) { return g.v[p.id] === undefined ? null : g.v[p.id]; }) }; }), leaves = all.filter(function (x) { return x.v > 0; }), left = all.length - leaves.length, neg = all.filter(function (x) { return x.v < 0; })[0];
-    if (neg) return K.need(K.esc('A sunburst cannot show values below zero, and "' + D.map(function (p, i) { return K.dimLabel(p, neg.keys[i]); }).join(' · ') + '" is ' + K.fmtV(neg.v, K.pfmt(M0)) + '. Without it every total would be wrong. Use bars.'), name);
+    if (neg) return K.need(K.esc('A sunburst cannot show values below zero, and "' + D.map(function (p, i) { return K.said(p, neg.keys[i]); }).join(' · ') + '" is ' + K.fmtV(neg.v, K.pfmt(M0)) + '. Without it every total would be wrong. Use bars.'), name);
     K.tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
     if (!leaves.length) return K.need('No values above zero for the current filters.', name);
     var root = tree(leaves, D.map(function (p) { return p.sort === 'az' ? Q.compare : p.sort === 'za' ? function (a, b) { return -Q.compare(a, b); } : p.sort === 'ma' ? null : p.level || p.bin || (!p.sort && L.isList(p.order)) ? K.cmpOf(p) : null; }));
@@ -221,25 +221,25 @@
     ctx.nMarks = 0;
     var draw = function (kids, d, a, from, col, path) {
       kids.forEach(function (x) {
-        var b = a + (x.v / root.v) * 2 * Math.PI, c = x.other ? (d ? tint(col, 0.75) : REST) : d ? tint(col, d * 0.32) : paint(x.key), r1 = r0 + w * d, text = x.other ? 'Other' : K.dimLabel(D[d], x.key), k = '', g = null; ctx.nMarks++;
+        var b = a + (x.v / root.v) * 2 * Math.PI, c = x.other ? (d ? tint(col, 0.75) : REST) : d ? tint(col, d * 0.32) : paint(x.key), r1 = r0 + w * d, text = K.shown(x.other ? 'Other' : K.said(D[d], x.key)), k = '', g = null; ctx.nMarks++;
         if (x.other) others = true;
-        else if (d === D.length - 1) { g = x.all[0].g; g.tip = [['Share of the total', share(x.v, root.v)], ['Share of ' + K.dimLabel(D[d - 1], path[d - 1]), share(x.v, from)]]; }
+        else if (d === D.length - 1) { g = x.all[0].g; g.tip = [['Share of the total', share(x.v, root.v)], [K.part('Share of ' + K.said(D[d - 1], path[d - 1])), share(x.v, from)]]; }
         else {                                           // an inner slice stands for the slices around it: their sum, and they are what a selection picks
           g = { v: {}, m: {}, c: {}, part: x.all.map(function (y) { return y.g; }) }; path.concat([x.key]).forEach(function (v, i) { [].concat(sh.color, sh.cols, sh.rows, sh.detail, sh.label, sh.size, sh.tooltip).forEach(function (p) { if (p.id === D[i].id || (!K.isM(p) && p.f && p.f === D[i].f && p.level === D[i].level)) g.v[p.id] = v; }); });
-          g.m[M0.id] = x.v; g.tip = [['Share of the total', share(x.v, root.v)]].concat(d ? [['Share of ' + K.dimLabel(D[d - 1], path[d - 1]), share(x.v, from)]] : []);
+          g.m[M0.id] = x.v; g.tip = [['Share of the total', share(x.v, root.v)]].concat(d ? [[K.part('Share of ' + K.said(D[d - 1], path[d - 1])), share(x.v, from)]] : []);
         }
         if (g) k = ' data-k="' + ctx.mark(g) + '"';
-        s += '<path' + k + ' d="' + ring(cx, cy, r1, r1 + w, a, b) + '" fill-rule="evenodd" fill="' + c + '" stroke="var(--surface,#fff)" stroke-width="' + (d ? 1 : 1.5) + '"' + (x.other ? '><title>' + K.esc(text + ': ' + x.other + ' values, ' + f(x.v) + ', ' + share(x.v, root.v)) + '</title></path>' : '/>');
+        s += '<path' + k + ' d="' + ring(cx, cy, r1, r1 + w, a, b) + '" fill-rule="evenodd" fill="' + c + '" stroke="var(--surface,#fff)" stroke-width="' + (d ? 1 : 1.5) + '"' + (x.other ? '><title>' + K.esc(K.own(text) + ': ' + K.part(K.own(x.other) + ' values') + ', ' + f(x.v) + ', ' + share(x.v, root.v)) + '</title></path>' : '/>');
         // The name, when the box of the text lies inside the slice.
         var t = (a + b) / 2, rm = r1 + w / 2, co = Math.abs(Math.cos(t)), si = Math.abs(Math.sin(t)), n = text.length, fits = function (n) { var tw = 6.2 * n; return tw * co + 11 * si <= w - 6 && tw * si + 11 * co <= 2 * rm * Math.sin(Math.min(Math.PI / 2, (b - a) / 2)) - 5; };
-        while (n > 3 && !fits(n)) n--; if (fits(n) && (n === text.length || n > 3)) s += K.T((cx + rm * Math.cos(t)).toFixed(1), (cy + rm * Math.sin(t) + 4).toFixed(1), n < text.length ? text.slice(0, n - 1) + '…' : text, { anchor: 'middle', fill: K.inkOn(c), weight: d ? 0 : 600 });
+        while (n > 3 && !fits(n)) n--; if (fits(n) && (n === text.length || n > 3)) s += K.T((cx + rm * Math.cos(t)).toFixed(1), (cy + rm * Math.sin(t) + 4).toFixed(1), K.own(n < text.length ? text.slice(0, n - 1) + '…' : text), { anchor: 'middle', fill: K.inkOn(c), weight: d ? 0 : 600 });
         if (x.kids.length) draw(x.kids, d + 1, a, x.v, d ? col : c, path.concat([x.key]));
         a = b;
       });
     };
     draw(root.kids, 0, -Math.PI / 2, root.v, '', []);
-    s += K.T(cx, cy - 1, f(root.v), { anchor: 'middle', size: Math.min(18, r0 / 2.4), weight: 800, ink: 1 }) + K.T(cx, cy + 14, M0.label.length * 5.4 < 2 * r0 ? M0.label : 'Total', { anchor: 'middle', size: 10 });
-    ctx.legend = '<div class="vz-legend" title="' + K.esc(D[0].label) + '">' + root.kids.slice(0, 20).map(function (x) { return '<span><i style="background:' + (x.other ? REST : paint(x.key)) + '"></i>' + (x.other ? 'Other' : K.esc(K.dimLabel(D[0], x.key))) + '</span>'; }).join('') + (root.kids.length > 20 ? '<span>+' + (root.kids.length - 20) + '</span>' : '') + '</div>';
+    s += K.T(cx, cy - 1, f(root.v), { anchor: 'middle', size: Math.min(18, r0 / 2.4), weight: 800, ink: 1 }) + K.T(cx, cy + 14, M0.label.length * 5.4 < 2 * r0 ? K.named(M0) : 'Total', { anchor: 'middle', size: 10 });
+    ctx.legend = '<div class="vz-legend" title="' + K.esc(K.named(D[0])) + '">' + root.kids.slice(0, 20).map(function (x) { return '<span><i style="background:' + (x.other ? REST : paint(x.key)) + '"></i>' + (x.other ? 'Other' : K.esc(K.said(D[0], x.key))) + '</span>'; }).join('') + (root.kids.length > 20 ? '<span>+' + (root.kids.length - 20) + '</span>' : '') + '</div>';
     return { label: name, html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '">' + s + '</svg>' + (others ? note(say('Slices below 1% of the total are drawn together as "Other".')) : '') + (left ? note(say('Values that are empty or zero are not drawn: ' + left + '.')) : '') };
   }
 
@@ -307,7 +307,7 @@
   function areas(ctx, K) {
     var vm = ctx.vm, sh = vm.shelves, D = K.dimsOf(sh), M0 = sh.color.filter(K.isM)[0] || sh.size.filter(K.isM)[0] || ctx.ms[0], map = vm.shapes, name = 'Filled map';
     if (!M0 || !D.length) return K.need('A filled map requires a dimension whose values are names of areas, on Detail, and a measure on Color.', name);
-    if (D.length > 1) return K.need(K.esc('A filled map shows one value per area. Keep one dimension: ' + D.map(function (p) { return p.label; }).join(', ') + '.'), name);
+    if (D.length > 1) return K.need(K.esc('A filled map shows one value per area. Keep one dimension: ' + D.map(K.named).join(', ') + '.'), name);
     if (!map || map.error || !map.areas) return K.need(K.esc((map && map.error) || 'Select a map under Marks.'), name);
     K.tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
     var D0 = D[0], gs = vm.groups, f = function (v) { return K.fmtV(v, K.pfmt(M0)); }, val = function (g) { var v = ctx.val(g, M0); return v === null || v === undefined || !isFinite(v) ? null : Number(v); };
@@ -322,26 +322,26 @@
     ps.forEach(function (a, i) {
       var g = of[i], v = g ? val(g) : null, c = v === null ? '' : col(v), k = g ? ' data-k="' + ctx.mark(g) + '"' : '';
       if (g && v === null) blank++; if (!g) away++;
-      if (near[i] !== undefined) g.tip = [['Name in the data', near[i]], ['Area on the map', a.n]];
-      s += '<path' + k + ' d="' + a.d + '" ' + (c ? 'fill="' + c + '" stroke="var(--surface,#fff)" stroke-width="1"' : 'class="vz-nd"') + ' stroke-linejoin="round"' + (g ? '/>' : '><title>' + K.esc(a.n ? a.n + ': not in this view' : 'No data') + '</title></path>');
+      if (near[i] !== undefined) g.tip = [['Name in the data', K.own(near[i])], ['Area on the map', K.own(a.n)]];
+      s += '<path' + k + ' d="' + a.d + '" ' + (c ? 'fill="' + c + '" stroke="var(--surface,#fff)" stroke-width="1"' : 'class="vz-nd"') + ' stroke-linejoin="round"' + (g ? '/>' : '><title>' + K.esc(a.n ? K.own(a.n) + ': not in this view' : 'No data') + '</title></path>');
       if (c && a.w < 6 && a.h < 6) dots += '<circle' + k + ' cx="' + (a.x + a.w / 2) + '" cy="' + (a.y + a.h / 2) + '" r="4" fill="' + c + '" stroke="var(--text,#16123F)" stroke-width=".8"/>';      // too small to see: a dot in its place
       if (!named || !c) return;
       var t = f(v), n = Math.floor((a.lw - 6) / 6), ink = K.inkOn(c), both = a.h > 34 && n >= 4; if (t.length > n && !both) return;
-      if (both) words += K.T(a.lx, a.ly - 2, a.n.length > n ? a.n.slice(0, n - 1) + '…' : a.n, { anchor: 'middle', fill: ink, weight: 600 });
+      if (both) words += K.T(a.lx, a.ly - 2, K.own(a.n.length > n ? a.n.slice(0, n - 1) + '…' : a.n), { anchor: 'middle', fill: ink, weight: 600 });
       if (t.length <= n) words += K.T(a.lx, a.ly + (both ? 12 : 4), t, { anchor: 'middle', fill: ink, size: 10 });
     });
     ctx.nMarks = Object.keys(of).length;
     var stops = two ? [rgb(mix(LOW, LOW, 0)), rgb(mix(MID, MID, 0)), rgb(mix(HIGH, HIGH, 0))] : null, end = function (x) { return '<span>' + x + '</span>'; };
-    ctx.legend = '<div class="vz-legend">' + (on.length ? end(K.esc(K.title(M0)) + ': ' + (two ? f(-most) : f(lo))) + '<span class="vz-grad"' + (stops ? ' data-g="' + stops.join('|') + '" style="background:linear-gradient(90deg,' + stops.join(',') + ')"' : '') + '></span>' + end(f(two ? most : hi)) : '') + (blank || away ? '<span><i class="vz-nd" style="background:#f1f2f6"></i>' + (!away ? 'No data' : blank ? 'No data, or not in this view' : 'Not in this view') + '</span>' : '') + '</div>';
+    ctx.legend = '<div class="vz-legend">' + (on.length ? end(K.esc(K.part(K.head(M0))) + ': ' + (two ? f(-most) : f(lo))) + '<span class="vz-grad"' + (stops ? ' data-g="' + stops.join('|') + '" style="background:linear-gradient(90deg,' + stops.join(',') + ')"' : '') + '></span>' + end(f(two ? most : hi)) : '') + (blank || away ? '<span><i class="vz-nd" style="background:#f1f2f6"></i>' + (!away ? 'No data' : blank ? 'No data, or not in this view' : 'Not in this view') + '</span>' : '') + '</div>';
     // Values without an area: named with their numbers, and still marks that can be clicked.
     var rest = '';
     if (lost.length) {
       var sum = function (a) { return a.reduce(function (t, g) { return t + (val(g) || 0); }, 0); }, one = lost.length === 1;
-      rest = note(say(one ? '1 value has no area on this map:' : lost.length + ' values have no area on this map:') + ' ' + lost.slice(0, SHOWN).map(function (g) { return '<span class="vz-lost" data-k="' + ctx.mark(g) + '">' + K.esc(K.dimLabel(D0, g.v[D0.id])) + ' <b>' + f(val(g)) + '</b></span>'; }).join(', ')
+      rest = note(say(one ? '1 value has no area on this map:' : lost.length + ' values have no area on this map:') + ' ' + lost.slice(0, SHOWN).map(function (g) { return '<span class="vz-lost" data-k="' + ctx.mark(g) + '">' + K.esc(K.said(D0, g.v[D0.id])) + ' <b>' + f(val(g)) + '</b></span>'; }).join(', ')
         + (lost.length > SHOWN ? ', +' + (lost.length - SHOWN) : '') + '.' + (M0.adds && !one ? ' ' + say('Together ' + f(sum(lost)) + ' of ' + f(sum(gs)) + '.') : ''));
     }
-    if (alike.length) rest += note(say('Matched although the names are not written the same:') + ' ' + alike.slice(0, SHOWN).map(function (i) { return '<span>' + K.esc(near[i]) + ' → ' + K.esc(map.areas[i].n) + '</span>'; }).join(', ') + (alike.length > SHOWN ? ', +' + (alike.length - SHOWN) : '') + '.');
-    return { label: name, html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '" role="img" aria-label="' + K.esc(map.name || name) + '">' + s + dots + words + '</svg>' + rest };
+    if (alike.length) rest += note(say('Matched although the names are not written the same:') + ' ' + alike.slice(0, SHOWN).map(function (i) { return '<span>' + K.esc(K.own(near[i])) + ' → ' + K.esc(K.own(map.areas[i].n)) + '</span>'; }).join(', ') + (alike.length > SHOWN ? ', +' + (alike.length - SHOWN) : '') + '.');
+    return { label: name, html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '" role="img" aria-label="' + K.esc(map.name ? K.own(map.name) : name) + '">' + s + dots + words + '</svg>' + rest };
   }
 
   return { control: control, controlWhy: controlWhy, unfinished: unfinished, periodOf: periodOf, inTime: inTime, controlText: controlText, binomial: binomial, normal: normal, funnel: funnel, tree: tree, ring: ring, sunburst: sunburst, fold: fold, match: match, only: only, MAPS: MAPS, mapsBlock: mapsBlock, project: project, diverging: diverging, areas: areas, diamond: diamond, square: square, OUT: OUT, ODD: ODD };

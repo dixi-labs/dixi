@@ -19,16 +19,17 @@
     initials = initials || 'U';
     if ($('#avatar')) $('#avatar').textContent = initials;
     // Guest + a sign-in address configured → a «Sign in» button instead of the avatar.
-    var signInUrl = d.me.isGuest && window.DIXI_CFG.login;
+    var visitor = d.me.isGuest || d.me.isDemo;           // isDemo: the copy a visitor of the live demo sees as an admin (livedemo.js)
+    var signInUrl = visitor && window.DIXI_CFG.login;
     // style.display, not [hidden]: .btn and .avatar set their own display, which beats the hidden attribute.
     if ($('#signIn')) { $('#signIn').style.display = signInUrl ? '' : 'none'; if (signInUrl) $('#signIn').href = signInLink(); }
-    // On Dixi's own site a guest keeps the avatar too: its menu holds the links to Pricing, Terms…
+    // On Dixi's own site a guest keeps the avatar too: its menu holds the links to Terms, Privacy…
     var site = window.DIXI_CFG.site;
     if ($('#avatar')) $('#avatar').style.display = signInUrl && !site ? 'none' : '';
     if ($('#meMenu')) {
       // Avatar menu (17.12.2026): who you are on top, then rows grouped by purpose — you (account, language), help, sign out —
       // one action per row, icon on the left. Sign out is a plain row at the end; Terms / Privacy / Security are small print.
-      var cfg = window.DIXI_CFG, guest = !!d.me.isGuest;
+      var cfg = window.DIXI_CFG, guest = !!visitor;
       var roleText = guest ? 'Live demo · view only' : d.me.isAdmin ? 'Admin'
         : (d.reports || []).some(function (r) { return r.canManage; }) ? 'Editor' : 'Viewer';
       var row = function (icon, label, attrs, cls) { return '<a class="mi' + (cls ? ' ' + cls : '') + '" ' + attrs + '>' + ic(icon) + '<span>' + label + '</span></a>'; };
@@ -46,7 +47,7 @@
           ? (cfg.login ? row('person', 'Sign in', 'href="' + esc(signInLink()) + '" target="_top"', 'pri') : '')
           : cfg.logout ? row('out', 'Sign out', 'href="' + esc(cfg.logout) + '" target="_top"')
           : '<div class="mk">Close the browser to sign out.</div>')
-        + (site ? '<div class="mfoot">' + (guest ? [['/price', 'Pricing']] : []).concat([['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/security', 'Security']])
+        + (site ? '<div class="mfoot">' + [['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/security', 'Security']]
           .map(function (l) { return '<a href="' + esc(site + l[0]) + '" target="_blank" rel="noopener">' + l[1] + '</a>'; }).join(' · ') + '</div>' : '');
       // Language picker (dixi-i18n.js). The choice is kept in localStorage and also applies to Connections / Telegram.
       if (window.DIXI_I18N && $('#langSlot')) $('#langSlot').appendChild(window.DIXI_I18N.picker());

@@ -93,7 +93,7 @@ test('guest: the Dashboard Builder opens, nothing is stored', async () => {
   assert.equal((await post('/_dash/delete', { id: 'DB-0001' }, GUEST)).status, 403);
 });
 
-test('guest: the page offers «Get your admin copy» where this install has trial copies', async () => {
+test('guest: the page offers an admin copy where this install has trial copies', async () => {
   const p = await call('/', { as: GUEST });
   assert.equal(p.status, 200);
   assert.match(p.text, /"tryUrl":"\.\.\/try\/"/);

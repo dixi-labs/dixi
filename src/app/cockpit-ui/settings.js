@@ -74,6 +74,14 @@
   function licenseWarning() {
     var box = $('#licNote');
     if (!box) return;
+    if (S.data && S.data.me.isDemo) {                    // the live demo: nothing about licenses or updates, only what this place is
+      if (box.dataset.demo) return;
+      var copy = window.DIXI_CFG.tryUrl;
+      box.dataset.demo = '1'; box.className = 'demo-note'; box.hidden = false;
+      box.innerHTML = '<span><b>Live demo.</b> You see Dixi as an admin does. Changes are locked, and the demo resets itself.</span>'
+        + (copy ? '<a class="btn" href="' + esc(copy) + '" target="_top">Get a free admin copy</a>' : '');
+      return;
+    }
     var msg = '';
     // An installed extension may show a notice here (info().notice), for example a license about to end.
     extInfo().forEach(function (i) { if (!msg && i.notice) msg = i.notice; });
@@ -176,7 +184,7 @@
   }
   function renderSettings() {
     if (!$('#setWrap') || !S.data) return;
-    $('#setWrap').innerHTML = licenseCard() + extCards() + '<div class="card" id="bkCard">' + (S.bkHtml || '<h3>Backups</h3><p class="note">Loading…</p>') + '</div>'
+    $('#setWrap').innerHTML = (S.data.me.isDemo ? '' : licenseCard() + extCards()) + '<div class="card" id="bkCard">' + (S.bkHtml || '<h3>Backups</h3><p class="note">Loading…</p>') + '</div>'
       + '<div class="card" id="apCard"><h3>Approvals</h3><p class="note">Loading…</p></div>'
       // ── Report kinds: adding a kind is everyday work, not worth a code change and a new deploy.
       + '<div class="card"><h3>Report kinds</h3>'

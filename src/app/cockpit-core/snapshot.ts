@@ -2,7 +2,8 @@
 
 import type { Dict, User } from '../types/core.js';
 import extensions = require('../extensions.js');
-const TZ = require('../tz.js');
+import TZ = require('../tz.js');
+import liveDemo = require('../livedemo.js');
 import PERIOD = require('../period.js');
 import { ctx, books } from './books.js';
 import { emptyTrash, trashOf } from './library.js';
@@ -93,7 +94,7 @@ function snapshot(user: User) {
   for (const r of ctx.REPORTS) for (const g of grantsOf(r.id)) if (g.kieu === 'nhom') (usedBy[g.id] || (usedBy[g.id] = new Set<any>())).add(r.id);
   return {
     me: { email: user.email, name: profileOf(user.email).name || user.name || user.email, ssoName: user.name || '',
-      isAdmin: admin, isGuest: !!(ctx.isGuest && ctx.isGuest(user)),
+      isAdmin: admin, isGuest: !!(ctx.isGuest && ctx.isGuest(user)), isDemo: liveDemo.ON,
       profile: { name: profileOf(user.email).name || '', start: profileOf(user.email).start || '' } },
     env: {
       rebuildAt: ctx.REBUILD_AT, maxPeriods: MAX_PERIODS, ephemeral: books.EPHEMERAL, today: ctx.vnDate(),
