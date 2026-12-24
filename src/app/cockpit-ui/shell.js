@@ -104,7 +104,7 @@
     var dd = (S.data.env || {}).dangDung;
     // Show the budget right away: seeing «2/3 · 1.078/2.200 MB» tells you why the third one has to wait.
     var runChip = dd && dd.so ? '<span class="run-chip"><b>' + dd.so + '/' + dd.tranSo + ' running</b> · '
-      + dd.mb.toLocaleString('vi-VN') + '/' + dd.tranMb.toLocaleString('vi-VN') + ' MB</span>' : '';
+      + dd.mb.toLocaleString('en-US') + '/' + dd.tranMb.toLocaleString('en-US') + ' MB</span>' : '';
     runs.innerHTML = runChip + running.map(function (r) {
       // One chip PER PERIOD. Merging two periods into one chip, you cannot tell which period Stop stops, and
       // the running time is wrong too: the two runs started at different times.

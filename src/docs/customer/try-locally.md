@@ -59,7 +59,7 @@ Open **https://localhost:8443** in your browser.
 Start with [first-report.md](first-report.md): an AI writes a report from sample data, and two people open the same link and see
 different numbers.
 
-Other first steps: **Reports → + Add report** (upload any HTML file), **Tools → Dashboard Builder**,
+Other first steps: **Reports → + Add report** (upload any HTML file), **Reports → Dashboard builder**,
 **Connections** (connect a Google Sheet, a CSV link or your database), **Share links**.
 
 ## 5. Stop, start, remove

@@ -1,12 +1,12 @@
 # Dixi user guide
 
-This guide has two pages: the first for everyone who **reads** reports, the second for people who **manage** them
-(editors and report owners). Your Dixi administrator provides the address, for example
+This guide has three parts: **reading** reports, for everyone; **exploring data** and building charts; and **managing** reports, for
+editors and report owners. Your Dixi administrator provides the address, for example
 `https://dixi.example.com`, and the sign-in method.
 
 ---
 
-## Page 1: Reading reports
+## Part 1: Reading reports
 
 **Your report list.** After you sign in, **Reports** lists only the reports shared with you. Each row shows:
 
@@ -46,7 +46,7 @@ link and, in some cases, the data as an Excel file. The link requires you to sig
 
 ---
 
-## Explore: build your own view
+## Part 2: Exploring data and building charts
 
 **Explore** (left menu, Data) opens on the models shared with you.
 - Select the model at the top left. Its fields are listed on the left: dimensions (text, dates) and measures (numbers).
@@ -76,7 +76,35 @@ link and, in some cases, the data as an Excel file. The link requires you to sig
 
 You see only the models, fields and rows the model owner shared with you. Contact the model owner if an item is missing.
 
-### Treemap, box plot, map and dual axis
+### Sales and targets side by side
+
+A model can hold up to four tables of figures, for example sales, targets and stock. Each table is totaled on its own and then
+joined on the fields they share, such as store and month. In the field list, the measures stand under the name of their table.
+
+- Use measures of several tables in one view, or in one formula: `SUM([Net sales]) / SUM([Targets · Target])`.
+- A store with a target and no sales is shown. Its sales are **empty**, not 0. **A count is 0**, alone and in a formula:
+  `IF COUNT([Net sales]) = 0 THEN 1 ELSE 0 END` finds the stores without sales.
+- **Split and filter by shared fields only.** If a table does not have a field, for example targets without a channel, Dixi says so
+  instead of showing a figure that ignores it.
+- **A table with one value per month** cannot be split by day or week, or filtered to part of a month. The current month counts in
+  full, and a note above the chart says so. This also holds when the monthly table is the main table.
+- **Compare with last year or the previous period:** monthly figures are compared by whole months, the current one included. A formula over
+  daily and monthly tables, such as sales / target, is compared only for months that are over; the current month stays empty and a note says so.
+  Without a date on Columns or Rows, filter on months that are over. **Explain** compares whole periods in both cases.
+- One total reads one table: `SUM([Net sales]) - SUM([Target])` works, `SUM([Net sales] - [Target])` does not.
+- A total of a shared field, such as `COUNTD([Store ID])` in `SUM([Target]) / COUNTD([Store ID])`, reads the main table: stores without
+  sales are not counted. A note above the chart names the table.
+- **Up to 20,000 combinations** of the fields are read per table. With more, Dixi asks for a filter instead of showing a part.
+- **Number of rows** counts the main table; it cannot be split by a field that only another table has. **View data** shows the rows of one table at a time; choose it at the top.
+- **Not available:** a report made from a dashboard reads the main table only. Worth a look checks the main table only.
+
+**To add a table to a model:** Explore → **Models** → **Edit** → **More fact tables** → **＋ Add a fact table**. Match its columns to the
+fields of the model, then click **Check the matches**. Dixi compares the values at the source, detects whether the dates are daily,
+monthly or coarser, and shows values that do not exist in the model.
+**Weeks run from Monday to Sunday.** If all dates of a table are, for example, Sundays, Dixi cannot know whether they end a week or start one. It counts
+each for the week it falls in and shows a warning. If your weeks start on Sunday, use a SELECT that moves the date to the next Monday.
+
+### Treemap, sunburst, maps, funnel plot and other charts
 
 Select the fields, then the chart in **Show Me**. The same charts are in the **Marks** list.
 
@@ -84,10 +112,73 @@ Select the fields, then the chart in **Show Me**. The same charts are in the **M
 |---|---|---|
 | **Treemap** | Shares of many values | Area = Size. Values of the Color field stay together. Values that are empty, zero or below zero are not drawn, and the chart says how many. |
 | **Box plot** | How values spread, and which stand out | One box per value on Columns, one point per value on Detail (such as a day). The box is the middle half with the median; the whiskers reach the furthest values within 1.5 times its height. Points beyond them are orange. Above 200 points per box only those are drawn. |
-| **Map** | Where values are | Needs number fields named latitude and longitude (or lat, lng) in the model. Points only: there is no background map and no country or province shapes. |
+| **Map** | Where values are | Needs number fields named latitude and longitude (or lat, lng) in the model. Points only, without a background map. For colored areas, use Filled map. |
+| **Filled map** | Which areas are high or low | One field with the names of areas on Detail, one measure on Color. An admin adds the areas first (see below). Several maps: select one under **Marks**. Values with no area on the map are listed below the chart with their numbers. A name that matches only without case or accents is colored and listed below the chart; when it could mean two areas, or two values mean one area, it is not colored. Areas without a value in this view are gray with a dashed line. When values are below zero, or the measure is a change, orange is below zero and blue above. |
+| **Sunburst** | Parts of a whole on 2 or 3 levels | The outer group on Color, the details on Detail, a sum or a count on Size. The angle is the share. Slices below 1% of the total are drawn together as Other when there are several in one group. Averages, ratios, running totals and totals to date are refused, because they do not add up. Values below zero are refused too: use bars. |
+| **Funnel plot** | Comparing a rate, such as returned orders, between stores of different size | The part on Rows, the whole on Columns, the stores on Detail. See below. Not the **Funnel** of the Dashboard builder, which shows the steps of a process. |
 | **Dual axis** | Two measures of different size, such as sales and orders | Two measures on Rows: columns on the left axis, a line on the right axis (points when Columns is not a date). Both axes have zero at the same height. Average and target lines belong to the left axis. |
 
 On a dual axis, the point where the line crosses the columns has no meaning: it depends on the two scales.
+
+**Funnel plot.** A small store can have a high rate by chance; a large one hardly can. The two curves show how far from the overall rate a
+store of each size gets by chance alone: 95% of stores stay inside the dashed curve and 99.8% inside the solid one. Stores outside have a
+name, a square (outside 95%) or a diamond (outside 99.8%). Look at the diamonds first: with 40 stores, about two are outside 95% without any
+reason. The limits are exact binomial limits, so they also hold for small stores. Both fields must be counts, and the part cannot be larger
+than the whole; otherwise Dixi says which value is wrong. A store where one of the two is empty is left out and counted below the chart:
+empty is not 0.
+
+**Control limits.** On a line, double-click **Control limits** under **Analytics**, or drag it onto the chart (on a phone, tap it). They show whether a number
+moves more than it usually does:
+
+- The middle line is the mean. The limits are the mean plus and minus 2.66 times the average difference between neighboring points
+  (an individuals chart).
+- A red diamond is a point outside the limits. Orange squares are 8 or more points in a row on the same side of the mean.
+- The current period, such as this month, and later ones are drawn pale and left out. So is every period that a date filter cuts, such as a
+  quarter when the filter keeps only one of its months. When you select days from a list, a month counts as cut unless all its days are selected.
+- Periods without a value are skipped, not counted as 0, and the line below the chart says how many.
+- The periods must be in the order of time. Running totals, totals to date and moving averages are refused: each point holds the ones before it.
+- A lower limit below zero is shown as calculated, also when the number itself cannot be negative.
+- You need one line with at least 10 points, on a date, a number, or a field with an order in the model.
+
+**Maps** (admins): **Settings → Maps → Add a map**. Dixi has no borders of its own. Upload a GeoJSON file with the areas your data uses, such as
+sales regions, provinces or store zones, and select the property that holds their names. The names must match the values in your data;
+case and accents do not matter. Check the drawing, enter a name and click **Save**.
+
+- The file must hold areas (Polygon or MultiPolygon) with longitude and latitude (WGS 84), up to 10 MB and 2,000 areas. Dixi keeps
+  20,000 points and only the names; other properties are not stored.
+- Everyone who can explore data sees the names of all areas, so a map file must not hold confidential names. The values are restricted: a person
+  limited to some rows sees only their own values.
+- A report made from a dashboard contains the map. With row-level security, each person's file names only the areas they have rows of; the
+  other areas are drawn without a name. After you change a map, create a new report draft.
+
+### Order and colors of values, and durations
+
+The model owner sets these once, under **Explore → Models → Edit → Fields**. Every chart, table, filter list and report made from a
+dashboard then uses them.
+
+- **Order:** click **Order and colors…** next to a text field and drag the values into order, for example S, M, L, XL. On a phone or with the
+  keyboard, use **↑** and **↓**. Values that are not in the list follow it, A to Z. In Explore, **▾ on the field → Sort** shows **Model
+  order**; A → Z and sorting by a measure are still there for one view. **Use A → Z** removes the order.
+- **Colors:** in the same dialog, click the square next to a value and select a color, or enter one such as `#1f9d63`. The value then has this
+  color wherever a chart is colored by the field, and no other value takes it by default. A color that is hard to see on a light or a
+  dark page is drawn in the nearest shade that is not; the dialog shows which one. Bars that are not split by color keep one color.
+- **Duration:** for a number that holds seconds, minutes or hours, select **Duration** under **Format**. Dixi writes `0:04:35` (hours,
+  minutes, seconds) up to one hour, `5:30` up to one day and `2 d 4 h` from there. Files you download keep the plain number.
+- Click **Done**, then **Save model**. Reports made earlier from a dashboard need a new report draft.
+- **Row-level security:** a person limited to some rows sees the order and colors of the values in those rows only. Other names are not
+  sent to the browser.
+
+### Which check when
+
+| Question | Use |
+|---|---|
+| Anything unusual in this model today? | **Worth a look**, below |
+| Does one line move more than it usually does? | **Control limits** |
+| Which stores have an unusual rate, given their size? | **Funnel plot** |
+| Tell me when a number crosses a limit | **Alerts** on the report |
+| Is something wrong with the data of a report after a refresh? | **Check figures** on the report |
+| Does this metric agree with the closed books? | **Reference figures** in the Catalog |
+| Does a rebuilt report show the numbers of the old one? | **Compare with the old report** on the report |
 
 ### Worth a look
 
@@ -115,7 +206,7 @@ history. **Explain…** also shows which fields moved.
   person saves changes as a copy. Names that you type, such as the name of a view, are shown to everyone the analysis is shared with.
 - **Delete** (Analyses → ⋯) moves it to the trash for 30 days.
 
-## Page 2: Managing reports (editors and owners)
+## Part 3: Managing reports (editors and owners)
 
 **Open the management panel.** Click the report's row, or **⋯ → Manage**. Tabs: **Overview · Sharing · Schedule ·
 Data · Activity · History**.
@@ -155,8 +246,9 @@ from the same run on the previous day, and a .csv download.
 A change to the calculations requires a new package: **Update report package → Upload new package**, check the
 preview, then click **Publish**. **History** keeps every package version; **Use this version** goes back to one that was
 published before. A version that never was opens as a draft instead.
+Teams that keep their reports in git send packages from a command line or CI; see [git.md](git.md).
 
-**New reports from editors.** Anyone who can edit at least one report can build a new one with **Build with AI**, a connected AI or **Make report draft**.
+**New reports from editors.** Anyone who can edit at least one report can build a new one with **Build with AI**, a connected AI, git or **Make report draft**.
 - **What it may contain:** SQL that only reads, and a page. Code that runs on the server is refused. It reads only connections the person may use.
 - **Who sees the draft:** the sender and the admins, under **Reports → Drafts**. The sender can send a corrected version with the same code, refresh the
   draft or discard it. A code that is used by another draft, or was used by another report before, is refused.
@@ -184,7 +276,7 @@ prevents mistakes; it does not stop an admin who turns it off.
 **Share.** **Sharing** tab:
 - **General access:** *Only people added*, or *Everyone at* your organization.
 - **Add a person or group**, then a role: **Viewer** (reads), **Editor** (refreshes, schedules and
-  uploads new periods), **Report owner** (also shares and renames). Only an admin publishes. An editor can send a new report as a draft, see below.
+  uploads new periods), **Report owner** (also shares and renames). Only an admin publishes. An editor can send a new report as a draft, see **New reports from editors** above.
 - **Copy report link** gives the address to send. It opens only for people with access.
 - **Access until** grants access for a limited time (a consultant, an audit) and ends it automatically.
 - **Recent access changes** lists each change and its author.
@@ -210,7 +302,7 @@ results. A report without views is a candidate for retirement.
 **Delete and restore.** A deleted report is kept in **Trash** for 30 days and can be restored with its code and
 sharing settings. After 30 days it is permanently deleted.
 
-**Verify numbers.** **Explore** (left menu) lets editors filter, group and total a table, or the data inside
+**Verify numbers.** **Explore → Tables** lets editors filter, group and total a table, or the data inside
 a report, without writing SQL, and **Compare** a figure with its source table, group by group.
 
 **Move a report from another tool.** **Add report → Move from another tool** compares the numbers of the old report with the new one
@@ -266,4 +358,5 @@ A good start is three figures: a recent month, the same month last year, and one
 
 - Set the correct period when you upload: readers select periods by date.
 - Share with groups, set an end date for temporary access, and check **Activity** before deleting.
-- When a refresh fails, the row shows the reason, including the name of any connection that needs a new sign-in.
+- When a refresh fails, people who can edit the report see the reason, including the name of any connection that needs a new sign-in.
+  Readers, and editors who see only part of the rows, see “The last refresh failed.”

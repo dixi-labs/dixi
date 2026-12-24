@@ -10,7 +10,9 @@
  * that is over against the whole month; weeks move by 52 weeks, so that Monday meets Monday.
  *
  *   plan(spec, env) → { asks: [spec…], finish(rows of each ask) → { rows, note } }
- *   env = { asOf: 'YYYY-MM-DD', today: Date, ast(measure) → its formula tree, isDate(col) → bool, main (default column) }
+ *   env = { asOf: 'YYYY-MM-DD', today: Date, ast(measure) → its formula tree, isDate(col) → bool, main (default column),
+ *           unit? (what is compared has one value per month…: windows move by whole ones, and asOf is the end of one),
+ *           whole? (it is compared with figures by day: only periods that are over; asOf = the end of the last one that is) }
  * Browser: window.DixiTime (needs window.DixiQuery). Node: require('./query/timecalc.js'). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./engine.js'));
@@ -61,7 +63,11 @@
     var fine = axis.filter(function (i) { return dims[i].level === lv; })[0];
     var onDate = function (f) { return f.col === col && Q.PARTS.indexOf(f.level) < 0 && f.op !== 'isnull' && f.op !== 'notnull'; };
     var mine = (spec.filters || []).filter(onDate), rest = (spec.filters || []).filter(function (f) { return !onDate(f); }), win = windowOf(mine, env.today);
-    var last = win.hi && win.hi < env.asOf ? win.hi : env.asOf, over = !lv || last === end(last, lv);                       // over: the last period is complete
+    // One value per month: «this year», open until today, holds the whole of the current month.
+    var hi = win.hi && env.unit ? end(win.hi, env.unit) : win.hi, last = hi && hi < env.asOf ? hi : env.asOf, late = env.whole && last !== hi;
+    if (late && !lv) throw new Error('This view compares figures by day with figures by ' + env.unit + ', and the last ' + env.unit + ' is not over. Add a date to Columns or Rows, or filter on periods that are over.');
+    if (late && last !== end(last, lv)) last = plus(start(last, lv), -1);
+    var over = !lv || last === end(last, lv);                       // over: the last period is complete
     if (!lv && !win.lo) throw new Error('To compare with another period, add a date to Columns or Rows, or a date filter.');
 
     var asks = [], ask = function (filters, measures) { asks.push(Object.assign({}, spec, { measures: measures, filters: rest.concat(filters), having: undefined, order: undefined, limit: undefined })); return asks.length - 1; };
@@ -85,17 +91,18 @@
     /** Last year / the period before → { own: the questions it asked, from(row) → which of them answers for this row, key(row) → the
      *  row to look for there, forward(row there) → the day it belongs to here (undefined: nowhere) } */
     function compare(m) {
-      var c = m.cmp, ly = c.to !== 'pp', wk = ly && (lv === 'week' || (lv === 'day' && c.weekday)), a, b = -1;
+      var c = m.cmp, ly = c.to !== 'pp', wk = ly && (lv === 'week' || env.unit === 'week' || (lv === 'day' && c.weekday)), a, b = -1;
       var back = function (d) { return ly ? wk ? plus(d, -364) : Q.addDate(d, 'year', -1) : d; };
       var lastBack = ly ? wk ? plus(last, -364) : backEnd(last, 12) : null;
       if (ly) {
         a = ask(mine.map(function (f) {
           if (f.op === 'in' || f.op === 'notin') return Object.assign({}, f, { values: (f.values || []).map(function (v) { var d = start(v, f.level || 'day'); return d && (f.level === 'week' ? plus(d, -364) : back(d)); }) });
+          if (f.op === 'lte' && env.unit) return Object.assign({}, f, { value: wk ? back(end(Q.isoDay(f.value), env.unit)) : backEnd(end(Q.isoDay(f.value), env.unit), 12) });
           if (f.op === 'gte' || f.op === 'lte') return Object.assign({}, f, { value: back(Q.isoDay(f.value)) });
           if (f.op === 'rel' || f.op === 'span') return span(col, back(windowOf([f], env.today).lo));
           return f;
         }).concat([span(col, null, lastBack)]), base);
-        if (!over || (!lv && last !== win.hi)) note(last, lastBack);
+        if (!over || (!lv && last !== hi)) note(last, lastBack);
         return { own: [a], key: function (r) { var d = dayOf(r); return keyAt(r, d && back(d)); }, from: function () { return a; },
           forward: function (r) { var d = dayOf(r); if (!d) return d; var x = wk ? plus(d, 364) : Q.addDate(d, 'year', 1); return back(x) === d && shown(x) ? x : undefined; } };
       }
@@ -110,9 +117,10 @@
       var rel = mine.filter(function (f) { return f.op === 'rel'; })[0], list = mine.filter(function (f) { return f.op === 'in' && f.level && f.level !== 'day' && f.level !== 'week'; })[0], size = 0;
       if (rel && MONTHS[rel.rel]) size = MONTHS[rel.rel];
       else if (list && !rel) { var x = win.lo, per = { month: 1, quarter: 3, year: 12 }[list.level]; while (x <= win.hi) { size += per; x = Q.addDate(x, 'month', per); } }
-      var lo = size ? Q.addDate(win.lo, 'month', -size) : plus(win.lo, -(rel ? DAYS[rel.rel] : days(win.lo, win.hi || last))), hi = asFar(win.lo, last, lo, size);
-      if (hi >= win.lo) hi = plus(win.lo, -1);
-      a = ask([span(col, lo, hi)], base); if (win.hi && last !== win.hi) note(last, hi);
+      else if (env.unit && env.unit !== 'week') for (var y = win.lo; y <= (hi || last); y = Q.addDate(y, 'month', 1)) size++;             // whole months are counted in months, not in days
+      var lo = size ? Q.addDate(win.lo, 'month', -size) : plus(win.lo, -(rel ? DAYS[rel.rel] : days(win.lo, hi || last))), to = asFar(win.lo, last, lo, size);
+      if (to >= win.lo) to = plus(win.lo, -1);
+      a = ask([span(col, lo, to)], base); if (hi && last !== hi) note(last, to);
       return { own: [a], key: function (r) { return keyAt(r, null); }, from: function () { return a; }, forward: function () { return null; } };
     }
     /** The year so far, a moving average: from the parts that add up, over a window that starts early enough. */
@@ -166,13 +174,14 @@
         var get = c.value(sets), others = {}; sets[c.at].forEach(function (r) { others[keyAt(r, null)] = r; });
         Object.keys(others).forEach(function (o) { Object.keys(periods).forEach(function (p) { if (get(o, p) !== null) add(others[o], p); }); });
       });
-      var gets = calc.map(function (c) { return c && c.along ? c.value(sets) : null; });
+      var cut = false, gets = calc.map(function (c) { return c && c.along ? c.value(sets) : null; });
       var num = function (v) { return v === null || v === undefined || v === '' ? null : Number(v); };
       var rows = main.map(function (r) {
         var out = r.slice(), d = dayOf(r);
         calc.forEach(function (c, k) {
           if (!c) return;
           if (c.along) { out[nd + k] = gets[k](keyAt(r, null), d); return; }
+          if (late && d && start(d, lv) > last) { cut = true; out[nd + k] = null; return; }
           var i = c.from(r), row = fine !== undefined && !d ? null : at[i][c.key(r)], b = row ? num(row[nd + k]) : null, v = num(r[nd + k]);
           if (c.show === 'value') { out[nd + k] = b; return; }
           if (v === null && b !== null && adds(ms[k])) v = 0;                                   // no sales now, sales then: minus all of it
@@ -181,7 +190,9 @@
         return out;
       });
       if (!spec.order) rows.sort(function (x, y) { for (var i = 0; i < nd; i++) { var q = Q.compare(x[i], y[i]); if (q) return q; } return 0; });
-      return { rows: rows, note: notes.map(function (x) { return x.t + x.b.join(' and ') + '.'; }).join(' ') };
+      var said = notes.map(function (x) { return x.t + x.b.join(' and ') + '.'; });
+      if (cut) said.push('Compared up to ' + Q.levelLabel(start(last, lv), lv) + '. The period after it is not over, and a table of this view has one value per ' + env.unit + '.');
+      return { rows: rows, note: said.join(' ') };
     }
     function adds(m) { try { return Q.runningParts(env.ast(plain(m))) === null; } catch (e) { return false; } }
     function withDay(r, d) { return r.map(function (v, i) { return i < nd && axis.indexOf(i) >= 0 ? d && start(d, dims[i].level) : v; }); }

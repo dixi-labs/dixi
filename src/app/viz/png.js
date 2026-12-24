@@ -60,7 +60,7 @@
       x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'alphabetic';
       var y = PAD + 15; x.fillStyle = INK; F(16, 700); title.forEach(function (t) { x.fillText(t, PAD, y); y += 21; });
       x.fillStyle = MUTED; F(12); sub.forEach(function (t) { x.fillText(t, PAD, y - 3); y += 17; });
-      leg.items.forEach(function (i) { var lx = PAD + i.x, ly = y - 8 + i.y; if (i.grad) { var g = x.createLinearGradient(lx, 0, lx + 90, 0); g.addColorStop(0, 'rgb(228,225,252)'); g.addColorStop(1, 'rgb(76,63,224)'); x.fillStyle = g; x.fillRect(lx, ly, 90, 10); return; } if (i.color) { x.fillStyle = i.color; x.fillRect(lx, ly, 10, 10); lx += 14; } x.fillStyle = MUTED; x.fillText(i.text, lx, ly + 9); });
+      leg.items.forEach(function (i) { var lx = PAD + i.x, ly = y - 8 + i.y; if (i.grad) { var g = x.createLinearGradient(lx, 0, lx + 90, 0); i.stops.forEach(function (c, n) { g.addColorStop(n / (i.stops.length - 1), c); }); x.fillStyle = g; x.fillRect(lx, ly, 90, 10); return; } if (i.color) { x.fillStyle = i.color; x.fillRect(lx, ly, 10, 10); lx += 14; } x.fillStyle = MUTED; x.fillText(i.text, lx, ly + 9); });
       y = top; pics.forEach(function (p) { x.drawImage(p.img, PAD, y, p.w, p.h); y += p.h; });
       cells.forEach(function (b) { cell(x, b, PAD + b.x - x0, y + b.y - y0, F, mt); });
       kpis.forEach(function (b) { kpi(x, b, PAD + b.x - x0, y + b.y - y0, F); });
@@ -71,10 +71,10 @@
   function legend(el, w, mt) {
     var items = [], x = 0, y = 0;
     if (el) Array.prototype.forEach.call(el.children, function (s) {
-      var i = s.querySelector('i'), t = s.textContent.trim(), grad = s.classList.contains('vz-grad'), n = grad ? 90 : mt(t) + (i ? 14 : 0);
+      var i = s.querySelector('i'), t = s.textContent.trim(), grad = s.classList.contains('vz-grad'), stops = s.getAttribute('data-g'), n = grad ? 90 : mt(t) + (i ? 14 : 0);
       if (!grad && !t) return;
       if (x && x + n > w) { x = 0; y += 18; }
-      items.push({ x: x, y: y, text: t, grad: grad, color: i ? i.style.backgroundColor : '' }); x += n + 14;
+      items.push({ x: x, y: y, text: t, grad: grad, stops: stops ? stops.split('|') : ['rgb(228,225,252)', 'rgb(76,63,224)'], color: i ? i.style.backgroundColor : '' }); x += n + 14;
     });
     return { items: items, h: items.length ? y + 18 : 0 };
   }

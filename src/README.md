@@ -2,7 +2,7 @@
 
 | Path | What it is |
 |---|---|
-| `app/` | The Dixi server (Node.js): publishing, data periods, scheduler, connectors, semantic layer, row-level security, MCP server, Builder, share links, e-mail and Telegram delivery. Tests in `app/test/` (`npm test`). |
+| `app/` | The Dixi server (Node.js, TypeScript; `npm run build` writes the JavaScript that runs to `build/`): publishing, data periods, scheduler, connectors, semantic layer, row-level security, MCP server, Builder, share links, e-mail and Telegram delivery. Tests in `app/test/` (`npm test`). |
 | `integrations/claude-plugin/` | Claude plugin: the Dixi MCP server declaration and the skills for building reports. |
 | `samples/` | Sample reports with fictional data («Harbor Lane Market»), loaded from Getting started. |
 | `i18n/` | Source string catalogs; translations live in `app/i18n/`. |

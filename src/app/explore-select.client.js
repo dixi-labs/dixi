@@ -44,7 +44,7 @@
       var n = size(), f = first ? size(first) : 0;
       c.classList.toggle('picking', !!(n || f));
       if (n || f || c._picked) h.$$('[data-k]', c).forEach(function (el) {
-        var g = C.MK[+el.getAttribute('data-k')], k = g && key(g); el.classList.toggle('pk', !!(k && on[k])); el.classList.toggle('pa', !!(k && first && first[k]));
+        var g = C.MK[+el.getAttribute('data-k')]; el.classList.toggle('pk', picked(g, on)); el.classList.toggle('pa', picked(g, first));
       });
       c._picked = !!(n || f);
       if (!n && !mode) { bar.innerHTML = ''; return; }
@@ -67,7 +67,11 @@
       return W.pname(C.F, p) + ': ' + V.fmt(Object.keys(on).reduce(function (s, k) { return s + (Number(on[k].m[p.id]) || 0); }, 0), V.pfmt(W.vizPill(C.F, p)));
     }
     var can = function () { return !!(C.res && !C.err && dims().length); };
-    function toggle(g) { var k = key(g); if (on[k]) delete on[k]; else if (!first || !first[k]) on[k] = g; draw(); }
+    function toggle(g) {                                  // an inner slice of a sunburst (part): the slices around it, all or none
+      var gs = g.part || [g], all = gs.every(function (x) { return on[key(x)]; });
+      gs.forEach(function (x) { var k = key(x); if (all) delete on[k]; else if (!first || !first[k]) on[k] = x; }); draw();
+    }
+    var picked = function (g, set) { return !!(g && set && (g.part || [g]).every(function (x) { return set[key(x)]; })); };
 
     /* ── the frame ── */
     function touches(el, b) {
@@ -99,7 +103,7 @@
       if (!frame || e.pointerId !== frame.id) return;
       if (!frame.el || !cv()) return end();
       var b = box(e), add = frame.add, hit = {}; end(); ended = Date.now();
-      h.$$('[data-k]', cv()).forEach(function (el) { if (!touches(el, b)) return; var g = C.MK[+el.getAttribute('data-k')]; if (g) hit[key(g)] = g; });
+      h.$$('[data-k]', cv()).forEach(function (el) { if (!touches(el, b)) return; var g = C.MK[+el.getAttribute('data-k')]; if (g && !g.part) hit[key(g)] = g; });
       if (!add) on = {};
       Object.keys(hit).forEach(function (k) { if (!first || !first[k]) on[k] = hit[k]; });
       draw();

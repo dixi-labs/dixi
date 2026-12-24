@@ -1,5 +1,14 @@
 # Dixi — app runtime image. Only Node is needed: Python is not installed because PPTX export (deck/) needs
 # each client's own template and there is no shared one yet — the PPTX export button reports a clear error instead of failing silently.
+# Two steps: the first turns the TypeScript of app/ into JavaScript (app/build.mjs) and is thrown away; the second is the image that
+# ships, with neither the compiler nor a type in it.
+FROM node:22.24.0-bookworm-slim AS build
+WORKDIR /src/app
+COPY app/package.json app/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY app/ ./
+RUN DIXI_NO_LINK=1 node build.mjs /out
+
 FROM node:22.24.0-bookworm-slim
 ENV NODE_ENV=production \
     PORT=8080 \
@@ -14,7 +23,7 @@ ENV NODE_ENV=production \
 RUN apt-get update && apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # The only two libraries: pg + mysql2 for Postgres / MySQL connections (Connections page). Versions are pinned
-# in package.json + package-lock.json; npm ci installs EXACTLY that tree. Placed before COPY app/ so code changes
+# in package.json + package-lock.json; npm ci installs EXACTLY that tree. Placed before the app itself so code changes
 # do not reinstall; the build machine's node_modules is blocked by .dockerignore so it never leaks in.
 COPY app/package.json app/package-lock.json /app/
 # Dixi never runs npm/npx/corepack/yarn at runtime. They ship inside the Node base image with their own bundled
@@ -23,13 +32,13 @@ COPY app/package.json app/package-lock.json /app/
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* /root/.npm \
            /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
-COPY app/ /app/
-# Skills for the «Build with AI» plugin, zipped per request with this installation's address (app/claude-kit.js).
+COPY --from=build /out/ /app/
+# Skills for the «Build with AI» plugin, zipped per request with this installation's address (app/claude-kit.ts).
 COPY integrations/claude-plugin/ /app/claude-plugin/
 # Getting started → «Load samples»: three finished demo reports and one refreshable package, all fictional data.
 COPY samples/dist/ /app/samples/static/
 COPY samples/sales-package/ /app/samples/sales-package/
-# Setup guides shown inside Dixi at help/<name> (app/help.js) — the same files that ship in the package.
+# Setup guides shown inside Dixi at help/<name> (app/help.ts) — the same files that ship in the package.
 COPY docs/customer/ /app/help/
 RUN mkdir -p /data && chown -R node:node /data
 USER node

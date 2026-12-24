@@ -1,5 +1,6 @@
 // ESLint for Dixi: `npm run lint`. It looks for mistakes (a name that does not exist, a key written twice, a value nobody uses),
-// not for style: there are no formatting rules here, on purpose.
+// not for style: there are no formatting rules here, on purpose. The TypeScript files are not read here: the compiler reports the
+// same mistakes in them (tsconfig.json).
 import fs from 'node:fs';
 import path from 'node:path';
 import js from '@eslint/js';
@@ -30,9 +31,9 @@ function joined(files) {
   }));
 }
 
-const cockpitUi = fs.readdirSync(path.join(here, 'cockpit-ui')).filter((f) => f.endsWith('.js') && f !== 'index.js').map((f) => 'cockpit-ui/' + f);
+const cockpitUi = fs.readdirSync(path.join(here, 'cockpit-ui')).filter((f) => f.endsWith('.js')).map((f) => 'cockpit-ui/' + f);
 // Put into the page by the server: tz.js, runtimes.js, datasets-formfill.client.js.
-const FROM_SERVER = { dixiOff: 'readonly', dixiDur: 'readonly', DixiForm: 'readonly' };
+const FROM_SERVER = { dixiOff: 'readonly', dixiDur: 'readonly', DixiForm: 'readonly', DixiPrep: 'readonly' };
 
 export default [
   { ignores: ['node_modules/', 'brand/'] },
@@ -50,13 +51,12 @@ export default [
   },
   { files: ['**/*.js'], languageOptions: { sourceType: 'commonjs', ecmaVersion: 2024, globals: globals.node } },
   { files: ['**/*.mjs'], languageOptions: { sourceType: 'module', ecmaVersion: 2024, globals: globals.node } },
-  // Run on both sides, or hold functions that the server sends to the browser as text.
-  { files: ['query/*.js', 'live.js'], languageOptions: { globals: { ...globals.browser, ...FROM_SERVER } } },
+  // Run on both sides.
+  { files: ['query/*.js'], languageOptions: { globals: { ...globals.browser, ...FROM_SERVER } } },
   {
     files: ['**/*.client.js', 'cockpit-ui/*.js', 'builder/*.js', 'viz/*.js', 'page-kit/*.js'],
-    ignores: ['cockpit-ui/index.js'],
     languageOptions: { sourceType: 'script', globals: { ...Object.fromEntries(Object.keys(globals.node).map((n) => [n, 'off'])), ...globals.browser, ...FROM_SERVER, module: 'readonly', require: 'readonly' } },
   },
   ...joined(cockpitUi),
-  ...joined(['datasets-formfill.client.js', 'datasets-entry.client.js']),
+  ...joined(['datasets-formfill.client.js', 'datasets-prep.client.js', 'datasets-entry.client.js']),
 ];

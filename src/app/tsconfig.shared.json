@@ -1,0 +1,7 @@
+{
+  // Type check of the code that runs in the browser AND on the server (query/, viz/, page-kit/). It is sent to the browser as it is,
+  // so it stays JavaScript, and it is read less strictly than the server's TypeScript.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "checkJs": true, "strict": false, "noUnusedLocals": false },
+  "include": ["types/server.d.ts", "query/*.js", "dixi.mjs"]
+}

@@ -11,7 +11,7 @@
   var esc = function (s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var r1 = function (n) { return Math.round(n * 10) / 10; };
   var svg = function (w, h, body, label) { return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(label) + '">' + body + '</svg>'; };
-  var colour = function (n) { return n ? 'var(--c' + n + ')' : 'var(--other)'; };
+  var colour = function (n) { return typeof n === 'string' ? n : n ? 'var(--c' + n + ')' : 'var(--other)'; };
   var wide = function (s) { return String(s).length * 6.7; };                         // px of a 12 px label, a little generous
   var cut = function (s, px) { var n = Math.floor(px / 6.7); s = String(s); return s.length <= n ? s : s.slice(0, Math.max(1, n - 1)) + '…'; };
   var info = function (m) { return m ? '<span data-dixi-info="' + esc(m.id) + '"></span>' : ''; };
@@ -123,7 +123,7 @@
       var ph = units ? (i ? space * 0.38 - 10 : space * 0.62 - 10) : space, top = T + (i ? space * 0.62 + 10 : 0), vals = [];
       if (type === 'stacked') { vals = v.axis.map(function (a, k) { return S.reduce(function (s, x) { return s + (x.before ? 0 : Math.max(0, x.values[k] || 0)); }, 0); }).concat(S.map(function (s) { return Math.min.apply(null, [0].concat(s.values)); })); }
       else g.forEach(function (s) { vals = vals.concat(s.values); });
-      var A = v.X.axis(vals, ph < 90 ? 2 : ph < 200 ? 3 : 4, !g.some(function (s) { return isBar(s, S.indexOf(s)); }) && type !== 'area');
+      var A = v.X.axis(vals, ph < 90 ? 2 : ph < 200 ? 3 : 4, !g.some(function (s) { return isBar(s, S.indexOf(s)); }) && type !== 'area', g[0].metric || v.metric);
       return { s: g, A: A, h: ph, top: top, fmt: F.numbers(g[0].metric || v.metric, A.ticks, 'tick'), Y: function (x) { return r1(top + ph * (1 - (x - A.from) / (A.to - A.from))); } };
     });
     var L = 10 + Math.max.apply(null, panels.map(function (p) { return Math.max.apply(null, p.A.ticks.map(function (t) { return wide(p.fmt(t)); })); })), right = 12, iw = Math.max(40, w - L - right);
@@ -190,7 +190,7 @@
   /* ── two measures per item ─────────────────────────────────────────────── */
   function scatter(el, v, w, h) {
     var F = v.X.format, B = v.X.block, ms = B.metrics.map(function (m) { return v.X.metrics[m]; }), it = v.items, xs = it.map(function (p) { return p.x; }), ys = it.map(function (p) { return p.y; });
-    var ax = v.X.axis(xs, w < 420 ? 3 : 5, true), ay = v.X.axis(ys, h < 220 ? 3 : 4, true), fx = F.numbers(ms[0], ax.ticks, 'tick'), fy = F.numbers(ms[1], ay.ticks, 'tick');
+    var ax = v.X.axis(xs, w < 420 ? 3 : 5, true, ms[0]), ay = v.X.axis(ys, h < 220 ? 3 : 4, true, ms[1]), fx = F.numbers(ms[0], ax.ticks, 'tick'), fy = F.numbers(ms[1], ay.ticks, 'tick');
     var L = 10 + Math.max.apply(null, ay.ticks.map(function (t) { return wide(fy(t)); })), T = 24, R = 16, H = h, bottom = 40, iw = w - L - R, ih = H - T - bottom, zm = Math.max.apply(null, it.map(function (p) { return Math.abs(p.z || 0); })) || 1;
     var X = function (t) { return r1(L + iw * (t - ax.from) / (ax.to - ax.from)); }, Y = function (t) { return r1(T + ih * (1 - (t - ay.from) / (ay.to - ay.from))); }, g = '';
     ay.ticks.forEach(function (t) { g += '<line x1="' + L + '" x2="' + (w - R) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="var(--grid)"/><text x="' + (L - 6) + '" y="' + (Y(t) + 4) + '" text-anchor="end">' + esc(fy(t)) + '</text>'; });
@@ -215,11 +215,11 @@
   }
   var ROWS = 200;
   function table(el, v) {
-    var F = v.X.format, B = v.X.block, ms = B.metrics.map(function (m) { return v.X.metrics[m]; }), S = v.X.sort || { c: B.sort === 'label' ? 0 : B.by.length, dir: B.sort === 'label' ? 1 : -1 }, nb = B.by.length;
+    var F = v.X.format, B = v.X.block, ms = B.metrics.map(function (m) { return v.X.metrics[m]; }), S = v.X.sort, nb = B.by.length;
     var cols = B.by.map(function (c) { return { t: v.X.labels[c] }; }).concat(ms.map(function (m) { return { t: m.name, m: m }; }));
     if (v.kind) cols.splice(nb + 1, 0, { t: F.word('vs') + ' ' + v.text.before, d: 1 });
     var cell = function (x, i) { return i < nb ? x.k && x.k[i] : cols[i].d ? (x.b === null || x.v[0] === null ? null : (F.change(ms[0], x.v[0], x.b) || { d: null }).d) : x.v[ms.indexOf(cols[i].m)]; };
-    var list = v.items.slice().sort(function (a, b) { var x = cell(a, S.c), y = cell(b, S.c); if (x === y) return 0; if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1; return S.dir * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true })); });
+    var list = v.items.slice().sort(function (a, b) { var x = cell(a, S.c), y = cell(b, S.c); if (x === y) return 0; if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1; if (S.c < nb && v.stand[S.c]) return S.dir * v.stand[S.c](x, y); return S.dir * (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true })); });
     var max = B.top || (v.X.all ? Infinity : ROWS), more = list.length - max, shown = list.slice(0, max);
     var fmt = ms.map(function (m, i) { return F.numbers(m, shown.map(function (x) { return x.v[i]; }), 'full'); });
     var td = function (x, i) { return i < nb ? esc(x.k ? (x.k[i] === null || x.k[i] === undefined ? '—' : v.dates[i] ? F.date(String(x.k[i]), v.dates[i]) : x.k[i]) : i ? '' : F.word('Total')) : cols[i].d ? delta(v, x.v[0], x.b).replace(/^<span class="flat">[^<■]*<\/span>$/, '—') : esc(fmt[ms.indexOf(cols[i].m)](x.v[ms.indexOf(cols[i].m)])); };

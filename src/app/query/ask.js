@@ -35,7 +35,7 @@
     if (dt && chart !== 'bar') { sh.cols = [dt]; sh.rows = M; if (nd[0]) sh.color = [nd[0]]; sh.detail = nd.slice(1); S.mark = 'auto'; return S; }
     if (dt) { sh.cols = [dt]; sh.rows = M; if (nd[0]) sh.color = [nd[0]]; sh.detail = nd.slice(1); S.mark = 'bar'; return S; }
     sh.rows = [nd[0]]; sh.cols = M; if (nd[1]) sh.color = [nd[1]]; sh.detail = nd.slice(2);
-    if (M.length === 1 && !nd[1]) sh.rows[0].sort = 'md';
+    if (M.length === 1 && !nd[1] && !(F[nd[0].f] || {}).ordered) sh.rows[0].sort = 'md';
     S.mark = chart === 'bar' ? 'bar' : 'auto';
     return S;
   }

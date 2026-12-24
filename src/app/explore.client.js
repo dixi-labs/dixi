@@ -130,7 +130,7 @@
     css();
     if (S.sources === null) { EL.innerHTML = '<div class="empty">Loading…</div>'; return; }
     if (!S.sources.length) {
-      EL.innerHTML = '<div class="card"><h3>No data sources available</h3><p class="note" style="margin:0">Explore supports SQL connections: Databricks, BigQuery, Postgres, MySQL, SQL Server and Snowflake. '
+      EL.innerHTML = '<div class="card"><h3>No data sources available</h3><p class="note" style="margin:0">Explore reads databases: Databricks, BigQuery, Postgres, MySQL, SQL Server, Snowflake and the tables of Data entry (admins only). To explore a spreadsheet, load it through Data entry. '
         + 'Request access from a connection owner, or add a connection on the Connections page.</p></div>';
       return;
     }

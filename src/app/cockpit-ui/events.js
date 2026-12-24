@@ -634,7 +634,7 @@
       if ($('#modal').classList.contains('on')) $('#modal').classList.remove('on');
       else { closeDrawer(); $('#nav').classList.remove('on'); }
     }
-    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); $('#q').focus(); }
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { e.preventDefault(); $('#q').focus(); }
     // Enter in «Check a person's access» / «Add a person or group» = press the button next to it.
     if (e.key === 'Enter' && e.target && (e.target.id === 'nhuIn' || e.target.id === 'qIn')) {
       e.preventDefault(); var button = $(e.target.id === 'nhuIn' ? '#nhuXem' : '#qThem'); if (button) button.click();

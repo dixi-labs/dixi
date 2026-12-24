@@ -1,7 +1,7 @@
 // catalog.client.js — the Catalog page (server side: metrics.js, sources.js «tablesFor»).
 //   Metrics  one definition for the whole company, and the numbers each department keeps for itself: meaning, formula, versions,
 //            and the closed figures they are compared with (references.client.js)
-//   Tables   which report and which model reads a table or a column, and what can change with it
+//   Tables   which report and which model reads a table or a column, and what can change with it; descriptions from dbt (dbt.client.js)
 //   Handbook what people know and the data does not say (handbook.client.js)
 //   Review   numbers that do not agree with the catalog, and definitions that repeat each other
 (function () {
@@ -48,6 +48,7 @@
   function draw() {
     var n = todo(), T = [['metrics', 'Metrics', ''], ['tables', 'Tables', ''], ['handbook', 'Handbook', S.hb ? ' ' + S.hb : ''], ['review', 'Review', n ? ' ' + n : '']];
     root.innerHTML = '<div class="ct-bar"><div class="ct-tabs" role="tablist" aria-label="Catalog">' + T.map(function (t) { return '<button type="button" role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '"><span>' + t[1] + '</span>' + t[2] + '</button>'; }).join('') + '</div><span class="ct-sp"></span>'
+      + (S.d.isAdmin && (S.tab === 'metrics' || S.tab === 'tables') ? '<button type="button" class="btn" data-dbt="open">Import from dbt</button>' : '')
       + (S.tab === 'metrics' ? (S.d.isAdmin ? '<button type="button" class="btn" data-depts>Departments</button>' : '') + '<button type="button" class="btn primary" data-new>New metric</button>' : S.tab === 'handbook' ? '<button type="button" class="btn" data-hb="preview">What AI receives</button><button type="button" class="btn primary" data-hb="new">New entry</button>' : '') + '</div><div id="ctBody"></div>';
     root.onclick = click; root.oninput = input; root.onchange = input;
     body();
@@ -60,7 +61,7 @@
   }
   // What the Handbook tab borrows from this page: requests, the dialog, and the place to draw in.
   var KIT = { esc: esc, get: get, toast: toast, day: day, dialog: dialog, body: function () { return $('#ctBody'); }, active: function () { return S.tab === 'handbook' && !!$('#ctBody'); },
-    date: function (iso) { return String(iso).split('-').reverse().join('/'); }, close: function () { document.getElementById('ctDlg').close(); }, count: function (n) { S.hb = n; var b = $('[data-tab=handbook]'); if (b) b.innerHTML = '<span>Handbook</span>' + (n ? ' ' + n : ''); } };
+    date: function (iso) { return String(iso).split('-').reverse().join('/'); }, close: function () { document.getElementById('ctDlg').close(); }, reload: function () { S.t = null; return load().then(draw); }, count: function (n) { S.hb = n; var b = $('[data-tab=handbook]'); if (b) b.innerHTML = '<span>Handbook</span>' + (n ? ' ' + n : ''); } };
   // …and the reference figures of a metric.
   var RKIT = { esc: esc, get: get, toast: toast, day: day, dialog: dialog, show: show, reload: function () { return load().then(draw); }, refresh: function (r) { return load().then(function () { draw(); return show(r); }); } };
   function st(m) {
@@ -83,7 +84,7 @@
     var g = {}, order = []; ms.forEach(function (m) { if (!g[m.dept]) { g[m.dept] = []; order.push(m.dept); } g[m.dept].push(m); });
     return order.map(function (k) {
       return '<h3 class="ct-g">' + (k ? esc(dept(k)) : 'Company') + '</h3><div class="ct-rows">' + g[k].map(function (m) {
-        return '<button type="button" class="ct-r" data-ref="' + esc(m.ref) + '"><span><b>' + esc(m.name) + '</b><small translate="no">' + esc(m.ref) + '</small></span><span class="m">' + (m.desc ? esc(m.desc) : code(m.expr)) + '</span><span>' + st(m) + (m.pending ? ' <span class="badge b-warn">New version</span>' : '') + (m.reference.check === 'does not match' ? ' <span class="badge b-warn" title="Dixi no longer calculates a reference figure of this metric">Does not match</span>' : '') + '</span><span class="n">' + (m.reports ? nn(m.reports, 'report') : 'Not used') + '</span></button>';
+        return '<button type="button" class="ct-r" data-ref="' + esc(m.ref) + '"><span><b>' + esc(m.name) + '</b><small translate="no">' + esc(m.ref) + '</small></span><span class="m">' + (m.desc ? esc(m.desc) : code(m.expr)) + '</span><span>' + st(m) + (m.pending ? ' <span class="badge b-warn">New version</span>' : '') + (m.reference.check === 'does not match' ? ' <span class="badge b-warn" title="Dixi no longer calculates a reference figure of this metric">Does not match</span>' : '') + (m.dbt ? ' <span class="badge ' + (m.dbt.gone || m.dbt.stale ? 'b-warn' : 'b-mute') + '">dbt</span>' : '') + '</span><span class="n">' + (m.reports ? nn(m.reports, 'report') : 'Not used') + '</span></button>';
       }).join('') + '</div>';
     }).join('');
   }
@@ -104,10 +105,10 @@
       dialog('<div style="display:flex;gap:10px;align-items:start"><div style="flex:1;min-width:0"><h3>' + esc(m.name) + '</h3><span class="note"><span translate="no">' + esc(m.ref) + '</span> · ' + (m.dept ? esc(dept(m.dept)) : 'Company') + '</span></div>' + st(m) + '</div>'
         + (m.replacedBy ? '<div class="ct-err">Replaced by ' + ref(m.replacedBy) + '</div>' : '')
         + '<dl class="ct-dl">' + row('Meaning', esc(m.desc)) + row('Formula', code(m.expr)) + row('Model', v && v.kind === 'model' ? esc(v.modelName) : '') + row('Scope', v ? where(v) : '') + row('Built on', m.uses.map(ref).join(', ')) + row('Differs from', m.variantOf ? ref(m.variantOf) + ': ' + esc(m.differs) : '')
-        + row('Other names', esc(m.aliases.join(', '))) + row('Favorable when', m.good ? (m.good === 'up' ? 'Higher' : 'Lower') : '') + row('Owner', esc(m.owner)) + row('Used in', m.reports.length ? m.reports.map(function (x) { return '<button type="button" class="ct-lnk" data-rep="' + esc(x.id) + '">' + esc(x.title) + '</button>' + (x.state === 'ok' ? '' : ' <span class="badge b-warn">' + ({ variant: 'Documented difference', newer: 'Older version', draft: 'Draft', unread: 'Not compared' }[x.state] || 'Differs') + '</span>'); }).join('<br>') : 'No reports') + '</dl>'
+        + row('Other names', esc(m.aliases.join(', '))) + row('Favorable when', m.good ? (m.good === 'up' ? 'Higher' : 'Lower') : '') + row('Owner', esc(m.owner)) + (m.dbt ? row('From dbt', window.DIXI_DBT.origin(m, KIT)) : '') + row('Used in', m.reports.length ? m.reports.map(function (x) { return '<button type="button" class="ct-lnk" data-rep="' + esc(x.id) + '">' + esc(x.title) + '</button>' + (x.state === 'ok' ? '' : ' <span class="badge b-warn">' + ({ variant: 'Documented difference', newer: 'Older version', draft: 'Draft', unread: 'Not compared' }[x.state] || 'Differs') + '</span>'); }).join('<br>') : 'No reports') + '</dl>'
         + (m.replacedBy ? '' : '<div id="rfBox"><h4>Reference figures</h4><p class="note">Loading…</p></div>') + '<h4>Versions</h4>' + m.versions.map(function (x) {
-          return '<div class="ct-v"><b>Version ' + x.n + '</b> ' + (x.status === 'certified' ? '<span class="badge b-ok">Certified</span>' : x.status === 'draft' ? '<span class="badge b-warn">Draft</span>' : '<span class="badge b-mute">Earlier</span>') + ' <span class="note">' + esc(String(x.by).split('@')[0]) + ', ' + day(x.at) + (x.certifiedBy ? ' · certified by ' + esc(x.certifiedBy.split('@')[0]) + ', ' + day(x.certifiedAt) : '') + '</span><p>' + code(x.expr) + '</p>' + (where(x) ? '<p class="note">Scope: ' + where(x) + '</p>' : '') + (x.note ? '<p class="note">' + esc(x.note) + '</p>' : '')
-            + (x.status === 'draft' && !m.replacedBy ? '<p>' + (m.canCertify ? '<button type="button" class="btn sm primary" data-cert="' + x.n + '" data-for="' + esc(m.ref) + '">Certify</button> ' : '') + '<button type="button" class="btn sm" data-drop="' + esc(m.ref) + '">Discard draft</button></p>' + (m.canCertify && m.reports.length ? '<p class="note">' + nn(m.reports.length, 'report uses', 'reports use') + ' this metric. Each report retains its version until the report owner changes it.</p>' : '') : '') + '</div>';
+          return '<div class="ct-v"><b>Version ' + x.n + '</b> ' + (x.status === 'certified' ? '<span class="badge b-ok">Certified</span>' : x.status === 'draft' ? '<span class="badge b-warn">Draft</span>' : '<span class="badge b-mute">Earlier</span>') + ' <span class="note">' + esc(String(x.by).split('@')[0]) + ', ' + day(x.at) + (x.certifiedBy ? ' · certified by ' + esc(x.certifiedBy.split('@')[0]) + ', ' + day(x.certifiedAt) : '') + '</span><p>' + code(x.expr) + '</p>' + (x.table ? '<p class="note">Table: <span translate="no">' + esc(x.table) + '</span></p>' : '') + (where(x) ? '<p class="note">Scope: ' + where(x) + '</p>' : '') + (x.note ? '<p class="note">' + esc(x.note) + '</p>' : '')
+            + (x.status === 'draft' && !m.replacedBy ? '<p>' + (m.canCertify ? '<button type="button" class="btn sm primary" data-cert="' + x.n + '" data-for="' + esc(m.ref) + '">Certify</button> ' : '') + (x.n === m.versions[0].n ? '<button type="button" class="btn sm" data-drop="' + esc(m.ref) + '">Discard draft</button>' : '') + '</p>' + (m.canCertify && m.reports.length ? '<p class="note">' + nn(m.reports.length, 'report uses', 'reports use') + ' this metric. Each report retains its version until the report owner changes it.</p>' : '') : '') + '</div>';
         }).join('') + '<div class="ct-err" id="ctErr"></div><div class="ct-act">' + (m.dept && S.d.isAdmin && !m.replacedBy ? '<button type="button" class="btn" data-promote="' + esc(m.ref) + '">Promote to company metric</button>' : '') + (m.replacedBy ? '' : '<button type="button" class="btn" data-edit="' + esc(m.ref) + '">' + (m.status === 'certified' ? 'New version' : 'Edit') + '</button>') + '<button type="button" class="btn primary" data-close>Close</button></div>');
       if (!m.replacedBy) window.DIXI_REFERENCES.open(RKIT, m.ref);
       return m;
@@ -131,7 +132,7 @@
         + '<label class="w">Formula<textarea class="ct-in" id="fExpr" spellcheck="false" style="font-family:ui-monospace,Consolas,monospace">' + esc(v.expr || '') + '</textarea><small id="fHint"></small></label>'
         + '<div class="w" id="fRowsW"><b style="font-size:13px">Scope</b><div id="fConds">' + (v.filters || []).map(cond).join('') + '</div><button type="button" class="ct-lnk" data-cond style="margin-top:6px">Add a condition</button></div>'
         + '<label class="w" id="fSqlW">Scope<textarea class="ct-in" id="fSql" spellcheck="false" placeholder="status = \'completed\'">' + esc((v.rows || []).join('\n')) + '</textarea><small>One condition per line, in the same form as in the report SQL.</small></label>'
-        + '<label>Shown as<select class="ct-in" id="fFmt"' + dis + '>' + [['number', 'Number'], ['money', 'Money'], ['pct', 'Percent']].map(function (o) { return '<option value="' + o[0] + '"' + sel(o[0], m ? m.format : 'number') + '>' + o[1] + '</option>'; }).join('') + '</select></label><label>Favorable when<select class="ct-in" id="fGood"' + dis + '><option value="">Not specified</option><option value="up"' + sel('up', m && m.good) + '>Higher</option><option value="down"' + sel('down', m && m.good) + '>Lower</option></select></label>'
+        + '<label>Shown as<select class="ct-in" id="fFmt"' + dis + '>' + window.DixiLook.FORMAT_NAMES.map(function (o) { return '<option value="' + o[0] + '"' + sel(o[0], m ? m.format : 'number') + '>' + o[1] + '</option>'; }).join('') + '</select></label><label>Favorable when<select class="ct-in" id="fGood"' + dis + '><option value="">Not specified</option><option value="up"' + sel('up', m && m.good) + '>Higher</option><option value="down"' + sel('down', m && m.good) + '>Lower</option></select></label>'
         + '<label>Owner<input class="ct-in" id="fOwner" maxlength="120" placeholder="Finance" value="' + esc(m ? m.owner : '') + '"' + dis + '></label><label>Differs from<select class="ct-in" id="fVar"' + dis + '><option value="">No related metric</option>' + S.d.metrics.filter(function (x) { return !x.dept && (!m || x.ref !== m.ref) && x.status !== 'replaced'; }).map(function (x) { return '<option value="' + esc(x.ref) + '"' + sel(x.ref, m && m.variantOf) + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>'
         + '<label class="w" id="fDiffW">Description of difference<input class="ct-in" id="fDiff" maxlength="300" placeholder="Excludes closed stores" value="' + esc(m ? m.differs : '') + '"' + dis + '></label>'
         + '<label class="w">Reason for this version<input class="ct-in" id="fNote" maxlength="300"></label></div><div class="ct-err" id="ctErr" role="alert"></div><div class="ct-act"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" data-save="' + esc(m ? m.ref : '') + '">Save draft</button></div>');
@@ -180,24 +181,26 @@
   function tables() {
     (S.t ? Promise.resolve(S.t) : get('_tables').then(function (t) { return (S.t = t); })).then(function (t) {
       if (S.tab !== 'tables') return;
-      $('#ctBody').innerHTML = !t.tables.length ? '<div class="ct-e"><p><b>No tables found.</b></p><p>Tables used by reports with SQL queries appear here.</p></div>'
+      $('#ctBody').innerHTML = (!t.tables.length ? '<div class="ct-e"><p><b>No tables found.</b></p><p>Tables used by reports with SQL queries appear here.</p></div>'
         : '<div class="ct-bar"><input class="ct-in" id="ctTq" type="search" style="width:320px" placeholder="Search tables and columns" aria-label="Search tables and columns" value="' + esc(S.tq) + '"></div><div id="ctTabs">' + tableList() + '</div>'
-          + (t.blind.length ? '<p class="note">Tables could not be identified for ' + nn(t.blind.length, 'query', 'queries') + ': ' + t.blind.slice(0, 8).map(function (b) { return esc(b.title) + ' (' + esc(b.query) + ')'; }).join(', ') + '</p>' : '');
+          + (t.blind.length ? '<p class="note">Tables could not be identified for ' + nn(t.blind.length, 'query', 'queries') + ': ' + t.blind.slice(0, 8).map(function (b) { return esc(b.title) + ' (' + esc(b.query) + ')'; }).join(', ') + '</p>' : '')) + '<div id="ctDbt"></div>';
+      window.DIXI_DBT.others(KIT, S.tq);
     }).catch(function (e) { if (S.tab === 'tables') $('#ctBody').innerHTML = '<div class="ct-e">' + esc(e.message) + '</div>'; });
   }
   function tableList() {
     var q = S.tq.trim().toLowerCase(), one = function (c) { return c.toLowerCase(); };
     var ts = S.t.tables.map(function (t) {
       var all = []; t.reports.concat(t.models).forEach(function (r) { r.cols.forEach(function (c) { if (all.map(one).indexOf(one(c)) < 0) all.push(c); }); });
-      return { t: t, cols: all.sort(), hitT: t.name.toLowerCase().indexOf(q) >= 0, hitC: q ? all.filter(function (c) { return one(c).indexOf(q) >= 0; }) : [] };
+      return { t: t, cols: all.sort(), hitT: (t.name + ' ' + (t.dbt ? t.dbt.desc : '')).toLowerCase().indexOf(q) >= 0, hitC: q ? all.filter(function (c) { return one(c).indexOf(q) >= 0; }) : [] };
     }).filter(function (x) { return !q || x.hitT || x.hitC.length; });
     if (!ts.length) return '<p class="note">No report or model uses this table or column.</p>';
     return ts.slice(0, 100).map(function (x) {
       var t = x.t, c = q && !x.hitT && x.hitC.length === 1 ? x.hitC[0] : S.col && S.col.t === t.key ? S.col.c : '', has = function (r) { return !c || r.cols.map(one).indexOf(one(c)) >= 0; };
       var rs = t.reports.filter(has), ms = t.models.filter(has);
       return '<div class="ct-c"><b translate="no">' + esc(t.name) + '</b> <span class="note">' + nn(t.reports.length, 'report') + (t.models.length ? ', ' + nn(t.models.length, 'model') : '') + (t.hidden ? ', and ' + nn(t.hidden, 'report') + ' you cannot edit' : '') + '</span>'
-        + '<div class="ct-cols">' + x.cols.slice(0, 60).map(function (k) { return '<button type="button" data-col="' + esc(k) + '" data-t="' + esc(t.key) + '" aria-pressed="' + (one(k) === one(c)) + '" translate="no">' + esc(k) + '</button>'; }).join('') + '</div>'
-        + (c ? '<p class="note">Items that use ' + code(c) + ':</p>' : '')
+        + window.DIXI_DBT.note(t, KIT)
+        + '<div class="ct-cols">' + x.cols.slice(0, 60).map(function (k) { return '<button type="button" data-col="' + esc(k) + '" data-t="' + esc(t.key) + '" aria-pressed="' + (one(k) === one(c)) + '"' + window.DIXI_DBT.tip(t, k, KIT) + ' translate="no">' + esc(k) + '</button>'; }).join('') + '</div>'
+        + (c ? window.DIXI_DBT.column(t, c, KIT) + '<p class="note">Items that use ' + code(c) + ':</p>' : '')
         + rs.map(function (r) { return '<p><button type="button" class="ct-lnk" data-rep="' + esc(r.id) + '">' + esc(r.title) + '</button> <span class="note">' + (r.queries.length === 1 ? 'query ' : 'queries ') + '<span translate="no">' + esc(r.queries.join(', ')) + '</span>' + (r.shows.length ? ' · ' + esc(r.shows.slice(0, 6).join(', ')) + (r.shows.length > 6 ? '…' : '') : '') + '</span></p>'; }).join('')
         + ms.map(function (m) { return '<p>' + esc(m.name) + ' <span class="note">Explore model</span></p>'; }).join('') + (!rs.length && !ms.length ? '<p class="note">No accessible report or model uses this column.</p>' : '') + '</div>';
     }).join('');
@@ -221,11 +224,12 @@
     var t = e.target;
     if (S.tab === 'handbook') return window.DIXI_HANDBOOK.input(e);
     if (t.id === 'ctQ' || t.id === 'ctTier') { if (t.id === 'ctQ') S.q = t.value; else S.tier = t.value; var q = S.q.trim().toLowerCase(); $('#ctList').innerHTML = list(S.d.metrics.filter(function (m) { return (S.tier === '*' || m.dept === S.tier) && (!q || (m.ref + ' ' + m.name + ' ' + m.desc + ' ' + m.aliases.join(' ')).toLowerCase().indexOf(q) >= 0); })); }
-    if (t.id === 'ctTq') { S.tq = t.value; S.col = null; $('#ctTabs').innerHTML = tableList(); }
+    if (t.id === 'ctTq') { S.tq = t.value; S.col = null; if ($('#ctTabs')) $('#ctTabs').innerHTML = tableList(); window.DIXI_DBT.others(KIT, S.tq); }
   }
   function click(e) {
     var b = e.target.closest('button'); if (!b || b.disabled) return; var t = b.dataset, dl = document.getElementById('ctDlg');
-    if (t.hb) window.DIXI_HANDBOOK.click(t);
+    if (t.dbt) window.DIXI_DBT.click(t, KIT);
+    else if (t.hb) window.DIXI_HANDBOOK.click(t);
     else if (t.rf) window.DIXI_REFERENCES.click(t, b);
     else if (t.tab) { S.tab = t.tab; draw(); $('[data-tab="' + t.tab + '"]').focus(); }
     else if (t.ref) show(t.ref).catch(function (x) { toast(x.message, true); });

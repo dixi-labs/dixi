@@ -21,19 +21,22 @@ To run the tests you only need Node.js 22, no Docker:
 ```bash
 cd dixi/src/app
 npm ci
-npm run check     # looks for mistakes: ESLint, and TypeScript reading the plain JavaScript (nothing is compiled)
-npm test
+npm run check     # looks for mistakes: ESLint and the TypeScript types
+npm test          # builds first, then runs the tests
 ```
 
-If many tests fail with «Dixi did not start» the computer is busy: run fewer files at once with
-`node --test --test-concurrency=4 test/*.test.js`.
+The server is TypeScript in `src/app/`. `npm run build` turns it into JavaScript in `src/build/`, and that is what runs, here and in the
+Docker image: edit `src/app/`, never `src/build/`. A type error stops the build.
+
+If many tests fail with «Dixi did not start» the computer is busy: build, then run fewer files at once in `src/build/` with
+`node --test --test-concurrency=2 test/*.test.js`.
 
 ## Project layout
 
 ```
 src/
-  app/              the Dixi server (Node.js, plain JavaScript)
-    cockpit-ui/     the admin app in the browser, one file per screen
+  app/              the Dixi server (Node.js, TypeScript)
+    cockpit-ui/     the admin app in the browser (plain JavaScript), one file per screen
     cockpit-api/    what the admin app asks the server, one file per screen
     cockpit-core/   the books and the rules behind it: access, periods, packages, schedule
     server-routes/  the report page, the workspace page, previews
@@ -53,7 +56,7 @@ each screen and feature.
 
 ## Good places to start
 
-- **A new connector** – `src/app/dixi-connect.mjs` reads the source, `src/app/connectors.js` holds its settings form.
+- **A new connector** – `src/app/dixi-connect.mts` reads the source, `src/app/connectors.ts` holds its settings form.
 - **A new delivery channel** – Slack, Microsoft Teams, Zalo…
 - **A dashboard template** – a JSON file in `src/app/builder/templates/`.
 - **Translations** – `src/app/i18n/<language>.json`; the key is the English text on screen.
