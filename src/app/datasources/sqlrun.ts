@@ -1,4 +1,4 @@
-// sqlrun.ts — Run in the SQL editor (sql-editor.client.js): the first rows of one SELECT, or of the part of it that is selected.
+// sqlrun.ts — Run in the SQL editor (sql-editor.client.ts): the first rows of one SELECT, or of the part of it that is selected.
 //
 // It gives nothing new to anybody. Who may ask is who may define a model from a SELECT on the connection (models.js checks it before
 // it calls this), the statement passes the same check, and it runs in the same place as in a model: inside a sub-query with a LIMIT,

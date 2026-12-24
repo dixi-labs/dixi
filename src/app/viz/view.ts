@@ -244,7 +244,7 @@ function filterText(F: Fields, p: Pill, most?: number) {
 }
 function title(F: Fields, S: ViewState) {
   var map = S.mark === 'map', part = V.part, m = (map ? S.sh.size.concat(S.sh.color) : S.sh.rows.concat(S.sh.cols)).filter(function (p) { return isM(F, p); }); if (!m.length && !map) m = pills(S).filter(function (p) { return isM(F, p); });
-  var d = S.sh.rows.concat(S.sh.cols, S.sh.color, map || ['treemap', 'sunburst', 'funnel', 'areas'].indexOf(S.mark) >= 0 ? S.sh.detail : []).filter(function (p) { return !isM(F, p); });
+  var d = S.sh.rows.concat(S.sh.cols, S.sh.color, map || ['treemap', 'sunburst', 'funnel', 'areas', 'waterfall', 'steps', 'bullet', 'gauge'].indexOf(S.mark) >= 0 ? S.sh.detail : []).filter(function (p) { return !isM(F, p); });
   var names: any[] = []; m.forEach(function (p) { var n = (p.calc ? part(part(Q.CALCS[p.calc]) + ' of ' + fname(F[p.f])) : fname(F[p.f])) + (timeOf(p) ? ' ' + part(timeOf(p)) : ''); if (names.indexOf(n) < 0) names.push(n); });
   var dn: any[] = []; d.forEach(function (p) { var f = F[p.f] || {}; var n = f.type === 'date' && p.level ? part(Q.LEVEL_NAME[p.level].toLowerCase()) : fname(F[p.f]); if (dn.indexOf(n) < 0) dn.push(n); });
   var what = names.length ? names.join(S.mark === 'funnel' ? ' / ' : ', ') : map ? 'Map' : 'Rows';

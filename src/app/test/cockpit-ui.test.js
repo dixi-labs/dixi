@@ -1,4 +1,4 @@
-// cockpit-ui/: the browser code of the cockpit is one program in several files, joined in the order of index.js.
+// cockpit-ui/: the browser code of the cockpit is one program in several files, joined in the order of index.ts.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');

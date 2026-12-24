@@ -87,8 +87,22 @@ Select the fields, then the chart in **Show Me**. The same charts are in the **M
 | **Map** | Where values are | Needs number fields named latitude and longitude (or lat, lng) in the model. Points only, without a background map. For colored areas, use Filled map. |
 | **Filled map** | Which areas are high or low | One field with the names of areas on Detail, one measure on Color. An admin adds the areas first (see below). Several maps: select one under **Marks**. Values with no area on the map are listed below the chart with their numbers. A name that matches only without case or accents is colored and listed below the chart; when it could mean two areas, or two values mean one area, it is not colored. Areas without a value in this view are gray with a dashed line. When values are below zero, or the measure is a change, orange is below zero and blue above. |
 | **Sunburst** | Parts of a whole on 2 or 3 levels | The outer group on Color, the details on Detail, a sum or a count on Size. The angle is the share. Slices below 1% of the total are drawn together as Other when there are several in one group. Averages, ratios, running totals and totals to date are refused, because they do not add up. Values below zero are refused too: use bars. |
-| **Funnel plot** | Comparing a rate, such as returned orders, between stores of different size | The part on Rows, the whole on Columns, the stores on Detail. See below. Not the **Funnel** of the Dashboard builder, which shows the steps of a process. |
+| **Waterfall** | How the parts build a total, or what moved it from last year to this year | The parts on Columns, a sum or a count on Rows. With two measures on Rows it goes from the first to the second. See below. |
+| **Conversion funnel** | How many are left at each step of a process | Either one field whose values are the steps, on Rows, and one measure on Columns, or two or more measures without a field, such as visits, orders and paid orders. Each step shows its share of the step before and of the first step. Below the chart: where the most are lost. The steps stand from large to small, in the order set in the model, or in the order of the measures. |
+| **Bullet chart** | Values against their targets, many at once | The names on Rows, two measures on Columns: the value, then its target. For one target for all, add **Target line** instead of the second measure. The solid bar is the value, the pale band and the upright line are the target. |
+| **Gauge** | One value against its target, or a few | A measure, and its target as a second measure or as **Target line**. A field on Rows gives one dial for each of its values, at most 24. A percentage needs no target: the full dial is 100%. For more than a few values, a bullet chart is easier to compare. |
+| **Funnel plot** | Comparing a rate, such as returned orders, between stores of different size | The part on Rows, the whole on Columns, the stores on Detail. See below. Not the **Conversion funnel**, which shows the steps of a process. |
 | **Dual axis** | Two measures of different size, such as sales and orders | Two measures on Rows: columns on the left axis, a line on the right axis (points when Columns is not a date). Both axes have zero at the same height. Average and target lines belong to the left axis. |
+
+![A waterfall: revenue of last year, what each store added, revenue of this year](img/explore-waterfall.png)
+
+**Waterfall: from last year to this year.** Ask for two periods, for example *revenue by store this year vs last year*, and click **Waterfall** in
+**Show Me**. Without Ask: add a date filter, select **Compare with → Same period last year** in the menu (▾) of the measure, then click **Waterfall**. The first bar is last year, the last bar this year, and each bar between them is
+what one region, store or product added or took away.
+
+- Only sums and counts work: averages, ratios and distinct counts do not add up to a total, and Dixi refuses them.
+- When there are more bars than fit, the smallest ones are drawn together as Other. The total stays complete. Periods are never put together.
+- When all changes are small next to the totals, the axis does not start at 0. The two totals then have a cut in the bar, and a note says so.
 
 On a dual axis, the point where the line crosses the columns has no meaning: it depends on the two scales.
 

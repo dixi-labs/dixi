@@ -51,13 +51,14 @@ test('every kind of chart marks the names and values of the data, and still know
   const gs = ['Rows', 'Total', 'Filters'].flatMap((a, i) => ['Label', 'Detail'].map((b, j) => ({ v: { a, b }, m: { v: 40 + 10 * i + j, w: 100 + 10 * i }, c: {} })));
   const sh = (o) => Object.assign({ cols: [], rows: [], color: [], size: [], label: [], detail: [], tooltip: [] }, o), a = D('a', { order: ['Total', 'Rows', 'Filters'] }), b = D('b'), v = M('v'), w = M('w');
   const kinds = [['bar', { cols: [a], rows: [M('v', { fmt: 's' })], color: [b] }], ['line', { cols: [a], rows: [v], color: [b] }], ['pie', { color: [a], size: [v] }], ['treemap', { color: [a], detail: [b], size: [v] }], ['box', { cols: [a], rows: [v], detail: [b] }],
-    ['text', { rows: [a, b], label: [v] }], ['kpi', { label: [v] }], ['circle', { cols: [w], rows: [v], detail: [a, b] }], ['funnel', { cols: [w], rows: [v], detail: [a, b] }], ['sunburst', { color: [a], detail: [b], size: [v] }], ['areas', { detail: [a], color: [v] }]];
+    ['text', { rows: [a, b], label: [v] }], ['kpi', { label: [v] }], ['circle', { cols: [w], rows: [v], detail: [a, b] }], ['funnel', { cols: [w], rows: [v], detail: [a, b] }], ['sunburst', { color: [a], detail: [b], size: [v] }], ['areas', { detail: [a], color: [v] }],
+    ['waterfall', { cols: [a, b], rows: [v, w] }], ['steps', { rows: [a], cols: [v] }], ['bullet', { rows: [a, b], cols: [v, w] }], ['gauge', { rows: [a, b], cols: [v, w] }]];
   global.window = { DIXI_I18N: vi };
   try {
     for (const [mark, s] of kinds) {
-      const only = mark === 'kpi' ? gs.slice(0, 1) : ['areas', 'pie'].includes(mark) ? gs.filter((g) => g.v.b === 'Label') : gs;
+      const only = mark === 'kpi' ? gs.slice(0, 1) : ['areas', 'pie', 'steps'].includes(mark) ? gs.filter((g) => g.v.b === 'Label') : gs;
       const vm = { mark, shelves: sh(s), groups: JSON.parse(JSON.stringify(only)), labels: true, fit: 'width', analytics: [{ t: 'trend' }, { t: 'avg' }], width: 800, height: 400, shapes: { name: 'Color', areas: [box('Rows', 0), box('Filters', 2)] } };
-      const r = V.render(vm), page = r.html + r.legend + r.marks.map((g) => V.tooltip(vm, g)).join('');
+      const r = V.render(vm), page = r.html + (mark === 'waterfall' ? '' : r.legend) /* «Total» there is a word of Dixi */ + r.marks.map((g) => V.tooltip(vm, g)).join('');
       assert.doesNotMatch(page, /NaN|undefined/, mark); assert.ok(r.marks.length, mark);
       for (const [, attr, text] of page.matchAll(/(?:title|aria-label)="([^"]*)"|>([^<]+)</g)) {
         const t = attr || text, out = vi.t(t); if (!/Rows|Total|Label|Detail|Status|Size|Color|Filters/.test(vi.bare(t))) continue;

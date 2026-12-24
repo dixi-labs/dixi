@@ -1,8 +1,8 @@
 {
-  // The parts of query/ and viz/ that run on the server AND in the browser (the list is in build.mjs). The server's check knows Node;
+  // The parts of query/, viz/, builder/ and page-kit/ that run on the server AND in the browser (the list is in build.mjs). The server's check knows Node;
   // this one knows a page only, so that nothing in them needs what a browser does not have.
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["es2024", "dom", "dom.iterable"], "types": [] },
-  "include": ["types/shared.d.ts", "query/*.ts", "viz/*.ts"],
+  "include": ["types/shared.d.ts", "query/*.ts", "viz/*.ts", "builder/charts.ts", "builder/layout.ts", "page-kit/rows.ts"],
   "exclude": ["query/facts.ts", "query/lineage.ts", "query/reconcile.ts", "query/rowsql.ts", "query/scopevalues.ts", "query/spots.ts", "query/sql.ts"]
 }

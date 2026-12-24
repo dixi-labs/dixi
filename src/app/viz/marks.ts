@@ -348,4 +348,4 @@ function areas(ctx: DrawContext, K: Kit) {
   return { label: name, html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '" role="img" aria-label="' + K.esc(map.name ? K.own(map.name) : name) + '">' + s + dots + words + '</svg>' + rest };
 }
 
-export = { control, controlWhy, unfinished, periodOf, inTime, controlText, binomial, normal, funnel, tree, ring, sunburst, fold, match, only, MAPS, mapsBlock, project, diverging, areas, diamond, square, OUT, ODD };
+export = { control, controlWhy, unfinished, periodOf, inTime, controlText, binomial, normal, funnel, tree, ring, sunburst, fold, match, only, MAPS, mapsBlock, project, diverging, areas, diamond, square, OUT, LOW, HIGH, REST, ODD };

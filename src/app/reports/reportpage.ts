@@ -181,7 +181,7 @@ function arrange(blocks: any[]) {
   };
   const cards = blocks.filter(small), others = blocks.filter((b: any) => !small(b));
   blocks.forEach((b: Dict) => { b.fixed = b.w !== undefined; });
-  if (cards.some((b: string) => b.fixed)) layout.rows(cards.map((b: Dict) => Object.assign(b, { w: b.w || 3 }))).forEach((r) => { r.forEach((b) => { b.fixed = true; }); give(r); });
+  if (cards.some((b: string) => b.fixed)) layout.rows(cards.map((b: Dict) => Object.assign(b, { w: b.w || 3 }))).forEach((r) => { r.forEach((b: Dict) => { b.fixed = true; }); give(r); });
   else for (let i = 0, lines = Math.ceil(cards.length / 6), per = Math.ceil(cards.length / lines); i < cards.length; i += per) {
     const row = cards.slice(i, i + per), base = Math.floor(12 / row.length), extra = 12 - base * row.length;
     row.forEach((b: Dict, k: number) => { b.w = base + (k < extra ? 1 : 0); b.fixed = true; }); give(row);

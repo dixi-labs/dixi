@@ -3,7 +3,7 @@
  "version": "1.1.0",
  "private": true,
  "scripts": {
-  "build": "node build.mjs",
+  "build": "node --disable-warning=ExperimentalWarning build.mjs",
   "start": "npm run build && cd ../build && node -r ./dixi-auth.js server.js",
   "test": "npm run build && node --test --test-concurrency=4 ../build/test/*.test.js",
   "lint": "eslint .",
@@ -22,7 +22,6 @@
   "@types/node": "22.20.8",
   "@types/pg": "8.23.1",
   "eslint": "10.17.0",
-  "espree": "11.2.0",
   "globals": "17.15.1",
   "typescript": "7.1.2"
  }

@@ -43,7 +43,7 @@ admin may upload one.
 
 ## No framework, few dependencies
 
-The server uses the HTTP module of Node.js. The browser side is plain JavaScript without a bundler. Charts are drawn by Dixi as SVG.
+The server uses the HTTP module of Node.js. The browser side is plain scripts, written in TypeScript, without a bundler. Charts are drawn by Dixi as SVG.
 
 - **Why:** fewer packages to update and to trust, and a report with charts stays small enough to e-mail.
 - **Cost:** each chart type is written by hand, so there are fewer of them than in tools built on a chart library.

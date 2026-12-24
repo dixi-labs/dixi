@@ -7,7 +7,7 @@
 //   language(text) · otherLanguage(text, wanted, book)             a Vietnamese question gets a Vietnamese answer
 //
 // The rule everything here serves: the AI writes no number. It chooses metrics, groups and periods from what the report declares;
-// Dixi calculates with query/metric.js and writes with page-kit/rows.js, the code the report itself uses. The answer carries
+// Dixi calculates with query/metric.js and writes with page-kit/rows.ts, the code the report itself uses. The answer carries
 // references such as {t1.r2.net_sales}; digits typed by the AI are found and refused.
 
 import type { Dict } from '../types/core.js';
