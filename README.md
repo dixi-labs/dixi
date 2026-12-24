@@ -13,6 +13,7 @@
 <p align="center">
   <a href="#quick-start"><b>Get started in 4 commands ↓</b></a> &nbsp;·&nbsp;
   <a href="https://usedixi.com"><b>Live demo →</b></a> &nbsp;·&nbsp;
+  <a href="https://usedixi.com/docs/"><b>Docs →</b></a> &nbsp;·&nbsp;
   <a href="docs/mcp.md"><b>Connect your AI →</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/dixi-labs/dixi/discussions"><b>Discussions →</b></a>
 </p>
@@ -193,6 +194,7 @@ version exists; it sends nothing about your installation. Turn it off with `DIXI
 
 ## Documentation
 
+- **[usedixi.com/docs](https://usedixi.com/docs/)**: guides with search, from the first report to connecting your data and limiting rows
 - [Install](docs/install.md) · [Connect your AI (MCP)](docs/mcp.md) · [What is inside a report](docs/report-structure.md) · [Architecture](docs/architecture.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md)
 
 ## Community & contributing
