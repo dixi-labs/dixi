@@ -12,7 +12,7 @@ const SOURCE = fs.existsSync(path.join(APP, 'server.ts')) ? {} : { skip: 'the so
 // brand/, i18n/ and dixi-builder/ hold no code of the server; cockpit-ui/, builder/ and page-kit/ are read for what they require.
 const FOLDERS = ['', ...(SOURCE.skip ? [] : fs.readdirSync(APP, { withFileTypes: true }).filter((d) => d.isDirectory() && !['node_modules', 'test', 'types'].includes(d.name)).map((d) => d.name))];
 const files = FOLDERS.flatMap((d) => (fs.existsSync(path.join(APP, d)) ? fs.readdirSync(path.join(APP, d)) : [])
-  .filter((f) => /\.(ts|js)$/.test(f) && !f.endsWith('.client.js')).map((f) => path.posix.join(d, f)));
+  .filter((f) => /\.(ts|js)$/.test(f) && !f.endsWith('.client.ts')).map((f) => path.posix.join(d, f)));
 const text = (f) => fs.readFileSync(path.join(APP, f), 'utf8');
 const uses = (f) => [...text(f).matchAll(/(?<!typeof )(?:require|import)\(['"](\.{1,2}\/[^'"]+)['"]\)|^(?:import|export) (?!type\b)[^;]*? from ['"](\.{1,2}\/[^'"]+)['"]/gm)]
   .map((m) => path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1] || m[2])).replace(/\.js$/, '')).map((x) => [x + '.ts', x + '.js'].find((y) => files.includes(y))).filter(Boolean);
@@ -62,10 +62,11 @@ test('no file grows past 1,500 lines, and cockpit.ts stays the front door it is'
   assert.deepEqual(files.map((f) => [f, text(f).split('\n').length]).filter(([f, n]) => n > limit(f)), []);
 });
 
-test('query/ and viz/ work in a page too: in the order a page loads them, each puts itself on window', () => {
+test('query/, viz/ and the shared parts of builder/ and page-kit/ work in a page too: in the order a page loads them, each puts itself on window', () => {
   const page = vm.createContext({}); vm.runInContext('var self = this;', page);
   const load = { DixiQuery: 'query/engine', DixiLook: 'query/look', DixiMetric: 'query/metric', DixiTime: 'query/timecalc', DixiGrain: 'query/grain', DixiAsk: 'query/ask', DixiSqlText: 'query/sqltext', DixiDbt: 'query/dbt',
-    DixiMarks: 'viz/marks', DixiViz: 'viz/viz', DixiView: 'viz/view', DixiSelect: 'viz/select', DixiPng: 'viz/png', DixiBoard: 'viz/board' };
+    DixiMarks: 'viz/marks', DixiSteps: 'viz/steps', DixiViz: 'viz/viz', DixiView: 'viz/view', DixiSelect: 'viz/select', DixiPng: 'viz/png', DixiBoard: 'viz/board',
+    DixiCharts: 'builder/charts', DixiLayout: 'builder/layout', DixiRows: 'page-kit/rows' };
   for (const [name, file] of Object.entries(load)) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file + '.js'), 'utf8'), page, { filename: file + '.js' });
     assert.deepEqual(Object.keys(page[name]), Object.keys(require('../' + file + '.js')), name);
@@ -75,4 +76,14 @@ test('query/ and viz/ work in a page too: in the order a page loads them, each p
   assert.equal(page.DixiMetric.text(page.DixiQuery.parse('SUM([a])', () => ({ kind: 'col', name: 'a', type: 'number' }))).length > 0, true);
   const fields = page.DixiView.fields({ fields: [{ name: 'a', label: 'A', type: 'number', role: 'measure' }], calcs: [] }, page.DixiView.blank());
   assert.ok(fields['c:a']);
+});
+
+test('the screens are scripts a browser reads: the build left no type and no module in them', () => {
+  const dir = path.join(__dirname, '..'), screens = [...fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'node_modules')
+    .flatMap((d) => fs.readdirSync(path.join(dir, d.name)).map((f) => d.name + '/' + f)).filter((f) => f.endsWith('.client.js')), 'builder/builder.js', 'page-kit/charts.js', 'page-kit/page.js'];
+  assert.ok(screens.length > 30, String(screens.length));
+  for (const f of screens) {
+    const s = fs.readFileSync(path.join(dir, f), 'utf8');
+    assert.doesNotThrow(() => new vm.Script(s, { filename: f }), f); assert.doesNotMatch(s, /^(export|import) |\brequire\(/m, f);
+  }
 });

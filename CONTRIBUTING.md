@@ -25,7 +25,7 @@ npm run check     # looks for mistakes: ESLint and the TypeScript types
 npm test          # builds first, then runs the tests
 ```
 
-The server is TypeScript in `src/app/`. `npm run build` turns it into JavaScript in `src/build/`, and that is what runs, here and in the
+Dixi is TypeScript in `src/app/`, the server and the screens. `npm run build` turns it into JavaScript in `src/build/`, and that is what runs, here and in the
 Docker image: edit `src/app/`, never `src/build/`. A type error stops the build.
 
 If many tests fail with «Dixi did not start» the computer is busy: build, then run fewer files at once in `src/build/` with
@@ -36,7 +36,7 @@ If many tests fail with «Dixi did not start» the computer is busy: build, then
 ```
 src/
   app/              the Dixi server (Node.js, TypeScript)
-    cockpit-ui/     the admin app in the browser (plain JavaScript), one file per screen
+    cockpit-ui/     the admin app in the browser, one file per screen
     cockpit-api/    what the admin app asks the server, one file per screen
     cockpit-core/   the books and the rules behind it: access, periods, packages, schedule
     server-routes/  the report page, the workspace page, previews

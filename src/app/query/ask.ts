@@ -21,7 +21,7 @@ var seq = 0;
 function pid() { return 'a' + Date.now().toString(36) + (++seq); }
 function blank(): ViewState { return { sh: { cols: [], rows: [], filters: [], color: [], size: [], label: [], tooltip: [], detail: [] }, mark: 'auto', labels: false, fit: 'width', totals: false, an: [], locals: [] }; }
 
-/** picks = { dims: [{ f, level? }], measures: [{ f, agg? }], filters: [pill], chart?: 'line'|'bar'|'pie'|'table'|'kpi' } */
+/** picks = { dims: [{ f, level? }], measures: [{ f, agg? }], filters: [pill], chart?: 'line'|'bar'|'pie'|'table'|'kpi'|'waterfall'|'steps' } */
 function place(F: Fields, picks: Dict): ViewState {
   var S = blank(), sh = S.sh;
   var D = (picks.dims || []).map(function (d: { f: string; level?: string }) { var p: Pill = { id: pid(), f: d.f }; if (F[d.f] && F[d.f].type === 'date') p.level = d.level || 'month'; return p; });
@@ -29,10 +29,13 @@ function place(F: Fields, picks: Dict): ViewState {
   sh.filters = (picks.filters || []).slice();
   var dt = D.filter(function (p: any) { return F[p.f].type === 'date'; })[0], nd = D.filter(function (p: any) { return p !== dt; });
   var chart = picks.chart || '';
+  if (chart === 'steps' && !D.length && M.length > 1) { sh.rows = M; S.mark = 'steps'; return S; }
   if (!D.length) { sh.label = M; S.mark = 'auto'; return S; }
   if (!M.length) { sh.rows = D; S.mark = 'text'; return S; }
   if (chart === 'table') { sh.rows = D; sh.label = M; S.mark = 'text'; return S; }
   if (chart === 'pie') { sh.color = [nd[0] || D[0]]; sh.size = [M[0]]; S.mark = 'pie'; return S; }
+  if (chart === 'waterfall') { sh.cols = [dt || nd[0]]; sh.rows = [M[0]]; if (!dt && !(F[nd[0].f] || {}).ordered) sh.cols[0].sort = 'md'; S.mark = 'waterfall'; return S; }
+  if (chart === 'steps' && nd.length) { sh.rows = [nd[0]]; sh.cols = [M[0]]; S.mark = 'steps'; return S; }
   if (dt && chart !== 'bar') { sh.cols = [dt]; sh.rows = M; if (nd[0]) sh.color = [nd[0]]; sh.detail = nd.slice(1); S.mark = 'auto'; return S; }
   if (dt) { sh.cols = [dt]; sh.rows = M; if (nd[0]) sh.color = [nd[0]]; sh.detail = nd.slice(1); S.mark = 'bar'; return S; }
   sh.rows = [nd[0]]; sh.cols = M; if (nd[1]) sh.color = [nd[1]]; sh.detail = nd.slice(2);
@@ -96,7 +99,9 @@ function parse(text: string, F: Fields, opts?: Dict) {
   // Top / bottom N
   var top = take(/\b(top|bottom)\s+(\d{1,4})\b/);
   // Chart words
-  if (take(/\b(line chart|line|trend|over time)\b/)) chart = 'line';
+  if (take(/\b(waterfall chart|waterfall)\b/)) chart = 'waterfall';
+  else if (take(/\b(conversion funnel|funnel chart|funnel)\b(?! plot)/)) chart = 'steps';
+  else if (take(/\b(line chart|line|trend|over time)\b/)) chart = 'line';
   else if (take(/\b(pie chart|pie|donut|share of|breakdown)\b/)) chart = 'pie';
   else if (take(/\b(bar chart|bars?|columns? chart)\b/)) chart = 'bar';
   else if (take(/\b(table|crosstab)\b/)) chart = 'table';
@@ -180,7 +185,7 @@ function parse(text: string, F: Fields, opts?: Dict) {
   var desc = picks.measures.map(function (m) { var f = F[m.f]; return f.col ? own((m.agg || f.agg || 'sum').toUpperCase() + '(' + f.label + ')') : nm(f); }).filter(function (x, i, all) { return all.indexOf(x) === i; }).join(', ');
   if (picks.dims.length) desc = part(desc) + ' by ' + part(picks.dims.map(function (d) { var f = F[d.f]; return f.type === 'date' ? part(part(d.level || 'month') + ' of ' + own(f.label)) : own(f.label); }).join(', '));
   if (ok) said.unshift(desc);
-  if (chart) said.push({ line: 'Line', pie: 'Pie', bar: 'Bars', table: 'Table' }[chart]);
+  if (chart) said.push({ line: 'Line', pie: 'Pie', bar: 'Bars', table: 'Table', waterfall: 'Waterfall', steps: 'Conversion funnel' }[chart]);
   var unknown = t.split(' ').filter(function (w) { return w && w.length > 2 && STOP.indexOf(w) < 0 && !/^\d+$/.test(w); });
   return { state: S, said: said, unknown: unknown, ok: ok, picks: picks };
 }

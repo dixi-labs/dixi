@@ -238,7 +238,7 @@ function fromForm(ds: Dict) {
   const c = new Set<any>((f.questions || []).filter((q: Dict) => !String(q.id).startsWith('c_')).map((q: Dict) => q.column));
   return ds.columns.every((x: Dict) => c.has(x.name));
 }
-/** Which questions are shown for a set of answers (keyed by column). Same rule as the browser (datasets-formfill.client.js). */
+/** Which questions are shown for a set of answers (keyed by column). Same rule as the browser (datasets-formfill.client.ts). */
 function visibleOf(qs: any[], v: Dict) {
   const on: Dict = {};
   for (const q of qs) {

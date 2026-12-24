@@ -177,7 +177,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
 function page(layout: Dict, look: any, maps: any) {
   const rd = (...p: string[]) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/<\/script/gi, '<\\/script');
   const V = (require('../viz/viz.js') as typeof import('../viz/viz.js'));
-  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), MARKS: rd('viz', 'marks.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), LAYOUTJS: rd('builder', 'layout.js'),
+  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), LAYOUTJS: rd('builder', 'layout.js'),
     BOARD: rd('viz', 'board.js'), CSS: V.CSS, LAYOUT: JSON.stringify(layout).replace(/</g, '\\u003c'), TITLE: String(layout.title).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Dict<string>)[c]) };
   // The template itself is read as is — only what goes INSIDE its <script> tags is escaped.
   return fs.readFileSync(path.join(__dirname, '..', 'viz', 'report.html'), 'utf8').replace(/\/\*@(\w+)@\*\/|@@(\w+)@@/g, (all, a, b) => { const k = a || b; return k in parts ? parts[k] : all; });

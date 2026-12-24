@@ -1,6 +1,6 @@
 /* query/sqltext.ts — reads SQL while somebody is still writing it: the words of the text, which table an alias stands for, what may
  * come next at the caret, which bracket belongs to which, and where a message of the database points. The editor
- * (sql-editor.client.js) draws with it; the server (models.js, sqlrun.js) checks with it, so both read a text the same way.
+ * (sql-editor.client.ts) draws with it; the server (models.js, sqlrun.js) checks with it, so both read a text the same way.
  *
  * Unlike lineage.js, which reads a finished SELECT or says that it cannot, nothing here gives up: half a statement is the normal case.
  * Everything is a pure function of the text and the type of the connection.

@@ -1,9 +1,9 @@
 // Builds Dixi: the TypeScript of the server becomes plain JavaScript in ../build, next to everything else the app needs (pages,
-// pictures, the browser code of the screens, tests). Node runs ../build; it never sees a type. `npm run build`, or node build.mjs [folder].
+// pictures, the screens, tests). Node runs ../build; it never sees a type. `npm run build`, or node build.mjs [folder].
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
 
 const here = import.meta.dirname, out = path.resolve(process.argv[2] || path.join(here, '..', 'build'));
 if (out === here || here.startsWith(out + path.sep)) throw new Error('Build into another folder than the source.');
@@ -20,12 +20,14 @@ const r = spawnSync(process.execPath, [tsc, '-p', here, '--noEmit', 'false', '--
 if (r.status !== 0) process.exit(r.status || 1);
 fs.rmSync(path.join(out, 'types'), { recursive: true, force: true });        // only types: nothing in it runs
 
-// query/ and viz/ also run in the browser and inside a report, where there is no require(): each of these files gets a coat that
+// query/, viz/ and parts of builder/ and page-kit/ also run in the browser and inside a report, where there is no require(): each of these files gets a coat that
 // works in both places. In Node it is a module as the compiler wrote it; in a page it takes what it needs from window and puts
 // itself there under its own name. A page loads them in order, so a file finds what it needs; what is missing stays undefined.
 const BROWSER = {
   query: { engine: 'DixiQuery', look: 'DixiLook', metric: 'DixiMetric', grain: 'DixiGrain', timecalc: 'DixiTime', ask: 'DixiAsk', dbt: 'DixiDbt', sqltext: 'DixiSqlText' },
-  viz: { marks: 'DixiMarks', viz: 'DixiViz', view: 'DixiView', select: 'DixiSelect', png: 'DixiPng', board: 'DixiBoard' },
+  viz: { marks: 'DixiMarks', steps: 'DixiSteps', viz: 'DixiViz', view: 'DixiView', select: 'DixiSelect', png: 'DixiPng', board: 'DixiBoard' },
+  builder: { charts: 'DixiCharts', layout: 'DixiLayout' },
+  'page-kit': { rows: 'DixiRows' },
 };
 const NAMES = Object.assign({}, ...Object.values(BROWSER));
 for (const [dir, files] of Object.entries(BROWSER)) for (const [name, global] of Object.entries(files)) {
@@ -42,6 +44,29 @@ for (const [dir, files] of Object.entries(BROWSER)) for (const [name, global] of
 ${code.trimEnd()}
 });
 `);
+}
+
+// The screens are scripts, not modules: a page runs them as they are and cockpit-ui/index.ts joins them, so the compiler must not
+// write them anew. Their types are taken out and the rest stays letter by letter, line by line (what they are checked against:
+// tsconfig.browser.json). Anything that is more than a type is an error.
+const isScreen = (f) => /\.client\.ts$/.test(f) || (/^cockpit-ui\/.*\.ts$/.test(f) && f !== 'cockpit-ui/index.ts') || ['builder/builder.ts', 'page-kit/charts.ts', 'page-kit/page.ts'].includes(f);
+function withoutTypes(file, code) {
+  const js = stripTypeScriptTypes(code);                  // blanks where a type was
+  if (js.length !== code.length) throw new Error(`${file}: the types could not be taken out in place.`);
+  let text = '';
+  for (let i = 0; i < js.length; i++) {
+    if (js[i] === code[i]) { text += js[i]; continue; }
+    if (js[i] !== ' ') { text += js[i]; continue; }       // a ; put where a line would otherwise run on
+    let end = i;                                          // the type: up to the last letter taken out before the code goes on
+    for (let k = i; k < js.length && /\s/.test(js[k]); k++) if (js[k] !== code[k]) end = k;
+    const lines = js.slice(i, end + 1).replace(/[^\n]/g, '');
+    if (!lines && /[)\]};,.?:]/.test(js[end + 1] || '')) text = text.replace(/(\S) $/, '$1');       // «x as any)» → «x)»
+    text += lines; i = end;
+  }
+  return text;
+}
+for (const dir of fs.readdirSync(here, { withFileTypes: true })) if (dir.isDirectory() && dir.name !== 'node_modules') {
+  for (const f of fs.readdirSync(path.join(here, dir.name)).map((n) => dir.name + '/' + n).filter(isScreen)) fs.writeFileSync(path.join(out, f.replace(/ts$/, 'js')), withoutTypes(f, fs.readFileSync(path.join(here, f), 'utf8')));
 }
 
 // Everything that is not TypeScript goes as it is; it is copied last, so it replaces what the compiler wrote of it.

@@ -27,7 +27,7 @@
 - **Channels** – email, Telegram, Slack, Microsoft Teams; alerts when a number crosses a limit.
 
 ## The folders (`src/app/`)
-Each area of Dixi has a folder with its server code (`.ts`) and its browser code (`.client.js`) side by side.
+Each area of Dixi has a folder with its server code (`.ts`) and its browser code (`.client.ts`) side by side.
 
 | Folder | What is in it |
 |---|---|
@@ -68,33 +68,33 @@ Each area of Dixi has a folder with its server code (`.ts`) and its browser code
 All paths are under `src/app/`. Every file starts with a comment that says what it does.
 
 ### Screens
-The admin app (the *cockpit*) is plain browser JavaScript in `cockpit-ui/`, one file per screen. The files are joined into one
+The admin app (the *cockpit*) is browser code in `cockpit-ui/`, one TypeScript file per screen and no framework. The files are joined into one
 script when Dixi starts, so they share functions without `import`; `cockpit-ui/index.ts` explains the rules and the order.
 
 | I want to change… | Browser side | Server side |
 |---|---|---|
-| Menu, top bar, locked pages of the public demo | `cockpit-ui/shell.js` | `cockpit-core/page.ts` |
-| Reports list, Getting started | `cockpit-ui/reports.js` | `cockpit-core/snapshot.ts` |
-| Side panel of a report (Overview, Sharing, Schedule, History) | `cockpit-ui/report-drawer.js`, `access-save.js` | `cockpit-api/periods.ts`, `access.ts` |
-| Side panel, *Data* tab | `cockpit-ui/data-tab.js`, `reports/sources.client.js` | `reports/sources.ts`, `reports/reportmodel.ts`, `reports/datamodel.ts` |
-| Side panel, *Activity* tab | `cockpit-ui/activity.js` | `reports/runtimes.ts`, `reports/runlog.ts` |
-| Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.js`, `ai/ai.client.js` | `cockpit-api/periods.ts`, `packages.ts`, `reports/period.ts`, `ai/ai-chat.ts`, `ai/claude-kit.ts` |
-| *Move from another tool* (old numbers against new ones) | `reports/compare.client.js` | `reports/compare.ts` (storage, rights, holding Publish), `query/reconcile.ts` (matching and judging) |
-| *Add report*, uploads | `cockpit-ui/upload.js` | `cockpit-api/periods.ts` (a finished file), `packages.ts` (a package) |
-| Workspaces | `cockpit-ui/workspaces.js` | `cockpit-api/workspaces.ts`, the `/a/…` page in `server-routes/workspace.ts` |
-| Schedules | `cockpit-ui/schedules.js` | `cockpit-core/schedule.ts`, `reports/period.ts` |
-| People, Groups, access overview | `cockpit-ui/people.js`, `groups.js`, `access.js` | `cockpit-api/people.ts`, `access.ts` |
-| Data scopes, row-level security | `access/scopes.client.js`, `access/rls.client.js` | `access/scopes.ts`, `access/scope-levels.ts`, `access/rls.ts` |
-| Usage | `cockpit-ui/usage.js` | `system/usage.ts` |
-| Settings, Trash, branding, backup | `cockpit-ui/settings.js` | `cockpit-api/reports.ts`, `people.ts`, `system/branding.ts`, `system/backup.ts` |
-| Account settings, personal AI tokens | `cockpit-ui/account.js` | `cockpit-api/people.ts`, `ai/mcp.ts` |
-| What happens on a click | `cockpit-ui/events.js` | – |
+| Menu, top bar, locked pages of the public demo | `cockpit-ui/shell.ts` | `cockpit-core/page.ts` |
+| Reports list, Getting started | `cockpit-ui/reports.ts` | `cockpit-core/snapshot.ts` |
+| Side panel of a report (Overview, Sharing, Schedule, History) | `cockpit-ui/report-drawer.ts`, `access-save.ts` | `cockpit-api/periods.ts`, `access.ts` |
+| Side panel, *Data* tab | `cockpit-ui/data-tab.ts`, `reports/sources.client.ts` | `reports/sources.ts`, `reports/reportmodel.ts`, `reports/datamodel.ts` |
+| Side panel, *Activity* tab | `cockpit-ui/activity.ts` | `reports/runtimes.ts`, `reports/runlog.ts` |
+| Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.ts`, `ai/ai.client.ts` | `cockpit-api/periods.ts`, `packages.ts`, `reports/period.ts`, `ai/ai-chat.ts`, `ai/claude-kit.ts` |
+| *Move from another tool* (old numbers against new ones) | `reports/compare.client.ts` | `reports/compare.ts` (storage, rights, holding Publish), `query/reconcile.ts` (matching and judging) |
+| *Add report*, uploads | `cockpit-ui/upload.ts` | `cockpit-api/periods.ts` (a finished file), `packages.ts` (a package) |
+| Workspaces | `cockpit-ui/workspaces.ts` | `cockpit-api/workspaces.ts`, the `/a/…` page in `server-routes/workspace.ts` |
+| Schedules | `cockpit-ui/schedules.ts` | `cockpit-core/schedule.ts`, `reports/period.ts` |
+| People, Groups, access overview | `cockpit-ui/people.ts`, `groups.ts`, `access.ts` | `cockpit-api/people.ts`, `access.ts` |
+| Data scopes, row-level security | `access/scopes.client.ts`, `access/rls.client.ts` | `access/scopes.ts`, `access/scope-levels.ts`, `access/rls.ts` |
+| Usage | `cockpit-ui/usage.ts` | `system/usage.ts` |
+| Settings, Trash, branding, backup | `cockpit-ui/settings.ts` | `cockpit-api/reports.ts`, `people.ts`, `system/branding.ts`, `system/backup.ts` |
+| Account settings, personal AI tokens | `cockpit-ui/account.ts` | `cockpit-api/people.ts`, `ai/mcp.ts` |
+| What happens on a click | `cockpit-ui/events.ts` | – |
 | Colours, spacing, layout | `cockpit-ui/cockpit.css` | – |
 | Connections, Channels, Share links, Health | – (each is its own page) | `datasources/connectors.ts`, `delivery/telegram.ts`, `delivery/sharelinks.ts`, `system/health.ts` |
-| Data entry (uploads and forms) | `datasources/datasets-entry.client.js`, `datasources/datasets-formfill.client.js` | `datasources/datasets.ts` |
-| Explore, Models, Catalog | `explore/explore*.client.js`, `explore/models.client.js`, `catalog/catalog.client.js` | `explore/explore.ts`, `explore/models.ts`, `explore/analyses.ts` (saved analyses), `catalog/metrics.ts`, `query/` |
-| Company handbook (*Catalog → Handbook*) | `catalog/handbook.client.js` | `catalog/handbook.ts` |
-| Chart library | `chart-library/chartlibrary.client.js` | `chart-library/chartlibrary.ts` |
+| Data entry (uploads and forms) | `datasources/datasets-entry.client.ts`, `datasources/datasets-formfill.client.ts` | `datasources/datasets.ts` |
+| Explore, Models, Catalog | `explore/explore*.client.ts`, `explore/models.client.ts`, `catalog/catalog.client.ts` | `explore/explore.ts`, `explore/models.ts`, `explore/analyses.ts` (saved analyses), `catalog/metrics.ts`, `query/` |
+| Company handbook (*Catalog → Handbook*) | `catalog/handbook.client.ts` | `catalog/handbook.ts` |
+| Chart library | `chart-library/chartlibrary.client.ts` | `chart-library/chartlibrary.ts` |
 | Dashboard Builder | `builder/` | `builder/dashboards.ts`, `builder/dash-report.ts` |
 
 ### Features
@@ -120,7 +120,7 @@ database, and it sets the limits:
 
 ### Reading the code
 - TypeScript on Node.js 22, no framework. `npm run build` checks the types and writes JavaScript to `src/build/`: that is what runs. The browser
-  code of the screens stays plain JavaScript; `query/` and `viz/` are TypeScript that also runs in the page. Imports name the `.js` file they become: `./rls.js` is `rls.ts`.
+  code of the screens (`*.client.ts`, `cockpit-ui/`, `builder/`, `page-kit/`) is TypeScript without import/export: the build only takes the types out. `query/` and `viz/` also run in the page. Imports name the `.js` file they become: `./rls.js` is `rls.ts`.
 - `types/` holds the shared types. In `types/access.ts` a scope of `null` means every row and an empty list means no row, and the compiler keeps
   the two apart.
 - State is kept in JSON files in the data folder; `lib/atomic.ts` writes them safely, `lib/filecache.ts` reads the small ones again only

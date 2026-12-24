@@ -8,18 +8,20 @@
  *   { shelves: { cols, rows, color, size, label, detail, tooltip }   arrays of pills
  *       pill = { id, kind: 'd'|'m', label, level?, fmt?: 'number'|'money'|'pct', calc?: 'run'|'pct'|'diff'|'pdiff'|'rank', sort? }
  *     groups: [{ v: { pillId: value }, m: { pillId: number }, n?: rows }]
- *     mark: 'auto'|'bar'|'line'|'area'|'circle'|'square'|'text'|'pie'|'treemap'|'box'|'map'|'dual'|'funnel'|'sunburst'|'areas', labels: bool, fit: 'width'|'entire'|'standard',
+ *     mark: 'auto'|'bar'|'line'|'area'|'circle'|'square'|'text'|'pie'|'treemap'|'box'|'map'|'dual'|'funnel'|'sunburst'|'areas'|
+ *           'waterfall'|'steps'|'bullet'|'gauge' (steps.js; 'funnel' is the funnel plot, 'steps' the conversion funnel), labels: bool, fit: 'width'|'entire'|'standard',
  *     totals: bool, grand?: { m: { pillId: number }, byCol?: { colKey: { pillId: number } } }, analytics: [{ t, v? }],
  *     today?, from? (ISO days: which periods are not finished, for control limits), shapes? (areas of a filled map: marks.js),
  *     width, height, domains?: { pillId: [values in colour order] } }
  * Output — { html, type, label, marks: [group], nMarks, legend }. Marks carry data-k="<index into marks>".
- * Browser: window.DixiViz (needs window.DixiQuery, window.DixiLook and window.DixiMarks). Node: require('./viz/viz.js'). */
+ * Browser: window.DixiViz (needs window.DixiQuery, window.DixiLook, window.DixiMarks and window.DixiSteps). Node: require('./viz/viz.js'). */
 import type { Axis, Category, DrawContext, Drawing, Group, Shelves, Value, ViewModel, VizPill } from '../types/view.js';
 import type { Dict } from '../types/core.js';
 interface TextOptions { size?: number; ink?: any; anchor?: string; weight?: number; fill?: string; halo?: any; rot?: number }
 import Q = require('../query/engine.js');
 import L = require('../query/look.js');
 import X = require('./marks.js');
+import Y = require('./steps.js');
 
 var COLORS = ['#4C3FE0', '#FF6A3D', '#1f9d63', '#e0a100', '#7B70FF', '#3aa3c9', '#8a94ad', '#d9467a', '#5b8c2a', '#a0522d', '#2f6db3', '#b07ce8', '#c98b00', '#4aa89a', '#e05050'];
 var ACCENT = '#FF6A3D';
@@ -81,7 +83,7 @@ function cmpOf(p?: VizPill | null) { return L.comparer(p && p.order); }
 function resolve(vm: ViewModel) {
   var sh = vm.shelves, all = ([] as VizPill[]).concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail);
   if (!all.length) return 'empty';
-  if (['pie', 'treemap', 'box', 'map', 'dual', 'funnel', 'sunburst', 'areas'].indexOf(vm.mark) >= 0) return vm.mark;
+  if (['pie', 'treemap', 'box', 'map', 'dual', 'funnel', 'sunburst', 'areas', 'waterfall', 'steps', 'bullet', 'gauge'].indexOf(vm.mark) >= 0) return vm.mark;
   if (vm.mark === 'text' || vm.mark === 'square') return 'table';
   var cM = sh.cols.filter(isM), rM = sh.rows.filter(isM);
   if (cM.length && rM.length) return 'scatter';
@@ -110,6 +112,7 @@ function render(vm: ViewModel) {
   else if (type === 'box') out = drawBox(ctx);
   else if (type === 'map') out = drawMap(ctx);
   else if (type === 'dual') out = drawDual(ctx);
+  else if ((Y as Dict)[type]) out = (Y as Dict)[type](ctx, kit);
   else if ((X as Dict)[type]) out = (X as Dict)[type](ctx, kit);
   else if (type === 'kpi') out = drawKpi(ctx);
   else out = drawTable(ctx);
@@ -537,7 +540,7 @@ function drawMap(ctx: DrawContext) {
   return { html: '<svg class="vz" width="' + W + '" height="' + H + '">' + s + '</svg><div class="vz-note">Points are placed by longitude and latitude. There is no background map.</div>' + (bad ? '<div class="vz-note">Points without usable coordinates are not drawn: ' + bad + '.</div>' : ''), label: 'Map' };
 }
 
-/** What marks.js draws with. */
+/** What marks.js and steps.js draw with. */
 var kit = { esc: esc, T: T, title: title, pfmt: pfmt, fmtV: fmtV, dimLabel: dimLabel, isM: isM, dimsOf: dimsOf, splitBy: splitBy, need: need, NOTE: NOTE, room: room, nice: nice, tickV: tickV, series: seriesFn, COLORS: COLORS, cmpOf: cmpOf, uniq: uniq, inkOn: inkOn, seq: seq, tableCalcs: tableCalcs,
   own: own, part: part, shown: shown, said: said, named: named, head: head };
 

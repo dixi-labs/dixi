@@ -54,6 +54,9 @@ Read this before every upgrade: what changed, and whether a backup is required f
 - A report whose first refresh failed now says so, with the time of the next attempt. Escape closes an open list before the panel.
 
 **New**
+- **Four more charts in Explore:** the *waterfall* (how parts build a total, or what moved it from last year to this year), the *conversion funnel* (how
+  many are left at each step), the *bullet chart* and the *gauge* (values against a target). They are in **Show Me** and work on dashboards and in reports.
+  See `user-guide.md`, *Treemap, sunburst, maps, funnel plot and other charts*.
 - **Chart library.** More than 250 ready-made charts in 28 groups (line, bar, pie, map, treemap, sankey, gauge and more), under **Reports → Chart library**.
   Open one to see it live with its code. **Copy for AI** gives your AI the chart and the way to use it in a report. An AI connected to
   Dixi finds them with `chart_library`. The charts use Apache ECharts, which is included; nothing is loaded from the internet.

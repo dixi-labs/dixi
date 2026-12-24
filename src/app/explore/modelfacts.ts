@@ -24,7 +24,7 @@ function weekdayIn(days: any[]) {
   return days.length > 2 && at.length === 1 && at[0] !== 1 ? 'Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ')[at[0]] : undefined;
 }
 const finer = (level: any, than: string) => !F.FITS[than].includes(level);
-/** The name a further table's fields begin with; the same rule in models-facts.client.js. */
+/** The name a further table's fields begin with; the same rule in models-facts.client.ts. */
 const aliasOf = (t: any) => String(t).toLowerCase().replace(/^(fact|fct|f)_+/, '');
 
 /**

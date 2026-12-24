@@ -8,5 +8,6 @@
     "types": ["node"], "skipLibCheck": true, "rootDir": "."
   },
   "include": ["**/*.ts", "**/*.mts"],
-  "exclude": ["node_modules", "types/shared.d.ts", "types/browser.d.ts"]
+  // The screens are scripts of the page: tsconfig.browser.json checks them (cockpit-ui/index.ts is of the server and comes in by import).
+  "exclude": ["node_modules", "types/shared.d.ts", "types/browser.d.ts", "cockpit-ui", "**/*.client.ts", "builder/builder.ts", "page-kit/charts.ts", "page-kit/page.ts"]
 }

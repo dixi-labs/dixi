@@ -1,10 +1,12 @@
 {
-  // Type check of the browser code: cockpit-ui/ is one program made of several files, so they are checked together.
+  // Type check of the screens: scripts of the page, without import/export. cockpit-ui/ is one program made of several files, so all
+  // are checked together. build.mjs only takes the types out of them, so nothing may be used that is more than a type.
   "compilerOptions": {
-    "allowJs": true, "checkJs": true, "noEmit": true, "strict": false,
+    "strict": true, "useUnknownInCatchVariables": false, "noEmit": true, "erasableSyntaxOnly": true,
+    "noUnusedLocals": true, "noFallthroughCasesInSwitch": true, "allowUnreachableCode": false,
     "target": "es2022", "lib": ["es2024", "dom", "dom.iterable"], "module": "esnext", "moduleResolution": "bundler", "moduleDetection": "legacy",
-    "types": [], "skipLibCheck": true
+    "types": [], "skipLibCheck": true, "rootDir": "."
   },
-  "include": ["types/browser.d.ts", "cockpit-ui/*.js", "*/*.client.js"],
-  "exclude": ["node_modules"]
+  "include": ["types/browser.d.ts", "cockpit-ui/*.ts", "*/*.client.ts", "builder/builder.ts", "page-kit/charts.ts", "page-kit/page.ts"],
+  "exclude": ["node_modules", "cockpit-ui/index.ts"]
 }
