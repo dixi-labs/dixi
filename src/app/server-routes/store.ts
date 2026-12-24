@@ -4,7 +4,7 @@ import type { Dict } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import cockpit = require('../cockpit.js');
-import dbx = require('../dbx.js');
+import dbx = require('../datasources/dbx.js');
 
 export = (server: Dict) => {
   const {

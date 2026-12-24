@@ -7,7 +7,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { _split: split, _inspect: inspect, _slug: slug, _codeQuote: code } = require('../ai-chat.js');
+const { _split: split, _inspect: inspect, _slug: slug, _codeQuote: code } = require('../ai/ai-chat.js');
 
 const PAGE = `<!DOCTYPE html><html><head><title>t</title></head><body><span data-dixi="period"></span><div id="a"></div><script>
 var DATA = {};
@@ -126,7 +126,7 @@ test('rows per person: every brief explains the "rls" block, and an answer writt
   assert.match(part, /sees every row, unless/); assert.match(part, /ASK first/); assert.match(part, /"public"/); assert.doesNotMatch(part, /@/);
   // The example of the brief, taken as it stands, is a block Dixi accepts.
   const rls = JSON.parse(`{${/```json\n([\s\S]*?)\n```/.exec(part)[1]}}`).rls, two = JSON.parse(`{${/match both\): (.*)\.$/m.exec(part)[1]}}`).rls;
-  for (const r of [rls, two]) assert.equal(require('../rls.js').checkSpec({ queries: [{ label: 'main', file: 'queries/main.sql' }], rls: r }), '');
+  for (const r of [rls, two]) assert.equal(require('../access/rls.js').checkSpec({ queries: [{ label: 'main', file: 'queries/main.sql' }], rls: r }), '');
   const text = answer(brief, '', '').replace('"queries": [', `"rls": ${JSON.stringify(rls)},\n "queries": [`);
   const r = await post('/_ai/paste', { code: 'own-region', title: 'Own region', text });
   assert.equal(r.status, 200, r.text); assert.equal((await built('own-region')).phase, 'san-sang');

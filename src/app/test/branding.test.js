@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const br = require('../branding.js');
+const br = require('../system/branding.js');
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-branding-'));
 br.init({ DATA, isAdmin: () => true });
 test.after(() => fs.rmSync(DATA, { recursive: true, force: true }));

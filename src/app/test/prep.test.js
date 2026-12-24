@@ -11,9 +11,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { freePort } = require('./lib/port.js');
-const prep = require('../prep.js');
-const { openFile, parseFile, LIMITS } = require('../tablefile.js');
-const { xlsx } = require('../exportx.js');
+const prep = require('../datasources/prep.js');
+const { openFile, parseFile, LIMITS } = require('../datasources/tablefile.js');
+const { xlsx } = require('../reports/exportx.js');
 
 const csv = (text) => openFile(Buffer.from(text), 'a.csv');
 const steps = (...s) => { const c = prep.check(s); assert.equal(c.error, undefined, c.error); return c.steps; };
@@ -180,7 +180,7 @@ test('drop rows: the suggestion takes the whole text, and a total that stays is 
 });
 
 test('a thousands group never starts with 0: the same rule with and without steps', () => {
-  const { numberReader } = prep._test, { _convert } = require('../datasets.js');
+  const { numberReader } = prep._test, { _convert } = require('../datasources/datasets.js');
   assert.deepEqual([numberReader('.', ',')('0,125'), numberReader(',', '.')('0.125'), numberReader(',', '.')('000.123'), numberReader(',', '.')('0,125')], [null, null, null, 0.125]);
   for (const t of ['0,125', '-0,125', '012,345']) for (const type of ['NUMBER', 'INTEGER']) assert.ok(_convert({ type }, t, t).error, t);
   assert.equal(prep.commasFit('1,234.5'), true);
@@ -378,7 +378,7 @@ test('only admins try steps, on their own sample; people who only fill in a form
 });
 
 test('without steps too, a comma that cannot separate thousands is refused and never stored as another number', () => {
-  const { _convert } = require('../datasets.js'), one = (type, t) => _convert({ type }, t, t);
+  const { _convert } = require('../datasources/datasets.js'), one = (type, t) => _convert({ type }, t, t);
   for (const [t, v] of [['1,234', 1234], ['1,234.56', 1234.56], ['-12,345,678', -12345678], ['12,34,567.5', 1234567.5], ['1234.56', 1234.56], ['1 234', 1234]]) assert.deepEqual(one('NUMBER', t), { value: v }, t);
   for (const t of ['1234,56', '0,5', '1,5', '1.234,56', '12,3456', ',5']) assert.ok(one('NUMBER', t).error, t);
   assert.equal(one('INTEGER', '1,234').value, 1234); assert.match(one('INTEGER', '1,5').error, /thousands separator/);

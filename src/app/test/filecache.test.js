@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const filecache = require('../filecache.js');
-const atomic = require('../atomic.js');
+const filecache = require('../lib/filecache.js');
+const atomic = require('../lib/atomic.js');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-filecache-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));

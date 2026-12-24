@@ -85,7 +85,7 @@ function dateFits(m: any, T: Dict, name: any, level: string) {
 function rowFits(m: any, T: any, n: Dict, fn?: string | undefined) {
   if (n.t === 'calc') return rowFits(m, T, n.ast, fn);
   if (n.t === 'col') { if (n.type === 'date' && fn !== 'ISNULL') dateFits(m, T, n.col, PARTS_OF[fn!] || (fn === 'HOUR' ? 'hour' : 'day')); return; }
-  E.kids(n).forEach((x: any) => rowFits(m, T, x, n.t === 'call' ? n.fn : ''));
+  E.kids(n as any).forEach((x: any) => rowFits(m, T, x, n.t === 'call' ? n.fn : ''));
 }
 /** A filter, for one table → { filters, note }. A table kept by month takes whole months: a window that starts or ends inside one
  *  would count a target for days it was not asked for. Only the period that is still running counts in full, and it is said so. */
@@ -110,7 +110,7 @@ function filterFor(m: any, T: any, f: Dict, c: Dict, today: any): Dict {
 
 // ── reading a question ──────────────────────────────────────────────────────────────────────────────
 /** Every total in a formula. */
-function totals(n: Dict, out: any[]) { if (n.t === 'agg') out.push(n); else E.kids(n).forEach((x: any) => totals(x, out)); return out; }
+function totals(n: Dict, out: any[]) { if (n.t === 'agg') out.push(n); else E.kids(n as any).forEach((x: any) => totals(x, out)); return out; }
 const ownersOf = (m: Dict, names: any[]) => [...new Set(names.map((n: any) => m.columns.find((c: Dict) => c.name === n && c.fact)).filter(Boolean).map((c: Dict) => c.t))];
 /** The table a total reads: the one whose own fields are in it; null when it only uses shared ones. */
 function ownerOf(m: any, n: Dict) {
@@ -136,7 +136,7 @@ function read(m: Dict, spec: Dict): Dict {
   const home = own[0] || '', homeHas = new Set<any>(tableOf(m, home).model.columns.map((c: Dict) => c.name));
   const notes: string[] = [], measures = (Array.isArray(spec.measures) ? spec.measures : []).map((x: Dict) => {
     if (x.skip) return null;
-    const ast = Q.measureAst(m, spec.calcs, x), n = ast.t === 'agg' && x.fact !== undefined && x.expr === undefined && x.calc === undefined ? Object.assign({ fact: String(x.fact) }, ast) : ast;
+    const ast: any = Q.measureAst(m, spec.calcs, x), n = ast.t === 'agg' && x.fact !== undefined && x.expr === undefined && x.calc === undefined ? Object.assign({ fact: String(x.fact) }, ast) : ast;
     if (E.info(ast).level === 'row') throw new Error(`${x.calc !== undefined ? `"${String(x.calc).slice(0, 60)}"` : 'This formula'} is calculated for each row. Use it as a field, or aggregate it, e.g. SUM.`);
     const c = n.t === 'agg' && n.col && m.columns.find((y: Dict) => y.name === n.col);
     if (c && (n.fn === 'sum' || n.fn === 'avg') && c.type !== 'number') throw new Error(`"${c.label || c.name}" is not a number field. Use Count or Count distinct.`);
@@ -229,7 +229,7 @@ function plan(t: string, k: any, m: any, spec: Dict, opts: Dict): Dict {
     const lines = (FOLDS.has(t) && join(true)) || join(false); if (!lines) throw new Error('The values of these fields could not be matched between the tables: two of them read the same.');
     // A table without a line here has nothing to add up (empty), but it has a number of rows: none. Not for a table this person may not see.
     const none: Dict = {}; at.forEach((x) => { if (x.count && sets[parts.findIndex((p: Dict) => p.T.alias === x.a)]) none[x.a + '|' + x.i] = 0; });
-    let rows = [...lines.values()].map((x) => { const p = Object.assign({}, none, x.p); return x.v.concat(asts.map((a: Dict) => (!a ? null : a.t === 'agg' ? (p[a.col] === undefined ? null : p[a.col]) : E.evalAst(a, [p], opts.today)))); });
+    let rows = [...lines.values()].map((x) => { const p = Object.assign({}, none, x.p); return x.v.concat(asts.map((a: Dict) => (!a ? null : a.t === 'agg' ? (p[a.col] === undefined ? null : p[a.col]) : E.evalAst(a as any, [p], opts.today)))); });
     const num = (v: string | null | undefined) => (v === null || v === undefined || v === '' || !isFinite(Number(v)) ? null : Number(v));
     for (const h of (Array.isArray(spec.having) ? spec.having : []).slice(0, 10)) {
       if (!R.measures[Number(h.m)]) continue;

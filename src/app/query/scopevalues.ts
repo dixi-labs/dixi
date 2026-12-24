@@ -31,7 +31,7 @@ function calc(c: Dict, o: Dict, locals?: any) {
   const walk = (n: Dict) => {
     if (n.t === 'cmp') { if (isIt(n.a)) look(n.b); if (isIt(n.b)) look(n.a); }
     if (n.t === 'in' && isIt(n.a)) n.list.forEach(look);
-    E.kids(n).forEach(walk);
+    E.kids(n as any).forEach(walk);
   };
   try { walk(E.parse(text, S.resolver(o.model, locals || []), { rows: true })); }
   // A formula that no longer reads (a field was removed): every text in it, when it names the column.

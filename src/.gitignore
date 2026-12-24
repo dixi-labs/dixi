@@ -1,5 +1,7 @@
 .env
 data/
+# The sample data of the Chart library is part of the app.
+!/app/chart-library/data/
 *.pem
 *.key
 users.caddy

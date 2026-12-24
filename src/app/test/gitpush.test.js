@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { spawn, execFileSync } = require('node:child_process');
 const crypto = require('node:crypto'), fs = require('node:fs'), http = require('node:http'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
 const { freePort } = require('./lib/port.js');
-const G = require('../gitpush.js');
+const G = require('../reports/gitpush.js');
 const APP = path.join(__dirname, '..'), SECRET = 's' + process.pid;
 const ADMIN = 'admin@example.com', EDITOR = 'editor@example.com', VIEWER = 'viewer@example.com';
 let PORT, child, work, repo, logs = ''; const token = {};
@@ -28,7 +28,7 @@ const TOOL_NAMES = /\b(list_reports|propose_change|create_report|get_package|get
 function dixi(args, { as = ADMIN, env } = {}) {
   return new Promise((done) => {
     const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GITHUB_|GITLAB_|CI|DIXI_|GIT_)/.test(k)));
-    const p = spawn(process.execPath, [path.join(APP, 'dixi.mjs'), ...args], { cwd: repo, env: Object.assign(clean, { DIXI_URL: `http://127.0.0.1:${PORT}`, DIXI_TOKEN: token[as] || '' }, env) });
+    const p = spawn(process.execPath, [path.join(APP, 'reports', 'dixi.mjs'), ...args], { cwd: repo, env: Object.assign(clean, { DIXI_URL: `http://127.0.0.1:${PORT}`, DIXI_TOKEN: token[as] || '' }, env) });
     let out = ''; p.stdout.on('data', (b) => { out += b; }); p.stderr.on('data', (b) => { out += b; });
     p.on('close', (code) => { for (const t of Object.values(token)) assert.ok(!out.includes(t), 'the token was printed'); assert.doesNotMatch(out, TOOL_NAMES); done({ code, out }); });
   });
@@ -180,7 +180,7 @@ test('what git says is cleaned on the server', () => {
 });
 
 test('the command itself: download, wrong use, no secret in an argument, an address without https', async () => {
-  const r = await call('/_git/dixi.mjs', { as: VIEWER }); assert.equal(r.status, 200); assert.equal(r.text, fs.readFileSync(path.join(APP, 'dixi.mjs'), 'utf8')); assert.equal((await post('/_git/dixi.mjs', {})).status, 405);
+  const r = await call('/_git/dixi.mjs', { as: VIEWER }); assert.equal(r.status, 200); assert.equal(r.text, fs.readFileSync(path.join(APP, 'reports', 'dixi.mjs'), 'utf8')); assert.equal((await post('/_git/dixi.mjs', {})).status, 405);
   assert.ok(!(await rpc(token[ADMIN], 'tools/list')).result.tools.some((t) => /^git_/.test(t.name)), 'not offered to an AI');
   for (const a of [['push'], ['push', 'nowhere'], ['push', 'reports', '--token', 'x'], ['fly'], ['push', 'reports', token[ADMIN]], ['pull', '../x']]) assert.equal((await dixi(a)).code, 2, a[0]);
   assert.equal((await dixi(['status'], { env: { DIXI_TOKEN: '' } })).code, 2);
@@ -260,7 +260,7 @@ test('a folder that is a link is refused aloud, and no line of the output can be
 });
 
 test('no refusal at the command line names a tool of the AI', () => {
-  const src = fs.readFileSync(path.join(APP, 'mcp.js'), 'utf8'), part = src.slice(src.indexOf('function checkFiles('), src.indexOf('\n}', src.indexOf('function createReport(')));
+  const src = fs.readFileSync(path.join(APP, 'ai', 'mcp.js'), 'utf8'), part = src.slice(src.indexOf('function checkFiles('), src.indexOf('\n}', src.indexOf('function createReport(')));
   const said = [...part.matchAll(/new ToolError\((.*)\);/g)].map((m) => G._plain(m[1].replace(/^['"`]|['"`]$/g, ''))); assert.ok(said.length > 20, String(said.length));
   for (const s of said) assert.doesNotMatch(s, TOOL_NAMES);
 });

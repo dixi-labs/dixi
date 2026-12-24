@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const R = require('../query/reconcile.js');
-const { readFile } = require('../datasets.js');
+const { readFile } = require('../datasources/datasets.js');
 const { freePort } = require('./lib/port.js');
 
 const T = (...rows) => R.readTable(rows.map((v, i) => ({ n: i + 1, v })));

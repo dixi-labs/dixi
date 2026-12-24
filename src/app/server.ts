@@ -22,53 +22,54 @@ import path = require('node:path');
 import urlModule = require('node:url');
 const PRELOAD = urlModule.pathToFileURL(path.join(__dirname, 'preload.mjs')).href;
 import cockpit = require('./cockpit.js');   // cockpit UI + data periods / package versions / permissions
-import deck = require('./deck.js');         // PPTX export: receives images from the builder → python-pptx assembles them
-import dbx = require('./dbx.js');           // talks to Databricks from the main process (volume write-permission probe)
-import datamodel = require('./datamodel.js'); // reads «what data the report contains» (data model)
-import i18n = require('./dixi-i18n.js');         // UI translation: en · vi · ja · ko · zh (12.12.2026)
-import telegram = require('./telegram.js');     // sends reports to Telegram on a schedule (12.12.2026)
-import connectors = require('./connectors.js'); // data connections: Databricks, BigQuery, Google Sheets, URL (12.12.2026)
-import explore = require('./explore.js');
-import models = require('./models.js');
-import analyses = require('./analyses.js');   // saved analyses of Explore: views under a name, shared, with versions
-import dashReport = require('./dash-report.js');   // dashboard → report package (Make report draft)
-import exportx = require('./exportx.js');
-import areamaps = require('./areamaps.js');    // Settings → Maps: the areas of filled maps in Explore
-import branding = require('./branding.js');    // Settings → Branding: app name, organization, colour, logo, favicon
+import deck = require('./deck/deck.js');         // PPTX export: receives images from the builder → python-pptx assembles them
+import dbx = require('./datasources/dbx.js');           // talks to Databricks from the main process (volume write-permission probe)
+import datamodel = require('./reports/datamodel.js'); // reads «what data the report contains» (data model)
+import i18n = require('./system/dixi-i18n.js');         // UI translation: en · vi · ja · ko · zh (12.12.2026)
+import telegram = require('./delivery/telegram.js');     // sends reports to Telegram on a schedule (12.12.2026)
+import connectors = require('./datasources/connectors.js'); // data connections: Databricks, BigQuery, Google Sheets, URL (12.12.2026)
+import explore = require('./explore/explore.js');
+import models = require('./explore/models.js');
+import analyses = require('./explore/analyses.js');   // saved analyses of Explore: views under a name, shared, with versions
+import dashReport = require('./builder/dash-report.js');   // dashboard → report package (Make report draft)
+import exportx = require('./reports/exportx.js');
+import areamaps = require('./explore/areamaps.js');    // Settings → Maps: the areas of filled maps in Explore
+import branding = require('./system/branding.js');    // Settings → Branding: app name, organization, colour, logo, favicon
 import extensions = require('./extensions.js'); // optional extension modules (DIXI_EXTENSIONS, docs/extensions.md)
-import email = require('./email.js');          // e-mail a report on a schedule or after each refresh (customer's own SMTP)      // «Download data (Excel)»: the datasets embedded in the file the person may open       // Explore data: browse a connection's tables, filter / group / count yourself (15.12.2026)
-import mcp = require('./mcp.js');               // MCP server for Claude, personal tokens (the MCP design notes, P1)
-import gitpush = require('./gitpush.js');       // reports kept in git: what the command dixi.mjs sends and asks
-import oauth = require('./oauth.js');           // OAuth 2.1 for MCP connectors on claude.ai (P2)
-import sharelinks = require('./sharelinks.js'); // share links /s/<token> with expiry, revocable (12.12.2026)
-import rls = require('./rls.js');               // row-level security: each viewer gets a file with only their rows (the row-level security design notes)
-import scopes = require('./scopes.js');         // «Data scopes»: one table of who sees which rows, for every report and model (the RLS scope table design notes)
-import live = require('./live.js');             // «direct» queries: refresh from the source when the report is opened (the DirectQuery / Live design notes)
-import reportpage = require('./reportpage.js');    // a page declared in spec.json («page»), drawn by Dixi
-import reportmodel = require('./reportmodel.js');  // what the numbers of a report mean (spec.json «model»)
-import reportchecks = require('./reportchecks.js'); // are the numbers still right: repeated rows, totals that differ, closed months that moved
-import draftreview = require('./draftreview.js');   // before Publish: what a draft changes, which numbers move, who approves
-import sources = require('./sources.js');       // the Data tab of a report: tables, joins, SQL, definitions (the report data model design notes)
-import datasets = require('./datasets.js');
-import tz = require('./tz.js');                 // the installation's clock
-import period = require('./period.js');         // which dates a refresh reads, and what the page says about them
-import alerts = require('./alerts.js');         // a message when a number crosses a limit
-import compare = require('./compare.js');       // «Move from another tool»: old numbers against new ones, before Publish
-import runlog = require('./runlog.js');         // the numbers of every run, side by side
-import backfill = require('./backfill.js');     // many past dates with one request
-import help = require('./help.js');   // setup guides at help/<name> (docs/customer)
-import dashboards = require('./dashboards.js');
-import aiChat = require('./ai-chat.js');   // «Build with AI» without a connector: brief to copy, answer to paste (/_ai/…)
-import claudeKit = require('./claude-kit.js');   // «Build with AI»: /_claude/plugin.zip with this installation's MCP address
-import metrics = require('./metrics.js');       // the catalog of numbers: company definitions and those of each department
-import assistant = require('./assistant.js');   // «Ask» beside a report; the AI is called by ai-gateway.js, with the customer's key
-import dbt = require('./dbt.js');               // descriptions, keys and metrics a team already wrote in dbt
-import references = require('./references.js');  // closed numbers the metrics are compared with every night
-import handbook = require('./handbook.js');     // what people know and the data does not say, for the AI they connect
-import health = require('./health.js');
-import backup = require('./backup.js');         // nightly tar.gz of the data folder, Settings → Backups
-import startup = require('./startup.js');       // once the server listens: read the store back, decide what to refresh
-import usage = require('./usage.js');           // Usage («which reports are used, by whom») + per-report Activity         // Health page: problems + report / connection / Telegram status + alerts // Dashboard Builder: page, versions, downloads (the Dashboard Builder design notes, D1)     // Data entry + Forms: tables filled by upload or form, queried as connection «dixi»
+import email = require('./delivery/email.js');          // e-mail a report on a schedule or after each refresh (customer's own SMTP)      // «Download data (Excel)»: the datasets embedded in the file the person may open       // Explore data: browse a connection's tables, filter / group / count yourself (15.12.2026)
+import mcp = require('./ai/mcp.js');               // MCP server for Claude, personal tokens (the MCP design notes, P1)
+import chartlibrary = require('./chart-library/chartlibrary.js');   // ready-made charts to copy into a report
+import gitpush = require('./reports/gitpush.js');       // reports kept in git: what the command dixi.mjs sends and asks
+import oauth = require('./access/oauth.js');           // OAuth 2.1 for MCP connectors on claude.ai (P2)
+import sharelinks = require('./delivery/sharelinks.js'); // share links /s/<token> with expiry, revocable (12.12.2026)
+import rls = require('./access/rls.js');               // row-level security: each viewer gets a file with only their rows (the row-level security design notes)
+import scopes = require('./access/scopes.js');         // «Data scopes»: one table of who sees which rows, for every report and model (the RLS scope table design notes)
+import live = require('./reports/live.js');             // «direct» queries: refresh from the source when the report is opened (the DirectQuery / Live design notes)
+import reportpage = require('./reports/reportpage.js');    // a page declared in spec.json («page»), drawn by Dixi
+import reportmodel = require('./reports/reportmodel.js');  // what the numbers of a report mean (spec.json «model»)
+import reportchecks = require('./reports/reportchecks.js'); // are the numbers still right: repeated rows, totals that differ, closed months that moved
+import draftreview = require('./reports/draftreview.js');   // before Publish: what a draft changes, which numbers move, who approves
+import sources = require('./reports/sources.js');       // the Data tab of a report: tables, joins, SQL, definitions (the report data model design notes)
+import datasets = require('./datasources/datasets.js');
+import tz = require('./lib/tz.js');                 // the installation's clock
+import period = require('./reports/period.js');         // which dates a refresh reads, and what the page says about them
+import alerts = require('./delivery/alerts.js');         // a message when a number crosses a limit
+import compare = require('./reports/compare.js');       // «Move from another tool»: old numbers against new ones, before Publish
+import runlog = require('./reports/runlog.js');         // the numbers of every run, side by side
+import backfill = require('./reports/backfill.js');     // many past dates with one request
+import help = require('./system/help.js');   // setup guides at help/<name> (docs/customer)
+import dashboards = require('./builder/dashboards.js');
+import aiChat = require('./ai/ai-chat.js');   // «Build with AI» without a connector: brief to copy, answer to paste (/_ai/…)
+import claudeKit = require('./ai/claude-kit.js');   // «Build with AI»: /_claude/plugin.zip with this installation's MCP address
+import metrics = require('./catalog/metrics.js');       // the catalog of numbers: company definitions and those of each department
+import assistant = require('./ai/assistant.js');   // «Ask» beside a report; the AI is called by ai-gateway.js, with the customer's key
+import dbt = require('./catalog/dbt.js');               // descriptions, keys and metrics a team already wrote in dbt
+import references = require('./catalog/references.js');  // closed numbers the metrics are compared with every night
+import handbook = require('./catalog/handbook.js');     // what people know and the data does not say, for the AI they connect
+import health = require('./system/health.js');
+import backup = require('./system/backup.js');         // nightly tar.gz of the data folder, Settings → Backups
+import startup = require('./system/startup.js');       // once the server listens: read the store back, decide what to refresh
+import usage = require('./system/usage.js');           // Usage («which reports are used, by whom») + per-report Activity         // Health page: problems + report / connection / Telegram status + alerts // Dashboard Builder: page, versions, downloads (the Dashboard Builder design notes, D1)     // Data entry + Forms: tables filled by upload or form, queried as connection «dixi»
 
 const PORT = Number(process.env.PORT || 8080);
 const FRAME_ANCESTORS = String(process.env.DIXI_FRAME_ANCESTORS || '').replace(/[^A-Za-z0-9:/.*\- ]/g, '').trim();
@@ -266,13 +267,13 @@ function note(id: string, line: string) {
 }
 
 // Refreshing reports: builds.js runs one, build-queue.js decides which starts when.
-import builds = require('./builds.js');
+import builds = require('./reports/builds.js');
 const {
     HEAP_CEILING, heapOf, childEnv, runOf, procOf, patchReportHtml, buildOne,
 } = builds({
     PRELOAD, ROOT, WORK, QUERY_TIMEOUT_MS, BUILD_TIMEOUT_MS, HEAP_MB, vnDate, state, htmlPath, note,
 });
-import buildQueue = require('./build-queue.js');
+import buildQueue = require('./reports/build-queue.js');
 const {
     running, newestPeriod, enqueue, stopBuild, building, runsNow, tick, slotsToday, addReportFromStore,
 } = buildQueue({
@@ -573,7 +574,7 @@ import previewModule = require('./server-routes/preview.js');
 const preview = previewModule({
   WORK, REPORTS, RENAMES, previewId, state, findReport, userIsAdmin,
 });
-import liveDemo = require('./livedemo.js');
+import liveDemo = require('./demo/livedemo.js');
 import storeModule = require('./server-routes/store.js');
 const store = storeModule({
   WORK, REPORTS, vnStamp, state, newState, note, addReportFromStore, BOOT_AT, isAdminUser,
@@ -596,7 +597,7 @@ const server = http.createServer((req: Req, res: Res) => {
   if (url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
   if (url.pathname === '/_dixi/version') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-    return res.end(JSON.stringify(require('./version.js').version()));
+    return res.end(JSON.stringify(require('./system/version.js').version()));
   }
   // UI translation script (dixi-i18n.js). Public: guest pages and share links use it too. Served at any depth
   // (/_i18n.js, /a/x/_i18n.js, /s/_i18n.js…) so every page can load it with the relative path `_i18n.js`.
@@ -698,12 +699,13 @@ function answer(req: Req, res: Res, url: URL, user: User) {
   if (health.api(req, res, url, user)) return;
   if (usage.api(req, res, url, user)) return;
   if (backup.api(req, res, url, user)) return;
+  if (chartlibrary.api(req, res, url)) return;
   if (areamaps.api(req, res, url, user)) return;
   if (branding.api(req, res, url, user)) return;
   if (cockpit.api(req, res, url, user)) return;
   send(404, 'text/plain', 'not found');
 }
-(require('./shutdown.js') as typeof import('./shutdown.js')).onStop(server, () => building().so > 0);
+(require('./system/shutdown.js') as typeof import('./system/shutdown.js')).onStop(server, () => building().so > 0);
 server.listen(PORT, () => startup({
   PORT, WORK, REBUILD_AT, REPORTS, TREE, previewId, vnDate, vnStamp, state, newState, note, newestPeriod, enqueue, tick, addReportFromStore,
 }));

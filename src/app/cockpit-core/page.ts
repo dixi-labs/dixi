@@ -1,10 +1,10 @@
 // cockpit-core/page.ts — the HTML of the cockpit page. Its styles and browser code: cockpit-ui/, one file per screen.
 
 import type { User } from '../types/core.js';
-import branding = require('../branding.js');
-import { fitCss, TIP_JS } from '../dixi-ui.js';
-import runtimes = require('../runtimes.js');
-import TZ = require('../tz.js');
+import branding = require('../system/branding.js');
+import { fitCss, TIP_JS } from '../system/dixi-ui.js';
+import runtimes = require('../reports/runtimes.js');
+import TZ = require('../lib/tz.js');
 import { CSS, CLIENT } from '../cockpit-ui/index.js';
 import { ORG_, EMAIL_OK_SRC, DOMAIN_OK_SRC, EXAMPLE_DOMAIN, DOMAIN_TEN } from './access.js';
 
@@ -102,6 +102,11 @@ function page(user: User) {
     <section class="view" data-view="metrics">
       <div class="toolbar"><h1>Catalog</h1><span class="sub">Metric definitions, the tables used by each report, and the company handbook</span><span class="spacer"></span></div>
       <div id="ctWrap"></div>
+    </section>
+
+    <section class="view" data-view="charts">
+      <div class="toolbar"><h1>Chart library</h1><span class="sub">Ready-made charts to copy into a report</span><span class="spacer"></span></div>
+      <div id="clWrap"></div>
     </section>
 
     <section class="view" data-view="explore">
@@ -297,6 +302,7 @@ function page(user: User) {
 <script src="_dbt.client.js"></script>
 <script src="_references.client.js"></script>
 <script src="_catalog.client.js"></script>
+<script src="_charts.client.js"></script>
 <script src="_ai.client.js"></script>
 <script>${TIP_JS}${runtimes.CLIENT}</script>
 <script>${CLIENT}</script>

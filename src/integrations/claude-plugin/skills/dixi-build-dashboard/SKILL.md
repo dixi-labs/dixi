@@ -64,7 +64,7 @@ You act as the signed-in person, with their rights. Nothing you make is publishe
    - `spec.json` with `queries`, `period`, `model` and `page`. Start from `references/exec-overview/spec.json`. In `page`: the
      filters, then one block per question — `chart`, `metric`, `query`, `by`, and `compare`. Leave out `w`, `h`, colours, dates
      and number formats: Dixi fills them in, for laptop, tablet and phone. From a dashboard version keep its `w`, `h`, titles and order.
-   - No `builder`. Write your own `builder/report.html` only when the person asks for something the charts of Dixi cannot draw,
+   - No `builder`. Write your own `builder/report.html` only when the person asks for something the charts of Dixi cannot draw (`chart_library` has sample charts with code),
      and say that this page will not follow later improvements of the set.
 6. Run the checklist (§7 of the standard), then send it:
    - **a new report → `create_report`** with a permanent `code` (lowercase, hyphens — it becomes the link; agree it

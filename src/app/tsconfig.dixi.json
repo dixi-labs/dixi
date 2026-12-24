@@ -1,0 +1,6 @@
+{
+  // Type check of dixi.mjs, the command people download and commit beside their reports: it stays one plain JavaScript file.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "checkJs": true, "strict": false, "noUnusedLocals": false },
+  "include": ["types/server.d.ts", "reports/dixi.mjs"]
+}

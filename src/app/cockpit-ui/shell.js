@@ -188,7 +188,8 @@
     $('#nav').innerHTML = navGroup('Reports',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)
         + navBtn('catalog', 'list', 'Reports', all.length)
-        + (t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : ''))
+        + (t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : '')
+        + navBtn('charts', 'pie', 'Chart library', ''))
       + navGroup('Data', L('conn', 'db', 'Connections') + navBtn('explore', 'explore', 'Explore', '') + L('entry', 'form', 'Data entry'))
       + navGroup('Automation', L('lich', 'cal', 'Schedules') + L('tele', 'send', 'Channels'))
       + navGroup('Sharing', L('people', 'person', 'People') + L('nhom', 'users', 'Groups') + L('shares', 'link', 'Share links'))
@@ -254,7 +255,8 @@
     $('#nav').innerHTML = navGroup('Reports',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)
         + navBtn('catalog', 'list', 'Reports', list)
-        + (canEdit && t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : ''))
+        + (canEdit && t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : '')
+        + (canEdit ? navBtn('charts', 'pie', 'Chart library', '') : ''))
       + navGroup('Data',
         // Connections: admins, and (DIXI_CONNECTIONS_BY) people who may add their team's connections.
         ((adm || (d.env.connBy === 'editors' && canEdit) || (d.env.connBy === 'everyone' && !d.me.isGuest)) ? navBtn('conn', 'db', 'Connections', '') : '')

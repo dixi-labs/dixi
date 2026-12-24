@@ -64,9 +64,9 @@ function secretMatches(v: any) {
 
 import ext = require('./extensions.js');
 ext.load();                                                   // DIXI_EXTENSIONS: optional modules (docs/extensions.md); never fatal
-const signin = require('./signin.js');
+const signin = require('./access/signin.js');
 signin.init(PROXY_SECRET);
-import human = require('./human.js');
+import human = require('./demo/human.js');
 human.init(PROXY_SECRET);
 const GUEST_NAME = String(process.env.DIXI_GUEST_USER || '').trim().toLowerCase().split('@')[0];
 /** The proxy wants this visitor checked: it says so, we trust it, and the visitor is the guest account. */

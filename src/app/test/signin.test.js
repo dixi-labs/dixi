@@ -72,7 +72,7 @@ test('signed out: pages go to the sign-in page, API calls get 401, the page itse
 });
 
 test('the line under «Sign in» names the organization only when it differs from the app name', () => {
-  const js = "require('./signin.js').handle({ url: '/_signin', method: 'GET', headers: {}, socket: {} }, { writeHead() {}, end(b) { process.stdout.write(b); } }, 'sso')";
+  const js = "require('./access/signin.js').handle({ url: '/_signin', method: 'GET', headers: {}, socket: {} }, { writeHead() {}, end(b) { process.stdout.write(b); } }, 'sso')";
   const line = (app, org) => {
     const env = Object.assign({}, process.env, { APP_TITLE: app, DIXI_ORG_NAME: org, WORK_DIR: path.join(work, 'none'), DATA_DIR: path.join(work, 'none') });
     const html = spawnSync(process.execPath, ['-e', js], { cwd: APP, env, encoding: 'utf8' }).stdout;

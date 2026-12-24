@@ -28,7 +28,7 @@
 		reverse_proxy app:8080
 	}
 	handle {
-		# Who this is comes ONLY from Dixi's session cookie (app/signin.js) — strip any identity header the user sends.
+		# Who this is comes ONLY from Dixi's session cookie (app/access/signin.js) — strip any identity header the user sends.
 		request_header -X-Remote-User
 		request_header -X-Dixi-User
 		request_header -X-Dixi-Sig

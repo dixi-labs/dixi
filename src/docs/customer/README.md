@@ -1,6 +1,7 @@
 # Documents for customers
 
-These guides are also served inside Dixi (`help/<name>`). They are written for the customer's
+These guides are also served inside Dixi (`help/<name>`) and on usedixi.com/docs, as the parts **Users** and **Admins**. The part
+**Developers** of the website is in [docs](../../../docs). Which guide belongs to whom is set in `GROUPS` of the help module. They are written for the customer's
 administrator: English, no internal names, example addresses only (`dixi.example.com`).
 
 | Document | When the customer needs it |
@@ -15,6 +16,7 @@ administrator: English, no internal names, example addresses only (`dixi.example
 | [`calculated-fields.md`](calculated-fields.md) | Making new fields in Explore: formulas with IF, text and date functions, groups and ranges, comparing with last year or the previous period |
 | [`git.md`](git.md) | Keeping reports in git: folder layout, first pull, push by hand, GitHub Actions and GitLab CI, how to go back, limits |
 | [`connect-your-data.md`](connect-your-data.md) | Adding data: the three methods (connect a source or a SharePoint folder, upload a file with cleaning steps, upload a finished report), the setup for each of the 9 connection types (read-only account, firewall, grants), and common causes of a failed test. Also served inside Dixi at `help/connect-your-data` |
+| [`who-can-do-what.md`](who-can-do-what.md) | Before giving roles: viewer, editor, owner and admin side by side, what only admins do, what Dixi protects and what the customer protects |
 | [`data-scopes.md`](data-scopes.md) | Before limiting which rows each person sees: the shared table, the Excel file, and the HR view the customer creates in their own database |
 | [`slack-teams.md`](slack-teams.md) | Before sending alerts or report links to Slack or Microsoft Teams: creating the webhook on each side, adding it to Dixi, troubleshooting |
 | [`ai-assistant.md`](ai-assistant.md) | Before turning on **Ask** beside reports: the account and key with an AI provider, what leaves the server, limits, troubleshooting |

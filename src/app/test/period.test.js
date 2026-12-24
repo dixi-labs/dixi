@@ -9,9 +9,9 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const P = require('../period.js');
-const TZ = require('../tz.js');
-const RL = require('../runlog.js');
+const P = require('../reports/period.js');
+const TZ = require('../lib/tz.js');
+const RL = require('../reports/runlog.js');
 
 const vn = (s) => Date.parse(s.replace(' ', 'T') + ':00+07:00');
 const spec = (period, q) => ({ queries: [Object.assign({ label: 'a', connection: 'c', file: 'queries/a.sql' }, q)], period });

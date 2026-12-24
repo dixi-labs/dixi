@@ -2,8 +2,8 @@
 
 import type { Dict } from '../types/core.js';
 import cockpit = require('../cockpit.js');
-import branding = require('../branding.js');
-import period = require('../period.js');
+import branding = require('../system/branding.js');
+import period = require('../reports/period.js');
 
 export = (server: Dict) => {
   const {

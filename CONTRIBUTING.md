@@ -57,7 +57,7 @@ each screen and feature.
 
 ## Good places to start
 
-- **A new connector** – `src/app/dixi-connect.mts` reads the source, `src/app/connectors.ts` holds its settings form.
+- **A new connector** – `src/app/datasources/dixi-connect.mts` reads the source, `src/app/datasources/connectors.ts` holds its settings form.
 - **A new delivery channel** – Slack, Microsoft Teams, Zalo…
 - **A dashboard template** – a JSON file in `src/app/builder/templates/`.
 - **Translations** – `src/app/i18n/<language>.json`; the key is the English text on screen.

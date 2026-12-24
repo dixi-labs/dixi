@@ -6,8 +6,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('node:child_process');
-const { writeFile, removeDir } = require('../atomic.js');
-const { storageIssue, refuseWhenFull, monitorIssues } = require('../health.js');
+const { writeFile, removeDir } = require('../lib/atomic.js');
+const { storageIssue, refuseWhenFull, monitorIssues } = require('../system/health.js');
 
 test('a write that fails half-way keeps the old file and leaves no rubbish', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-atomic-'));

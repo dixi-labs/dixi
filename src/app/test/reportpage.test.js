@@ -1,13 +1,13 @@
 // A page that is declared in spec.json («page»): what is refused, what Dixi fills in, and the numbers each chart gets.
 'use strict';
-const CR = require('../changereview.js');
+const CR = require('../reports/changereview.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const RP = require('../reportpage.js');
-const RM = require('../reportmodel.js');
+const RP = require('../reports/reportpage.js');
+const RM = require('../reports/reportmodel.js');
 const R = require('../page-kit/rows.js');
 const M = require('../query/metric.js');
 const charts = require('../builder/charts.js');

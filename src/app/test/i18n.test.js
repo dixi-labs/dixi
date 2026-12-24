@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 
 function load(lang) {
   let js = '';
-  require('../dixi-i18n.js').handle({ method: 'GET', headers: {} }, { writeHead() {}, end(b) { js = String(b); } }, '/_i18n.js');
+  require('../system/dixi-i18n.js').handle({ method: 'GET', headers: {} }, { writeHead() {}, end(b) { js = String(b); } }, '/_i18n.js');
   const w = { addEventListener() {}, confirm: (m) => m };
   vm.runInNewContext(js, { window: w, document: { addEventListener() {} }, navigator: { language: lang }, localStorage: { getItem: () => lang, setItem() {} },
     MutationObserver: class { observe() {} takeRecords() {} } });

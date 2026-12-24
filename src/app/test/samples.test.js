@@ -67,10 +67,10 @@ test('months written without a day («2026-07») are grouped like full dates', (
   db.close();
 });
 
-test('help: guides by task, every guide listed once, pictures served', async () => {
-  const { groups, list } = require('../help.js');
+test('help: guides by reader and task, every guide listed once, pictures served', async () => {
+  const { groups, list } = require('../system/help.js');
   const g = groups();
-  assert.deepEqual(g.map((x) => x.title), ['Start here', 'For readers', 'For report builders', 'Data and access', 'Install and run'], 'a guide under «More» needs a place in GROUPS');
+  assert.deepEqual([...new Set(g.map((x) => x.who))], ['Users', 'Admins', 'Developers'], 'a guide under «More» needs a place in GROUPS');
   assert.deepEqual(g.flatMap((x) => x.items.map((d) => d.name)).sort(), list().map((d) => d.name), 'none missing, none twice');
   const index = await call('/help/', { as: ANA });
   assert.equal(index.status, 200);
@@ -89,13 +89,13 @@ test('help: guides by task, every guide listed once, pictures served', async () 
 });
 
 test('help: a picture comes from the img/ folder only', () => {
-  const { render } = require('../help.js');
+  const { render } = require('../system/help.js');
   assert.match(render('![A "x"](img/a.png)'), /<img src="img\/a\.png" alt="A &quot;x&quot;" loading="lazy">/);
   for (const u of ['https://example.com/a.png', 'img/../a.png', 'javascript:alert(1)', 'img/a.svg']) assert.doesNotMatch(render('![a](' + u + ')'), /<img/, u);
 });
 
 test('help: <https://…> becomes a link, anything else in < > stays text; Vietnamese headings keep readable anchors', () => {
-  const { render } = require('../help.js');
+  const { render } = require('../system/help.js');
   assert.match(render('Open <https://localhost:8443/a?b=1&c=2>.'), /<a href="https:\/\/localhost:8443\/a\?b=1&amp;c=2" target="_blank" rel="noopener">/);
   for (const bad of ['<javascript:alert(1)>', '<script>x</script>', '<https://a.b/"onclick=x>']) assert.doesNotMatch(render(bad), /<script|href="javascript|"onclick/, bad);
   assert.match(render('## Chia sẻ và phân quyền'), /id="chia-se-va-phan-quyen"/);

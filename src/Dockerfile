@@ -33,12 +33,12 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean -
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* /root/.npm \
            /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=build /out/ /app/
-# Skills for the «Build with AI» plugin, zipped per request with this installation's address (app/claude-kit.ts).
+# Skills for the «Build with AI» plugin, zipped per request with this installation's address (app/ai/claude-kit.ts).
 COPY integrations/claude-plugin/ /app/claude-plugin/
 # Getting started → «Load samples»: three finished demo reports and one refreshable package, all fictional data.
 COPY samples/dist/ /app/samples/static/
 COPY samples/sales-package/ /app/samples/sales-package/
-# Setup guides shown inside Dixi at help/<name> (app/help.ts) — the same files that ship in the package.
+# Setup guides shown inside Dixi at help/<name> (app/system/help.ts) — the same files that ship in the package.
 COPY docs/customer/ /app/help/
 RUN mkdir -p /data && chown -R node:node /data
 USER node

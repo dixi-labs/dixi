@@ -6,7 +6,7 @@ import fs = require('node:fs');
 import path = require('node:path');
 import { isDeepStrictEqual } from 'node:util';
 import { ctx, books, writeJson, versionsFile } from './books.js';
-import { mail } from '../http-util.js';
+import { mail } from '../lib/http-util.js';
 import { setPending, inTrash } from './library.js';
 import { canEdit, mayDraft } from './access.js';
 

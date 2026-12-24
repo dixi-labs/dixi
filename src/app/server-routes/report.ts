@@ -4,11 +4,11 @@ import type { Dict, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import cockpit = require('../cockpit.js');
-import exportx = require('../exportx.js');
-import brandmark = require('../brandmark.js');
-import rls = require('../rls.js');
-import live = require('../live.js');
-import assistant = require('../assistant.js');
+import exportx = require('../reports/exportx.js');
+import brandmark = require('../system/brandmark.js');
+import rls = require('../access/rls.js');
+import live = require('../reports/live.js');
+import assistant = require('../ai/assistant.js');
 
 export = (server: Dict) => {
   const {

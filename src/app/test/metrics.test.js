@@ -95,14 +95,14 @@ test('a department does not define a company number again', async () => {
 });
 
 test('what counts as the same calculation: values as written, parts in any order, tables with their schema', async () => {
-  const { _canonText: c, _canonRow: r } = require('../metrics.js');
+  const { _canonText: c, _canonRow: r } = require('../catalog/metrics.js');
   assert.equal(c('SUM( f."Net_Amount" )'), 'sum(net_amount)'); assert.notEqual(c("SUM(CASE WHEN a = 'A' THEN b END)"), c("SUM(CASE WHEN a = 'a' THEN b END)")); assert.notEqual(c("h = 'shop.com'"), c("h = 'net.com'")); assert.notEqual(c("k = 'a b'"), c("k = 'ab'"));
   assert.equal(r('T.Status IN ("B", "A")'), r("status in ('A','B')")); assert.equal(r("s IN ('Done')"), r("S = 'Done'")); assert.equal(r('s = "Done"'), r("s = 'Done'")); assert.equal(r("s IN ('a,b', 'c')"), "sin('a,b','c')");
   assert.notEqual(c("a = 'It\\'s A'"), c("a = 'It\\'s a'"), 'a text the reader cannot follow is never called the same');
 });
 
 test('a report and a metric on tables of one name: another schema is another number', () => {
-  const M = require('../metrics.js'), L = require('../query/lineage.js'); M.init({ DATA: path.join(work, 'none'), connectors: {} });
+  const M = require('../catalog/metrics.js'), L = require('../query/lineage.js'); M.init({ DATA: path.join(work, 'none'), connectors: {} });
   const v = { kind: 'sql', expr: 'SUM(amount)', rows: [], table: 'shop.eu.orders' };
   const same = (sql, type) => { const r = L.read(sql, type); assert.ok(r.ok, r.why); return M.compare(M._canonReport({ id: 'rev', queries: ['q'], source: [] }, { comp: { ast: () => ({ t: 'agg', fn: 'sum', col: 'rev' }) }, queries: [{ label: 'q', read: r }] }), v).same; };
   assert.equal(same('SELECT SUM(amount) AS rev FROM eu.orders', 'postgres'), true); assert.equal(same('SELECT SUM(amount) AS rev FROM orders', 'postgres'), true); assert.equal(same('SELECT SUM(amount) AS rev FROM us.orders', 'postgres'), false); assert.equal(same('SELECT SUM(amount) AS rev FROM other.eu.orders', 'postgres'), false);
@@ -110,7 +110,7 @@ test('a report and a metric on tables of one name: another schema is another num
 });
 
 test('«contains» does not look at capitals, however a report asks for it; text in double quotes is a value on BigQuery', () => {
-  const M = require('../metrics.js'), L = require('../query/lineage.js'); let type = 'postgres';
+  const M = require('../catalog/metrics.js'), L = require('../query/lineage.js'); let type = 'postgres';
   M.init({ DATA: path.join(work, 'none'), models: { get: () => model }, connectors: { typeOf: () => type, configOf: () => ({}), kinds: () => ['postgres', 'bigquery'] } });
   const report = (sql) => { const read = L.read(sql, type); assert.ok(read.ok, read.note); return M._canonReport({ id: 'rev', queries: ['q'], source: [] }, { comp: { ast: () => ({ t: 'agg', fn: 'sum', col: 'rev' }) }, queries: [{ label: 'q', read }] }); };
   const on = (where, v) => M.compare(report(`SELECT SUM(f.cost) AS rev FROM main.sales f WHERE ${where}`), v).same;

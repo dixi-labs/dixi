@@ -8,9 +8,9 @@
 import type { Dict } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
-import runtimes = require('../runtimes.js');
-import atomic = require('../atomic.js');
-import PERIOD = require('../period.js');
+import runtimes = require('../reports/runtimes.js');
+import atomic = require('../lib/atomic.js');
+import PERIOD = require('../reports/period.js');
 
 /** What server.js hands over at startup: its paths, its list of reports, its hooks. The object is the same for everyone and reads
  *  through to the one of server.js, so a file may take `ctx` before the app has started (and use it only after). */

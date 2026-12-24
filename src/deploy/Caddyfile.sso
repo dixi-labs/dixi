@@ -7,10 +7,10 @@
 	}
 	# ── Public paths: NO sign-in. Each one carries its own permission, and the proxy secret is NOT sent,
 	# so the app never trusts an identity header here (same rules as the reference nginx config).
-	#   /s/*   share links — the token is the view permission (app/sharelinks.js)
-	#   /f/*   public form links — the token is the permission to add a row (app/datasets.js)
+	#   /s/*   share links — the token is the view permission (app/delivery/sharelinks.js)
+	#   /f/*   public form links — the token is the permission to add a row (app/datasources/datasets.js)
 	#   /mcp, /oauth/token|register|revoke, /.well-known/…  Claude / ChatGPT connector (MCP + OAuth 2.1):
-	#          a bearer token or the OAuth protocol itself is the authentication (app/mcp.js, app/oauth.js)
+	#          a bearer token or the OAuth protocol itself is the authentication (app/ai/mcp.js, app/access/oauth.js)
 	@public path /s/* /f/* /mcp /oauth/token /oauth/register /oauth/revoke /.well-known/oauth-* /.well-known/openid-configuration
 	handle @public {
 		request_header -X-Dixi-Signin
@@ -24,7 +24,7 @@
 		}
 		reverse_proxy app:8080
 	}
-	# Dixi's sign-in page in your branding (app/signin.js): its button starts oauth2-proxy. Also /_signout → oauth2-proxy's.
+	# Dixi's sign-in page in your branding (app/access/signin.js): its button starts oauth2-proxy. Also /_signout → oauth2-proxy's.
 	@signin path /_signin /_signout /_i18n.js
 	handle @signin {
 		request_header -X-Auth-Request-Email

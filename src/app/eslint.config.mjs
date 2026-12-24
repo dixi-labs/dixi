@@ -36,7 +36,7 @@ const cockpitUi = fs.readdirSync(path.join(here, 'cockpit-ui')).filter((f) => f.
 const FROM_SERVER = { dixiOff: 'readonly', dixiDur: 'readonly', DixiForm: 'readonly', DixiPrep: 'readonly' };
 
 export default [
-  { ignores: ['node_modules/', 'brand/'] },
+  { ignores: ['node_modules/', 'brand/', 'chart-library/code/', 'chart-library/data/', '**/*.min.js'] },
   js.configs.recommended,
   {
     rules: {
@@ -51,12 +51,10 @@ export default [
   },
   { files: ['**/*.js'], languageOptions: { sourceType: 'commonjs', ecmaVersion: 2024, globals: globals.node } },
   { files: ['**/*.mjs'], languageOptions: { sourceType: 'module', ecmaVersion: 2024, globals: globals.node } },
-  // Run on both sides.
-  { files: ['query/*.js'], languageOptions: { globals: { ...globals.browser, ...FROM_SERVER } } },
   {
-    files: ['**/*.client.js', 'cockpit-ui/*.js', 'builder/*.js', 'viz/*.js', 'page-kit/*.js'],
+    files: ['**/*.client.js', 'cockpit-ui/*.js', 'builder/*.js', 'page-kit/*.js'],
     languageOptions: { sourceType: 'script', globals: { ...Object.fromEntries(Object.keys(globals.node).map((n) => [n, 'off'])), ...globals.browser, ...FROM_SERVER, module: 'readonly', require: 'readonly' } },
   },
   ...joined(cockpitUi),
-  ...joined(['datasets-formfill.client.js', 'datasets-prep.client.js', 'datasets-entry.client.js']),
+  ...joined(['datasources/datasets-formfill.client.js', 'datasources/datasets-prep.client.js', 'datasources/datasets-entry.client.js']),
 ];

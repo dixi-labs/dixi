@@ -126,7 +126,7 @@ test('guest: the setup guides open inside Dixi (help/<name>), the lock cards lin
 });
 
 test('help: the Markdown renderer escapes HTML and drops unsafe links', () => {
-  const { render } = require('../help.js');
+  const { render } = require('../system/help.js');
   const h = render('# T <b>\n\nA [x](javascript:alert(1)) and [y](https://example.com) `<i>` **b**\n\n1. one\n   - sub\n2. two\n\n> note');
   assert.doesNotMatch(h, /<b>|javascript:|<i>/);
   assert.match(h, /<a href="https:\/\/example\.com" target="_blank" rel="noopener">y<\/a>/);

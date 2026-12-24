@@ -9,4 +9,4 @@ Build the zip (from the repo root):
     cd integrations/claude-plugin && python -c "import zipfile,os; z=zipfile.ZipFile('../../dist/dixi-claude-plugin.zip','w',zipfile.ZIP_DEFLATED); [z.write(os.path.join(r,f), os.path.relpath(os.path.join(r,f),'.').replace(os.sep,'/')) for r,_,fs in os.walk('.') for f in fs if f!='README.md']; z.close()"
 
 People do not need this zip: every Dixi serves its own at `/_claude/plugin.zip` (Reports → ✦ Build with AI), with
-`.mcp.json` pointing to that installation's address (`app/claude-kit.ts`; the Dockerfile copies this folder into the image).
+`.mcp.json` pointing to that installation's address (`app/ai/claude-kit.ts`; the Dockerfile copies this folder into the image).

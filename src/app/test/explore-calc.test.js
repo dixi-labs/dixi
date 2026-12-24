@@ -125,12 +125,12 @@ test('a view that asks for too much is refused; a report gets every column its c
 });
 
 test('relative dates follow the clock of the installation, and an answer is not kept past midnight', async () => {
-  const TZ = require('../tz.js'), today = TZ.day(Date.now());
+  const TZ = require('../lib/tz.js'), today = TZ.day(Date.now());
   assert.notEqual(today, new Date().toISOString().slice(0, 10), 'the test clock is on another day than UTC');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-calc-'));
   fs.writeFileSync(path.join(dir, 'semantic-models.json'), JSON.stringify({ items: [Object.assign({ owner: 'o@example.com', version: 1 }, MODEL)] }));
   const asked = [], keys = [];
-  const models = require('../models.js');
+  const models = require('../explore/models.js');
   models.init({ DATA: dir, isAdmin: () => true, isGuest: () => false, connectors: { has: () => true, typeOf: () => 'dixi', configOf: () => ({}) },
     explore: { run: async (c, sql) => { asked.push(sql); return { ok: true, rows: [] }; }, fromCache: (k) => { keys.push(k); return null; }, toCache: () => {}, firstValues: (r) => r.rows, appendLog: () => {}, takeRun: () => '', releaseRun: () => {} } });
   await models.mcp.query({ email: 'o@example.com' }, { model: 'Sales', spec: { dims: [], measures: [{ col: 'net_sales' }], filters: [{ col: 'order_date', op: 'rel', rel: 'l7d' }] } });

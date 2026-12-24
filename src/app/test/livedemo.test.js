@@ -41,7 +41,7 @@ function books(dir) {
 }
 async function until(what, f, sec = 60) { for (let i = 0; i < sec * 5; i++) { try { if (await f()) return; } catch (e) { /* not yet */ } await sleep(200); } throw new Error(`${what}: not within ${sec} s\n${logs.slice(-1500)}\n${hostLog.slice(-1500)}`); }
 function startHost(minutes) {
-  host = spawn(process.execPath, ['livedemo-host.js'], { cwd: APP, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { DIXI_LIVE_DEMO_PORT: String(SHOW), DIXI_LIVE_DEMO_FROM: `http://127.0.0.1:${PORT}`,
+  host = spawn(process.execPath, ['demo/livedemo-host.js'], { cwd: APP, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { DIXI_LIVE_DEMO_PORT: String(SHOW), DIXI_LIVE_DEMO_FROM: `http://127.0.0.1:${PORT}`,
     DIXI_LIVE_DEMO_SECRET: FEED, DIXI_LIVE_DEMO_WORK: path.join(work, 'copies'), DIXI_LIVE_DEMO_RESET_MIN: String(minutes), DIXI_LOGIN_URL: '/login', DIXI_TRY_URL: '../try/', NODE_ENV: 'test' }) });
   for (const s of [host.stdout, host.stderr]) s.on('data', (b) => { hostLog += b; });
 }
@@ -111,7 +111,7 @@ test('every change is refused, in the copy and in the real Dixi, and the questio
   (function walk(d) { for (const x of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, x.name);
     if (x.isDirectory()) { if (!['node_modules', 'test', 'i18n', 'samples'].includes(x.name)) walk(f); } else if (/\.js$/.test(x.name)) for (const m of fs.readFileSync(f, 'utf8').matchAll(/['"`]\/((?:_|api\/)[A-Za-z0-9_/-]+)['"`]/g)) found.add('/' + m[1]); } })(APP);
   assert.ok(found.size > 120, `${found.size} addresses`);
-  const { READS } = require('../livedemo.js');
+  const { READS } = require('../demo/livedemo.js');
   const list = [...found].filter((p) => !READS.has(p) && !/\.js$/.test(p) && !p.startsWith('/_dixi/'));
   for (const port of [PORT, SHOW]) for (let i = 0; i < list.length; i += 20) await Promise.all(list.slice(i, i + 20).map(async (p) => {
     const r = await call(p, { method: 'POST', body: { id: 'open-report' }, port }); assert.ok([401, 403, 404, 405].includes(r.status), `POST ${p}: ${r.status} ${r.text.slice(0, 120)}`);

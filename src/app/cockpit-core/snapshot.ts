@@ -2,9 +2,9 @@
 
 import type { Dict, User } from '../types/core.js';
 import extensions = require('../extensions.js');
-import TZ = require('../tz.js');
-import liveDemo = require('../livedemo.js');
-import PERIOD = require('../period.js');
+import TZ = require('../lib/tz.js');
+import liveDemo = require('../demo/livedemo.js');
+import PERIOD = require('../reports/period.js');
 import { ctx, books } from './books.js';
 import { emptyTrash, trashOf } from './library.js';
 import { kindOfReport, codeOf, assignMissingCodes } from './labels.js';

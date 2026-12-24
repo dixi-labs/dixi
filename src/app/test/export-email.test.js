@@ -10,8 +10,8 @@ const net = require('node:net');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const exportx = require('../exportx.js');
-const email = require('../email.js');
+const exportx = require('../reports/exportx.js');
+const email = require('../delivery/email.js');
 
 /** Read one file out of a .zip buffer (central directory → local header → inflate). */
 function unzip(buf, name) {

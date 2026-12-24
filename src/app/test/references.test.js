@@ -10,7 +10,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { freePort } = require('./lib/port.js');
-const R = require('../references.js');
+const R = require('../catalog/references.js');
+// What a person could read a figure from. The time in milliseconds is left out: its digits can hold any figure by chance.
+const shown = (x) => JSON.stringify(x, (k, v) => (typeof v === 'number' && v > 1e12 ? 'time' : v));
 
 const dirs = [], ADMIN = 'admin@example.com', user = { email: ADMIN };
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-ref-')); dirs.push(d); return d; };
@@ -84,7 +86,7 @@ test('ten differences: one run, one query, all said at the same moment, and gone
   w.at('2026-12-21T23:32:00Z'); await R._tick(); assert.equal(R.issues().length, 10);
   const i = R.issues()[0]; assert.match(i.title, /^n\d · Nov 2026 does not match its reference figure$/);
   assert.match(i.detail, /^10\.0% lower\. It last matched on 21 Dec 2026\. Neither the metric nor its model changed since then, so the source did\.$/);
-  assert.doesNotMatch(JSON.stringify(R.issues()), /252|280/, 'Health and Telegram get no figure');
+  assert.doesNotMatch(shown(R.issues()), /252|280/, 'Health and Telegram get no figure');
   w.at('2026-12-22T23:01:00Z'); n = w.asked; await R._tick(); assert.equal(w.asked, n + 1); assert.equal(R.issues().length, 10, 'still open: not looked at twice, not closed in between');
   assert.equal(w.item().last.since, Date.parse('2026-12-21T23:32:00Z'));
   w.at('2026-12-23T23:01:00Z'); w.src = () => 280; await R._tick(); assert.deepEqual(R.issues(), []);
@@ -229,7 +231,7 @@ test('on the server', { timeout: 120000 }, async (t) => {
     assert.equal((await save({ ref: 'net_revenue', figure: 1 }, VIEWER)).status, 403);
     assert.equal((await call('/_references/list?ref=net_revenue', { as: VIEWER })).status, 403);
     const l = await list('net_revenue', OPS); assert.equal(l.hidden, true); assert.equal(l.canEdit, false); assert.equal(l.figures.length, 2); assert.deepEqual(l.ended, []);
-    assert.deepEqual(Object.keys(l.figures[0]).sort(), ['at', 'failed', 'kind', 'period', 'since', 'stale']); assert.doesNotMatch(JSON.stringify(l), /280|North|Closing/);
+    assert.deepEqual(Object.keys(l.figures[0]).sort(), ['at', 'failed', 'kind', 'period', 'since', 'stale']); assert.doesNotMatch(shown(l), /280|North|Closing/);
     for (const [p, b] of [['save', { ref: 'net_revenue', period: { kind: 'month', value: '2026-09' }, figure: 1, tol: { pct: 0.1 }, source: 'xyz' }], ['check', { ref: 'net_revenue' }], ['remove', { id: 'R-1', reason: 'x' }], ['hour', { hour: '05:00' }]]) assert.equal((await post('/_references/' + p, b, OPS)).status, 403, p);
     const own = await save({ ref: 'ops.ops_sales', figure: 1279 }, OPS); assert.equal(own.status, 403); assert.match(own.json.error, /part of the rows/);
     const f = ok(await save({ ref: 'ops.ops_visits', figure: 20 }, OPS)).figures[0]; assert.equal(f.kind, 'match', 'a department owner who sees every row');
@@ -243,7 +245,7 @@ test('on the server', { timeout: 120000 }, async (t) => {
     ok(await post('/_models/save', { model: Object.assign(await now(), { description: 'only a text', rls: undefined }) })); await sleep(700); assert.equal((await list('net_revenue')).figures[0].at, ok(await call('/_references/list?ref=net_revenue')).figures[0].at); assert.deepEqual(await health(), []);
     ok(await post('/_models/save', { model: Object.assign(await now(), { rls: undefined, source: { conn: 'dixi', kind: 'sql', sql: SQL.replace('amount,', 'amount / 1.1 AS amount,') } }) }));
     const i = await until(async () => { const x = (await health()).filter((y) => y.id === 'net_revenue'); return x.length === 2 && x; }, 'Health says nothing');
-    assert.match(i[0].title, /^Net revenue · Nov 2026/); assert.match(i[0].detail, /^9\.1% lower\. It last matched on .* Since then the model "Sales model" was changed \(/); assert.doesNotMatch(JSON.stringify(i), /280|254/);
+    assert.match(i[0].title, /^Net revenue · Nov 2026/); assert.match(i[0].detail, /^9\.1% lower\. It last matched on .* Since then the model "Sales model" was changed \(/); assert.doesNotMatch(shown(i), /280|254/);
     assert.ok((await health()).some((y) => y.id === 'per_visit'), 'a number built on it is looked at too');
     const m = ok(await call('/_metrics/get?ref=net_revenue')); assert.deepEqual([m.status, m.reference.check], ['certified', 'does not match']);
     assert.deepEqual(ok(await post('/_metrics/query', { metrics: ['net_revenue', 'buyers'] })).does_not_match_reference, ['net_revenue']);

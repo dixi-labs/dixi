@@ -7,7 +7,7 @@
 
 import type { Dict, User } from '../types/core.js';
 import { ctx, books, writeJson, versionsFile, approvalsFile } from './books.js';
-import { mail } from '../http-util.js';
+import { mail } from '../lib/http-util.js';
 import { canOwn, ownersOf, inGroup, profileOf } from './access.js';
 
 const itemOf = (id: string, v: any) => ((books.versions[id] || {} as Dict).items || []).find((x: Dict) => x.v === v) || null;

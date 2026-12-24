@@ -4,8 +4,8 @@
 import type { Dict, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
-import filecache = require('../filecache.js');
-import PERIOD = require('../period.js');
+import filecache = require('../lib/filecache.js');
+import PERIOD = require('../reports/period.js');
 import { ctx, books, readJson, writeJson, VER_RE, snapsFile } from './books.js';
 import { canOwn } from './access.js';
 import samples = require('./samples.js');

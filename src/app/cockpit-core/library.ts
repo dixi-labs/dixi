@@ -4,7 +4,7 @@
 import type { Dict, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
-import { mail } from '../http-util.js';
+import { mail } from '../lib/http-util.js';
 import { ctx, books, writeJson, storeBook, externalFile, trashFile, pendingFile, titlesFile, heapsFile, reportsBookFile } from './books.js';
 import { codeOf } from './labels.js';
 

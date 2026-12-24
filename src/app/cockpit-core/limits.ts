@@ -2,7 +2,7 @@
 
 import type { Dict } from '../types/core.js';
 import extensions = require('../extensions.js');
-import versionInfo = require('../version.js');
+import versionInfo = require('../system/version.js');
 import { ctx } from './books.js';
 import { editorList } from './access.js';
 

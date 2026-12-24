@@ -2,7 +2,7 @@
   // The address of each page, so F5, Back and a sent link land on the page that was open. Reports has none (it is the first page),
   // except for somebody whose start page is another one. Explore writes its own #explore=… (the question being asked).
   var HASH = { preview: 'drafts', tools: 'tools', bo: 'workspaces', people: 'people', acl: 'access', scopes: 'scopes', admins: 'admins', nhom: 'groups', lich: 'schedules',
-    usage: 'usage', trash: 'trash', settings: 'settings', account: 'account', metrics: 'catalog', explore: 'explore', conn: 'connections', tele: 'telegram', shares: 'shares', entry: 'entry', health: 'health' };
+    usage: 'usage', trash: 'trash', settings: 'settings', account: 'account', metrics: 'catalog', charts: 'charts', explore: 'explore', conn: 'connections', tele: 'telegram', shares: 'shares', entry: 'entry', health: 'health' };
   // Older addresses that still work.
   var HASH_OLD = { reports: 'catalog', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore' };
   function startPage() { return (((S.data || {}).me || {}).profile || {}).start || 'catalog'; }
@@ -64,6 +64,7 @@
     // Explore = the hub: drag-and-drop on models · a connection's tables · models (explore-canvas.client.js).
     if (section === 'explore') { if (window.DIXI_HUB) window.DIXI_HUB.render($('#exWrap')); else if (window.DIXI_EXPLORE) window.DIXI_EXPLORE.render($('#exWrap')); }
     if (section === 'metrics' && window.DIXI_CATALOG) window.DIXI_CATALOG.render($('#ctWrap'));
+    if (section === 'charts' && window.DIXI_CHARTS) window.DIXI_CHARTS.render($('#clWrap'));
     if (section === 'nhom') renderGroups();
     if (section === 'bo') renderSets();
     if (section === 'lich') renderSchedules();

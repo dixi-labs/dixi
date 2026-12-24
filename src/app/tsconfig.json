@@ -3,10 +3,10 @@
   "compilerOptions": {
     "strict": true, "useUnknownInCatchVariables": false, "noEmit": true,
     "noUnusedLocals": true, "noFallthroughCasesInSwitch": true, "allowUnreachableCode": false,   // what ESLint reports in the JavaScript files
-    "allowJs": true, "checkJs": false,               // the JavaScript the server shares with the browser is checked by tsconfig.shared.json
+    "allowJs": true, "checkJs": false,               // a JavaScript file is read for its names only
     "target": "es2024", "lib": ["es2024"], "module": "nodenext", "moduleResolution": "nodenext",
     "types": ["node"], "skipLibCheck": true, "rootDir": "."
   },
   "include": ["**/*.ts", "**/*.mts"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "types/shared.d.ts", "types/browser.d.ts"]
 }

@@ -2,7 +2,7 @@
 // /_access_request · /_access_request/answer
 
 import type { Dict } from '../types/core.js';
-import { mail, readBody } from '../http-util.js';
+import { mail, readBody } from '../lib/http-util.js';
 import { ctx } from '../cockpit-core/books.js';
 import { canOwn, grantsOf, setGrants, DOMAIN_OK_RE, DOMAIN_TEN } from '../cockpit-core/access.js';
 import requests = require('../cockpit-core/requests.js');

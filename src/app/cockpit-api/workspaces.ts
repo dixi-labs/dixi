@@ -2,7 +2,7 @@
 // /_sets
 
 import type { Dict } from '../types/core.js';
-import { readBody } from '../http-util.js';
+import { readBody } from '../lib/http-util.js';
 import { books, ctx, writeJson, setsFile } from '../cockpit-core/books.js';
 
 export = () => {

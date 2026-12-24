@@ -3,7 +3,7 @@
 const extensions = require('../extensions.js');
 import type { Grant } from '../types/access.js';
 import type { Dict, User } from '../types/core.js';
-import { mail, readBody } from '../http-util.js';
+import { mail, readBody } from '../lib/http-util.js';
 import { books, ctx, EMAIL_RE } from '../cockpit-core/books.js';
 import {
   ORG_, DOMAIN_TEN, grantsOf, isExpired, accessOf, canOwn, ownersOf, setGrants, grantsMarkOf, setAcl, hasVisited, DOMAIN_OK_RE,

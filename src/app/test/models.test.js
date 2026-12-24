@@ -287,7 +287,7 @@ test('dashboards: «Make report draft» turns charts from a model into a report 
 });
 
 test('dashboards: a draft by the owner of a model needs the connection of that model to be shared with them', async () => {
-  const D = require('../dash-report.js'), m = { id: 'm1', name: 'Sales', source: { conn: 'stores' }, columns: [] };
+  const D = require('../builder/dash-report.js'), m = { id: 'm1', name: 'Sales', source: { conn: 'stores' }, columns: [] };
   D.init({ isAdmin: () => false, models: { get: () => m, canManage: () => true }, connectors: { has: () => true, canUse: (u, c) => { assert.equal(c, 'stores'); return false; } } });
   await assert.rejects(D.build({ email: MATE }, {}, 1, { blocks: [{ view: { model: 'm1', state: {} } }] }), /no longer use the connection of the model "Sales"/);
 });

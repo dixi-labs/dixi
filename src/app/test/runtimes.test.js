@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const RT = require('../runtimes.js');
+const RT = require('../reports/runtimes.js');
 const NOW = Date.parse('2026-12-20T10:00:00Z'), H = 3600000;
 const run = (i, sec, result, id) => ({ id: id || 'a', batDau: NOW - i * H - sec * 1000, xong: NOW - i * H, giay: Math.round(sec), ket: result || 'ok' });
 

@@ -5,7 +5,7 @@ import type { Dict } from '../types/core.js';
 import crypto = require('node:crypto');
 import fs = require('node:fs');
 import path = require('node:path');
-import { mail, readBody } from '../http-util.js';
+import { mail, readBody } from '../lib/http-util.js';
 import { books, ctx, storeBook, DEFAULT_KINDS, kindSlug } from '../cockpit-core/books.js';
 import {
   setExternal, dropFromExternalBook, dropFromReportsBook, editExternalBook, addToReportsBook, TRASH_DAYS, trashDir, setTrash, inTrash, HEAP_SAN,
