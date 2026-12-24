@@ -2,7 +2,7 @@
 // /_profile · /_people · /_people_revoke · /_groups · /_admins
 
 import type { Dict } from '../types/core.js';
-import { mail, readBody } from '../http-util.js';
+import { mail, readBody } from '../lib/http-util.js';
 import { books, ctx, EMAIL_RE, writeJson, profilesFile, groupsFile, addedAdminsFile } from '../cockpit-core/books.js';
 import { cleanName, codeOf } from '../cockpit-core/labels.js';
 import {

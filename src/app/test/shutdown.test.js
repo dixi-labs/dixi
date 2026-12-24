@@ -12,7 +12,7 @@ const http = require('node:http');
 const { freePort } = require('./lib/port.js');
 
 const APP = path.join(__dirname, '..');
-const SHUTDOWN = JSON.stringify(path.join(APP, 'shutdown.js'));
+const SHUTDOWN = JSON.stringify(path.join(APP, 'system', 'shutdown.js'));
 // Windows has no SIGTERM: kill() ends the process at once and no handler runs.
 const skip = process.platform === 'win32' ? 'needs POSIX signals' : false;
 

@@ -195,7 +195,7 @@ version exists; it sends nothing about your installation. Turn it off with `DIXI
 ## Documentation
 
 - **[usedixi.com/docs](https://usedixi.com/docs/)**: guides with search, from the first report to connecting your data and limiting rows
-- [Install](docs/install.md) · [Connect your AI (MCP)](docs/mcp.md) · [What is inside a report](docs/report-structure.md) · [Architecture](docs/architecture.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md)
+- [Install](docs/install.md) · [Connect your AI (MCP)](docs/mcp.md) · [What is inside a report](docs/report-structure.md) · [Architecture](docs/architecture.md) · [Design decisions](docs/decisions.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md)
 
 ## Community & contributing
 

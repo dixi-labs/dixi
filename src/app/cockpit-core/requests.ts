@@ -5,7 +5,7 @@
 // report, not who owns it. It is over as soon as the person can open the report, however that came about.
 
 import type { Dict, User } from '../types/core.js';
-import { mail } from '../http-util.js';
+import { mail } from '../lib/http-util.js';
 import { ctx, books, writeJson, asksFile } from './books.js';
 import { accessOf, canOwn, canView, ownersOf, inGroup, visibleReports, profileOf, addedAdminsList } from './access.js';
 

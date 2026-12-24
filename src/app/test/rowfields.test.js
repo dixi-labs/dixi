@@ -90,7 +90,7 @@ test('Data entry tables: upper and lower case work beyond A–Z', async () => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { DatabaseSync } = require('node:sqlite');
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-case-')), 'd.sqlite'), db = new DatabaseSync(f);
   db.exec("CREATE TABLE t (city TEXT); INSERT INTO t VALUES ('Đà Nẵng'), ('HÀ NỘI'), (NULL)"); db.close();
-  const { runQuery } = await import('../dixi-connect.mjs');
+  const { runQuery } = await import('../datasources/dixi-connect.mjs');
   const m = { source: { kind: 'table', schema: 'main', table: 't' }, columns: [{ name: 'city', label: 'City', type: 'string', role: 'dimension' }], calcs: [{ name: 'Up', expr: 'UPPER([City])', status: 'approved' }] };
   const ask = async (spec) => (await runQuery({ type: 'dixi', config: { path: f }, secret: {} }, { sql: S.compileView('dixi', {}, m, Object.assign({ measures: [{ fn: 'count' }] }, spec), { scope: null }).sql })).rows.map((r) => Object.values(r)[0]);
   assert.deepEqual((await ask({ dims: [{ col: 'Up' }] })).sort(), ['HÀ NỘI', 'ĐÀ NẴNG', null].sort());

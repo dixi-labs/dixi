@@ -9,7 +9,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { Writable } = require('node:stream');
 
-const bm = require('../brandmark.js');
+const bm = require('../system/brandmark.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-brandmark-'));
 const f = path.join(dir, 'r.html');
 fs.writeFileSync(f, '<!doctype html><html><body><h1>Harbor Lane Market</h1></body></html>');

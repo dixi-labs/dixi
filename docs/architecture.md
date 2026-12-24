@@ -26,20 +26,43 @@
 - **MCP server** – tools for agents to read models and create drafts; never publishes on its own.
 - **Channels** – email, Telegram, Slack, Microsoft Teams; alerts when a number crosses a limit.
 
-## Where it lives (`src/app/`)
+## The folders (`src/app/`)
+Each area of Dixi has a folder with its server code (`.ts`) and its browser code (`.client.js`) side by side.
+
+| Folder | What is in it |
+|---|---|
+| `server.ts`, `cockpit.ts`, `dixi-auth.ts`, `extensions.ts`, `preload.mts` | The entry points. Nothing else stays at the root |
+| `reports/` | A report from its package to the finished page: refresh, dates, page, checks, drafts, comparison, export |
+| `datasources/` | Connections, the reader of every source, uploads and forms, the SQL editor |
+| `catalog/` | Certified metrics, reference figures, the handbook, import from dbt |
+| `explore/` | Models, Explore, saved analyses, maps |
+| `builder/` | Dashboard Builder |
+| `access/` | Row-level security, data scopes, sign-in page, OAuth |
+| `ai/` | MCP server, *Build with AI*, the assistant beside a report |
+| `delivery/` | E-mail, Telegram, Slack, Teams, alerts, share links |
+| `system/` | Health, backup, usage, help, branding, translation, start and stop |
+| `demo/` | The public live demo |
+| `chart-library/` | The Chart library page and its ready-made charts (Apache ECharts) |
+| `cockpit-core/`, `cockpit-api/`, `cockpit-ui/` | The admin app: its books and rules, its addresses, its screens |
+| `server-routes/` | The report page, the workspace page, previews |
+| `query/`, `viz/`, `page-kit/` | Calculations and charts, shared by the server, the screens and the reports |
+| `lib/` | Small helpers that need nothing else of Dixi |
+| `types/`, `test/`, `i18n/` | Shared types, tests, translations |
+
+## The parts and their main files
 | Component | Main files |
 |---|---|
-| Connectors | `connectors.ts`, `connect-oauth.ts`, `sources.ts`, `dixi-connect.mts`, `dixi-query.mts` |
-| Refresh, queue and schedule, data periods | `builds.ts` (one refresh), `build-queue.ts` (which starts when), `period.ts`, `backfill.ts` |
-| Semantic layer | `models.ts`, `metrics.ts`, `query/` |
+| Connectors | `datasources/connectors.ts`, `datasources/connect-oauth.ts`, `reports/sources.ts`, `datasources/dixi-connect.mts`, `datasources/dixi-query.mts` |
+| Refresh, queue and schedule, data periods | `reports/builds.ts` (one refresh), `reports/build-queue.ts` (which starts when), `reports/period.ts`, `reports/backfill.ts` |
+| Semantic layer | `explore/models.ts`, `catalog/metrics.ts`, `query/` |
 | Publishing, access, workspaces | `cockpit-core/` (the books and the rules: `access.ts`, `periods.ts`, `packages.ts`, `schedule.ts`…), `cockpit.ts` (what the rest of the app sees of them), `cockpit-api/` (the addresses the admin app calls), `cockpit-ui/` (browser side) |
-| Web server | `server.ts` (settings, list of addresses), `server-routes/` (report page, workspace page, previews), `startup.ts` |
-| Row-level security | `rls.ts`, `scopes.ts`, `scope-levels.ts` |
-| MCP server | `mcp.ts`, `oauth.ts` |
-| Share links | `sharelinks.ts` |
-| Channels, alerts | `email.ts`, `telegram.ts` (also the Channels page), `webhooks.ts` (Slack, Teams), `alerts.ts` |
-| Builder | `builder/`, `dashboards.ts`, `dash-report.ts` |
-| Sign-in layer | `dixi-auth.ts`, `signin.ts` (the proxy in front proves who the person is) |
+| Web server | `server.ts` (settings, list of addresses), `server-routes/` (report page, workspace page, previews), `system/startup.ts` |
+| Row-level security | `access/rls.ts`, `access/scopes.ts`, `access/scope-levels.ts` |
+| MCP server | `ai/mcp.ts`, `access/oauth.ts` |
+| Share links | `delivery/sharelinks.ts` |
+| Channels, alerts | `delivery/email.ts`, `delivery/telegram.ts` (also the Channels page), `delivery/webhooks.ts` (Slack, Teams), `delivery/alerts.ts` |
+| Builder | `builder/`, `builder/dashboards.ts`, `builder/dash-report.ts` |
+| Sign-in layer | `dixi-auth.ts`, `access/signin.ts` (the proxy in front proves who the person is) |
 
 ## Want to change something? Open this file
 All paths are under `src/app/`. Every file starts with a comment that says what it does.
@@ -53,34 +76,35 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | Menu, top bar, locked pages of the public demo | `cockpit-ui/shell.js` | `cockpit-core/page.ts` |
 | Reports list, Getting started | `cockpit-ui/reports.js` | `cockpit-core/snapshot.ts` |
 | Side panel of a report (Overview, Sharing, Schedule, History) | `cockpit-ui/report-drawer.js`, `access-save.js` | `cockpit-api/periods.ts`, `access.ts` |
-| Side panel, *Data* tab | `cockpit-ui/data-tab.js`, `sources.client.js` | `sources.ts`, `reportmodel.ts`, `datamodel.ts` |
-| Side panel, *Activity* tab | `cockpit-ui/activity.js` | `runtimes.ts`, `runlog.ts` |
-| Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.js`, `ai.client.js` | `cockpit-api/periods.ts`, `packages.ts`, `period.ts`, `ai-chat.ts`, `claude-kit.ts` |
-| *Move from another tool* (old numbers against new ones) | `compare.client.js` | `compare.ts` (storage, rights, holding Publish), `query/reconcile.ts` (matching and judging) |
+| Side panel, *Data* tab | `cockpit-ui/data-tab.js`, `reports/sources.client.js` | `reports/sources.ts`, `reports/reportmodel.ts`, `reports/datamodel.ts` |
+| Side panel, *Activity* tab | `cockpit-ui/activity.js` | `reports/runtimes.ts`, `reports/runlog.ts` |
+| Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.js`, `ai/ai.client.js` | `cockpit-api/periods.ts`, `packages.ts`, `reports/period.ts`, `ai/ai-chat.ts`, `ai/claude-kit.ts` |
+| *Move from another tool* (old numbers against new ones) | `reports/compare.client.js` | `reports/compare.ts` (storage, rights, holding Publish), `query/reconcile.ts` (matching and judging) |
 | *Add report*, uploads | `cockpit-ui/upload.js` | `cockpit-api/periods.ts` (a finished file), `packages.ts` (a package) |
 | Workspaces | `cockpit-ui/workspaces.js` | `cockpit-api/workspaces.ts`, the `/a/…` page in `server-routes/workspace.ts` |
-| Schedules | `cockpit-ui/schedules.js` | `cockpit-core/schedule.ts`, `period.ts` |
+| Schedules | `cockpit-ui/schedules.js` | `cockpit-core/schedule.ts`, `reports/period.ts` |
 | People, Groups, access overview | `cockpit-ui/people.js`, `groups.js`, `access.js` | `cockpit-api/people.ts`, `access.ts` |
-| Data scopes, row-level security | `scopes.client.js`, `rls.client.js` | `scopes.ts`, `scope-levels.ts`, `rls.ts` |
-| Usage | `cockpit-ui/usage.js` | `usage.ts` |
-| Settings, Trash, branding, backup | `cockpit-ui/settings.js` | `cockpit-api/reports.ts`, `people.ts`, `branding.ts`, `backup.ts` |
-| Account settings, personal AI tokens | `cockpit-ui/account.js` | `cockpit-api/people.ts`, `mcp.ts` |
+| Data scopes, row-level security | `access/scopes.client.js`, `access/rls.client.js` | `access/scopes.ts`, `access/scope-levels.ts`, `access/rls.ts` |
+| Usage | `cockpit-ui/usage.js` | `system/usage.ts` |
+| Settings, Trash, branding, backup | `cockpit-ui/settings.js` | `cockpit-api/reports.ts`, `people.ts`, `system/branding.ts`, `system/backup.ts` |
+| Account settings, personal AI tokens | `cockpit-ui/account.js` | `cockpit-api/people.ts`, `ai/mcp.ts` |
 | What happens on a click | `cockpit-ui/events.js` | – |
 | Colours, spacing, layout | `cockpit-ui/cockpit.css` | – |
-| Connections, Channels, Share links, Health | – (each is its own page) | `connectors.ts`, `telegram.ts`, `sharelinks.ts`, `health.ts` |
-| Data entry (uploads and forms) | `datasets-entry.client.js`, `datasets-formfill.client.js` | `datasets.ts` |
-| Explore, Models, Catalog | `explore*.client.js`, `models.client.js`, `catalog.client.js` | `explore.ts`, `models.ts`, `analyses.ts` (saved analyses), `metrics.ts`, `query/` |
-| Company handbook (*Catalog → Handbook*) | `handbook.client.js` | `handbook.ts` |
-| Dashboard Builder | `builder/` | `dashboards.ts`, `dash-report.ts` |
+| Connections, Channels, Share links, Health | – (each is its own page) | `datasources/connectors.ts`, `delivery/telegram.ts`, `delivery/sharelinks.ts`, `system/health.ts` |
+| Data entry (uploads and forms) | `datasources/datasets-entry.client.js`, `datasources/datasets-formfill.client.js` | `datasources/datasets.ts` |
+| Explore, Models, Catalog | `explore/explore*.client.js`, `explore/models.client.js`, `catalog/catalog.client.js` | `explore/explore.ts`, `explore/models.ts`, `explore/analyses.ts` (saved analyses), `catalog/metrics.ts`, `query/` |
+| Company handbook (*Catalog → Handbook*) | `catalog/handbook.client.js` | `catalog/handbook.ts` |
+| Chart library | `chart-library/chartlibrary.client.js` | `chart-library/chartlibrary.ts` |
+| Dashboard Builder | `builder/` | `builder/dashboards.ts`, `builder/dash-report.ts` |
 
 ### Features
 | I want to… | Start here |
 |---|---|
-| Add a data source | `dixi-connect.mts` reads it (one `query…()` function per source, listed near the end); `connectors.ts` holds its settings form (`TYPES` and the field lists); a SQL source also needs its dialect in `query/sql.ts` |
-| Add a delivery channel | `telegram.ts` or `email.ts` as the example; [extensions.md](extensions.md) for one outside the core |
-| Add or change an MCP tool | `mcp.ts` |
-| Change what a refresh reads (dates, windows) | `period.ts` – pure functions, easy to test |
-| Change sign-in | `dixi-auth.ts`, `signin.ts`, `src/deploy/Caddyfile.*` |
+| Add a data source | `datasources/dixi-connect.mts` reads it (one `query…()` function per source, listed near the end); `datasources/connectors.ts` holds its settings form (`TYPES` and the field lists); a SQL source also needs its dialect in `query/sql.ts` |
+| Add a delivery channel | `delivery/telegram.ts` or `delivery/email.ts` as the example; [extensions.md](extensions.md) for one outside the core |
+| Add or change an MCP tool | `ai/mcp.ts` |
+| Change what a refresh reads (dates, windows) | `reports/period.ts` – pure functions, easy to test |
+| Change sign-in | `dixi-auth.ts`, `access/signin.ts`, `src/deploy/Caddyfile.*` |
 | Add a dashboard template | `builder/templates/*.json` |
 | Fix or add a translation | `i18n/<language>.json`; the key is the English text on screen |
 
@@ -95,14 +119,14 @@ database, and it sets the limits:
   the server down.
 
 ### Reading the code
-- TypeScript on Node.js 22, no framework. `npm run build` checks the types and writes JavaScript to `src/build/`: that is what runs. Browser
-  code stays plain JavaScript. Imports name the `.js` file they become: `./rls.js` is `rls.ts`.
+- TypeScript on Node.js 22, no framework. `npm run build` checks the types and writes JavaScript to `src/build/`: that is what runs. The browser
+  code of the screens stays plain JavaScript; `query/` and `viz/` are TypeScript that also runs in the page. Imports name the `.js` file they become: `./rls.js` is `rls.ts`.
 - `types/` holds the shared types. In `types/access.ts` a scope of `null` means every row and an empty list means no row, and the compiler keeps
   the two apart.
-- State is kept in JSON files in the data folder; `atomic.ts` writes them safely, `filecache.ts` reads the small ones again only
+- State is kept in JSON files in the data folder; `lib/atomic.ts` writes them safely, `lib/filecache.ts` reads the small ones again only
   when they changed.
-- A module with its own addresses reads the request and answers with `http-util.ts`.
-- `test/architecture.test.js` keeps the shape: no dependency cycles, nothing requires `server.ts`, no copied helpers, no file past
+- A module with its own addresses reads the request and answers with `lib/http-util.ts`.
+- `test/architecture.test.js` keeps the shape: only the entry points at the root, `lib/` needs nothing but itself, no dependency cycles, nothing requires `server.ts`, no copied helpers, no file past
   1,500 lines. `cockpit-core/` is only for the cockpit; every other file asks `cockpit.ts`.
 - A new book (a JSON file of state) is one line in the list of `cockpit-core/books.ts`: loading it and copying it to the store follow from there.
 - Some names are short Vietnamese words: `quyen` access, `nhom` group, `bo` workspace, `ky` data period, `goi` package, `lich` schedule,

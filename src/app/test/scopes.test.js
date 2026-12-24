@@ -200,14 +200,14 @@ test('models read the table too, when they name a dimension', async () => {
 test('the daily run: once a day at its time, tried again when the database does not answer', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-scopes-unit-')), src = path.join(d, 'src.sqlite');
   const db = new DatabaseSync(src); db.exec("CREATE TABLE hr (email TEXT, dimension TEXT, value TEXT); INSERT INTO hr VALUES ('a@example.com','region','North')"); db.close();
-  const id = require.resolve('../scopes.js'); delete require.cache[id];
-  const X = require('../scopes.js'); let good = false;
+  const id = require.resolve('../access/scopes.js'); delete require.cache[id];
+  const X = require('../access/scopes.js'); let good = false;
   X.init({ DATA: d, ROOT: APP, isAdmin: () => true, groups: () => [], inGroup: () => false, domainOk: () => true, dims: () => [], dimOf: () => '', changed: () => {}, reportName: (x) => x, reportOf: () => '', lint: () => {},
     childEnv: (e) => Object.assign({ PATH: process.env.PATH, HOME: d }, e), datasets: {}, xlsx: () => Buffer.alloc(0),
-    connectors: { has: () => true, isSql: () => true, typeOf: () => 'dixi', envFor: async () => ({ DIXI_CONN: JSON.stringify({ id: 'dixi', type: 'dixi', config: { path: good ? src : src + '-missing' }, secret: {} }), DIXI_LIB: path.join(APP, 'dixi-connect.mjs') }) } });
+    connectors: { has: () => true, isSql: () => true, typeOf: () => 'dixi', envFor: async () => ({ DIXI_CONN: JSON.stringify({ id: 'dixi', type: 'dixi', config: { path: good ? src : src + '-missing' }, secret: {} }), DIXI_LIB: path.join(APP, 'datasources', 'dixi-connect.mjs') }) } });
   const m = new DatabaseSync(path.join(d, 'rls.sqlite'));
   m.prepare("INSERT INTO meta (k, v) VALUES ('sync', ?)").run(JSON.stringify({ enabled: true, connection: 'dixi', sql: 'SELECT * FROM hr', time: '06:00' })); m.close();
-  const TZ = require('../tz.js'), day = TZ.day(Date.now()), at = (hm) => TZ.toUtc(Date.parse(`${day}T${hm}:00Z`));
+  const TZ = require('../lib/tz.js'), day = TZ.day(Date.now()), at = (hm) => TZ.toUtc(Date.parse(`${day}T${hm}:00Z`));
   assert.equal(await X.tick(at('05:59')), false);
   assert.equal(await X.tick(at('06:00')), true); assert.equal(X.issues()[0].key, 'scopes:error');
   // the wait is counted from the real clock: shortly after midnight 06:01 is already hours after the failed try

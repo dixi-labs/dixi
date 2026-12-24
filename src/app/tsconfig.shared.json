@@ -1,7 +1,8 @@
 {
-  // Type check of the code that runs in the browser AND on the server (query/, viz/, page-kit/). It is sent to the browser as it is,
-  // so it stays JavaScript, and it is read less strictly than the server's TypeScript.
+  // The parts of query/ and viz/ that run on the server AND in the browser (the list is in build.mjs). The server's check knows Node;
+  // this one knows a page only, so that nothing in them needs what a browser does not have.
   "extends": "./tsconfig.json",
-  "compilerOptions": { "checkJs": true, "strict": false, "noUnusedLocals": false },
-  "include": ["types/server.d.ts", "query/*.js", "dixi.mjs"]
+  "compilerOptions": { "lib": ["es2024", "dom", "dom.iterable"], "types": [] },
+  "include": ["types/shared.d.ts", "query/*.ts", "viz/*.ts"],
+  "exclude": ["query/facts.ts", "query/lineage.ts", "query/reconcile.ts", "query/rowsql.ts", "query/scopevalues.ts", "query/spots.ts", "query/sql.ts"]
 }

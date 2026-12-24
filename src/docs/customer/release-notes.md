@@ -51,6 +51,12 @@ Read this before every upgrade: what changed, and whether a backup is required f
 - A SELECT that ends with a comment now works as a model.
 - **Sharing a connection no longer tests it.** Changing only the name or **Shared with** saves at once. On a narrow screen, the buttons of
   the dialog no longer run past its edge.
+- A report whose first refresh failed now says so, with the time of the next attempt. Escape closes an open list before the panel.
+
+**New**
+- **Chart library.** More than 250 ready-made charts in 28 groups (line, bar, pie, map, treemap, sankey, gauge and more), under **Reports → Chart library**.
+  Open one to see it live with its code. **Copy for AI** gives your AI the chart and the way to use it in a report. An AI connected to
+  Dixi finds them with `chart_library`. The charts use Apache ECharts, which is included; nothing is loaded from the internet.
 - **Cleaning steps for messy Excel files.** An item in **Data entry** can tidy a file before it is checked: skip title rows, drop totals, fill merged
   cells, turn one column per month into rows, read `1.234,56`. An admin sets the steps once on a sample file, with suggestions; people then
   upload the file as they receive it and see what each step did before **Submit**. A file that no longer fits is refused with the step and what

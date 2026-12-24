@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { freePort } = require('./lib/port.js');
-const HB = require('../handbook.js');
+const HB = require('../catalog/handbook.js');
 
 const APP = path.join(__dirname, '..'), SECRET = 'test-proxy-secret-handbook-' + process.pid;
 const ADMIN = 'admin@example.com', MKT = 'mkt@example.com', ED = 'editor@example.com', VIEWER = 'viewer@example.com', GUEST = 'guest';

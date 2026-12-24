@@ -16,7 +16,7 @@
 import type { Dict, Req, Res, User } from './types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
-import { jsonTo, mail } from './http-util.js';
+import { jsonTo, mail } from './lib/http-util.js';
 import { ctx, connect, books, BOOKS, loadBooks, applyBooks, markReady } from './cockpit-core/books.js';
 import access = require('./cockpit-core/access.js');
 import approvals = require('./cockpit-core/approvals.js');

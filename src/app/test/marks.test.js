@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
 const zlib = require('zlib'), { spawn } = require('child_process');
 const { freePort } = require('./lib/port.js');
-const X = require('../viz/marks.js'), V = require('../viz/viz.js'), W = require('../viz/view.js'), M = require('../areamaps.js');
+const X = require('../viz/marks.js'), V = require('../viz/viz.js'), W = require('../viz/view.js'), M = require('../explore/areamaps.js');
 
 const APP = path.join(__dirname, '..'), ADMIN = 'admin@harborlane.example', MATE = 'mate@harborlane.example', SECRET = 'marks-' + process.pid;
 let PORT = 0, work = '', child = null, logs = '', MID = '', GID = '';
@@ -163,7 +163,7 @@ test('Settings → Maps: after a file that cannot be read there is nothing to sa
   const on = {}, toasts = [], sent = [], box = { hidden: false, innerHTML: '', clientWidth: 400, contains: () => true }, tick = () => new Promise((r) => setTimeout(r, 5)); let answer;
   const win = { DixiMarks: X }, doc = { addEventListener: (k, f) => { on[k] = f; }, getElementById: () => ({ textContent: '' }) };
   const fetchIt = async (u, o) => { sent.push(u); const [status, j] = /list/.test(u) ? [200, { maps: [{ id: 'g1', name: 'Island', areas: 1, prop: 'name' }] }] : /get/.test(u) ? [200, { areas: M.read(island(4)).areas }] : answer; return { ok: status === 200, status, json: async () => j }; };
-  new Function('window', 'document', 'fetch', fs.readFileSync(path.join(APP, 'areamaps.client.js'), 'utf8'))(win, doc, fetchIt);
+  new Function('window', 'document', 'fetch', fs.readFileSync(path.join(APP, 'explore', 'areamaps.client.js'), 'utf8'))(win, doc, fetchIt);
   const click = async (map, id) => { const b = { dataset: { map, id } }; on.click({ target: { closest: () => b } }); await tick(); }, file = async (text) => { on.change({ target: { id: 'mpF', files: [{ name: 'a.geojson', size: text.length, text: async () => text }] } }); await tick(); };
   win.DIXI_MAPS.settings(box, { admin: true, toast: (t) => toasts.push(t) }); await tick(); assert.match(box.innerHTML, /must not hold confidential names/);
   await click('edit', 'g1'); assert.match(box.innerHTML, /data-map="save"/);

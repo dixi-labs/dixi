@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { definitions } = require('../sources.js');
+const { definitions } = require('../reports/sources.js');
 
 const APP = path.join(__dirname, '..');
 const SECRET = 'test-proxy-secret-sources-' + process.pid;

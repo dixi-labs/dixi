@@ -12,7 +12,7 @@ const F = require('../query/facts.js');
 const Q = require('../query/sql.js');
 const T = require('../query/timecalc.js');
 const E = require('../query/engine.js');
-const { levelIn, weekdayIn } = require('../modelfacts.js');
+const { levelIn, weekdayIn } = require('../explore/modelfacts.js');
 const W = require('../viz/view.js');
 
 const SALES = [['2025-01-10', 'S1', 'Web', 80], ['2025-02-10', 'S2', 'Web', 40], ['2026-01-05', 'S1', 'Web', 100], ['2026-01-20', 'S1', 'Shop', 50], ['2026-01-20', 'S2', 'Shop', 30],
@@ -276,13 +276,13 @@ test('one value per month, quarter, week… is seen in the dates', () => {
 test('readers that write one query: a report of a dashboard and the SQL of a metric read the main table only', async () => {
   const user = { email: 'admin@example.com' }, models = { get: () => MODEL, find: () => MODEL, canManage: () => true, visible: () => ['mf'], all: () => [MODEL] };
   const connectors = { has: () => true, typeOf: () => 'dixi', configOf: () => ({}) }, run = async (c, sql) => ({ ok: true, rows: db().prepare(sql).all() });
-  const D = require('../dash-report.js'); D.init({ models, connectors, isAdmin: () => true, explore: { run } });
+  const D = require('../builder/dash-report.js'); D.init({ models, connectors, isAdmin: () => true, explore: { run } });
   const chart = (title, ps) => ({ id: title, title, view: { model: 'mf', state: { sh: { rows: [{ id: 'a', f: 'c:store_id' }], cols: ps.map((x, i) => ({ id: 'b' + i, f: x, agg: 'sum' })) } } } }), d = { code: 'HL-1', title: 'Board' };
   await assert.rejects(D.build(user, d, 1, { blocks: [chart('Sales', ['c:amount']), chart('Goals', ['c:targets__target'])] }), /"Goals" uses a further fact table of the model "Store performance"/);
   await assert.rejects(D.build(user, d, 1, { blocks: [chart('Reached', ['k:Achieved'])] }), /"Reached" uses a further fact table/);
   const r = await D.build(user, d, 1, { blocks: [chart('Sales', ['c:amount'])] }); assert.doesNotMatch(JSON.stringify(r.files), /targets__|Achieved|\[Target/, 'nothing about the other tables goes into the file');
 
-  const M = require('../metrics.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-facts-m-'));
+  const M = require('../catalog/metrics.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-facts-m-'));
   M.init({ DATA: dir, models, connectors, isAdmin: () => true, canEditAny: () => true, reports: () => [], reportView: () => null });
   const add = (id, expr) => M.save(user, { id, name: id, kind: 'model', model: 'mf', expr });
   add('sales', 'SUM([Amount])'); add('reached', 'SUM([Amount]) / SUM([Target])');

@@ -2,7 +2,7 @@
 // What a draft changes (changereview.js): every difference has a name and a level, and the figures of two versions side by side.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const CR = require('../changereview.js');
+const CR = require('../reports/changereview.js');
 const L = require('../query/lineage.js');
 
 const SQL = "SELECT day, region, SUM(net) AS net, SUM(cost) AS cost, COUNT(DISTINCT customer_id) AS buyers FROM shop.sales WHERE status = 'done' GROUP BY day, region";

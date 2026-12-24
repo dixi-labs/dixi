@@ -6,6 +6,7 @@
 // query/engine.js and re-written from their syntax tree by query/rowsql.js. Every query has a LIMIT.
 
 import type { Dict, Fn } from '../types/core.js';
+import type { Named, Resolver } from '../types/view.js';
 import engine = require('./engine.js');
 import { writer } from './rowsql.js';
 import { body } from './sqltext.js';
@@ -123,10 +124,10 @@ function modelCols(model: any) {
   return by;
 }
 /** Resolver for formulas: visible columns + the model's approved calculated fields (+ extra local ones). */
-function resolver(model: any, local: any[]) {
+function resolver(model: any, local: any[]): Resolver {
   const cols = modelCols(model), calcs = new Map(), resolving = new Set<any>();
   const all = (model.calcs || []).filter((c: Dict) => c.status === 'approved').concat(local || []);
-  const res = (name: any) => {
+  const res = (name: any): Named | null => {
     const k = String(name).toLowerCase();
     const c = cols.get(k);
     if (c) return { kind: 'col', name: c.name, label: c.label || c.name, type: c.type };

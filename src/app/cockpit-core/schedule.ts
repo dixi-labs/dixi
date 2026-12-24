@@ -1,8 +1,8 @@
 // cockpit-core/schedule.ts — when a report refreshes by itself.
 
 import type { Dict } from '../types/core.js';
-import TZ = require('../tz.js');
-import PERIOD = require('../period.js');
+import TZ = require('../lib/tz.js');
+import PERIOD = require('../reports/period.js');
 import { ctx, books, writeJson, schedFile } from './books.js';
 import { specOf, isSnap } from './periods.js';
 

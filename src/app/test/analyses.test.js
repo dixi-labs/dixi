@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
-const A = require('../analyses.js');
+const A = require('../explore/analyses.js');
 const hide = require('../query/scopevalues.js');
 
 const OWNER = { email: 'ann@example.com' }, BOB = { email: 'bob@example.com' }, EVE = { email: 'eve@example.com' }, ADMIN = { email: 'admin@example.com' }, GUEST = { email: 'guest' };

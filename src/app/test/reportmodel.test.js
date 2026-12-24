@@ -1,13 +1,13 @@
 // What the numbers of a report mean (reportmodel.js, query/metric.js), the differences found at a refresh (reportchecks.js)
 // and the formulas read from SQL (query/lineage.js). Pure functions.   cd app && node --test test/reportmodel.test.js
 'use strict';
-const CR = require('../changereview.js');
+const CR = require('../reports/changereview.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const RM = require('../reportmodel.js');
+const RM = require('../reports/reportmodel.js');
 const M = require('../query/metric.js');
 const L = require('../query/lineage.js');
-const CK = require('../reportchecks.js');
+const CK = require('../reports/reportchecks.js');
 
 const SQL = {
   trend: "SELECT DATE_TRUNC(f.sale_date, MONTH) AS month, s.region, SUM(f.net_amount) AS revenue, COUNT(DISTINCT f.order_id) AS orders, AVG(f.discount) AS disc FROM sales.fact_sales f JOIN sales.dim_store s ON f.store_id = s.store_id WHERE f.status = 'completed' AND f.sale_date >= '{{from}}' AND f.sale_date BETWEEN DATE '2025-01-01' AND DATE '2026-01-01' GROUP BY 1, 2",
@@ -135,7 +135,7 @@ test('the sample report of the Claude plugin describes its numbers, and its SQL 
   const root = [path.join(__dirname, '..', 'claude-plugin'), path.join(__dirname, '..', '..', 'integrations', 'claude-plugin')].find((d) => fs.existsSync(path.join(d, 'skills')));
   const dir = path.join(root, 'skills', 'dixi-build-dashboard', 'references', 'exec-overview');
   const sp = JSON.parse(fs.readFileSync(path.join(dir, 'spec.json'), 'utf8')), html = '';
-  assert.equal(RM.check(sp, html), null); assert.equal(require('../reportpage.js').check(sp), null);
+  assert.equal(RM.check(sp, html), null); assert.equal(require('../reports/reportpage.js').check(sp), null);
   const v = RM.view(sp, sp.queries.map((q) => ({ label: q.label, read: L.read(fs.readFileSync(path.join(dir, q.file), 'utf8'), 'dixi'), columns: [] })), html);
   assert.deepEqual(v.warnings, []); assert.equal(v.metrics.find((m) => m.id === 'basket').calculated, true);
   assert.deepEqual(v.visuals.map((x) => x.title), ['Revenue', 'Orders', 'Average basket', 'Shrinkage rate', 'Revenue vs last year', 'Revenue by category', 'Revenue by region', 'Top stores', 'Region vs last year', 'Stores']);

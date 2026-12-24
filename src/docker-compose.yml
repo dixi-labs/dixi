@@ -20,7 +20,7 @@ services:
       DIXI_USER_HEADER: ${DIXI_USER_HEADER:-x-remote-user}
     volumes:
       - ${DIXI_DATA:-dixi-data}:/data
-      # Dixi's sign-in page (app/signin.ts) checks on every request that a signed-in name is still in this list,
+      # Dixi's sign-in page (app/access/signin.ts) checks on every request that a signed-in name is still in this list,
       # so deleting a line signs that person out. Read-only; the passwords themselves are checked by caddy.
       - ./deploy/users.caddy:/etc/dixi/users.caddy:ro
     # By default only open to this machine (127.0.0.1) — for the client's existing proxy to call when caddy is not used.

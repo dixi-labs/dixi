@@ -9,7 +9,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const A = require('../alerts.js');
+const A = require('../delivery/alerts.js');
 
 const APP = path.join(__dirname, '..'), SECRET = 'test-proxy-secret-alerts-' + process.pid;
 const ADMIN = 'admin@example.com', USER = 'user@example.com', TOKEN = '123456789:' + 'A'.repeat(35);
@@ -158,7 +158,7 @@ test('Slack: an alert and a scheduled link through a webhook; its address never 
 });
 
 test('Teams: the card, the addresses accepted, and errors in words', async () => {
-  const W = require('../webhooks.js'), url = 'https://prod-12.westeurope.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke?sig=SECRET';
+  const W = require('../delivery/webhooks.js'), url = 'https://prod-12.westeurope.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke?sig=SECRET';
   assert.equal(W.checkUrl('teams', url), ''); assert.equal(W.checkUrl('teams', 'https://default1.2.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/x'), '');
   assert.match(W.checkUrl('teams', 'https://acme.webhook.office.com/webhookb2/abc'), /switched off in May 2026/);
   for (const [k, u] of [['teams', 'https://evil-azure.com/workflows/abcdef'], ['teams', 'https://169.254.169.254/latest/meta-data'], ['teams', url.replace('https', 'http')], ['slack', 'https://hooks.slack.com.evil.example/services/T/B/x'], ['slack', 'https://a:b@hooks.slack.com/services/T/B/x'], ['slack', 'nonsense'], ['x', url]]) assert.notEqual(W.checkUrl(k, u), '', u);

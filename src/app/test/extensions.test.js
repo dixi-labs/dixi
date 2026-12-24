@@ -82,7 +82,7 @@ test('loader: bad modules are skipped, throwing hooks are ignored, the good one 
 
 test('the powered-by switch: works freely with no extension, is vetoed by an extension that says no', () => {
   const ext = require('../extensions.js');
-  const bm = require('../brandmark.js');
+  const bm = require('../system/brandmark.js');
   process.env.DIXI_POWERED_BY = 'off';
   const orig = console.log; console.log = () => {};
   try {

@@ -2,8 +2,8 @@
 
 import type { Dict } from '../types/core.js';
 import path = require('node:path');
-import { mail } from '../http-util.js';
-import runtimes = require('../runtimes.js');
+import { mail } from '../lib/http-util.js';
+import runtimes = require('../reports/runtimes.js');
 import {
   ctx, books, readJson, writeJson, VER_RE, OPEN_ROWS, BUILD_ROWS, BUILDS_PER_REPORT, MAX_BOOTS, pruneModels, opensFile, buildsFile, bootsFile,
   modelFile,

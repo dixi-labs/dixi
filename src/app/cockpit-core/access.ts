@@ -3,8 +3,8 @@
 
 import type { Grant, Role } from '../types/access.js';
 import type { Dict, User } from '../types/core.js';
-import { mail } from '../http-util.js';
-import branding = require('../branding.js');
+import { mail } from '../lib/http-util.js';
+import branding = require('../system/branding.js');
 import { ctx, books, writeJson, EMAIL_RE, aclFile, grantsFile, visitsFile } from './books.js';
 
 // ── Dixi: customer organization and accepted email domains — set in .env, not hard-coded ──

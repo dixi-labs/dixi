@@ -14,8 +14,8 @@ const V = require('../viz/viz.js');
 const W = require('../viz/view.js');
 const R = require('../page-kit/rows.js');
 const M = require('../query/metric.js');
-const RP = require('../reportpage.js');
-const CR = require('../changereview.js');
+const RP = require('../reports/reportpage.js');
+const CR = require('../reports/changereview.js');
 const { freePort } = require('./lib/port.js');
 
 const APP = path.join(__dirname, '..'), SECRET = 'test-proxy-secret-order-' + process.pid;
@@ -82,7 +82,7 @@ test('a declared page: order, colors and durations, and what is refused', () => 
   const spec = (c, b) => ({ title: 'Orders', queries: [{ label: 'main', connection: 'dixi', file: 'queries/main.sql', time: 'month' }], model: { columns: { size: Object.assign({ label: 'Size' }, c) }, metrics: METRICS },
     page: { blocks: [Object.assign({ chart: 'hbar', metric: 'wait', query: 'main', by: 'size' }, b)] } });
   assert.equal(RP.check(spec({ order: SIZES, colors: { S: '#1f9d63' } })), null);
-  assert.match(RP.check(spec({ order: ['S', 'S'] })) || require('../reportmodel.js').check(spec({ order: ['S', 'S'] })), /column "size": "S" is in the order twice/);
+  assert.match(RP.check(spec({ order: ['S', 'S'] })) || require('../reports/reportmodel.js').check(spec({ order: ['S', 'S'] })), /column "size": "S" is in the order twice/);
   const rows = [['L', 120], ['XL', 5], ['Custom', 700], ['S', 90], ['M', 60]].map(([size, wait]) => ({ month: '2026-10-01', size, wait }));
   const comp = M.compile(METRICS, {}), DEF = { wait: METRICS[0] };
   const build = (look, b) => { const s = spec({}, b); assert.equal(RP.check(s), null); return R.build(RP.plan(s).blocks[0], { rows: { main: rows }, columns: { main: ['month', 'size', 'wait'] }, metric: (id, rs) => comp.value(id, rs), metrics: DEF, filters: [], state: {}, period: null,
@@ -147,7 +147,7 @@ test('a declared page through the embedder: the finished file names no store out
       page: { filters: ['store'], blocks: [{ chart: 'hbar', metric: 'units', query: 'sales', by: 'store' }] } };
     assert.equal(RP.check(s), null); fs.writeFileSync(tpl, RP.html(s));
     fs.writeFileSync(path.join(json, 'sales.json'), JSON.stringify({ meta: {}, columns: [{ name: 'store' }, { name: 'units' }, { name: 'customer' }], rows: [{ store: 'North', units: 1, customer: 'Hidden Hill' }] }));
-    const r = require('node:child_process').spawnSync(process.execPath, ['inject-lean.mjs', json, '--output', dir], { cwd: APP, encoding: 'utf8', env: Object.assign({}, process.env, { BUILDER_TEMPLATE: tpl }) }); assert.equal(r.status, 0, r.stdout + r.stderr);
+    const r = require('node:child_process').spawnSync(process.execPath, ['reports/inject-lean.mjs', json, '--output', dir], { cwd: APP, encoding: 'utf8', env: Object.assign({}, process.env, { BUILDER_TEMPLATE: tpl }) }); assert.equal(r.status, 0, r.stdout + r.stderr);
     const out = fs.readFileSync(path.join(dir, 'report.html'), 'utf8'); assert.deepEqual(JSON.parse(L.BLOCK.exec(out)[2]), { page: { store: { order: ['North'] } } }); assert.doesNotMatch(out, /Hidden Hill|Quayside/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

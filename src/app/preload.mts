@@ -7,7 +7,7 @@
 //   3. Prints "[measure] …": how many rows each dataset has (to see which part makes a report heavy) and the process's peak memory.
 
 import type { Dict } from './types/core.js';
-import './proxy-fetch.mjs';
+import './datasources/proxy-fetch.mjs';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 

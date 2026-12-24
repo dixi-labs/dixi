@@ -12,8 +12,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const X = require('../query/sqltext.js');
 const Q = require('../query/sql.js');
-const runSql = require('../sqlrun.js');
-const lint = require('../models.js')._lintSql;
+const runSql = require('../datasources/sqlrun.js');
+const lint = require('../explore/models.js')._lintSql;
 const { freePort } = require('./lib/port.js');
 
 const TYPES = ['postgres', 'mysql', 'sqlserver', 'snowflake', 'databricks', 'bigquery', 'dixi'];
@@ -192,7 +192,7 @@ function editor(type, tables) {
     createRange: () => ({ setStart() {}, setEnd() {}, getBoundingClientRect: () => ({ right: 0 }) }), createTreeWalker: () => ({ nextNode: () => null }) };
   const window = { DixiSqlText: X, innerHeight: 1000 };
   const fetch = async (u, o) => { const b = JSON.parse(o.body), j = /schemas/.test(u) ? { schemas: ['main'] } : /tables/.test(u) ? { tables: Object.keys(tables).map((name) => ({ name })) } : { columns: tables[b.table].map((name) => ({ name, type: 'string' })) }; return { ok: true, status: 200, json: async () => j, text: async () => JSON.stringify(j) }; };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'sql-editor.client.js'), 'utf8'), { window, document, navigator: { platform: 'Win32' }, fetch, NodeFilter: {}, Event: class { constructor(t) { this.type = t; } }, setTimeout, console, location: { pathname: '/' } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'datasources', 'sql-editor.client.js'), 'utf8'), { window, document, navigator: { platform: 'Win32' }, fetch, NodeFilter: {}, Event: class { constructor(t) { this.type = t; } }, setTimeout, console, location: { pathname: '/' } });
   window.DIXI_SQL.attach(ta, { conn: () => 'c', type: () => type });
   const key = (k) => { let own = false; ta.dispatchEvent({ type: 'keydown', key: k, code: k, preventDefault() { own = true; }, stopPropagation() {} }); if (own) return; if (k === 'Enter') write('\n'); };
   const write = (t) => { const p = ta.selectionStart; ta.value = ta.value.slice(0, p) + t + ta.value.slice(p); ta.selectionStart = ta.selectionEnd = p + t.length; ta.dispatchEvent({ type: 'input', data: t }); };
@@ -211,7 +211,7 @@ test('Enter never changes a word that is already there; a suggestion is taken wi
 });
 
 test('«Create model and explore» that fails changes nothing on the page: a later Save stores the whole text', async () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'models.client.js'), 'utf8'), a = src.indexOf('  function fromRun('), b = src.indexOf('  function saveModel(');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'explore', 'models.client.js'), 'utf8'), a = src.indexOf('  function fromRun('), b = src.indexOf('  function saveModel(');
   assert.ok(a > 0 && b > a);
   const S = { edit: { isNew: true, model: { name: '', source: { conn: 'dixi', kind: 'sql', sql: 'SELECT a FROM shop_sales; SELECT 2' }, columns: [], joins: [] } } }, before = JSON.stringify(S.edit), sent = [], opened = []; let fail = true;
   const post = async (p, body) => { sent.push(JSON.parse(JSON.stringify(body.model))); if (fail) throw new Error('no'); return { model: { id: 'm1' } }; };

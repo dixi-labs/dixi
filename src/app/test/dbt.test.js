@@ -83,7 +83,7 @@ test('what the browser sends: no SQL, no macros, no variables; and it reads the 
 });
 
 test('a source that writes names in capitals: suggestions use its names, and only columns the table has', () => {
-  const D = require('../dbt.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-dbt-u-')), x = read(F.manifest());
+  const D = require('../catalog/dbt.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-dbt-u-')), x = read(F.manifest());
   fs.writeFileSync(path.join(dir, 'dbt.json'), JSON.stringify({ projects: [{ name: 'p', at: 1, adapter: 'postgres', tables: x.tables, metrics: [] }] }));
   D.init({ DATA: dir, connectors: { typeOf: () => 'postgres', configOf: () => ({ database: 'shop' }) }, models: {}, metrics: {}, tablesInUse: () => [], isAdmin: () => true });
   const cols = (...ns) => ns.map((name) => ({ name, type: 'string' }));
@@ -115,7 +115,7 @@ test('texts inside an expression stay as they are; private metrics are listed, n
 });
 
 // ── the rules of an import, without a server ────────────────────────────────────────────────────
-const M = require('../metrics.js'), D = require('../dbt.js');
+const M = require('../catalog/metrics.js'), D = require('../catalog/dbt.js');
 const BOSS = { email: 'boss@example.com' }, ED = { email: 'ed@example.com' };
 /** An empty installation: conns = { id: [type, config] }, used = tables reports read, may = connections ED may use. */
 let addModels = null;                                       // models made after the start

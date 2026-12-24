@@ -7,7 +7,7 @@ const http = require('node:http'), crypto = require('node:crypto'), zlib = requi
 const { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const F = require('../connect-folder.js');
+const F = require('../datasources/connect-folder.js');
 
 const APP = path.join(__dirname, '..'), TOKEN = 'access-token-1', LINK = 'https://harborlane.sharepoint.com/:f:/s/finance/Sales';
 let G = null, other = null, runQuery = null;
@@ -54,7 +54,7 @@ const H = ['store', 'amount'], book = (name, rows, more) => Object.assign({ name
 test.before(async () => {
   G = await listen(graph);
   other = await listen((q, r) => { other.hits.push(q.headers.authorization || 'no token'); r.end('store,amount\nX,1\n'); }); other.hits = [];
-  ({ runQuery } = await import(pathToFileURL(path.join(APP, 'dixi-connect.mjs')).href));
+  ({ runQuery } = await import(pathToFileURL(path.join(APP, 'datasources', 'dixi-connect.mjs')).href));
 });
 test.after(() => { G.close(); other.close(); });
 

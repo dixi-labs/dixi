@@ -1,0 +1,53 @@
+# Who can do what
+
+The roles in Dixi, whom Dixi trusts with what, and what stays the job of the person who runs the server. Read it before you give somebody a role.
+
+## Roles on a report
+
+| | Viewer | Editor | Report owner | Admin |
+|---|---|---|---|---|
+| Open, filter and print the report, within their rows | Yes | Yes | Yes | Yes |
+| Refresh, schedule, add a new period | | Yes | Yes | Yes |
+| Send a changed report as a draft | | Yes | Yes | Yes |
+| Share the report, rename it, replace a past period | | | Yes | Yes |
+| Publish a draft | | | | Yes |
+
+A person gets a role by name, through a group, or through **General access** for everyone at the organization. A role can end on a date.
+
+Data scopes work beside the role: they limit the **rows**, also for editors. See [data-scopes.md](data-scopes.md).
+
+## Only admins
+
+- People, groups and other admins.
+- Connections and their passwords, channels, sign-in settings.
+- Publishing, approvals, backups and the trash.
+- Uploading a report package with code of its own (`.mjs` files). Such code **runs on your server**, so read it first. `DIXI_EDITOR_PACKAGES=1`
+  lets editors upload and publish such packages; leave it off unless every editor may run programs there.
+
+Give the admin role to at least two people and to no more than you need.
+
+## People without an account
+
+| Way in | What it opens |
+|---|---|
+| Share link | One report, until the link expires or is revoked. Whoever has the link can read it |
+| Public form | Adding a row to one table |
+
+## AI assistants
+
+An AI that is connected to Dixi acts as the person who connected it: same reports, same rows. It cannot publish, change access, see passwords or
+delete. Its reports arrive as drafts.
+
+## What Dixi protects, and what you protect
+
+| Dixi | You |
+|---|---|
+| Checks the role on every request | Who is an admin, editor or owner |
+| Removes rows before a page leaves the server | The table that says who sees which rows |
+| Encrypts saved passwords with `DIXI_SECRET_KEY` | That key and the `.env` file |
+| Keeps a report from acting as its reader | Whom you let upload packages with code |
+| Sends only reading queries to your sources | A **read-only** account for each connection |
+
+The steps for a new server are in the security checklist of [install.md](install.md#10-security-checklist).
+
+Found a hole in the left column? Write to **security@usedixi.com** instead of opening a public issue.

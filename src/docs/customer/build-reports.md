@@ -50,6 +50,9 @@ Click **Next: choose the data**, name the report, select the connection and the 
 
 ![The preview appears in Dixi](img/first-report-preview.png)
 
+**You want a chart that Dixi does not draw by itself**, such as a sankey or a calendar? Open **Reports → Chart library**, choose a chart, click
+**Copy for AI** and paste it into the same chat.
+
 If something is wrong, Dixi writes the message to send back to the AI. To change something, write it in **Requested change** and send the
 new request in the same chat.
 

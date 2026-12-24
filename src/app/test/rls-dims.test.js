@@ -10,9 +10,9 @@ const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
-const { checkSpec, cfgFromSpec } = require('../rls.js');
+const { checkSpec, cfgFromSpec } = require('../access/rls.js');
 
-const { removeDir } = require('../atomic.js');
+const { removeDir } = require('../lib/atomic.js');
 const APP = path.join(__dirname, '..'), SECRET = 'test-proxy-secret-dims-' + process.pid;
 const ADMIN = 'admin@example.com', ANA = 'ana@example.com', LEO = 'leo@example.com', MIA = 'mia@example.com', NEW = 'new@example.com', OWNER = 'owner@example.com';
 let PORT = 0, child = null, work = '', logs = '';

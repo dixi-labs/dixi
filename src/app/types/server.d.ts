@@ -7,6 +7,6 @@ declare global {
   interface RequestInit { cache?: string }
   // Browser names, used inside functions the server sends as text (live.js) and in files that run on both sides (query/, viz/).
   // ESLint allows them in those files only.
-  const window: any, document: any, self: any, getComputedStyle: any, scrollX: number, scrollY: number, scrollTo: any, addEventListener: any, dixiOff: any;
+  const window: any, document: any, self: any, getComputedStyle: any, scrollX: number, scrollY: number, scrollTo: any, addEventListener: any, dixiOff: any, innerWidth: number, innerHeight: number, Image: any, XMLSerializer: any;
 }
 export {};

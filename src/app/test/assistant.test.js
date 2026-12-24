@@ -9,8 +9,8 @@ const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs'), http = require('node:http'), os = require('node:os'), path = require('node:path'), zlib = require('node:zlib');
 const { freePort } = require('./lib/port.js');
-const { removeDir } = require('../atomic.js');
-const T = require('../assistant-tools.js');
+const { removeDir } = require('../lib/atomic.js');
+const T = require('../ai/assistant-tools.js');
 
 const APP = path.join(__dirname, '..'), SECRET = 'test-proxy-secret-assistant-' + process.pid, KEY = 'sk-test-' + 'x'.repeat(30);
 const ADMIN = 'admin@example.com', ANA = 'ana@example.com', LEO = 'leo@example.com', OWNER = 'owner@example.com', OUT = 'out@example.com';
@@ -198,7 +198,7 @@ test('disconnecting deletes the key', async () => {
 });
 
 test('Claude: the request, the history that only grows, stops in the middle, money', async () => {
-  const G = require('../ai-gateway.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-ai-')), got = []; let next = null;
+  const G = require('../ai/ai-gateway.js'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-ai-')), got = []; let next = null;
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', (c) => { b += c; }); q.on('end', () => { r.setHeader('content-type', 'application/json');
     if (q.url.startsWith('/v1/models')) return r.end(JSON.stringify({ data: [{ id: 'claude-opus-5-6', type: 'model', display_name: 'Claude Opus 5.6', capabilities: { effort: { supported: true } } }], has_more: false }));
     got.push({ h: q.headers, b: JSON.parse(b) }); r.statusCode = next.status || 200; r.end(JSON.stringify(next.body)); }); });

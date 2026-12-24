@@ -1,23 +1,61 @@
-# Connect your AI (MCP)
+# MCP server: connect an AI client
 
-Dixi exposes an MCP server at `https://<your-dixi>/mcp` (Streamable HTTP, OAuth sign-in).
+Dixi has an MCP server at `https://<your-dixi>/mcp` (Streamable HTTP). An AI client reads metrics and models through it, checks numbers and sends
+report drafts. It acts as the person who signed in, with the same rights and the same rows.
 
-## Claude
-Settings → Connectors → Add custom connector → paste the URL → sign in with your Dixi account.
+## Connect
 
-## Claude Code
-```bash
-claude mcp add --transport http dixi https://<your-dixi>/mcp
-```
+| Client | How |
+|---|---|
+| Claude (web, desktop, mobile) | Settings → Connectors → Add custom connector → paste the address → sign in with your Dixi account |
+| Claude Code | `claude mcp add --transport http dixi https://<your-dixi>/mcp` |
+| Another client with OAuth | The address is enough: Dixi announces its sign-in at `/.well-known/oauth-protected-resource` |
+| A script or a client without OAuth | A personal token from **Account → AI access**, sent as `Authorization: Bearer dixi_…` |
 
-## Other MCP clients
+A client that is configured with a file:
+
 ```json
 { "mcpServers": { "dixi": { "type": "http", "url": "https://<your-dixi>/mcp" } } }
 ```
 
-## Example prompts
-- “List the Dixi reports I can open and say in one line what each shows.”
-- “Using the Store performance model, draft a weekly revenue report by region vs last year for review.”
-- “Rebuild this Power BI report in Dixi. Read its old numbers with `compare_numbers` and fix what differs.”
+The administrator can turn the server off, see [Installing Dixi](https://usedixi.com/docs/install).
 
-AI-built reports are saved as **drafts**. An editor reviews and publishes them.
+## Tools
+
+*Read* tools work with every token. *Edit* tools need a token that may edit, and the Editor role on the report.
+
+| To | Tools | Token |
+|---|---|---|
+| Read reports | `list_reports`, `get_report`, `get_data_model`, `query_report_data`, `get_build_status`, `get_run_log` | Read |
+| Use certified metrics | `list_metrics`, `get_metric`, `query_metrics`, `metric_sql`, `check_metrics` | Read |
+| Explore models | `list_models`, `query_view`, `explain_view` | Read |
+| Look at a source | `list_connections`, `describe_connection`, `query_connection` | Read |
+| Know the company | `get_handbook` | Read |
+| Find a ready-made chart | `chart_library` | Read |
+| Prepare a report | `get_authoring_guide`, `plan_refresh`, `search_charts`, `list_templates`, `get_template` | Read |
+| Send a draft | `create_report`, `propose_change`, `get_package`, `compare_numbers`, `propose_metric` | Edit |
+| Refresh | `rebuild`, `backfill` | Edit |
+| Dashboards | `list_dashboards`, `get_version` | Read |
+| Change a dashboard | `save_version`, `set_dashboard_status` | Edit |
+
+## What it never does
+
+- Publish. A report arrives as a draft and a person publishes it.
+- Change access, connections, admins or schedules, or delete anything.
+- Run code on the server. A package may hold `spec.json`, SQL that only reads, and a page.
+
+Rights are checked on every call: when a person loses access to a report, the next call fails. Every call is logged.
+
+## Limits
+
+| | |
+|---|---|
+| Calls | 120 per minute and token |
+| Drafts | 10 per report and day |
+| Rows in one answer | 500 |
+
+## Prompts to try
+
+- “List the Dixi reports I can open and say in one line what each shows.”
+- “Using the Store performance model, draft a weekly revenue report by region against last year.”
+- “Rebuild this Power BI report in Dixi. Read its old numbers with `compare_numbers` and correct what differs.”
