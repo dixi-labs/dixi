@@ -1,0 +1,86 @@
+{
+  "title": "Net revenue, November 2026",
+  "queries": [
+    {
+      "label": "sales",
+      "file": "queries/sales.sql",
+      "time": "month"
+    }
+  ],
+  "model": {
+    "scope": [
+      "Completed orders only",
+      "Before tax",
+      "Refunds count in the month of the order"
+    ],
+    "columns": {
+      "month": {
+        "label": "Month",
+        "use": "breakdown"
+      },
+      "region": {
+        "label": "Region",
+        "use": "filter"
+      },
+      "store": {
+        "label": "Store",
+        "use": "breakdown"
+      },
+      "sales": {
+        "label": "Sales",
+        "desc": "Completed orders, before tax"
+      },
+      "refunds": {
+        "label": "Refunds"
+      },
+      "orders": {
+        "label": "Orders"
+      }
+    },
+    "metrics": [
+      {
+        "id": "net_revenue",
+        "name": "Net revenue",
+        "formula": "SUM([sales]) - SUM([refunds])",
+        "format": "money",
+        "good": "up",
+        "compare": "same month last year",
+        "desc": "Completed orders minus refunds, before tax, by order date"
+      },
+      {
+        "id": "orders",
+        "name": "Orders",
+        "formula": "SUM([orders])",
+        "good": "up",
+        "compare": "same month last year",
+        "desc": "Completed orders"
+      },
+      {
+        "id": "basket",
+        "name": "Average basket",
+        "formula": "[net_revenue] / [orders]",
+        "format": "money",
+        "good": "up",
+        "compare": "same month last year",
+        "desc": "Net revenue per completed order"
+      },
+      {
+        "id": "refund_rate",
+        "name": "Refund rate",
+        "formula": "SUM([refunds]) / SUM([sales])",
+        "format": "pct",
+        "good": "down",
+        "compare": "same month last year",
+        "desc": "Refunds as a share of sales"
+      }
+    ],
+    "datasets": {
+      "sales": {
+        "grain": [
+          "month",
+          "store"
+        ]
+      }
+    }
+  }
+}

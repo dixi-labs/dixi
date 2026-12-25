@@ -53,6 +53,13 @@ class Broken(unittest.TestCase):
         self.assertEqual([x for x in lines if x["level"] != "ok"], [])
         self.assertEqual(len([x for x in lines if x["level"] == "ok"]), 2)
 
+    def test_the_broken_report_of_the_examples(self):
+        broken = SKILLS.parent / "examples" / "broken-report"
+        if not broken.exists():
+            self.skipTest("the skills were copied without the examples")
+        found = [x["title"] for x in cr.Check(broken).run() if x["level"] != "ok"]
+        self.assertEqual(len(found), 3, found)
+
     def test_a_wrong_number_on_the_page(self):
         self.json("figures.json", lambda j: j["figures"][1].update(shows="21,000"))
         self.found("problem", "Card: Orders shows 21,000")

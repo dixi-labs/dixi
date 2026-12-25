@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://github.com/dixi-labs/dixi/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dixi-labs/dixi/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-4B3FDD"></a>
+  <a href="examples"><img alt="Examples in Python" src="https://img.shields.io/badge/examples-Python-3776AB"></a>
   <a href="docs/mcp.md"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-FF6B3D"></a>
 </p>
 
@@ -64,6 +65,57 @@ MySQL, SQL Server, Google Sheets, Excel 365 and CSV.
 Also included: Explore for drag-and-drop analysis, alerts in Slack, Teams and Telegram, and
 [moving a report](src/docs/customer/move-a-report.md) from Power BI, Tableau, Looker or Excel with its numbers compared.
 
+## For data people
+
+**Your notebook gets the same rows as you do.** The data behind a report is one call away, and Dixi applies row-level security before it answers:
+
+```python
+from dixi import Dixi                                  # examples/python/dixi.py, standard library only
+
+sales = pd.DataFrame(Dixi(url, my_token).rows("sample-sales", "main.json"))      # 648 rows, three regions
+north = pd.DataFrame(Dixi(url, north_token).rows("sample-sales", "main.json"))   # 216 rows, only North
+```
+
+[The notebook](examples/python/report-data-in-pandas.ipynb) goes on to test three simple forecasts and sends the best one back as a draft report.
+
+**Numbers are recalculated, not trusted.** Try it on a report with three planted mistakes. It needs only Python, not Dixi:
+
+```console
+$ git clone https://github.com/dixi-labs/dixi.git && cd dixi
+$ python skills/report-check/scripts/check_report.py examples/broken-report
+
+PROBLEMS: fix these
+  - Query “sales”: one region is written in 2 ways
+      “North” / “north”. It is split into separate groups.
+  - Card: Orders shows 20,919
+      The data gives 19,919.
+  - Card: Refund rate, change shows +0.29 pts
+      The data gives -0.0029.
+```
+
+**dbt stays the source.** Dixi [imports](src/docs/customer/metrics-catalog.md#7-import-from-dbt) tables, keys and metrics from `manifest.json`. What it cannot
+translate exactly, it leaves out and tells you why.
+
+## How it works
+
+```mermaid
+flowchart LR
+  S[("Warehouse,<br>database, sheets")] -->|"read-only SQL,<br>on a schedule"| D
+  AI["Claude, ChatGPT,<br>your notebook"] -->|"draft over MCP"| R{"A person<br>publishes"}
+  R --> D["Dixi:<br>report, data, metrics"]
+  D --> F["Row filter<br>on the server"]
+  F --> N(["North sees North"])
+  F --> O(["South sees South"])
+```
+
+- **A report is text**: a `spec.json`, SQL files and an HTML page. You can [read, compare and restore](docs/report-structure.md) every version.
+- **One container.** One Node.js process that keeps its state in files; there is no database to run. That also sets
+  [the limits](docs/architecture.md#how-far-it-goes): one server, no cluster.
+- **Four runtime dependencies**: three database drivers and the Anthropic SDK. TypeScript, no web framework.
+- **About 650 tests**, many of them against a real server on an empty folder. CI also installs Dixi with Docker and runs the notebook.
+
+New to the code? [Which file to open for what](docs/architecture.md#want-to-change-something-open-this-file).
+
 ## How it compares
 
 |                                  | Files by chat or email | Classic BI tool  | Text-to-SQL        | **Dixi**             |
@@ -85,7 +137,7 @@ reads `https://usedixi.com/version.json` to look for a new version; it sends not
 
 ## More
 
-- [Architecture](docs/architecture.md) · [Design decisions](docs/decisions.md) · [What is inside a report](docs/report-structure.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md) · [Why Dixi exists](docs/vision.md)
+- [Examples](examples) · [Architecture](docs/architecture.md) · [Design decisions](docs/decisions.md) · [What is inside a report](docs/report-structure.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md) · [Why Dixi exists](docs/vision.md)
 - [Three free report skills](skills) for your AI, MIT licensed; they work without Dixi.
 - [Release notes](src/docs/customer/release-notes.md) · [Report a vulnerability](SECURITY.md)
 - [Contributing](CONTRIBUTING.md): connectors, templates, translations and docs are welcome.
