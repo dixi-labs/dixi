@@ -18,7 +18,11 @@
   // Which group, what the group is called, and group order — one small function per grouping. Order
   // (`uu`) decides which group sits on top: what needs attention comes first, not a mechanical A–Z.
   var GROUPINGS: Dict = {
-    loai: function (r: any) { var kindInfo = kindOf(r); return { khoa: kindInfo.ma || 'z', ten: kindInfo.ten, uu: kindInfo.ma || 'z' }; },
+    // Reports first, then the other built-in kinds, then the kinds people added, by name.
+    loai: function (r: any) {
+      var kindInfo = kindOf(r), at = ['report', 'dashboard', 'analysis', 'tool'].indexOf(kindInfo.ma);
+      return { khoa: kindInfo.ma || 'z', ten: kindInfo.ten, uu: at >= 0 ? String(at) : '9' + String(kindInfo.ten || '').toLowerCase() };
+    },
     lich: function (r: any) {
       var t = scheduleState(r);
       var rank = { 'overdue, not run': '1', 'running': '2', 'queued': '2', 'not yet due': '3',

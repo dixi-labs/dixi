@@ -11,4 +11,4 @@ By signing you confirm that:
 3. You grant the Dixi maintainer a perpetual, worldwide, royalty-free license to use, modify and
    distribute your contribution, including under licenses other than the AGPL-3.0.
 
-The full CLA text is linked by the bot. *(Draft – to be reviewed by a lawyer before the repository goes public.)*
+The full CLA text is linked by the bot. *(Status: draft. A lawyer has not reviewed the full text yet.)*

@@ -84,8 +84,18 @@ if [ "$AUTH" = "basic" ] && ! grep -qE '^[^#[:space:]]+[[:space:]]+\$2' deploy/u
 fi
 
 # 3. Build and start ─────────────────────────────────────────────────────────
-say "Building and starting Dixi $VER (the first build takes a few minutes) …"
-docker compose up -d --build --remove-orphans
+# On an unchanged checkout of a release (git checkout v$VER) the published image is the same code: use it instead of building.
+# Anything else, or no access to the registry: build here. DIXI_BUILD=1 always builds.
+IMAGE="ghcr.io/dixi-labs/dixi:$VER"
+if [ "${DIXI_BUILD:-0}" != 1 ] && [ "$(git describe --tags --exact-match 2>/dev/null || true)" = "v$VER" ] \
+   && [ -z "$(git status --porcelain -- . 2>/dev/null)" ] && docker pull "$IMAGE" 2>/dev/null; then
+  docker tag "$IMAGE" "dixi:$VER"
+  say "Starting Dixi $VER …"
+  docker compose up -d --no-build --remove-orphans
+else
+  say "Building and starting Dixi $VER (the first build takes a few minutes) …"
+  docker compose up -d --build --remove-orphans
+fi
 OK=""
 for _ in $(seq 1 60); do
   if docker compose exec -T app node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then
@@ -109,4 +119,4 @@ if [ "${CREATED:-}" = 1 ]; then
   echo "Add more people in deploy/users.caddy (see docs/customer/install.md → People and sign-in)."
 fi
 echo
-echo "Next: Getting started → «Load samples» adds three sample reports with fictional data (Harbor Lane Market)."
+echo "Next: Getting started → «Load samples» adds four sample reports with fictional data (Harbor Lane Market)."

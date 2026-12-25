@@ -1,5 +1,9 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:       # release.yml runs the same checks before it publishes an image
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -32,6 +36,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash -n src/install.sh
+      # A real install from a clean checkout: builds the image, creates the account, waits until Dixi is healthy.
+      - run: ./install.sh --local
+        working-directory: src
+        env:
+          DIXI_BUILD: "1"
+      - name: The sign-in page answers over HTTPS
+        run: |
+          code=$(curl -ksSL --retry 10 --retry-delay 2 --retry-all-errors -o /dev/null -w '%{http_code}' https://localhost:8443/)
+          echo "HTTP $code"; [ "$code" = 200 ] || [ "$code" = 401 ]
+      - name: Logs
+        if: failure()
+        working-directory: src
+        run: docker compose logs --tail 100
   secrets:
     runs-on: ubuntu-latest
     steps:
