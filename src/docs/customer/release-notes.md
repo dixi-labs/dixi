@@ -2,7 +2,7 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
-## Unreleased
+## 1.2.0 — December 2026
 
 - **Security, Snowflake connections only.** Filter values are now quoted correctly; before, row-level security could be bypassed. **Upgrade if you
   use Snowflake.** The filter **contains** now works on Snowflake too.

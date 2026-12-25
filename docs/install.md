@@ -10,12 +10,12 @@ The installer lives in `src/`.
 ## Try it on your computer
 
 ```bash
-git clone https://github.com/dixi-labs/dixi.git
+git clone --branch v1.2.0 https://github.com/dixi-labs/dixi.git
 cd dixi/src
 ./install.sh --local
 ```
 
-The first run builds the image (a few minutes), creates `.env` with random secrets, creates the account `admin`
+The first run downloads the image of this release (or builds it, which takes a few minutes), creates `.env` with random secrets, creates the account `admin`
 and prints its password **once**. Open <https://localhost:8443>, accept the browser's warning about the
 self-signed certificate, sign in, then use *Getting started → Load samples* to add four sample reports.
 
@@ -31,7 +31,7 @@ oauth2-proxy. The full guide — people and sign-in, public addresses, your own 
 checklist — is [src/docs/customer/install.md](../src/docs/customer/install.md).
 
 ## Upgrade
-`git pull`, then `./install.sh` again. Your settings (`.env`) and data (the `dixi-data` volume) are kept.
+Read the [release notes](../src/docs/customer/release-notes.md), then `git fetch --tags`, `git checkout v<new version>` and `./install.sh` again. Your settings (`.env`) and data (the `dixi-data` volume) are kept.
 
 ## Backups
 Dixi saves its whole data folder every night (Settings → Backups). Copy the backups off the server and test a restore.

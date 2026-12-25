@@ -1,0 +1,50 @@
+# A tag v1.2.3 → all checks of ci.yml, then the image ghcr.io/dixi-labs/dixi:1.2.3 (Intel and ARM) and a DRAFT release.
+# A person reads the draft and publishes it.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  image:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: The tag is the version in package.json
+        run: |
+          VER=$(node -p "require('./src/app/package.json').version")
+          [ "v$VER" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME, package.json $VER"; exit 1; }
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          printf 'version %s\ncommit %s\nbuilt %s\n' "$VER" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%dT%H:%MZ)" > src/app/BUILD
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: src
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/dixi-labs/dixi:${{ env.VER }}
+            ghcr.io/dixi-labs/dixi:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/dixi-labs/dixi
+            org.opencontainers.image.licenses=AGPL-3.0-only
+      - name: Draft release with the notes of this version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          awk -v v="## $VER " 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' src/docs/customer/release-notes.md > notes.md
+          [ -s notes.md ] || { echo "No notes for $VER"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --draft --title "Dixi $VER" --notes-file notes.md
