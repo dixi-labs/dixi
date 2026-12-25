@@ -6,7 +6,7 @@ Thanks for helping! This guide gets you from clone to pull request.
 
 - Be kind – see the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Open an issue or a discussion before large changes, so we agree on the approach first.
-- Never commit real company data, credentials or API keys. Use the demo data in `examples/`.
+- Never commit real company data, credentials or API keys. Use invented data, like the samples (`src/samples/`).
 
 ## Run Dixi locally
 
@@ -48,7 +48,7 @@ src/
   integrations/     the plugin for Claude
   samples/          sample reports
 skills/             free report skills for AI assistants (MIT), work without Dixi
-examples/           demo company
+examples/           a report with mistakes to find, a notebook and a small Python client
 docs/               documentation
 ```
 

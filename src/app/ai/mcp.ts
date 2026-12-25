@@ -202,8 +202,9 @@ function canScope(call: Dict, scope: string) {
 
 // ── tools ─────────────────────────────────────────────────────────────────────
 const awaitingReview = (id: string) => (ctx.cockpit.pendingList ? ctx.cockpit.pendingList() : []).some((e: Dict) => e.id === id);
+const ROLE: Dict = { xem: 'viewer', sua: 'editor', chu: 'owner', admin: 'admin' };      // the stored names are Vietnamese
 const brief = (r: Dict) => ({
-  report: r.id, code: r.ma || r.id.toUpperCase(), title: r.title, your_role: r.vai, kind: r.external ? 'uploaded' : 'built by Dixi',
+  report: r.id, code: r.ma || r.id.toUpperCase(), title: r.title, your_role: ROLE[r.vai] || r.vai, kind: r.external ? 'uploaded' : 'built by Dixi',
   latest_period: r.activePeriod || null, periods: (r.periods || []).slice(0, 12).map((x: Dict) => x.date || x),
   status: r.phaseText || r.phase, has_pending_change: awaitingReview(r.id), schedule: r.sched || null,
 });
