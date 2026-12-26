@@ -47,4 +47,5 @@ jobs:
         run: |
           awk -v v="## $VER " 'index($0, v) == 1 {on=1; next} /^## / {on=0} on' src/docs/customer/release-notes.md > notes.md
           [ -s notes.md ] || { echo "No notes for $VER"; exit 1; }
+          printf '\n[Notes of all versions](https://github.com/%s/blob/%s/src/docs/customer/release-notes.md)\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> notes.md
           gh release create "$GITHUB_REF_NAME" --draft --title "Dixi $VER" --notes-file notes.md
