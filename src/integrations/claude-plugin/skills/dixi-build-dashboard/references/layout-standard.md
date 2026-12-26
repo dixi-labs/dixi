@@ -45,11 +45,18 @@ a block without it says "not filtered by …" in its subtitle.
 | Are two metrics related? | `scatter` | two metrics, a third for the size |
 | Where in a grid of two dimensions? | `heatmap` | `by`, `split` |
 | Steps of a process | `funnel` | `by`, `sort: "data"` when the SQL gives the order |
+| The same comparison for each region or team | any of the above + `facet` | the column; up to 12 panels on one scale |
+| How is a value spread? | `histogram`; between groups `box`, `violin`, many groups `ridge` | `by`: the group, `split`: the item inside it |
+| Three metrics at once, for analysts | `scatter3d`, `surface` | only when asked for: 3D hides points behind others |
 | Exact values | `table` | up to 4 columns in `by`, up to 10 metrics |
 
 `compare` — like with like: `previous`, `previous_year` (needs the earlier rows in the query), `query:<label>` (the same columns for
 the compared stretch) or `metric:<id>` (a target or last year's number in the same row). `period: "latest"` for the blocks about this
 month when the query returns many months. Say which one you used when you hand over.
+
+`layers` — what explains the marks of a line, area, bar, stacked, combo, hbar or scatter: `"average"`, `"median"`, `"trend"`, `"moving_average:3"`,
+`{ "value": 500000, "label": "Break-even" }`, `{ "from": 0.2, "to": 0.25, "label": "Target range" }`, `{ "at": "2026-07-01", "until": "2026-08-31", "label": "Summer sale" }`.
+Two or three at most. Never invent a level or an event: it comes from the person or from the data.
 
 ## 4. What Dixi does by itself
 

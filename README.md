@@ -118,7 +118,7 @@ flowchart LR
 - **One container.** One Node.js process that keeps its state in files; there is no database to run. That also sets
   [the limits](docs/architecture.md#how-far-it-goes): one server, no cluster.
 - **Four runtime dependencies**: three database drivers and the Anthropic SDK. TypeScript, no web framework.
-- **About 650 tests**, many of them against a real server on an empty folder. CI also installs Dixi with Docker and runs the notebook.
+- **About 700 tests**, many of them against a real server on an empty folder. CI also installs Dixi with Docker and runs the notebook.
 
 New to the code? [Which file to open for what](docs/architecture.md#want-to-change-something-open-this-file).
 
@@ -133,8 +133,8 @@ New to the code? [Which file to open for what](docs/architecture.md#want-to-chan
 | Cost per extra reader            | none                   | often a licence  | varies             | **none**             |
 | Runs on your servers             | –                      | varies           | varies             | **yes**              |
 
-Explore has models, calculated fields, comparisons over time and saved analyses. Medians, a fixed level of detail and forecasts are still missing, so
-keep your BI tool beside Dixi while you need those.
+For analysts, Explore has models, calculated fields, medians and percentiles, totals of totals, trend lines, cohorts, what-if parameters, forecasts and
+saved analyses. It is younger than the classic tools: [the vision](docs/vision.md#where-we-are) lists what is still missing.
 
 ## Where your data goes
 

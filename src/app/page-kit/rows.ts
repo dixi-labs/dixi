@@ -10,10 +10,11 @@
  *   - a formula is calculated on the rows of each group, never on numbers that were already added up;
  *   - a period is compared with a whole one: while December runs, November is compared with October;
  *   - both sides of a comparison are named with their dates.
- * Browser: window.DixiRows (needs window.DixiQuery and window.DixiLook). Node: require('./page-kit/rows.js'). */
+ * Browser: window.DixiRows (needs window.DixiQuery, window.DixiLook and window.DixiShapes). Node: require('./page-kit/rows.js'). */
 import type { Dict } from '../types/core.js';
 import Q = require('../query/engine.js');
 import L = require('../query/look.js');
+import S = require('./shapes.js');
 
 var DAY = 86400000, COLOURS = 5;
 var num = function (v: any) { return typeof v === 'number' && isFinite(v) ? v : null; };
@@ -100,13 +101,38 @@ function fold(groups: any, max: any, order: any, word: any) {
   return keep.map(function (k: any) { return { k: k, rows: groups.get(k) }; }).concat({ k: word, rows: rest, other: true });
 }
 
+var nameOf = function (v: any, grain: any) { var k = grain ? Q.levelOf(v, grain) : v; return k === null || k === undefined || k === '' ? '(empty)' : String(k); };
+
+/* ── the same chart once per item of a column: "facet" ─────────────────── */
+var PANELS = 12;
+/** Charts whose items are compared across the panels: they stand in one order, that of all rows. */
+var SAME: Dict = { bar: 1, hbar: 1, stacked: 1, share: 1, bullet: 1, dumbbell: 1, heatmap: 1, box: 1, violin: 1, butterfly: 1 };
+/** Every panel is the block built on its own rows; X.same lets them share one scale: the first round only listens. */
+function facets(b: any, X: any, rows: any[], all: any[], value: any, stand: any, look: any) {
+  var F = X.format, plain = Object.assign({}, b, { facet: '' }), whole: Dict = build(plain, X), date = isDate(all.map(function (r: any) { return r[b.facet]; })), grain = date ? grainOf(all.map(function (r: any) { return r[b.facet]; })) : '', own = stand(b.facet);
+  var it = Array.from(groupBy(rows, b.facet, grain) as Map<string, any[]>).map(function (g) { return { k: g[0], v: value(g[1]) }; }).filter(function (x) { return x.v !== null; });
+  it.sort(date ? function (x: any, y: any) { return byText(x.k, y.k); } : byValue);
+  var count = it.length, notes: any[] = []; if (count > PANELS) { it = date ? it.slice(-PANELS) : it.slice(0, PANELS); notes.unshift(date ? F.word('the latest') + ' ' + PANELS : F.topOf(PANELS, count)); }
+  if (own) it.sort(function (x: any, y: any) { return own(x.k, y.k); });
+  var heard: any[][] = [], at = 0, listen = function (vals: any[]) { heard[at] = (heard[at] || []).concat(vals); at++; return vals; }, tell = function () { return heard[at++]; };
+  var order = (whole.axis || (whole.items || []).filter(function (x: any) { return !x.other; }).map(function (x: any) { return x.k; })), lk = SAME[b.chart] && !b.sort && !whole.onTime && !whole.dates && !stand(b.by[0]) ? Object.assign({}, X.look, { [b.by[0]]: Object.assign({}, look(b.by[0]), { order: order }) }) : X.look;
+  var one = function (x: any, same: any) { at = 0; return build(plain, Object.assign({}, X, { look: lk, same: same, only: { by: b.facet, k: x.k, grain: grain } })); };
+  it.forEach(function (x) { one(x, listen); });
+  var panels = it.map(function (x: any) { return { k: x.k, t: x.k === '(empty)' ? F.word('(empty)') : grain ? F.date(x.k, grain) : x.k, v: one(x, tell) }; }).filter(function (p) { return !p.v.empty; });
+  // what every panel says goes to the subtitle once; how many items were left out differs from panel to panel
+  var said = panels.map(function (p) { return p.v.notes as any[]; }), all1 = (said[0] || []).filter(function (n) { return said.every(function (l) { return l.indexOf(n) >= 0; }); }), rest = said.some(function (l) { return l.some(function (n) { return all1.indexOf(n) < 0 && String(n).indexOf(F.word('top') + ' ') === 0; }); });
+  notes = notes.concat(all1, rest ? [F.word('top') + ' ' + Math.max.apply(null, panels.map(function (p) { return (p.v.items || p.v.axis || []).length; }))] : []);
+  return { chart: b.chart, facets: panels, metric: whole.metric, notes: notes, sub: whole.sub, pick: whole.pick, text: whole.text, grain: whole.grain, onTime: whole.onTime, empty: !panels.length };
+}
+
 /* ── one block ─────────────────────────────────────────────────────────── */
-function build(b: any, X: any) {
+var scale = axis;                             // build() has an «axis» of its own: the places of a chart
+function build(b: any, X: any): Dict {
   var W = function (s: string) { return X.format.word(s); }, F = X.format, all = X.rows[b.query] || [], cols = X.columns[b.query] || [];
   var by = b.by || [], T = b.time && cols.indexOf(b.time) >= 0 ? b.time : '', notes: any[] = [], pick: any = null;
   var look = function (c: any) { return L.own(X.look, c) || {}; }, stand = function (c: any) { return L.isList(look(c).order) ? L.comparer(look(c).order) : null; };
   var own = by.length && !b.sort ? stand(by[0]) : null;          // the order the column gives its values, unless the block sorts by something else
-  var highlight = { bar: 1, hbar: 1, rank: 1, donut: 1, bullet: 1, funnel: 1 }[b.chart as 'bar'];
+  var highlight = ({ bar: 1, hbar: 1, rank: 1, donut: 1, bullet: 1, funnel: 1, variance: 1, dumbbell: 1, butterfly: 1, pareto: 1, map: 1 } as Dict)[b.chart];
   var value = function (rows: any, id?: any) { return rows.length ? num(X.metric(id || b.metrics[0], rows)) : null; };
   var dateAxis = by.length === 1 && b.chart !== 'table' && isDate(all.map(function (r: any) { return r[by[0]]; }));
   if (dateAxis && !T) T = by[0];
@@ -123,20 +149,22 @@ function build(b: any, X: any) {
     tests.push(function (r: any) { return (f.grain ? Q.levelOf(r[f.by], f.grain) : String(r[f.by])) === v; });
   });
   var keep = function (rows: any) { return tests.length ? rows.filter(function (r: any) { return tests.every(function (t) { return t(r); }); }) : rows; };
+  if (X.only) tests.push(function (r: any) { return nameOf(r[X.only.by], X.only.grain) === X.only.k; });       // one panel of a facet: the dates and the axis stay those of all rows
   var rows = keep(all), grain = T ? b.grain || grainOf(all.map(function (r: any) { return r[T]; })) : '';
   var keyOf = function (r: any) { return Q.levelOf(r[T], grain); };
   var keys = T ? uniq(all.map(keyOf)).filter(Boolean).sort() : [];
 
   // which dates: one period (the latest, or the chosen one) or everything the query returned
   var kind = b.compare ? b.compare.kind : '', same = kind === 'previous' || kind === 'previous_year';
-  var one = !!T && !onTime && (b.period === 'latest' || !!pick), now: any = null, before: any = null;
+  var one = !!T && !onTime && b.chart !== 'gantt' && (b.period === 'latest' || !!pick || b.chart === 'sparktable'), now: any = null, before: any = null;
   if (T && !onTime && (one || same)) {
     now = latest(keys, grain, untilOf(all, X.period), pick);
     if (now && same) before = kind === 'previous' ? Q.shiftLevel(now, grain, -1) : yearBefore(now, grain);
   }
   var at = function (list: any, k: any) { return k ? list.filter(function (r: any) { return keyOf(r) === k; }) : []; };
   var rNow = T && now ? at(rows, now) : rows, rShow = one ? rNow : rows, rBefore: any[] = [], other = b.metrics[0];
-  var span = function () { return F.span(keys[0], keys[keys.length - 1], grain); };
+  if (b.facet && !X.only) return facets(b, X, rShow, all, value, stand, look);          // the panels in the order of the dates that are shown
+  var never = function () { return -1; }, span = function () { return F.span(keys[0], keys[keys.length - 1], grain); };
   var text = { now: '', before: '' };
   if (same) { rBefore = onTime ? rows : at(rows, before); text.before = before ? F.date(before, grain) : ''; }
   if (kind === 'query') { rBefore = keep(X.rows[b.compare.ref] || []); var c = X.period && X.period.compare; text.before = c ? F.range(c.from, c.to) : W('previous period'); }
@@ -167,10 +195,17 @@ function build(b: any, X: any) {
     out.empty = !out.items.length; out.sub = [text.now, kind ? W('vs') + ' ' + text.before : '']; return out;
   }
 
+  if (S.OWN[b.chart]) {
+    if (b.chart === 'sparktable' && kind === 'query') rBefore = at(rBefore, now).length ? at(rBefore, now) : rBefore;
+    S.OWN[b.chart]({ b: b, by: by, X: X, F: F, W: W, out: out, all: all, kept: rows, rows: rShow, rBefore: rBefore, kind: kind, other: other, T: T, grain: grain, keys: keys, now: now, onTime: onTime, notes: notes, text: text, value: value, look: look, stand: stand,
+      groupBy: groupBy, byValue: byValue, byText: byText, colours: colours, isDate: isDate, grainOf: grainOf, isoDay: Q.isoDay, levelOf: Q.levelOf, same: X.same || function (v: any) { return v; }, axis: scale, today: X.today || '' });
+    out.sub = [text.now, kind ? W('vs') + ' ' + text.before : '']; return out;
+  }
+
   if (b.chart === 'scatter') {
     out.items = Array.from(groupBy(rShow, by[0])).map(function (g) { return { k: g[0], x: value(g[1], b.metrics[0]), y: value(g[1], b.metrics[1]), z: b.metrics[2] ? value(g[1], b.metrics[2]) : null }; })
       .filter(function (x) { return x.x !== null && x.y !== null; });
-    out.empty = !out.items.length; out.sub = [text.now]; return out;
+    out.empty = !out.items.length; out.sub = [text.now]; if (b.layers && !out.empty) S.layers(b, out, W, never); return out;
   }
 
   if (b.chart === 'heatmap') {
@@ -178,23 +213,24 @@ function build(b: any, X: any) {
     var sd = isDate(all.map(function (r: any) { return r[b.split]; })), sg = sd ? grainOf(all.map(function (r: any) { return r[b.split]; })) : '';
     out.cols = Array.from(topg.keys()).sort(stand(b.split) || byText); out.colDates = sg; out.dates = onTime ? grain : '';
     out.items = side.map(function (g) { return { k: g[0], v: value(g[1]), cells: out.cols.map(function (c: any) { return value(g[1].filter(function (r: any) { return String(r[b.split]) === c; })); }) }; });
-    out.items.sort(onTime ? function (x: any, y: any) { return byText(x.k, y.k); } : byValue); out.more = Math.max(0, out.items.length - (b.top || 20)); out.items = out.items.slice(0, b.top || 20);
+    if (onTime || b.sort === 'label') out.items.sort(function (x: any, y: any) { return byText(x.k, y.k); }); else if (b.sort !== 'data') out.items.sort(byValue);
+    out.more = Math.max(0, out.items.length - (b.top || 20)); out.items = out.items.slice(0, b.top || 20);
     if (own && !onTime) out.items.sort(function (x: any, y: any) { return own!(x.k, y.k); });
     out.empty = !out.items.length; out.sub = [text.now, out.more ? F.topOf(b.top || 20, out.items.length + out.more) : '']; return out;
   }
 
   /* series over an axis: line, area, stacked, combo, and columns over time or by group */
-  if ({ line: 1, area: 1, stacked: 1, combo: 1 }[b.chart as 'line'] || (b.chart === 'bar' && (onTime || b.split || b.metrics.length > 1))) {
-    var axis: any;
+  if (({ line: 1, area: 1, stacked: 1, combo: 1, share: 1, cumulative: 1, multiples: 1, mekko: 1, radar: 1 } as Dict)[b.chart] || (b.chart === 'bar' && (onTime || b.split || b.metrics.length > 1))) {
+    var axis: any, whole = b.chart === 'stacked' || b.chart === 'share' || b.chart === 'mekko', sort = b.sort || (b.chart === 'radar' ? 'data' : ''), most = b.top || ({ mekko: 8, radar: 12 } as Dict)[b.chart];
     if (onTime) {
       axis = keys.slice();
-      if (kind === 'previous_year' && axis.length) { var from = yearBefore(axis[axis.length - 1], grain); axis = axis.filter(function (k: any) { return k > from; }); }
+      if (kind === 'previous_year' && axis.length) { var end0 = axis[axis.length - 1], from = b.chart === 'cumulative' ? +end0.slice(0, 4) - 1 + '-12-31' : yearBefore(end0, grain); axis = axis.filter(function (k: any) { return k > from; }); }
       // a period without rows is a gap, not a shortcut
       for (var k = axis[0], full: any[] = []; k && k <= axis[axis.length - 1] && full.length < 800; k = Q.shiftLevel(k, grain, 1)) full.push(k);
       if (full.length < 800) axis = full;
     } else {
-      axis = Array.from(groupBy(rShow, by[0])).map(function (g) { return { k: g[0], v: value(g[1]) }; }).sort(b.sort === 'label' ? function (x, y) { return byText(x.k, y.k); } : b.sort === 'data' ? function () { return 0; } : byValue).map(function (x) { return x.k; });
-      if (b.top && axis.length > b.top) { notes.unshift(F.topOf(b.top, axis.length)); axis = axis.slice(0, b.top); }
+      axis = Array.from(groupBy(rShow, by[0])).map(function (g) { return { k: g[0], v: value(g[1]) }; }).sort(sort === 'label' ? function (x, y) { return byText(x.k, y.k); } : sort === 'data' ? function () { return 0; } : byValue).map(function (x) { return x.k; });
+      if (most && axis.length > most) { notes.unshift(F.topOf(most, axis.length)); axis = axis.slice(0, most); }
       if (own) axis.sort(own);
     }
     var map = function (list: any) { return onTime ? groupBy(list, T, grain) : groupBy(list, by[0]); }, base = map(onTime ? rows : rShow);
@@ -202,7 +238,8 @@ function build(b: any, X: any) {
     if (b.split) {
       var gs = groupBy(onTime ? rows : rShow, b.split), pal = X.palette(b.split);
       var order = Array.from(gs).map(function (g) { return { k: g[0], v: value(g[1]) }; }).sort(byValue).map(function (x) { return x.k; }).sort(function (x: any, y: any) { return (pal[x] || 99) - (pal[y] || 99); });
-      out.series = fold(gs, COLOURS, order, W('Other')).map(function (g: any) { return { name: g.k, other: g.other, values: draw(map(g.rows)) }; });
+      if (b.chart === 'multiples') { var cap = b.top || 12; if (order.length > cap) { notes.unshift(F.topOf(cap, order.length)); order = order.slice(0, cap); } order.length < gs.size && Array.from(gs.keys()).forEach(function (k2) { if (order.indexOf(k2) < 0) gs.delete(k2); }); }
+      out.series = fold(gs, b.chart === 'multiples' ? gs.size : COLOURS, order, W('Other')).map(function (g: any) { return { name: g.k, other: g.other, values: draw(map(g.rows)) }; });
       var st = stand(b.split); if (st) out.series.sort(function (x: any, y: any) { return (x.other ? 1 : 0) - (y.other ? 1 : 0) || st!(x.name, y.name); });
       var nr = colours(out.series.filter(function (s: any) { return !s.other; }).map(function (s: any) { return s.name; }), pal, look(b.split).colors), i = 0;
       out.series.forEach(function (s: any) { s.colour = s.other ? 0 : nr[i++]; });
@@ -217,31 +254,34 @@ function build(b: any, X: any) {
       out.series.push({ name: kind === 'previous_year' && onTime ? W('Year before') : text.before, before: true, metric: out.metric, values: vals });
       out.yearBefore = kind === 'previous_year' && onTime ? axis.map(function (a: any) { return yearBefore(a, grain); }) : null;
     }
-    out.axis = axis; out.onTime = onTime; out.totals = b.chart === 'stacked' ? axis.map(function (a: any) { return value(base.get(a) || []); }) : null;
+    out.axis = axis; out.onTime = onTime; out.totals = whole ? axis.map(function (a: any) { return value(base.get(a) || []); }) : null;
     out.empty = !out.series.some(function (s: any) { return s.values.some(function (v: any) { return v !== null; }); });
     if (onTime && axis.length) text.now = F.span(axis[0], axis[axis.length - 1], grain);
     var u = onTime && untilOf(all, X.period), end = axis[axis.length - 1];
     if (u && end && end < u && Q.shiftLevel(end, grain, 1) > u && grain !== 'day') { out.partial = axis.length - 1; notes.push(F.date(end, grain) + ' ' + W('is not complete')); }
+    if (S.AFTER[b.chart] && !out.empty) S.AFTER[b.chart](out);
+    if (b.layers && !out.empty) S.layers(b, out, W, function (d, end) { var k2 = onTime ? Q.levelOf(d, grain) : ''; if (!k2 || !axis.length || (!end && k2 > axis[axis.length - 1])) return -1; if (!end) return axis.indexOf(k2); var last = -1; axis.forEach(function (a: any, i2: number) { if (a <= k2) last = i2; }); return last; });
     out.sub = [text.now, kind && !(kind === 'previous_year' && onTime) ? W('vs') + ' ' + text.before : '']; return out;
   }
 
-  /* one value per item: bar, hbar, rank, donut, bullet, funnel, waterfall */
+  /* one value per item: bar, hbar, rank, donut, bullet, funnel, waterfall, variance, dumbbell, slope, butterfly, pareto */
   var groups = groupBy(kind === 'query' || kind === 'metric' ? rShow : same ? rNow : rShow, by[0], onTime ? grain : ''), was = kind && kind !== 'metric' ? groupBy(rBefore, by[0]) : null;
-  var item = function (g: any) { return Object.assign({ k: g.k, other: g.other }, pair(g.rows, kind === 'metric' ? g.rows : (was && was.get(g.k)) || [])); };
+  var item = function (g: any) { return Object.assign({ k: g.k, other: g.other }, pair(g.rows, kind === 'metric' ? g.rows : (was && was.get(g.k)) || []), b.chart === 'butterfly' ? { w: value(g.rows, b.metrics[1]) } : null); };
   var items = Array.from(groups).map(function (g) { return item({ k: g[0], rows: g[1] }); });
-  var count = items.length, max = b.top || { donut: 6, rank: 5, hbar: 12, bar: 12, bullet: 12, funnel: 10, waterfall: 12 }[b.chart as 'donut'];
+  var count = items.length, max = b.top || ({ donut: 6, rank: 5, funnel: 10, slope: 8 } as Dict)[b.chart] || 12;
   if (b.sort === 'label') items.sort(function (x, y) { return byText(x.k, y.k); });
   else if (b.sort !== 'data') items.sort(byValue);
   if (b.sort === 'asc') items.reverse();
   if (count > max) {
-    if (b.chart === 'rank' || b.chart === 'bullet' || b.chart === 'funnel') { items = items.slice(0, max); notes.unshift(F.topOf(max, count)); }
+    if (({ rank: 1, bullet: 1, funnel: 1, variance: 1, dumbbell: 1, slope: 1, butterfly: 1 } as Dict)[b.chart]) { items = items.slice(0, max); notes.unshift(F.topOf(max, count)); }
     else {
       var f = fold(groups, max, items.map(function (x) { return x.k; }), W('Other')), rest = f[f.length - 1], o = item(rest);
       if (was) { var names = f.map(function (x: any) { return x.k; }), rb: any[] = []; was.forEach(function (r, k2) { if (names.indexOf(k2) < 0 || k2 === rest.k) rb = rb.concat(r); }); o.b = value(rb); }
       items = items.slice(0, max - 1).concat(o);
     }
   }
-  if (own && b.chart !== 'rank' && !onTime) items.sort(function (x, y) { return (x.other ? 1 : 0) - (y.other ? 1 : 0) || own!(x.k, y.k); });
+  if (b.chart === 'variance' && !b.sort) items.sort(function (x, y) { var d = function (i: any) { return i.v === null || i.b === null ? -Infinity : i.v - i.b; }; return d(y) - d(x) || byText(x.k, y.k); });      // from the largest gain to the largest loss
+  if (own && b.chart !== 'rank' && b.chart !== 'pareto' && !onTime) items.sort(function (x, y) { return (x.other ? 1 : 0) - (y.other ? 1 : 0) || own!(x.k, y.k); });
   out.items = items; out.dates = onTime ? grain : '';
   var shown = same ? rNow : rShow; out.total = value(shown); out.totalBefore = kind ? value(kind === 'metric' ? shown : rBefore, kind === 'metric' ? other : undefined) : null;
   if (b.chart === 'donut') {
@@ -249,8 +289,12 @@ function build(b: any, X: any) {
     items.forEach(function (x: any) { x.colour = x.other ? 0 : c2[n2++]; });
   }
   out.empty = !items.some(function (x) { return x.v !== null; });
+  if (b.layers && !out.empty) S.layers(b, out, W, never);
   out.sub = [text.now, kind ? W('vs') + ' ' + text.before : '']; return out;
 }
+
+/** The column whose items have a colour in this block: they share it over the whole page. '' = one colour. */
+function colouredBy(b: any) { return ({ heatmap: 1, multiples: 1, box: 1, violin: 1, ridge: 1, surface: 1 } as Dict)[b.chart] ? '' : b.split || (({ donut: 1, treemap: 1, sunburst: 1, sankey: 1 } as Dict)[b.chart] ? b.by[0] : ''); }
 
 /** What a table is sorted by before somebody clicks: the first column when its values have an order of their own. */
 function sortOf(b: any, look: any) {
@@ -282,7 +326,7 @@ function formats(o: any) {
       if (num(v) === null) return '—';
       var a = Math.abs(v);
       if (took) return part(v, fmt, mode === 'tick' ? L.tick(a, fmt, values) : L.duration(a, fmt));
-      if (fmt === 'pct') return part(v, fmt, fixed(a * 100, 1 + n) + '%');
+      if (fmt === 'pct') return part(v, fmt, fixed(a * 100, 1 + n, mode === 'tick' ? 0 : undefined) + '%');
       if (mode !== 'full' && top >= 1000) { var c = compact(a, 3 + n, mode === 'tick'); return part(v, fmt, c || fixed(a, whole || top >= 1e4 ? 0 : Math.min(2, 1 + n), mode === 'tick' ? 0 : undefined)); }
       return part(v, fmt, fixed(a, top >= 1000 || whole ? 0 : Math.min(4, (fmt === 'money' || top < 10 ? 2 : 1) + n), mode === 'tick' ? 0 : undefined));
     };
@@ -349,4 +393,4 @@ function axis(values: any, count: any, line: any, metric: any) {
   return { from: a, to: t[t.length - 1], ticks: t, cut: cut && a > 0 };
 }
 
-export = { build: build, formats: formats, axis: axis, palette: palette, sortOf: sortOf, grainOf: grainOf, isDate: isDate, yearBefore: yearBefore, groupBy: groupBy, COLOURS: COLOURS };
+export = { build: build, formats: formats, axis: axis, palette: palette, sortOf: sortOf, colouredBy: colouredBy, grainOf: grainOf, isDate: isDate, yearBefore: yearBefore, groupBy: groupBy, COLOURS: COLOURS };

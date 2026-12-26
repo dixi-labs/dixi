@@ -7,12 +7,15 @@ The roles in Dixi, whom Dixi trusts with what, and what stays the job of the per
 | | Viewer | Editor | Report owner | Admin |
 |---|---|---|---|---|
 | Open, filter and print the report, within their rows | Yes | Yes | Yes | Yes |
+| See the waiting draft of a changed report, within their rows | Yes | Yes | Yes | Yes |
 | Refresh, schedule, add a new period | | Yes | Yes | Yes |
 | Send a changed report as a draft | | Yes | Yes | Yes |
 | Share the report, rename it, replace a past period | | | Yes | Yes |
 | Publish a draft | | | | Yes |
 
 A person gets a role by name, through a group, or through **General access** for everyone at the organization. A role can end on a date.
+
+The draft of a **new** report is seen only by its sender and the admins, until it is published.
 
 Data scopes work beside the role: they limit the **rows**, also for editors. See [data-scopes.md](data-scopes.md).
 
@@ -51,3 +54,12 @@ delete. Its reports arrive as drafts.
 The steps for a new server are in the security checklist of [install.md](install.md#10-security-checklist).
 
 Found a hole in the left column? Write to **security@usedixi.com** instead of opening a public issue.
+
+## Common problems
+
+| What you see | Why, and what to do |
+|---|---|
+| “No access” on a link from a colleague | The link opens the report only for people with access. Click **Request access**, and the owner decides |
+| You can open a report but not share it | You are a viewer or an editor. The report owner and the admins share |
+| Your draft does not go live | An admin publishes. If approvals are on, a second person has to agree first |
+| A colleague sees other numbers than you | You may see different rows. The small label “Your data: …” in the report says which |

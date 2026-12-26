@@ -13,34 +13,68 @@
  *                              kpiGrow?: bool (a block of big numbers grows to fit them) });
  *   b.draw(el, block)      el = the block body; block = { id, title, view: { model, state } }
  *   b.chips(el)            the cross-filter chips
+ *   b.controls(el)         the sliders of the parameters its charts use: one per name, for all of them (viz/params.ts)
  * Browser only: needs window.DixiQuery, DixiViz, DixiView. */
 import type { Calc, Fields, Filter, ViewState } from '../types/view.js';
 import type { Dict, Fn } from '../types/core.js';
 /** One chart of a dashboard, and what the page gives the board to work with (see above). */
 interface Block { id: string; title?: string; view: { model: string; state: any } }
-interface BoardOptions { models?: Dict; run: (model: string, spec: any) => Promise<any>; canDrill?: (model: string, col: any) => boolean; shapes?: Fn; today?: string; interactive?: boolean; onChange?: () => void; kpiGrow?: boolean; noModel?: string }
+interface BoardOptions { models?: Dict; run: (model: string, spec: any) => Promise<any>; canDrill?: (model: string, col: any) => boolean; shapes?: Fn; today?: string; interactive?: boolean; onChange?: () => void; /** A parameter was set by hand: a page that keeps the dashboard keeps the value. */ onParam?: (name: string, expr: string) => void; kpiGrow?: boolean; noModel?: string }
 /** A cross-filter: what was clicked, in which block, on which model. */
 interface Cross { model: string; from: string; col: string; level?: string; def?: Calc; values: any[]; text: string }
 /** Everything the board remembers, by block: the drill steps, the answers, the elements, the blocks and the number of the last question. */
-interface Runtime { models: Dict; xf: Cross[]; drill: Dict<Dict<{ from: string; to: string }>>; res: Dict; els: Dict; blocks: Dict<Block>; seq: Dict<number>; interactive: boolean }
+interface Runtime { models: Dict; xf: Cross[]; drill: Dict<Dict<{ from: string; to: string }>>; res: Dict; els: Dict; blocks: Dict<Block>; seq: Dict<number>; interactive: boolean; /** The parameters of all charts, by name in small letters, and which charts use them. */ params: Dict<{ c: Calc; by: Dict<number> }> }
 import V = require('./viz.js');
 import W = require('./view.js');
+import P = require('./params.js');
 function esc(s: any) { return V.esc(s); }
 
 function create(o: BoardOptions) {
-  var B: Runtime = { models: o.models || {}, xf: [], drill: {}, res: {}, els: {}, blocks: {}, seq: {}, interactive: o.interactive !== false };
-  var tip: any = null;
+  var B: Runtime = { models: o.models || {}, xf: [], drill: {}, res: {}, els: {}, blocks: {}, seq: {}, interactive: o.interactive !== false, params: {} };
+  var tip: any = null, ctl: any = null, later: any = null, frame = 0, shown = '', due: Dict<number> = {};
 
   function stateOf(block: Block) {
     var S = W.norm(JSON.parse(JSON.stringify((block.view && block.view.state) || {})));
     var dr = B.drill[block.id];
     if (dr) W.SHELVES.forEach(function (s) { S.sh[s].forEach(function (p: any) { if (dr[p.id]) { p.f = dr[p.id].to; } }); });
+    P.of(S).forEach(function (c) { var x = B.params[c.name.toLowerCase()]; if (x) c.expr = x.c.expr; });
     return S;
   }
   function extraFor(block: Block) {
     var m = block.view.model;
-    return B.xf.filter(function (x) { return x.model === m && x.from !== block.id; }).map(function (x) { var f: Filter = { col: x.col, op: 'in', values: x.values }; if (x.level) f.level = x.level; if (x.def) f.def = x.def; return f; });
+    return B.xf.filter(function (x) { return x.model === m && x.from !== block.id; }).map(function (x) { var f: Filter = { col: x.col, op: 'in', values: x.values }; if (x.level) f.level = x.level; if (x.def) f.def = !x.def.uses ? x.def : Object.assign({}, x.def, { uses: x.def.uses.map(function (u: Calc) { var c = B.params[u.name.toLowerCase()]; return c ? { name: u.name, expr: c.c.expr } : u; }) }); return f; });
   }
+  /** The parameters this chart uses join the sliders of the page. The same name in two charts is one slider. */
+  function join(block: Block, F: Fields, S: ViewState) {
+    var use = P.used(F, S), names = use.map(function (c) { return c.name.toLowerCase(); });
+    Object.keys(B.params).forEach(function (k) { var x = B.params[k]; if (x.by[block.id] && names.indexOf(k) < 0) delete x.by[block.id]; });
+    use.forEach(function (c) {
+      var k = c.name.toLowerCase(), x = B.params[k];
+      if (!x) x = B.params[k] = { c: Object.assign({}, c, { param: Object.assign({}, c.param, { start: P.value(c) }) }), by: {} };
+      else if (c.param.min < x.c.param.min || c.param.max > x.c.param.max) x.c.param = Object.assign({}, x.c.param, { min: Math.min(c.param.min, x.c.param.min), max: Math.max(c.param.max, x.c.param.max) });
+      x.by[block.id] = 1;
+    });
+    controls();
+  }
+  function controls(el?: any) {
+    if (el) ctl = el; if (!ctl) return;
+    var list = Object.keys(B.params).map(function (k) { return B.params[k]; }).filter(function (x) { return Object.keys(x.by).some(function (id) { return B.els[id] && B.els[id].isConnected !== false; }); }).map(function (x) { return x.c; });
+    var key = list.map(function (c) { return [c.name, c.param.min, c.param.max, c.param.step].join('|'); }).join('||'); if (key === shown && !el) return; shown = key;      // the same sliders stay under the hand
+    ctl.innerHTML = P.bar(list); ctl.hidden = !list.length;
+    P.wire(ctl, function (n) { return (B.params[n.toLowerCase()] || {} as any).c; }, function (c, v, done) {
+      var x = B.params[c.name.toLowerCase()]; if (x.c.expr !== P.text(v)) { x.c.expr = P.text(v); Object.keys(x.by).forEach(function (id) { due[id] = 1; }); }
+      if (!frame) frame = window.requestAnimationFrame(function () { frame = 0; moved(done); });
+      if (done && o.onParam) o.onParam(c.name, x.c.expr);
+    });
+  }
+  /** Charts whose data stays the same follow the hand; one that needs a new answer waits until the hand rests. */
+  function moved(now: boolean) {
+    clearTimeout(later);
+    Object.keys(due).forEach(function (id) { var b = B.blocks[id]; if (!b || !B.els[id]) { delete due[id]; return; } if (now || !(B.res[id] || {}).needs) { delete due[id]; draw(B.els[id], b); } });
+    if (Object.keys(due).length) later = setTimeout(function () { moved(true); }, 250);
+  }
+  /** Another dashboard on the same page: nothing of the last one stays. */
+  function reset() { B.blocks = {}; B.els = {}; B.res = {}; B.drill = {}; B.xf = []; B.params = {}; due = {}; shown = ''; if (ctl) { ctl.innerHTML = ''; ctl.hidden = true; } chips(null); }
   /** Pills that can go one level down (or back up) their drill path. */
   function drillButtons(block: Block, F: Fields, S: ViewState) {
     var out: any[] = [], dr = B.drill[block.id] || {};
@@ -59,15 +93,16 @@ function create(o: BoardOptions) {
     el.setAttribute('data-dxb', block.id);
     var model = B.models[block.view && block.view.model];
     if (!model) { el.innerHTML = '<div class="dxb-msg">' + esc(o.noModel || 'The model of this chart is not available to you.') + '</div>'; return; }
-    var S = stateOf(block), F = W.fields(model, S), P: any;
-    try { P = W.plans(F, S, extraFor(block)); } catch (e) { el.innerHTML = '<div class="dxb-msg err">' + esc(e.message) + '</div>'; return; }
-    if (!P) { el.innerHTML = '<div class="dxb-msg">This view is empty.</div>'; return; }
+    var S = stateOf(block), F = W.fields(model, S), A: any; join(block, F, S);
+    try { A = W.plans(F, S, extraFor(block)); } catch (e) { el.innerHTML = '<div class="dxb-msg err">' + esc(e.message) + '</div>'; return; }
+    if (!A) { el.innerHTML = '<div class="dxb-msg">This view is empty.</div>'; return; }
     var my = B.seq[block.id] = (B.seq[block.id] || 0) + 1;
     if (!el.innerHTML) el.innerHTML = '<div class="dxb-msg">Loading…</div>';
-    Promise.all([o.run(block.view.model, P.plan.spec), P.plan2 ? o.run(block.view.model, P.plan2.spec) : null, S.mark === 'areas' && S.map ? Promise.resolve(o.shapes ? o.shapes(S.map) : null).catch(function (e) { return { error: e.message }; }) : undefined]).then(function (r) {
+    var one = P.split(F, A.plan.spec), two = A.plan2 && P.split(F, A.plan2.spec);
+    Promise.all([o.run(block.view.model, one.ask), two ? o.run(block.view.model, two.ask) : null, S.mark === 'areas' && S.map ? Promise.resolve(o.shapes ? o.shapes(S.map) : null).catch(function (e) { return { error: e.message }; }) : undefined]).then(function (r) {
       if (B.seq[block.id] !== my) return;
-      var a = W.answer(F, S, P, r[0] || [], r[1]);
-      B.res[block.id] = { F: F, S: S, a: a, o: { today: o.today, extra: extraFor(block), shapes: r[2] === null ? { error: 'The map of this chart is not available here.' } : r[2] } };
+      var a = W.answer(F, S, A, one.finish(r[0] || []), r[1] && two!.finish(r[1]));
+      B.res[block.id] = { needs: one.needs || !!two && two.needs, F: F, S: S, a: a, o: { today: o.today, extra: extraFor(block), shapes: r[2] === null ? { error: 'The map of this chart is not available here.' } : r[2] } };
       paint(block.id);
     }).catch(function (e) {
       if (B.seq[block.id] !== my) return;
@@ -121,7 +156,7 @@ function create(o: BoardOptions) {
   function image(id: string, btn: any) {
     var R = B.res[id], el = B.els[id], b = B.blocks[id]; if (!R || !el) return;
     var on = B.xf.filter(function (x) { return x.model === b.view.model && x.from !== id; }).map(function (x) { return x.text; });
-    window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || V.shown(W.title(R.F, R.S)), sub: W.filterTexts(R.F, R.S).concat(on), legend: el.querySelector('.vz-legend') }).catch(function (e: any) { btn.title = e.message; btn.textContent = '!'; });
+    window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || V.shown(W.title(R.F, R.S)), sub: W.filterTexts(R.F, R.S).concat(on, P.texts(P.used(R.F, R.S))), legend: el.querySelector('.vz-legend') }).catch(function (e: any) { btn.title = e.message; btn.textContent = '!'; });
   }
   function onClick(e: any) {
     var t = e.target;
@@ -154,10 +189,10 @@ function create(o: BoardOptions) {
   document.addEventListener('mousemove', onMove);
   document.addEventListener('scroll', function () { if (tip) tip.style.display = 'none'; }, true);
 
-  return { draw: draw, repaint: paint, chips: chips, state: B, setInteractive: function (v: any) { B.interactive = !!v; if (!v && B.xf.length) { B.xf = []; redrawAll(); } } };
+  return { draw: draw, repaint: paint, chips: chips, controls: controls, reset: reset, state: B, setInteractive: function (v: any) { B.interactive = !!v; if (!v && B.xf.length) { B.xf = []; redrawAll(); } } };
 }
 
-var CSS = '[data-dxb]{position:relative}.dxb-png{position:absolute;right:4px;bottom:4px;width:26px;height:26px;padding:0;border:1px solid var(--line,#e3e6ef);border-radius:6px;background:var(--surface,#fff);color:var(--text,#16123F);cursor:pointer;opacity:0}[data-dxb]:hover .dxb-png,.dxb-png:focus{opacity:1}@media(hover:none){.dxb-png{opacity:.55}}@media print{.dxb-png{display:none}}.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}.dxb-n{font-size:11.5px;line-height:15px;max-height:30px;overflow:hidden;color:var(--muted,#7a849c)}'
+var CSS = P.CSS + '.dxb-ctl{margin:0 0 10px;padding:8px 12px;background:var(--surface,#fff);border:1px solid var(--line,#e3e6ef);border-radius:10px}[data-dxb]{position:relative}.dxb-png{position:absolute;right:4px;bottom:4px;width:26px;height:26px;padding:0;border:1px solid var(--line,#e3e6ef);border-radius:6px;background:var(--surface,#fff);color:var(--text,#16123F);cursor:pointer;opacity:0}[data-dxb]:hover .dxb-png,.dxb-png:focus{opacity:1}@media(hover:none){.dxb-png{opacity:.55}}@media print{.dxb-png{display:none}}.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}.dxb-n{font-size:11.5px;line-height:15px;max-height:30px;overflow:hidden;color:var(--muted,#7a849c)}'
   + '.dxb-dr{font:inherit;font-size:11.5px;border:1px solid var(--line,#e3e6ef);background:var(--surface,#fff);color:var(--text,#16123F);border-radius:999px;padding:1px 9px;cursor:pointer}.dxb-dr:hover{border-color:var(--brand,#4C3FE0)}'
   + '.dxb-msg{color:var(--muted,#7a849c);font-size:12.5px;padding:10px 4px}.dxb-msg.err{color:var(--err,#c0392b)}'
   + '.dxb-src{box-shadow:inset 0 0 0 2px var(--brand-soft,#e4e1fc);border-radius:6px}'

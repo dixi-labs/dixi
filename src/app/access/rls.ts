@@ -339,7 +339,11 @@ function without(id: string) {
     if (g.kieu !== 'nhom') { list.push({ kieu: 'all', id: '' }); continue; }
     const has = (d: any, i: number) => scopes.grants(d, `group:${g.id}`, base, { alone: true, any: ds.length < 2 }).concat(open.dims[i].grants).some((x) => x.value !== null);
     const each = ds.map((d: any, i: any) => ({ has: has(d, i), free: ds.length > 1 && scopes.missing(d) === 'all' }));
-    if (!each.some((x: Dict) => x.has) || each.some((x: Dict) => !x.has && !x.free)) list.push({ kieu: 'nhom', id: g.id });
+    if (each.some((x: Dict) => x.has) && !each.some((x: Dict) => !x.has && !x.free)) continue;
+    // The group has no row of its own, but each of its people may: «Store managers», one store per person.
+    const people = ((ctx.cockpit.listGroups() || []).find((x: Dict) => x.id === g.id) || {} as Dict).emails || [];
+    if (people.length && people.every((e: string) => !isEmpty(limits(mail(e), base).scope))) continue;
+    list.push({ kieu: 'nhom', id: g.id });
   }
   return { viewers: grants.length, list };
 }

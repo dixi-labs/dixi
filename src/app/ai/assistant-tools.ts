@@ -140,7 +140,7 @@ const inner = (t: Dict): any => (t && t.t === 'calc' ? inner(t.ast) : t);
 /** Sums and counts, added, subtracted or multiplied by a constant: the parts add up to the whole. */
 function linear(ast: any): any {
   const t = inner(ast); if (!t) return false;
-  if (t.t === 'agg') return t.fn === 'sum' || t.fn === 'count';
+  if (t.t === 'agg') return !t.each && (t.fn === 'sum' || t.fn === 'count');
   if (t.t === 'neg') return linear(t.a);
   if (t.t !== 'op') return false;
   if (t.op === '+' || t.op === '-') return linear(t.a) && linear(t.b);

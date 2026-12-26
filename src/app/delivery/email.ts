@@ -214,12 +214,12 @@ async function send(j: any, reason: string, onlyTo?: string | undefined) {
     const text = [title, period ? `Period: ${periodText}` : '', j.note || '', link ? `Open the report: ${link}` : '', note, '', brandmark.emailText()].filter((x) => x !== '').join('\n');
     const knut = branding.color() || '#344fa2';   // the button in the brand colour (Settings → Branding)
     const html = `<div style="font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#1b2030;max-width:560px">`
-      + `<p style="margin:0;color:#667085;font-size:12px">${escH(code)}</p><h2 style="margin:2px 0 6px;font-size:20px">${escH(title)}</h2>`
-      + (period ? `<p style="margin:0 0 12px;color:#667085">Period: <b>${escH(periodText)}</b></p>` : '')
+      + `<p style="margin:0;color:#5c6579;font-size:12px">${escH(code)}</p><h2 style="margin:2px 0 6px;font-size:20px">${escH(title)}</h2>`
+      + (period ? `<p style="margin:0 0 12px;color:#5c6579">Period: <b>${escH(periodText)}</b></p>` : '')
       + (j.note ? `<p>${escH(j.note)}</p>` : '')
       + (link ? `<p><a href="${escH(link)}" style="display:inline-block;background:${knut};color:${branding.ink(knut)};text-decoration:none;padding:10px 16px;border-radius:8px">Open the report</a></p>` : '')
-      + (attached.length ? `<p style="color:#667085">Attached: ${attached.map((a) => escH(a.name)).join(', ')}</p>` : '')
-      + (note ? `<p style="color:#667085">${escH(note)}</p>` : '')
+      + (attached.length ? `<p style="color:#5c6579">Attached: ${attached.map((a) => escH(a.name)).join(', ')}</p>` : '')
+      + (note ? `<p style="color:#5c6579">${escH(note)}</p>` : '')
       + brandmark.emailHtml() + '</div>';
     const failures: any[] = [];
     for (const to of recipients.ok) {

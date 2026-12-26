@@ -22,8 +22,10 @@ import crypto = require('node:crypto');
 import { spawn } from 'node:child_process';
 import folder = require('./connect-folder.js');  // Excel 365: all files of a folder as one table
 import { isDeepStrictEqual } from 'node:util';
+import TZ = require('../lib/tz.js');
 import oauth = require('./connect-oauth.js');   // «Sign in with Microsoft / Google / Databricks» (13.12.2026)
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
+import { connectionHint } from './connection-hint.js';
 
 let ctx: any = null;          // { DATA, ROOT, childEnv, isAdmin, usedBy }
 let book = { items: [] as any[] };
@@ -654,7 +656,7 @@ tr.builtin,.fit tbody tr[data-i]:hover{background:var(--surface-2)}
 <div class="filters"><input type="search" id="q" placeholder="Search connections" aria-label="Search connections">
   <select id="fLoai" aria-label="Type"><option value="">All types</option></select>
   <span class="note">Passwords, tokens and keys are encrypted and never shown again.</span></div>
-<table class="fit"><thead><tr><th>Connection</th><th style="width:180px">Status</th><th style="width:120px">Used by</th><th style="width:165px"></th></tr></thead><tbody id="ds"><tr><td colspan="4" class="note">Loading…</td></tr></tbody></table>
+<table class="fit"><thead><tr><th>Connection</th><th style="width:32%">Status</th><th style="width:120px">Used by</th><th style="width:165px"></th></tr></thead><tbody id="ds"><tr><td colspan="4" class="note">Loading…</td></tr></tbody></table>
 
 <dialog id="dInfo"><div class="dlg-h" id="iTitle"></div><div class="dlg-b"><div class="info" id="iBody"></div></div>
   <div class="dlg-f" id="iFoot"></div></dialog>
@@ -704,6 +706,7 @@ tr.builtin,.fit tbody tr[data-i]:hover{background:var(--surface-2)}
 </dialog>
 
 <script>
+${TZ.CLIENT}
 (function(){
 ${folder.PAGE_JS}
 // [key, label, hint, options]. A key starting with '*' = secret. Options: req (required), auth (shown only when that auth method is chosen),
@@ -789,7 +792,7 @@ var HELP = {
   snowflake: 'Create a service user with a read-only role and set its public key: ALTER USER … SET RSA_PUBLIC_KEY=\\'…\\'. Then paste the PKCS#8 private key here.'
 };
 // Icon per type: abbreviation on the source's brand color.
-var ICON = { databricks:['DB','#FF3621'], bigquery:['BQ','#4285F4'], gsheet:['GS','#0F9D58'], http:['URL','#64748b'],
+var ICON = { databricks:['DB','#D42A17'], bigquery:['BQ','#4285F4'], gsheet:['GS','#0F9D58'], http:['URL','#64748b'],
   postgres:['PG','#336791'], excel365:['XL','#217346'], mysql:['MY','#00758F'], sqlserver:['SQL','#CC2927'], snowflake:['SF','#29B5E8'], dixi:['DX','#344fa2'] };
 var SQL_TYPES = ['databricks','bigquery','postgres','mysql','sqlserver','snowflake'];
 var S = { items: [], types: {}, edit: null, oauth: {} };
@@ -851,7 +854,7 @@ function details(it){
   // One per line, cut with «…» when too long (the full text stays in the title).
   return out.filter(Boolean).map(function(x){ var t = String(x).replace(/<[^>]*>/g, ''); return '<div title="'+esc(t)+'">'+(x.charAt(0) === '<' ? x : '<span>'+x+'</span>')+'</div>'; }).join('');
 }
-function timeText(ms){ return ms ? new Date(ms).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
+function timeText(ms){ return ms ? new Date(Number(ms) + dixiOff(ms)).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) : ''; }
 /** Status column: sign-in state first (a missing / expired sign-in blocks every refresh), then the last test. */
 function stateOf(it){
   var o = it.oauth, t = it.lastTest;
@@ -873,7 +876,8 @@ function stateOf(it){
 }
 function stateCell(it){
   var s = stateOf(it);
-  return '<span class="st-'+s.k+'" title="'+esc(s.full || s.ly)+'"><span class="dot"></span><b>'+esc(s.ten)+'</b></span>';
+  return '<span class="st-'+s.k+'" title="'+esc(s.full || s.ly)+'"><span class="dot"></span><b>'+esc(s.ten)+'</b></span>'
+    + (s.k === 'bad' ? '<div class="note" style="white-space:normal">'+esc(s.ly)+'</div>' : '');
 }
 function reportCount(n){ return n === 1 ? '1 report' : n + ' reports'; }
 function usedByCell(id, list){ return list.length ? '<button class="lk" data-info="'+esc(id)+'">'+reportCount(list.length)+'</button>' : ''; }
@@ -974,23 +978,7 @@ function openUsage(id){
     : 'path is added to the connection URL; "" = the URL itself.';
   $('#dUse').showModal();
 }
-// Common failures, said as what to do. The raw error stays one click away (tooltip / test output).
-function hintFor(type, err){
-  var e = String(err || '');
-  if (/jobs\\.create|bigquery\\.jobs/i.test(e)) return 'Missing role BigQuery Job User on the billing project.';
-  if (/tables\\.getData|Access Denied: (Table|Dataset)|bigquery\\.tables/i.test(e)) return 'Missing BigQuery Data Viewer on the dataset.';
-  if (/not shared publicly/i.test(e)) return 'The sheet is not shared as "Anyone with the link".';
-  if (/address redirects/i.test(e)) return 'The address redirects. Use the final address or a path.';
-  if (/has not been used|is disabled|SERVICE_DISABLED|API.*not enabled/i.test(e)) return 'The Google API is not enabled for this project.';
-  if (type === 'gsheet' && /permission|PERMISSION_DENIED|403/i.test(e)) return 'No access to the sheet. Share it with the service account email, or sign in with an account that can open it.';
-  if (/invalid_grant|expired or was revoked|sign in again/i.test(e)) return 'The sign-in has expired. Sign in again.';
-  if (/password authentication failed|Login failed|Access denied for user|incorrect username or password|JWT token is invalid/i.test(e)) return 'Incorrect user, password or key.';
-  if (/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|EAI_AGAIN|timed? ?out/i.test(e)) return 'The server cannot be reached. Check the host, the port and that its firewall allows the Dixi server.';
-  if (/SSL|TLS|certificate|self.signed/i.test(e)) return 'Encryption mismatch. Check the SSL setting.';
-  if (/HTTP 401|HTTP 403|Unauthorized|Forbidden/i.test(e)) return 'Access denied. Check the token or the permissions.';
-  if (/HTTP 404|not found/i.test(e)) return 'Not found. Check the address, ID or name.';
-  return '';
-}
+var hintFor = ${connectionHint.toString()};
 // ── form ──
 function showError(el, msg){
   var e = typeof el === 'string' ? document.querySelector('.err[data-for="'+el+'"]') : el.parentNode.querySelector('.err');

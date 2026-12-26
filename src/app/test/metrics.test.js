@@ -226,10 +226,17 @@ test('an AI looks up, proposes and compares, and never certifies', async () => {
   const tool = async (name, args) => { const r = await call('/mcp', { method: 'POST', as: '', body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, headers: { authorization: 'Bearer ' + tk.token, accept: 'application/json' } }); const x = r.json && r.json.result; assert.ok(x, r.text.slice(0, 400)); return { bad: !!x.isError, text: x.content[0].text, json: (() => { try { return JSON.parse(x.content[0].text); } catch (e) { return null; } })() }; };
   const l = await tool('list_metrics', { search: 'doanh thu' }); assert.deepEqual(l.json.metrics.map((x) => x.metric), ['net_revenue@2']);
   const q = await tool('metric_sql', { metrics: ['net_revenue'], by: ['store'] }); assert.match(q.json.sql, /SUM\("amount"\)/); assert.match(q.json.formulas[0].formula, /SUM\(\[amount\]\) - SUM\(\[cost\]\)/);
+  ok(await metric({ id: 'mid_amount', name: 'Median amount', kind: 'model', model: model.id, expr: 'MEDIAN([Amount])' })); ok(await post('/_metrics/certify', { ref: 'mid_amount', n: 1 }));
+  const mid = await tool('metric_sql', { metrics: ['mid_amount'], by: ['store'] }); assert.ok(mid.bad); assert.match(mid.text, /cannot be calculated again from grouped rows/); assert.equal((await tool('query_metrics', { metrics: ['mid_amount'], by: ['store'] })).bad, false);
   const c = await tool('check_metrics', { files: pkg({ trend: "SELECT f.month, SUM(f.orders) AS rev FROM sales f WHERE f.status = 'done' GROUP BY f.month" }).files });
   assert.match(c.text, /blocks_publishing/); assert.match(c.text, /Do not choose for them/);
   const p = await tool('propose_metric', { short_name: 'margin', name: 'Margin', kind: 'sql', formula: 'SUM(sales.amount) - SUM(sales.cost)', conditions: ["status = 'all'"] }); assert.equal(p.json.status, 'draft', p.text);
   assert.equal((await tool('get_metric', { metric: 'margin' })).json.status, 'draft');
   const t = await call('/mcp', { method: 'POST', as: '', body: { jsonrpc: '2.0', id: 1, method: 'tools/list' }, headers: { authorization: 'Bearer ' + tk.token, accept: 'application/json' } }); assert.doesNotMatch(t.text, /"certify/);
+  // the charts: a list for a question, everything about one, and no second tool
+  const names = JSON.parse(t.text.slice(t.text.indexOf('{'))).result.tools.map((x) => x.name); assert.ok(names.includes('search_charts')); assert.ok(!names.includes('chart_library'));
+  const found = await tool('search_charts', { query: 'share of sales by region' }); assert.ok(found.json.charts.some((x) => x.id === 'donut'), found.text); assert.equal(found.json.groups.length, 9);
+  const one = await tool('search_charts', { id: 'pareto' }); assert.equal(one.json.chart.block.chart, 'pareto'); assert.equal(one.json.chart.example_rows.length, 3); assert.match(one.json.how, /never use them as numbers/);
+  assert.match((await tool('search_charts', { id: 'candlestick' })).text, /No chart «candlestick»/); assert.match((await tool('search_charts', { group: 'Pie' })).text, /Groups: Single value, Compare/);
   const d = await tool('get_data_model', { report: 'sales' }); assert.equal(d.json.numbers.metrics[0].name, 'Sales total'); assert.equal(d.json.tables[0].name, 'sales');
 });

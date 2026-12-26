@@ -56,6 +56,9 @@ function list() {
     .map((n) => { const m = /^#\s+(.+)$/m.exec(fs.readFileSync(path.join(d, n + '.md'), 'utf8')); return { name: n, title: m ? m[1].trim() : n }; });
 }
 
+/** The title of a guide; a link written as [data-scopes.md](data-scopes.md) shows it instead of the file name. */
+const titleOf = (name: string) => (list().find((d) => d.name === name) || { title: name }).title.replace(/:.*$/, '');
+
 /** The documents by reader and task: [{ who, title, items: [{ name, title, about }] }]. */
 function groups() {
   const have = new Map(list().map((d) => [d.name, d]));
@@ -78,7 +81,7 @@ function inline(s: string) {
   s = esc(s);
   s = s.replace(/&lt;(https?:\/\/[^\s<>]+?)&gt;/g, (x: any, u: string) => put('<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'));
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (x: any, alt: string, u: string) => (PIC_RE.test(u) ? put('<img src="' + u + '" alt="' + alt + '" loading="lazy">') : alt));
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (x: any, t: string, u: string) => { const h = safeUrl(u.replace(/&amp;/g, '&')); return h ? put('<a href="' + esc(h) + '"' + (/^https?:/i.test(h) ? ' target="_blank" rel="noopener"' : '') + '>') + t + put('</a>') : t; });
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (x: any, t: string, u: string) => { const h = safeUrl(u.replace(/&amp;/g, '&')); if (t === u.replace(/#.*$/, '')) t = esc(titleOf(t.replace(/\.md$/, ''))); return h ? put('<a href="' + esc(h) + '"' + (/^https?:/i.test(h) ? ' target="_blank" rel="noopener"' : '') + '>') + t + put('</a>') : t; });
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<em>$2</em>');
   return s.replace(/\u0000(\d+)\u0000/g, (x: any, i: string | number) => keep[+i]);
 }

@@ -125,7 +125,8 @@ test('in a report: the data reaches back far enough, the clock is the report’s
   // Ask.
   const A = require('../query/ask.js'), q = (x) => { const p = A.parse(x, F, { dateField: 'day' }); return [p.picks.measures.map((m) => m.cmp && m.cmp.to), p.picks.dims.map((d) => d.level || d.f), p.picks.filters.map((f) => f.rel), p.unknown]; };
   assert.deepEqual(q('net sales by month vs last year'), [[undefined, 'ly'], ['month'], [], []]); assert.deepEqual(q('net sales by store this month compared with the same period last year'), [[undefined, 'ly'], ['c:store'], ['mtd'], []]);
-  assert.deepEqual(q('net sales by store vs last year'), [[undefined, 'ly'], ['c:store'], ['mtd'], []]); assert.deepEqual(q('net sales month over month')[0], [undefined, 'pp']); assert.deepEqual(q('net sales last year'), [[undefined], [], ['ly'], []]);
+  assert.deepEqual(q('net sales by store compared with the year before'), q('net sales by store vs last year'));
+  assert.deepEqual(q('net sales by store vs last year'), [[undefined, 'ly'], ['c:store'], ['ty'], []]); assert.deepEqual(q('net sales month over month')[0], [undefined, 'pp']); assert.deepEqual(q('net sales last year'), [[undefined], [], ['ly'], []]);
 });
 
 test('a missing month does not move the others, filters keep their meaning, and what cannot be compared says so', () => {

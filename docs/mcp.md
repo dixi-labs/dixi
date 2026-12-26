@@ -31,7 +31,6 @@ The administrator can turn the server off, see [Installing Dixi](https://usedixi
 | Explore models | `list_models`, `query_view`, `explain_view` | Read |
 | Look at a source | `list_connections`, `describe_connection`, `query_connection` | Read |
 | Know the company | `get_handbook` | Read |
-| Find a ready-made chart | `chart_library` | Read |
 | Prepare a report | `get_authoring_guide`, `plan_refresh`, `search_charts`, `list_templates`, `get_template` | Read |
 | Send a draft | `create_report`, `propose_change`, `get_package`, `compare_numbers`, `propose_metric` | Edit |
 | Refresh | `rebuild`, `backfill` | Edit |

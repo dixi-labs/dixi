@@ -107,7 +107,7 @@ test('guest: the setup guides open inside Dixi (help/<name>), the lock cards lin
   assert.equal(g.status, 200, g.text);
   assert.match(g.text, /<h1 id="connecting-your-data">Connecting your data<\/h1>/);
   assert.match(g.text, /<h2 id="data-entry-upload-a-file-or-fill-in-a-form">/, 'the anchor the Data entry card links to');
-  assert.match(g.text, /<a href="sign-in-connections">sign-in-connections\.md<\/a>/, 'links between the guides stay inside help/');
+  assert.match(g.text, /<a href="sign-in-connections">[A-Z“][^<]*<\/a>/, 'links between the guides stay inside help/, and show the title of the guide');
   assert.match(g.text, /<table>/); assert.match(g.text, /<pre><code>CREATE ROLE dixi_reader/);
   const i = await call('/help/', { as: GUEST });
   assert.equal(i.status, 200); assert.match(i.text, /href="connect-your-data"/); assert.match(i.text, /href="install"/);

@@ -33,7 +33,7 @@ function compile(metrics: any[], columns: Dict) {
     done[m.id] = 'busy';
     try {
       // mark the names that stand alone, so the two meanings of [name] never mix
-      var src = String(m.formula || '').replace(/((?:SUM|AVG|MIN|MAX|COUNTD|COUNT)\s*\(\s*)?\[([^\]]+)\]/gi, function (all, fn, n) { return fn ? all : '[=' + n + ']'; });
+      var src = String(m.formula || '').replace(new RegExp('((?:' + Q.AGG.join('|') + ')\\s*\\(\\s*)?\\[([^\\]]+)\\]', 'gi'), function (all, fn, n) { return fn ? all : '[=' + n + ']'; });
       done[m.id] = Q.parse(src, resolve);
     } catch (e) { delete done[m.id]; throw new Error(String(e.message).replace(/\[=/g, '[')); }
     return done[m.id];
@@ -61,7 +61,7 @@ function text(ast: Ast, name?: any) {
     switch (n.t) {
       case 'num': return String(n.v);
       case 'neg': return '-' + w(n.a, 3);
-      case 'agg': return n.fn.toUpperCase() + '([' + (name ? name(n.col, n.fn) : n.col) + '])';
+      case 'agg': return Q.aggText(n.fn, '[' + (name ? name(n.col, n.fn) : n.col) + ']');
       case 'calc': return w(n.ast, up);
       case 'fn': return n.fn.toUpperCase() + '(' + w(n.a, 0) + (n.n === null || n.n === undefined ? '' : ', ' + n.n) + ')';
       case 'op': { var p = n.op === '+' || n.op === '-' ? 1 : 2, s: string = w(n.a, p) + ' ' + n.op + ' ' + w(n.b, p + (n.op === '-' || n.op === '/' ? 1 : 0)); return p < (up || 0) ? '(' + s + ')' : s; }

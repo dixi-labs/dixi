@@ -1166,7 +1166,7 @@ function entryPage() {
 <style>
 .fb{max-width:1240px}.fb .card{margin-bottom:12px}#bEdit,#bSet{max-width:860px}
 .fb-2{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
-@media (min-width:1000px){.fb-2.two{grid-template-columns:minmax(0,1fr) minmax(320px,440px)}.fb-2.two #bPv{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
+@media (min-width:1000px){.fb-2.two{grid-template-columns:minmax(0,1fr) minmax(320px,440px)}.fb-2.two #bPv{position:sticky;top:12px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:auto}}
 .fb-row{display:flex;gap:10px;align-items:baseline;width:100%;height:auto;text-align:left;white-space:normal;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--surface);margin-bottom:8px;font-weight:400}
 .fb-row:hover{border-color:var(--brand)}.fb-row.sec{background:var(--surface-2);border-left:4px solid var(--brand)}
 .fb-row .m{flex:1;min-width:0}.fb-row .m b{font-weight:600;overflow-wrap:anywhere}.fb-row .m .note{display:block;margin-top:2px}.fb-row .loai{color:var(--muted);font-size:12.5px;white-space:nowrap}

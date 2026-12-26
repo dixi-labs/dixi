@@ -82,7 +82,7 @@
       if (b.view) o.view = b.view;
       return o;
     });
-    $('#dashName').value = S.name;
+    $('#dashName').value = S.name; if (board) board.reset();
     S.openMeta = '';
     draw();
   }
@@ -169,6 +169,7 @@
       if (b.view && b.view.state && LIVE) return live(el, b);
       el.innerHTML = C.renderBlock(b, el.clientWidth - 20, el.clientHeight - 12);
     });
+    if (board) board.controls();                       // the sliders of a chart that was removed go with it
   }
 
   /* ── charts from Explore draw their data (v4, A3) ─────────────────────
@@ -196,8 +197,15 @@
         return SHAPES[id];
       },
       noModel: 'The model of this chart was deleted or is not shared with you (Build access).',
-      onChange: function () { board.chips($('#xchips')); }
+      onChange: function () { board.chips($('#xchips')); },
+      // While editing, the value of a slider is part of the dashboard: a report opens with it. In View it is only a look.
+      onParam: function (name: any, expr: any) {
+        if (S.view) return; var n = 0;
+        S.blocks.forEach(function (b: any) { ((b.view && b.view.state && b.view.state.locals) || []).forEach(function (c: any) { if (c.param && c.name.toLowerCase() === name.toLowerCase() && c.expr !== expr) { c.expr = expr; n++; } }); });
+        if (n) markDirty();
+      }
     });
+    board.controls($('#xparams'));
   }
   // Explore's guards allow 2 queries at a time per person: run the charts two by two, and wait and retry when told to.
   var RUNNING = 0, WAITING: any[] = [];

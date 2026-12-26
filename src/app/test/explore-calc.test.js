@@ -85,7 +85,7 @@ test('running total: sums add up; a ratio or an average is worked out again on e
   assert.deepEqual(pill.run, { none: true });
   const o = V.render({ shelves: { cols: [{ id: 'd', kind: 'd', label: 'Month', level: 'month' }], rows: [Object.assign(pill, { kind: 'm' })], color: [], size: [], label: [], tooltip: [], detail: [] },
     groups: [{ v: { d: '2026-03-01' }, m: { c: 2 } }, { v: { d: '2026-04-01' }, m: { c: 2 } }], mark: 'auto', width: 600, height: 300, analytics: [] });
-  assert.match(o.html, /Running total is not available for distinct counts/);
+  assert.match(o.html, /Running total is not available for distinct counts, medians/);
 });
 
 test('a table with only rows calculates down its rows', () => {

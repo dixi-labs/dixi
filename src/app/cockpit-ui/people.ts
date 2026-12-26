@@ -32,7 +32,7 @@
     $('#pplSub').textContent = ds.length + (ds.length === 1 ? ' person' : ' people');
     // Search + audit filters are drawn once (typing must survive redraws), the table below them is redrawn.
     if (!$('#pplQ')) {
-      $('#pplWrap').innerHTML = '<div class="acl-loc"><input class="btn" type="search" id="pplQ" style="flex:1;min-width:220px;text-align:left" placeholder="Search by name or email">'
+      $('#pplWrap').innerHTML = '<div class="acl-loc"><input class="btn" type="search" id="pplQ" style="flex:1;min-width:220px;text-align:left" aria-label="Search people" placeholder="Search by name or email">'
         + '<select class="sel" id="pplLoc" aria-label="Filter"></select></div><div id="pplBang"></div>';
     }
     $('#pplLoc').innerHTML = [['', 'All people'], ['never', 'Never signed in'], ['idle', 'Not signed in for 90 days'],

@@ -38,6 +38,12 @@ test('check: a good page passes, and a mistake is named with what to write inste
   refused(B({ metric: 'profit' }), /"profit" is not in "model\.metrics" \(revenue/);
   refused(B({ query: 'stores' }), /one of the queries: sales, prev/);
   refused(B({ chart: 'hbar' }), /needs "by"/);
+  refused(B({ chart: 'tree', by: 'region' }), /at least 2 columns/);
+  refused(B({ chart: 'sankey', by: ['a', 'b', 'c', 'd', 'e'] }), /at most 4 columns/);
+  refused(B({ chart: 'map', by: 'store', lat: 'latitude' }), /needs "lon": the column of the longitude/);
+  refused(B({ chart: 'gantt', by: 'task' }), /needs "end": the column of the last day/);
+  refused(B({ chart: 'hbar', by: 'region', end: 'month' }), /a hbar has no "end"/);
+  refused(B({ chart: 'sparktable', by: 'region', query: 'prev' }), /needs the date column/);
   refused(B({ by: 'region' }), /takes no "by"/);
   refused(B({ chart: 'stacked', by: 'month' }), /needs "split"/);
   refused(B({ colour: 'red' }), /"colour" is not one of/);
@@ -51,6 +57,27 @@ test('check: a good page passes, and a mistake is named with what to write inste
   refused(B({}), /currency code/, { currency: '$' });
   assert.match(RP.check(spec([B({})], {}, { builder: 'builder/report.html' })), /not both/);
   assert.match(RP.check(spec([B({ metric: 'x' }), B({ chart: 'pie' })])), /block 1[\s\S]*block 2/, 'every mistake in one answer');
+});
+
+test('check: one chart per item, and the layers over a chart', () => {
+  const ok = (o) => assert.equal(RP.check(spec([B(o)])), null, JSON.stringify(o)), line = (layers) => ({ chart: 'line', by: 'month', layers });
+  ok({ chart: 'hbar', by: 'category', facet: 'region', layers: ['average', { from: 1, to: 2 }] });
+  ok(line(['average', 'median', 'trend', 'moving_average:6', { value: 5, label: 'Break-even' }, { at: '2026-07-01', until: '2026-08-31', label: 'Sale' }]));
+  ok({ chart: 'scatter', metric: undefined, metrics: ['revenue', 'orders'], by: 'store', layers: ['trend', 'average'] });
+  ok({ chart: 'scatter3d', metric: undefined, metrics: ['revenue', 'orders', 'returns'], by: 'store', split: 'region' });
+  refused(B({ chart: 'scatter3d', metric: undefined, metrics: ['revenue', 'orders'], by: 'store' }), /needs 3 metrics/);
+  refused(B({ chart: 'violin', by: 'region' }), /needs "split"/);
+  refused(B({ facet: 'region' }), /a kpi takes no "facet"\. Charts that do: line/);
+  refused(B({ chart: 'hbar', by: 'region', facet: 'region' }), /another column than "by"/);
+  refused(B({ chart: 'donut', by: 'region', layers: ['average'] }), /a donut takes no "layers"/);
+  refused(B(line(['mean'])), /layer "mean" is not known\. Use "average", "median"/);
+  refused(B(line([{ from: 5, to: 2 }])), /is not known/);
+  refused(B(line([{ at: '2026-07-01' }])), /needs a "label"/);
+  refused(B(line(['moving_average:90'])), /2 to 24/);
+  refused(B(line(Array(7).fill('average'))), /at most 6/);
+  refused(B({ chart: 'hbar', by: 'region', layers: ['trend'] }), /a hbar has no layer "trend"/);
+  refused(B({ chart: 'bar', by: 'region', layers: ['trend'] }), /over time/);
+  const p = RP.plan(spec([B({ chart: 'hbar', by: 'category', facet: 'region' })])); assert.deepEqual([p.blocks[0].w, p.blocks[0].h, p.blocks[0].title, p.labels.region], [12, 440, 'Revenue by category, per region', 'Region']);
 });
 
 test('check: a ratio is never drawn as parts of a whole', () => {

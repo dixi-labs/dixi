@@ -283,10 +283,10 @@
   }
   function homePane() {
     var allowed = o.mayNew || editable().length;
-    return '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">'
+    return (allowed ? '' : note(WHO_BUILDS + ' With a connected AI, you can ask questions about the reports you can open.'))
+      + '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:12px">'
       + (V.tat ? '' : choiceCard('connect', 'Recommended · set up once', 'Connect your AI', 'Claude, ChatGPT or another AI reads your data, builds the draft and sends it to Dixi. It has the same access as you.', 'How to connect'))
-      + (allowed ? choiceCard('any', 'Free · no setup', 'Use any AI chat', 'Dixi writes a brief. Paste it into ChatGPT, Gemini or another chat, then paste the answer here.', 'Start') : '') + '</div>'
-      + (allowed ? '' : note(WHO_BUILDS + ' With a connected AI, you can ask questions about the reports you can open.'));
+      + (allowed ? choiceCard('any', 'Free · no setup', 'Use any AI chat', 'Dixi writes a brief. Paste it into ChatGPT, Gemini or another chat, then paste the answer here.', 'Start') : '') + '</div>';
   }
   function draw(way: any) {
     V.way = way; clearTimeout(timer); V.kq = null; V.goc = ''; V.luot++;

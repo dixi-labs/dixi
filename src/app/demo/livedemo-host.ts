@@ -90,10 +90,10 @@ async function publicList() {
   const d = JSON.parse(r.body.toString('utf8'));
   // A second look at what came: a wrong answer here must not put an admin's list on the internet.
   if (!d.me || d.me.isAdmin || !d.me.isGuest) throw new Error('the list of public reports did not come as the guest account');
-  return { reports: (d.reports || []).filter((x: Dict) => !x.isPreview && x.ready), sets: (d.bos || []) as Dict[] };
+  return { reports: (d.reports || []).filter((x: Dict) => !x.isPreview && x.ready), sets: (d.bos || []) as Dict[], kinds: ((d.env && d.env.loai) || {}) as Dict };
 }
-/** Changes when a public report, one of its periods or a public workspace does. */
-const markOf = (l: Dict | null) => (l ? crypto.createHash('sha256').update(JSON.stringify([l.reports.map((r: Dict) => [r.id, r.title, r.builtAt, r.activePeriod, (r.periods || []).length]), l.sets])).digest('hex') : '');
+/** Changes when a public report (its name, code or kind too), one of its periods or a public workspace does. */
+const markOf = (l: Dict | null) => (l ? crypto.createHash('sha256').update(JSON.stringify([l.reports.map((r: Dict) => [r.id, r.title, r.ma, r.tag, l.kinds[r.tag], r.builtAt, r.activePeriod, (r.periods || []).length]), l.sets])).digest('hex') : '');
 /** The page as it was made: without what Dixi adds behind every report it serves. */
 function bare(html: Buffer) {
   for (const t of brandmark.TAILS_ALL) if (html.length > t.length && html.subarray(html.length - t.length).equals(t)) return html.subarray(0, html.length - t.length);
@@ -147,7 +147,7 @@ async function build(): Promise<{ copy: Copy; mark: string }> {
     };
     ids = await seed.fill({ call, upload, log, sleep, copyReports: (have: Set<string>) => copyReports(list, (p: string, b: any) => call('POST', p, b), upload, have), sets: list ? list.sets : [] });
   } finally { await w.stop(); }
-  seed.files(path.join(dir, '_data'), ids);                           // the past no API can write: opens, visits, the delivery log
+  seed.files(path.join(dir, '_data'), ids, list);                      // the past no API can write: opens, visits, the delivery log
   const copy = await start(dir, true);
   log(`a new copy after ${Math.round((Date.now() - t0) / 1000)} s`);
   return { copy, mark: markOf(list) };

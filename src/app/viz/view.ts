@@ -7,18 +7,20 @@
  * registry F and the state S. Design: the Explore design notes «v4», §2 and A3.
  *
  * Browser: window.DixiView (needs window.DixiQuery, window.DixiLook, window.DixiViz and window.DixiTime). Node: require('./viz/view.js'). */
-import type { Answer, AnswerRow, Field, Fields, Filter, Group, Measure, Named, Pill, Plan, Plans, Shelf, ViewModel, ViewState, VizPill, Value } from '../types/view.js';
+import type { Answer, AnswerRow, Calc, Field, Fields, Filter, Group, Measure, Named, Pill, Plan, Plans, Shelf, ViewModel, ViewState, VizPill, Value } from '../types/view.js';
 import type { Dict } from '../types/core.js';
 import Q = require('../query/engine.js');
 import V = require('./viz.js');
 const time = () => require('../query/timecalc.js') as typeof import('../query/timecalc.js');
 import L = require('../query/look.js');
+import CO = require('../query/cohort.js');
 
 /** A pill without its place on a shelf: what names it and what it asks for. */
 type PillParts = Omit<Pill, 'id'>;
 var SHELVES: Shelf[] = ['cols', 'rows', 'filters', 'color', 'size', 'label', 'detail', 'tooltip'];
 var DRAW: Exclude<Shelf, 'filters'>[] = ['cols', 'rows', 'color', 'size', 'label', 'tooltip', 'detail'];
-var AGGN: Dict<string> = { sum: 'SUM', avg: 'AVG', count: 'CNT', countd: 'CNTD', min: 'MIN', max: 'MAX' };
+var AGGN: Dict<string> = { sum: 'SUM', avg: 'AVG', count: 'CNT', countd: 'CNTD', min: 'MIN', max: 'MAX', median: 'MEDIAN', stdev: 'STDEV' };
+function aggName(fn: string) { return AGGN[fn] || fn.toUpperCase(); }                  // p90 → P90
 
 function blank(): ViewState { return { sh: { cols: [], rows: [], filters: [], color: [], size: [], label: [], tooltip: [], detail: [] }, mark: 'auto', labels: false, fit: 'width', totals: false, an: [], locals: [] }; }
 /** A state read from a link, storage or a dashboard block may be older or partial: fill in what is missing. */
@@ -31,7 +33,7 @@ function norm(S: any): ViewState {
 }
 
 /** Field registry of a model (its public form: fields + calcs) + the view's local calculated fields + «Number of rows».
- *  Keys: c:<column> · k:<approved calc> · p:<proposed calc> · l:<local> · #rows. */
+ *  Keys: c:<column> · k:<approved calc> · p:<proposed calc> · l:<local> · #rows. A parameter (viz/params.ts) is a local one with a range. */
 function fields(model: Dict, S?: ViewState | null) {
   var F: Dict = {}, more = (model.tables || []).some(function (t: any) { return t.fact; });             // several fact tables: whose rows?
   (model.fields || []).forEach(function (c: any) {
@@ -41,7 +43,7 @@ function fields(model: Dict, S?: ViewState | null) {
   (model.calcs || []).filter(function (c: any) { return c.status === 'approved'; }).forEach(function (c: any) { F['k:' + c.name] = { key: 'k:' + c.name, label: c.name, role: 'm', def: c.def, calcName: c.name, expr: c.expr, fmt: c.format || 'number', type: 'number' }; });
   (model.calcs || []).filter(function (c: any) { return c.status === 'proposed'; }).forEach(function (c: any) { F['p:' + c.name] = { key: 'p:' + c.name, label: c.name, role: 'm', expr: c.expr, fmt: c.format || 'number', type: 'number', proposed: true }; });
   F['#rows'] = { key: '#rows', label: more ? model.tables[0].label + ' · Number of rows' : 'Number of rows', role: 'm', fmt: 'number', type: 'number', rows: true, of: more ? model.tables[0].label : '' };
-  ((S && S.locals) || []).forEach(function (c) { F['l:' + c.name] = { key: 'l:' + c.name, label: c.name, role: 'm', def: c.def, expr: c.expr, fmt: c.format || 'number', type: 'number', local: true }; });
+  ((S && S.locals) || []).forEach(function (c) { F['l:' + c.name] = { key: 'l:' + c.name, label: c.name, role: c.param ? 'p' : 'm', param: c.param, def: c.def, expr: c.expr, fmt: c.format || 'number', type: 'number', local: true }; });
   // A formula worked out per row is a field like a column: text, dates and TRUE / FALSE group, numbers are aggregated.
   var res = resolver(F);
   Object.keys(F).forEach(function (k) {
@@ -61,7 +63,7 @@ function resolver(F: Fields, except?: Field) {                       // except: 
   var res = function (name: string): Named | null {
     var f = byLabel[String(name).toLowerCase()]; if (!f || f.proposed || f.rows || f === except) return null;
     if (f.col && !f.row) return { kind: 'col', name: f.col, label: f.label, type: f.type };
-    if (!memo[f.key]) { memo[f.key] = 'busy'; memo[f.key] = Q.parse(f.expr, res, { rows: true }); } else if (memo[f.key] === 'busy') throw new Error('[' + f.label + '] refers to itself.');
+    if (!memo[f.key]) { memo[f.key] = 'busy'; memo[f.key] = Q.parse(f.expr, res, { rows: true }); if (f.param) memo[f.key] = Q.param(memo[f.key], f.label); } else if (memo[f.key] === 'busy') throw new Error('[' + f.label + '] refers to itself.');
     return { kind: 'calc', name: f.label, ast: memo[f.key] };
   };
   return res;
@@ -79,7 +81,7 @@ function said(F: Fields, p: Pill) {
 }
 function pname(F: Fields, p: PillParts) {
   var f = F[p.f]; if (!f) return '(missing field)';
-  if (f.role === 'm') return (f.col ? AGGN[p.agg || f.agg || 'sum'] + '(' + f.label + ')' : f.label) + (timeOf(p) ? ' · ' + timeOf(p) : '');
+  if (f.role === 'm') return (f.col ? aggName(p.agg || f.agg || 'sum') + '(' + f.label + ')' : f.label) + (timeOf(p) ? ' · ' + timeOf(p) : '');
   if (f.type === 'date' && p.level) return (p.level === 'moy' ? 'MONTH OF YEAR' : p.level.toUpperCase()) + '(' + f.label + ')';
   return f.label;
 }
@@ -131,13 +133,18 @@ function filterDefs(F: Fields, S: ViewState, skipId?: string) {
 }
 /** The formulas a question carries: the view's own fields, proposed ones it uses, and those of filters from other charts. */
 function calcsOf(F: Fields, S: ViewState, ps: Pill[], extra?: Filter[]) {
-  var out = S.locals.map(function (c) { return { name: c.name, expr: c.expr }; });
+  var out = S.locals.map(function (c) { return c.param ? { name: c.name, expr: c.expr, param: 1 } : { name: c.name, expr: c.expr } as Calc; });
   ps.concat(S.sh.filters).forEach(function (p) { var f = F[p.f]; if (f && f.proposed && f.row && !out.some(function (c) { return c.name === f.label; })) out.push({ name: f.label, expr: f.expr! }); });
-  (extra || []).forEach(function (x) { if (x.def && !out.some(function (c) { return c.name === x.def!.name; })) out.push(x.def); });
+  (extra || []).forEach(function (x) {
+    if (!x.def || out.some(function (c) { return c.name === x.def!.name; })) return;
+    var expr = x.def.expr;                             // a parameter of another chart: this one may use its name for something else
+    (x.def.uses || []).forEach(function (p: Calc) { var c = out.filter(function (y) { return y.name.toLowerCase() === p.name.toLowerCase(); })[0]; if (!c) out.push({ name: p.name, expr: p.expr, param: 1 }); else if (!c.param) expr = expr.split('[' + p.name + ']').join('(' + p.expr + ')'); });
+    out.push({ name: x.def.name, expr: expr });
+  });
   return out;
 }
 /** A calculated field on its own, readable outside its view: the formula written out, under a name no other field has. */
-function defOf(F: Fields, f: Field) { var ast = Q.parse(f.expr, resolver(F), { rows: true }); return { name: Q.idOf(ast), expr: Q.unparse(ast) }; }
+function defOf(F: Fields, f: Field) { var ast = Q.parse(f.expr, resolver(F), { rows: true }); var o: Calc = { name: Q.idOf(ast), expr: Q.unparse(ast, true) }, uses = Object.keys(F).filter(function (k) { return F[k].param && o.expr.indexOf('[' + F[k].label + ']') >= 0; }).map(function (k) { return { name: F[k].label, expr: F[k].expr! }; }); if (uses.length) o.uses = uses; return o; }
 /** Spec for a set of pills; di / mi say where each pill's value sits in an answer row. */
 function specFor(F: Fields, S: ViewState, ps: Pill[], extra?: Filter[]): Plan {
   var dims: any[] = [], meas: any[] = [], dimIdx: Dict = {}, mi: Dict = {}, k: any;
@@ -153,11 +160,24 @@ function specFor(F: Fields, S: ViewState, ps: Pill[], extra?: Filter[]): Plan {
     var r = isM(F, p) ? runOf(F, p) : null; if (!r || !r.parts) return;
     pi[p.id] = {};
     r.parts.forEach(function (x) {
-      var d = x.row ? { expr: x.fn.toUpperCase() + '(' + Q.unparse(x.row) + ')' } : x.col ? { col: x.col, fn: x.fn } : { fn: 'count' }, k3 = JSON.stringify(d), at = meas.findIndex(function (y) { return JSON.stringify(y) === k3; });
+      var d = x.row ? { expr: x.fn.toUpperCase() + '(' + Q.unparse(x.row, true) + ')' } : x.col ? { col: x.col, fn: x.fn } : { fn: 'count' }, k3 = JSON.stringify(d), at = meas.findIndex(function (y) { return JSON.stringify(y) === k3; });
       if (at < 0) { meas.push(d); at = meas.length - 1; } pi[p.id][x.name] = at;
     });
   });
   return { spec: { dims: dims, measures: meas, filters: f.filters.concat((extra || []).map(function (x) { return x.def ? Object.assign({}, x, { def: undefined, col: x.def!.name }) : x; })), having: having, calcs: calcsOf(F, S, ps, extra) }, di: dimIdx, mi: mi, pi: pi };
+}
+function perIn(F: Fields, src: string) { try { return Q.hasPer(Q.parse(src, resolver(F), { rows: true })); } catch (e) { return false; } }
+/** The fields of a cohort view: a date, who, at most one measure. why = what is missing or too much, in words. */
+function cohortOf(F: Fields, S: ViewState): { why?: string; date: Pill; id: Pill; m?: Pill; level: string } {
+  var seen: Dict = {}, ps = pills(S).filter(function (p) { var k = JSON.stringify([p.f, p.agg, p.cmp, p.over]); return F[p.f] && !seen[k] && (seen[k] = 1); }), ds = ps.filter(function (p) { return !isM(F, p); }), ms = ps.filter(function (p) { return isM(F, p); });
+  var date = ds.filter(function (p) { return F[p.f].type === 'date'; })[0], ids = ds.filter(function (p) { return p !== date; }), m = ms[0], lv = (date && date.level) || 'month', why = '';
+  if (!date || ids.length !== 1 || ms.length > 1) why = 'Cohort retention requires a date, a field that says who, such as a customer ID on Detail, and at most one measure.';
+  else if (CO.LEVELS.indexOf(lv) < 0) why = 'In a cohort, the date needs to be by day, week, month, quarter or year.';
+  else if (m && (m.cmp || m.over || m.calc)) why = 'A cohort needs the measure itself, without a comparison or a table calculation.';
+  else if (m && F[m.f] && F[m.f].expr !== undefined && perIn(F, F[m.f].expr!)) why = 'PER is not available in a cohort. Use a measure without it.';
+  else if (S.sh.filters.some(function (p) { return isM(F, p) && (p.min != null || p.max != null); })) why = 'A filter on a measure is not available in a cohort. Remove it.';
+  else if (ps.concat(S.sh.filters).some(function (p) { return F[p.f] && F[p.f].fact; })) why = 'A cohort reads the main table of a model, not a further fact table.';
+  return { why: why, date: date, id: ids[0], m: m, level: lv };
 }
 /** Everything one view asks for: the main question, and the column totals of a table when Totals is on.
  *  extra = filters added from outside the view (a dashboard's cross-filters). */
@@ -166,6 +186,13 @@ function plans(F: Fields, S: ViewState, extra?: Filter[]): Plans | null {
   if (!ps.length) return null;
   var type = V.resolve(vm(F, S, [], 800, 400));
   var use = ps;
+  if (type === 'cohort') {
+    var co = cohortOf(F, S); if (co.why) return { type: type, use: [], plan: specFor(F, S, S.sh.filters.length ? [] : ps.slice(0, 1), extra), plan2: null, colP: null };
+    var pl = specFor(F, S, [co.date, co.id].concat(co.m || []), extra), who = pl.spec.dims[pl.di[co.id.id]].col, at = { col: F[co.date.f].col!, level: co.level };
+    if (!co.m) pl.spec.measures = [{ col: who, fn: 'countd' }];
+    pl.spec.dims = [at, at]; pl.spec.cohort = { id: who, date: at.col, level: co.level }; pl.di = {};
+    return { cohort: true, type: type, use: co.m ? [co.m] : [], plan: pl, plan2: null, colP: null };
+  }
   if (type === 'pie') { var D0 = S.sh.color.filter(function (p) { return !isM(F, p); })[0] || ps.filter(function (p) { return !isM(F, p); })[0]; use = ps.filter(function (p) { return isM(F, p) || p === D0; }); }
   var plan = specFor(F, S, use, extra), plan2 = null, colP = null;
   if (S.totals && type === 'table') { colP = S.sh.cols.filter(function (p) { return !isM(F, p); }); plan2 = specFor(F, S, colP.concat(ps.filter(function (p) { return isM(F, p); })), extra); }
@@ -202,6 +229,7 @@ function fillBins(F: Fields, S: ViewState, groups: Group[]) {
 /** Answers (rows of the main plan, rows of the totals plan or null) → { groups, grand }. */
 function answer(F: Fields, S: ViewState, P: Plans, rows: Answer, rows2?: AnswerRow[] | null) {
   if (rows.look) L.apply(F, rows.look);              // a person with a scope: order and colours of the values in these rows
+  if (P.cohort) return { groups: rows.map(function (r): Group { var v = r[2] === null || r[2] === undefined || r[2] === '' ? null : Number(r[2]), m: Dict = {}; P.use.forEach(function (p) { m[p.id] = v; }); return { v: {}, m: m, co: { first: r[0], at: r[1], v: v, lo: r[3], hi: r[4] } }; }), grand: null, note: rows.note || '', look: rows.look };
   var groups = fillBins(F, S, toGroups(rows, P.plan, binned(F, P.use))), grand: any = null;
   if (P.plan2 && rows2) {
     var g2 = toGroups(rows2, P.plan2, P.colP!.concat(pills(S).filter(function (p) { return isM(F, p); })));
@@ -225,7 +253,8 @@ function cutsOf(F: Fields, S: ViewState, extra: Filter[] | undefined, day: strin
 function vm(F: Fields, S: ViewState, groups: Group[], width: number, height: number, opts?: Dict): ViewModel {
   var o = opts || {}, now = new Date(), day = o.today || new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   var sh = S.sh, P = function (a: Pill[]) { return a.map(function (p) { return vizPill(F, p); }); };
-  return { shelves: { cols: P(sh.cols), rows: P(sh.rows), color: P(sh.color), size: P(sh.size), label: P(sh.label), tooltip: P(sh.tooltip), detail: P(sh.detail) },
+  var co: any = null; if (S.mark === 'cohort') { var c = cohortOf(F, S), cf = c.m && F[c.m.f]; co = { why: c.why, level: c.level, name: c.date && fname(F[c.date.f]), m: c.m && vizPill(F, c.m), zero: !!cf && (cf.rows || /^(count|countd)$/.test(c.m!.agg || cf.agg || '') || adds(F, c.m!)), num: !!(S.cohort && S.cohort.num), curve: !!(S.cohort && S.cohort.curve) }; }
+  return { cohort: co, shelves: { cols: P(sh.cols), rows: P(sh.rows), color: P(sh.color), size: P(sh.size), label: P(sh.label), tooltip: P(sh.tooltip), detail: P(sh.detail) },
     groups: groups, mark: S.mark, labels: S.labels, fit: S.fit, totals: S.totals, analytics: S.an, today: day, cuts: cutsOf(F, S, o.extra, day), shapes: o.shapes, width: width, height: height };
 }
 /** The filters of a view in words, for a picture of it: the values themselves, not only how many. Marked, as is the title. */
@@ -243,6 +272,7 @@ function filterText(F: Fields, p: Pill, most?: number) {
   return name + ': ' + (p.mode === 'out' ? V.part('excluding ' + V.part(shown)) : shown);
 }
 function title(F: Fields, S: ViewState) {
+  if (S.mark === 'cohort') { var c = cohortOf(F, S); if (!c.why) return V.part((c.m ? V.part(fname(F[c.m.f]) + ' after the first ' + fname(F[c.date.f])) : V.part('Retention of ' + fname(F[c.id.f]))) + ' by ' + V.part(Q.LEVEL_NAME[c.level].toLowerCase())); }
   var map = S.mark === 'map', part = V.part, m = (map ? S.sh.size.concat(S.sh.color) : S.sh.rows.concat(S.sh.cols)).filter(function (p) { return isM(F, p); }); if (!m.length && !map) m = pills(S).filter(function (p) { return isM(F, p); });
   var d = S.sh.rows.concat(S.sh.cols, S.sh.color, map || ['treemap', 'sunburst', 'funnel', 'areas', 'waterfall', 'steps', 'bullet', 'gauge'].indexOf(S.mark) >= 0 ? S.sh.detail : []).filter(function (p) { return !isM(F, p); });
   var names: any[] = []; m.forEach(function (p) { var n = (p.calc ? part(part(Q.CALCS[p.calc]) + ' of ' + fname(F[p.f])) : fname(F[p.f])) + (timeOf(p) ? ' ' + part(timeOf(p)) : ''); if (names.indexOf(n) < 0) names.push(n); });
@@ -251,6 +281,6 @@ function title(F: Fields, S: ViewState) {
   return dn.length ? part(what) + ' by ' + part(dn.join(', ')) : what;
 }
 
-export = { SHELVES, DRAW, AGGN, blank, norm, fields, resolver, isM, pills,
+export = { SHELVES, DRAW, AGGN, blank, norm, fields, resolver, isM, pills, cohortOf,
   defOf, geo, pname, said, fname, filterText, fmtOf, vizPill, measDef, dimDef, filterDefs, specFor, plans,
   toGroups, answer, vm, title, filterTexts };

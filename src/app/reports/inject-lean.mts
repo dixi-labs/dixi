@@ -132,14 +132,6 @@ if (Object.values<any>(maps).some((m) => m.cut)) {
   tmpl = tmpl.slice(0, mapsAt.index) + MARKS.mapsBlock(maps) + tmpl.slice(mapsAt.index + mapsAt[0].length);
 }
 
-// <script data-dixi="echarts"></script> in a page of its own: Dixi puts its copy of ECharts there (chartlibrary.ts), so a report can
-// draw the charts of the Chart library and still load nothing from outside.
-const ECHARTS = /<script data-dixi="echarts">\s*<\/script>/;
-if (ECHARTS.test(tmpl)) {
-  const code = readFileSync(join(__dirname, '..', 'chart-library', 'echarts.min.js'), 'utf8').replace(/<\/(script)/gi, '<\\/$1');
-  tmpl = tmpl.replace(ECHARTS, () => '<script>' + code + '</script>');
-}
-
 const verMatch = tmpl.match(/BUILDER_VERSION:\s*([\w.\-]+)/);
 const builderVersion = verMatch ? verMatch[1] : 'unknown';
 

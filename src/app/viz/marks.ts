@@ -49,11 +49,15 @@ function periodOf(catP: VizPill[], vals: Value[]): Period | null {
   v = vals[part.i]; if (v === null || v === undefined || PART[part.l].indexOf(l) < 0) return null;
   return part.l === 'moy' ? { day: day.slice(0, 5) + (v < 10 ? '0' : '') + v + '-01', level: 'month' } : part.l === 'weekday' ? { day: Q.shiftLevel(day, 'day', v - 1), level: 'day' } : { day: day, level: 'day', hour: Number(v) };
 }
+/** The number of a period on a line of time: neighbors are 1 apart, a period that is missing in between counts. */
+function place(p: Period | null) {
+  if (!p || !p.day) return null;
+  var days = Date.parse(p.day + 'T00:00:00Z') / 864e5, mo = Number(p.day.slice(0, 4)) * 12 + Number(p.day.slice(5, 7)) - 1;
+  return p.hour !== undefined ? days * 24 + p.hour : p.level === 'day' ? days : p.level === 'week' ? Math.floor((days + 3) / 7) : p.level === 'month' ? mo : Math.floor(mo / (p.level === 'quarter' ? 3 : 12));
+}
 /** The periods of an axis on a line of time: { wrong: they do not go one way, gaps: periods in between that are not there }. */
 function inTime(catP: VizPill[], cats: Category[]) {
-  var at = cats.map(function (c) { return periodOf(catP, c.vals); }).filter(function (p) { return p && p.day; }).map(function (p) {
-    var days = Date.parse(p!.day + 'T00:00:00Z') / 864e5, mo = (p!.day.slice(0, 4) as any) * 12 + Number(p!.day.slice(5, 7)) - 1;
-    return p!.hour !== undefined ? days * 24 + p!.hour : p!.level === 'day' ? days : p!.level === 'week' ? Math.floor((days + 3) / 7) : p!.level === 'month' ? mo : Math.floor(mo / (p!.level === 'quarter' ? 3 : 12)); });
+  var at = cats.map(function (c) { return place(periodOf(catP, c.vals)); }).filter(function (x) { return x !== null; }) as number[];
   var up = at.length > 1 && at[1] > at[0]; return { wrong: at.some(function (x, i) { return i && (up ? x <= at[i - 1] : x >= at[i - 1]); }), gaps: at.length ? Math.abs(at[at.length - 1] - at[0]) + 1 - at.length : 0 };
 }
 /** Why a view cannot have control limits, or ''. one: a single line; cats: the places of the axis; ms: the measures. */
@@ -348,4 +352,4 @@ function areas(ctx: DrawContext, K: Kit) {
   return { label: name, html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '" role="img" aria-label="' + K.esc(map.name ? K.own(map.name) : name) + '">' + s + dots + words + '</svg>' + rest };
 }
 
-export = { control, controlWhy, unfinished, periodOf, inTime, controlText, binomial, normal, funnel, tree, ring, sunburst, fold, match, only, MAPS, mapsBlock, project, diverging, areas, diamond, square, OUT, LOW, HIGH, REST, ODD };
+export = { control, controlWhy, unfinished, periodOf, place, inTime, lgamma, controlText, binomial, normal, funnel, tree, ring, sunburst, fold, match, only, MAPS, mapsBlock, project, diverging, areas, diamond, square, OUT, LOW, HIGH, REST, ODD };

@@ -54,6 +54,8 @@ test.before(async () => {
   for (const s of [main.stdout, main.stderr]) s.on('data', (b) => { logs += b; });
   await until('Dixi', async () => (await fetch(`http://127.0.0.1:${PORT}/healthz`)).ok);
   await publish('open-report', 'Open report', '<!doctype html><html><body><h1>For everybody</h1></body></html>', true);
+  await admin('/_kinds', { id: 'games', ten: 'Games' }); await admin('/_kinds', { id: 'board', ten: 'Board secrets' });
+  await admin('/_tag', { id: 'open-report', loai: 'games' });
   await publish('private-report', 'Private plan', '<!doctype html><html><body><h1>Not for you</h1></body></html>', false);
   await admin('/_connections', { id: 'customer-db', name: 'Customer database', type: 'postgres', config: { host: 'db.private.example', port: '5432', database: 'x', user: 'y', sslMode: 'require' }, secret: { password: 'a-real-secret' }, isNew: true });
 });
@@ -89,6 +91,11 @@ test('a guest sees every screen of an admin, with nothing of the real people and
   assert.equal(c.me.isAdmin, true); assert.equal(c.me.isDemo, true);
   assert.ok(ids.includes('open-report') && ids.includes('sample-sales') && ids.includes('sales-weekly'), ids.join());
   assert.ok(!ids.includes('private-report'));
+  // The same group and code as in the real Dixi; a kind no public report uses stays inside.
+  const real = (await call('/_cockpit', { as: ADMIN })).json.reports.find((r) => r.id === 'open-report'), copy = c.reports.find((r) => r.id === 'open-report');
+  assert.deepEqual([copy.tag, copy.ma, c.env.loai.games], ['games', real.ma, 'Games']);
+  assert.equal(c.env.loai.board, undefined);
+  assert.equal(new Set(c.reports.map((r) => r.ma)).size, c.reports.length, 'no code twice');
   const open = await call('/r/open-report');
   assert.match(open.text, /For everybody/); assert.equal(open.text.split('__dixi_pb"').length, 2, 'one «Powered by» badge, not two');
   let all = JSON.stringify(c);

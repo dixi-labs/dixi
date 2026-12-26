@@ -27,7 +27,6 @@ import P = require('../reports/period.js');
 import RP = require('../reports/reportpage.js');                // the page declared in spec.json
 import RM = require('../reports/reportmodel.js');               // which dates a refresh reads
 import { readBody, jsonTo } from '../lib/http-util.js';
-import chartlibrary = require('../chart-library/chartlibrary.js');   // ready-made charts
 import gitpush = require('../reports/gitpush.js');               // reports kept in git: the command dixi.mjs calls /mcp too
 
 const VERSION = '1.0.0';
@@ -941,8 +940,8 @@ Big integers beyond 2^53 arrive as strings; dates and times as strings exactly a
 
 ## Your own page (builder/*.html) — only when the charts above cannot draw what the person asks for
 Older reports have one; keep it when you change something else, and offer to move the report to "page" when the person wants the page changed.
-A self-contained HTML page (no external scripts or CSS). For an unusual chart call chart_library: sample charts with code for
-ECharts, which Dixi adds where the page says <script data-dixi="echarts"></script>. Dixi embeds the data and calls your
+A self-contained HTML page (no external scripts or CSS). First look in search_charts: a declared page draws more than 30 kinds of
+charts, from pareto to sankey. Dixi embeds the data and calls your
   async function ingestInlineGz(list)   // list: array of base64 strings, each gzip of {"name":"<label>.json","data":{…}}
 Decode one item: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) → DecompressionStream('gzip') → JSON.parse.
 It runs sandboxed: no cookies, no access to Dixi. Every formula is Dixi.metric(id, rows), every ⓘ <span data-dixi-info="id"></span>, the
@@ -1062,9 +1061,10 @@ const TOOLS: Tool[] = [
   { name: 'get_template', scope: 'read', fn: (c: any, a: any) => ctx.dashboards.mcp.template(a), title: 'Get a dashboard template',
     description: 'The full layout of one template: every chart with its type, size and metric notes. Adapt it, then save_version to create a dashboard.',
     inputSchema: S({ id: { type: 'string', description: 'Template id from list_templates.' } }, ['id']), annotations: { readOnlyHint: true, openWorldHint: false } },
-  { name: 'search_charts', scope: 'read', fn: (c: any, a: any) => ctx.dashboards.mcp.charts(a), title: 'Search chart types',
-    description: 'Chart types the builder can draw, each with when to use it, when not to, and the data shape it needs. Without a query: all of them.',
-    inputSchema: S({ query: { type: 'string', description: 'Keyword, e.g. "trend", "share", "target", "rank".' } }), annotations: { readOnlyHint: true, openWorldHint: false } },
+  { name: 'search_charts', scope: 'read', fn: (c: any, a: any) => ctx.dashboards.mcp.charts(a), title: 'Look up charts',
+    description: 'The Chart library of Dixi: every chart a declared "page" or a dashboard can draw, with when to use it, when not, and the data it needs. Call it BEFORE you choose a chart for a report or a dashboard. Without arguments: all of them. "query" or "group": fewer. "id": one chart with how people read it, its columns, example rows and a "page" block to start from.',
+    inputSchema: S({ query: { type: 'string', description: 'What the person asks or calls it, e.g. "trend", "share", "target", "pie", "80/20", "year over year".' }, group: { type: 'string', description: 'Single value, Compare, Over time, Part of whole, Change and flow, Relationship, Distribution, Places and plans or Detail.' },
+      id: { type: 'string', description: 'A chart of the list, e.g. "pareto".' } }), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'list_dashboards', scope: 'read', fn: (c: Dict) => ctx.dashboards.mcp.list(c.user), title: 'List dashboards',
     description: 'Dashboards this person can open in the builder, with their code (DB-0001…), versions and the status of the latest one (draft / sent / built).',
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } },
@@ -1090,7 +1090,7 @@ const TOOLS: Tool[] = [
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'query_view', scope: 'read', fn: (c: Dict, a: any) => (needModels(c), ctx.models.mcp.query(c.user, a, linkOf)), title: 'Query a model',
     description: 'Answer a question from a model with a view spec — never SQL. spec = { "dims": [{ "col": field name or label, "level": "year"|"quarter"|"month"|"week" (its Monday)|"day"|"weekday" (1 = Monday)|"moy" (month of year)|"hour" for dates }], '
-      + '"measures": [{ "col", "fn": "sum"|"avg"|"min"|"max"|"count"|"countd" } | { "fn": "count" } (rows) | { "calc": approved calculated field } | { "expr": "SUM([Gross profit]) / SUM([Net sales])" }], a measure may add "cmp": { "to": "ly" (same period last year) | "pp" (previous period), "show": "value"|"diff"|"pct" } or "over": { "kind": "ytd"|"qtd"|"mtd"|"avg", "n" } — an unfinished period is compared with the same number of days, "compared" in the answer says which; "calcs": [{ "name", "expr" }] = your own fields per row, then used as { "col": name } in dims, measures and filters, e.g. IF [Net sales] >= 500 THEN "Large" ELSE "Small" END; functions: IF/ELSEIF/ELSE/END, AND, OR, NOT, IN, ISNULL, IFNULL, LEFT, RIGHT, LENGTH, UPPER, LOWER, TRIM, CONTAINS, STARTSWITH, REPLACE, CONCAT, ABS, ROUND, FLOOR, CEILING, YEAR, QUARTER, MONTH, WEEKDAY (1 = Monday), DAY, HOUR, DATEADD("month", 1, [d]), DATEDIFF("day", [a], [b]), TODAY(), DATE("2026-01-31"), '
+      + '"measures": [{ "col", "fn": "sum"|"avg"|"min"|"max"|"count"|"countd"|"median"|"stdev" (of a sample)|"p90" (90th percentile; p1 … p99.9, on the line between two values) } | { "fn": "count" } (rows) | { "calc": approved calculated field } | { "expr": "SUM([Gross profit]) / SUM([Net sales])" } (totals: SUM AVG MIN MAX COUNT COUNTD MEDIAN STDEV PERCENTILE([Order value], 0.9); a total per customer first, then their average: AVG(PER([Customer ID], SUM([Net sales]))))], a measure may add "cmp": { "to": "ly" (same period last year) | "pp" (previous period), "show": "value"|"diff"|"pct" } or "over": { "kind": "ytd"|"qtd"|"mtd"|"avg", "n" } — an unfinished period is compared with the same number of days, "compared" in the answer says which; "calcs": [{ "name", "expr" }] = your own fields per row, then used as { "col": name } in dims, measures and filters, e.g. IF [Net sales] >= 500 THEN "Large" ELSE "Small" END; functions: IF/ELSEIF/ELSE/END, AND, OR, NOT, IN, ISNULL, IFNULL, LEFT, RIGHT, LENGTH, UPPER, LOWER, TRIM, CONTAINS, STARTSWITH, REPLACE, CONCAT, ABS, ROUND, FLOOR, CEILING, YEAR, QUARTER, MONTH, WEEKDAY (1 = Monday), DAY, HOUR, DATEADD("month", 1, [d]), DATEDIFF("day", [a], [b]), TODAY(), DATE("2026-01-31"), '
       + '"filters": [{ "col", "op": "in"|"notin"|"gte"|"lte"|"contains"|"isnull"|"notnull", "values"|"value" } | { "col", "op": "rel", "rel": "l7d"|"l30d"|"l3"|"l6"|"l12"|"mtd"|"ty"|"ly" } | { "col", "op": "top", "n", "dir": "top"|"bottom", "by": measure }], '
       + '"having": [{ "m": measure index, "min", "max" }], "order": { "m", "dir" }, "limit" }. At most 500 rows. Only rows this person may see. Returns explore_link: give it to the person so they can open and adjust the view.',
     inputSchema: S({ model: { type: 'string', description: 'Model id or name, from list_models.' }, spec: { type: 'object' } }, ['model', 'spec']),
@@ -1109,9 +1109,6 @@ const TOOLS: Tool[] = [
   { name: 'list_metrics', scope: 'read', fn: listMetrics, title: 'List certified metrics',
     description: 'The catalog of numbers: company metrics (one definition for everyone) and metrics of a department (written department.name). Look here BEFORE writing any formula. Each has its other names (any language), meaning, formula, status certified or draft. reference_check says whether Dixi still calculates the closed figures people entered for it: matches, does not match, not checked, none. "does not match": tell the person before you use the number.',
     inputSchema: S({ search: { type: 'string', description: 'Any name people use for it.' } }), annotations: { readOnlyHint: true, openWorldHint: false } },
-  { name: 'chart_library', scope: 'read', fn: (_call: Dict, a: Dict) => guarded(() => chartlibrary.forAi(a)), title: 'Ready-made charts',
-    description: 'More than 250 sample charts in groups (line, bar, pie, scatter, map, treemap, sankey, gauge, calendar…) with their code for Apache ECharts, for a report page of your own (builder/*.html) when a declared "page" cannot draw what the person asks for. Without arguments: the groups. "group" or "search": the charts. "id": the code and how to use it.',
-    inputSchema: S({ group: { type: 'string', description: 'e.g. Treemap' }, search: { type: 'string', description: 'Words of the title, e.g. "waterfall".' }, id: { type: 'string', description: 'A chart of the list.' } }), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'get_metric', scope: 'read', fn: getMetric, title: 'Get a metric', description: 'One metric with all its versions, who certified them, the reports that use it, and reference_check (see list_metrics).',
     inputSchema: S({ metric: { type: 'string', description: 'e.g. net_revenue or marketing.cac' } }, ['metric']), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'query_metrics', scope: 'read', fn: queryMetrics, title: 'Values of metrics',

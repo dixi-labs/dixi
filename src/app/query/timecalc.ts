@@ -128,9 +128,9 @@ function plan(spec: Spec, env: any) {
     if (!lv) throw new Error(NAME[o.kind] + ' requires a date on Columns or Rows.');
     if (unit && Q.LEVELS.indexOf(lv) <= Q.LEVELS.indexOf(unit)) throw new Error(NAME[o.kind] + ' requires a smaller date level than ' + unit + '.');
     var ast = env.ast(plain(m)), run = Q.runningParts(ast);
-    if (run && run.none) throw new Error(NAME[o.kind] + ' is not available for distinct counts: the same item can appear in several periods.');
+    if (run && run.none) throw new Error(NAME[o.kind] + ' is not available for distinct counts, medians, percentiles and standard deviations: they cannot be put together from single periods.');
     var parts = (run ? run.parts : [{ name: 'v', fn: 'sum' }]) as RunPart[];
-    var defs = run ? parts.map(function (p) { return p.row ? { expr: p.fn.toUpperCase() + '(' + Q.unparse(p.row) + ')' } : p.col ? { col: p.col, fn: p.fn } : { fn: 'count' }; }) : [plain(m)];
+    var defs = run ? parts.map(function (p) { return p.row ? { expr: p.fn.toUpperCase() + '(' + Q.unparse(p.row, true) + ')' } : p.col ? { col: p.col, fn: p.fn } : { fn: 'count' }; }) : [plain(m)];
     var from = win.lo && (unit ? start(win.lo, unit) : Q.shiftLevel(start(win.lo, lv), lv, 1 - n)), a = ask([span(col, from, win.hi)], defs);
     return { along: true, at: a, value: function (sets: any) {
       // other fields → period → parts

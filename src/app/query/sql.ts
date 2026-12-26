@@ -8,6 +8,7 @@
 import type { Dict, Fn } from '../types/core.js';
 import type { Named, Resolver } from '../types/view.js';
 import engine = require('./engine.js');
+import CO = require('./cohort.js');
 import { writer } from './rowsql.js';
 import { body } from './sqltext.js';
 
@@ -104,14 +105,49 @@ function condition(t: any, f: Dict, colOf: Dict) { return f.op === 'in' && !(Arr
 
 // ── models ──────────────────────────────────────────────────────────────────────────────────────────
 const MAX_GROUPS = 5000, MAX_ROWS = 1000, MAX_DIMS = 8, MAX_MEASURES = 40;
-const FN = ['sum', 'avg', 'min', 'max', 'count', 'countd'];
 /** Aggregate of one column in a dialect. col '' + count = number of rows. */
 function aggSql(t: string, fn: string, colExpr: any) {
   if (fn === 'count' && !colExpr) return 'COUNT(*)';
   if (fn === 'countd') return `COUNT(DISTINCT ${colExpr})`;
   if (fn === 'avg' && (t === 'sqlserver')) return `AVG(CAST(${colExpr} AS FLOAT))`;
   if (fn === 'avg' && t === 'dixi') return `AVG(${colExpr} * 1.0)`;
+  if (fn === 'stdev') return `${t === 'sqlserver' ? 'STDEV' : 'STDDEV_SAMP'}(${colExpr})`;
+  if (fn === 'ss') return `(${t === 'sqlserver' ? 'VAR' : 'VAR_SAMP'}(${colExpr}) * (COUNT(${colExpr}) - 1))`;         // squared distances to the mean (query/grain.ts)
+  const p = engine.share(fn);
+  if (p !== null) {
+    if (t === 'databricks') return `PERCENTILE(${colExpr}, ${p})`;
+    if (t === 'postgres') return `PERCENTILE_CONT(${p}) WITHIN GROUP (ORDER BY CAST(${colExpr} AS DOUBLE PRECISION))`;
+    if (t === 'snowflake') return `PERCENTILE_CONT(${p}) WITHIN GROUP (ORDER BY ${colExpr})`;
+    if (t === 'bigquery') {                                       // PERCENTILE_CONT is a window function only, APPROX_QUANTILES is not exact
+      const at = `(COUNT(${colExpr}) - 1) * ${p}`, item = (f: string) => `ARRAY_AGG(CAST(${colExpr} AS FLOAT64) IGNORE NULLS ORDER BY CAST(${colExpr} AS FLOAT64))[SAFE_OFFSET(CAST(${f}(${at}) AS INT64))]`;
+      return `(${item('FLOOR')} + (${item('CEIL')} - ${item('FLOOR')}) * (${at} - FLOOR(${at})))`;
+    }
+    throw new Error('A percentile needs the ranks of a sub-query here.');       // ranked() below
+  }
   return `${fn.toUpperCase()}(${colExpr})`;
+}
+/** MySQL, SQL Server and SQLite have no such aggregate: the rows are ranked in a sub-query first. */
+const byRank = (t: string, fn: string) => (engine.share(fn) !== null ? t === 'mysql' || t === 'sqlserver' || t === 'dixi' : t === 'dixi' && (fn === 'stdev' || fn === 'ss'));
+/** The aggregates of a query over ranked rows. by = the SQL of its dimensions → { agg(t, fn, SQL of a value), cols(): what the sub-query selects }.
+ *  Rank r of n values, share p: the place is (n - 1) × p + 1; the one or two values next to it weigh 1 - distance. */
+function ranked(t: string, by: string[]) {
+  const cols = new Map<string, string>(), col = (sql: string, kind = 'v') => { if (!cols.has(sql)) cols.set(sql, kind + cols.size); return cols.get(sql); };
+  const over = (more?: string) => { const l = by.concat(more || []); return l.length ? `PARTITION BY ${l.join(', ')}` : ''; };
+  return {
+    cols: () => [...cols].map(([sql, name]) => `${sql} AS ${name}`),
+    agg: (_t: string, fn: string, x: any) => {
+      if (fn === 'count' && !x) return 'COUNT(*)';
+      const v = col(x), p = engine.share(fn);
+      if (p !== null) {
+        const r = col(`ROW_NUMBER() OVER (${over(`CASE WHEN ${x} IS NULL THEN 1 ELSE 0 END`)} ORDER BY ${x})`, 'r'), n = col(`COUNT(${x}) OVER (${over()})`, 'n');
+        const far = `ABS(${r} - 1 - (${n} - 1) * ${t === 'mysql' ? p + 'e0' : t === 'sqlserver' ? `CAST(${p} AS FLOAT)` : p})`;
+        return `SUM(CASE WHEN ${v} IS NOT NULL AND ${far} < 1 THEN ${v} * (1 - ${far}) END)`;
+      }
+      if (!byRank(t, fn)) return aggSql(t, fn, v);
+      const u = col(`AVG(${x} * 1.0) OVER (${over()})`, 'u'), d = `SUM((${v} - ${u}) * (${v} - ${u}))`;
+      return fn === 'ss' ? d : `SQRT(${d} / NULLIF(COUNT(${v}) - 1, 0))`;
+    },
+  };
 }
 /** Visible columns of a model by name AND by label (case-insensitive), for names in requests and formulas. */
 function modelCols(model: any) {
@@ -150,12 +186,14 @@ function fieldOf(cols: any, res: Fn, name: any): Dict | null {
   const o = engine.info(f.ast);
   return o.level === 'row' ? { name: f.name, label: f.name, type: o.type === 'boolean' ? 'string' : o.type, role: o.type === 'number' && !engine.isLabel(f.ast) ? 'measure' : 'dimension', row: f.ast } : null;
 }
+/** The aggregation of a request; sum when none is given. An unknown one is refused: a total under the name of something else would be believed. */
+function fnOf(fn: any, parts?: boolean) { if (!fn) return 'sum'; if (engine.isFn(fn) || (parts && fn === 'ss')) return fn; throw new Error(`Unknown aggregation "${String(fn).slice(0, 20)}".`); }
 /** The formula of a measure of a request, as a tree ({ col, fn } | { calc } | { expr }). */
 function measureAst(model: any, calcs: any, m: Dict) {
   const res = resolver(model, (Array.isArray(calcs) ? calcs : []).slice(0, 50));
   if (m.expr !== undefined) return engine.parse(m.expr, res, { rows: true });
   if (m.calc !== undefined) { const r = res(m.calc); if (!r || r.kind !== 'calc') throw new Error(`No calculated field "${String(m.calc).slice(0, 60)}".`); return r.ast; }
-  const fn = FN.includes(m.fn) ? m.fn : 'sum'; if (fn === 'count' && !m.col) return { t: 'agg', fn, col: null };
+  const fn = fnOf(m.fn); if (fn === 'count' && !m.col) return { t: 'agg', fn, col: null };
   const c = fieldOf(modelCols(model), res, m.col); if (!c) throw new Error(`No field "${String(m.col).slice(0, 60)}" in this model.`);
   return c.row ? { t: 'agg', fn, row: c.row } : { t: 'agg', fn, col: c.name };
 }
@@ -205,7 +243,7 @@ function needsDate(model: Dict, filters: any[], cols: any) {
  *   opts = { scope: null | [values] (row-level security of the asker), today?: Date }
  * → { sql, dims: [{ col, level, type }], measures: [{ label }], max }
  */
-function prep(t: any, k: any, model: Dict, spec: Dict, opts: Dict) {
+function prep(t: any, k: any, model: Dict, spec: Dict, opts: Dict, agg?: Fn) {
   opts = opts || {};
   const cols = modelCols(model), res = resolver(model, (Array.isArray(spec.calcs) ? spec.calcs : []).slice(0, opts.grain ? 500 : 50));
   const colOf = (n: any) => { const c = fieldOf(cols, res, n); if (!c) throw new Error(`No field "${String(n).slice(0, 60)}" in this model.`); return c; };
@@ -214,7 +252,7 @@ function prep(t: any, k: any, model: Dict, spec: Dict, opts: Dict) {
   const used = new Set<any>(), raw = (c: Dict) => { if (c.t) used.add(c.t); return colExpr(t, model, c); };
   const ex = (c: Dict) => (c.row ? sql.field(c.row) : c.utc && opts.utcMin ? shiftMinutes(t, raw(c), opts.utcMin) : raw(c));
   const day = opts.today instanceof Date ? opts.today.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
-  const sql = writer({ t, qStr, bucket, aggSql, col: (n: any) => ex(colOf(n)), today: opts.relPh ? '{{run_date}}' : day });
+  const sql = writer({ t, qStr, bucket, aggSql: agg || aggSql, col: (n: any) => ex(colOf(n)), today: opts.relPh ? '{{run_date}}' : day });
   const dimExpr = (d: Dict) => {
     const c = colOf(d.col);
     if (d.level) {
@@ -264,6 +302,8 @@ function prep(t: any, k: any, model: Dict, spec: Dict, opts: Dict) {
   // from() is read last, once every expression of the query has been built.
   return { colOf, dimExpr, res, ex, sql, W: where.length ? ` WHERE ${where.join(' AND ')}` : '', from: () => modelMeasure(t, k, model, used) };
 }
+/** The aggregations a formula uses. */
+function totalsOf(n: any): string[] { return n.t === 'agg' ? [n.fn] : engine.kids(n).flatMap(totalsOf); }
 /**
  * Compile a view spec on a model to SQL.
  *   spec = { dims: [{ col, level? }], measures: [{ col, fn } | { calc } | { expr }], calcs?: [{ name, expr }] (local),
@@ -273,7 +313,10 @@ function prep(t: any, k: any, model: Dict, spec: Dict, opts: Dict) {
  * → { sql, dims, measures, max }
  */
 function compileView(t: any, k: any, model: Dict, spec: Dict, opts: Dict) {
-  const P = prep(t, k, model, spec, opts), askD = Array.isArray(spec.dims) ? spec.dims : [], askM = Array.isArray(spec.measures) ? spec.measures : [];
+  if (spec.cohort && !(opts && opts.grain)) return compileCohort(t, k, model, spec, opts);
+  let rank: ReturnType<typeof ranked> | null = null;
+  const total = (t1: string, fn: string, x: any) => (rank ? rank.agg(t1, fn, x) : aggSql(t1, fn, x));
+  const P = prep(t, k, model, spec, opts, total), askD = Array.isArray(spec.dims) ? spec.dims : [], askM = Array.isArray(spec.measures) ? spec.measures : [];
   // Too many is an error, never a silent cut: an answer with columns missing would be read as if it were complete. A report's
   // data (opts.grain) holds what all its charts need; its size is checked in rows (dash-report.js).
   if (!(opts && opts.grain)) {
@@ -281,41 +324,121 @@ function compileView(t: any, k: any, model: Dict, spec: Dict, opts: Dict) {
     if (askM.length > MAX_MEASURES) throw new Error(`A view can calculate at most ${MAX_MEASURES} measures. This one uses ${askM.length}.`);
   }
   const dims = askD.map((d: Dict) => Object.assign(P.dimExpr(d), { level: d.level || '' }));
-  const measures = askM.map((m: Dict) => {
+  const asked = askM.map((m: Dict) => {
     if (m.expr !== undefined || m.calc !== undefined) {
-      let ast;
+      let ast: any;
       if (m.calc !== undefined) { const r = P.res(m.calc); if (!r || r.kind !== 'calc') throw new Error(`No calculated field "${String(m.calc).slice(0, 60)}".`); ast = r.ast; }
-      else ast = engine.parse(m.expr, P.res, { rows: true });
+      else ast = engine.parse(m.expr, P.res, { rows: true, parts: !!(opts && opts.grain) });
       if (engine.info(ast).level === 'row') throw new Error(`${m.calc !== undefined ? `"${String(m.calc).slice(0, 60)}"` : 'This formula'} is calculated for each row. Use it as a field, or aggregate it, e.g. SUM.`);
-      return { expr: P.sql.value(ast) };
+      return { ast, fns: totalsOf(ast), sql: () => P.sql.value(ast) };
     }
-    const fn = FN.includes(m.fn) ? m.fn : 'sum';
-    if (fn === 'count' && !m.col) return { expr: 'COUNT(*)' };
+    const fn = fnOf(m.fn, !!(opts && opts.grain));
+    if (fn === 'count' && !m.col) return { ast: { t: 'agg', fn, col: null }, fns: [fn], sql: () => 'COUNT(*)' };
     const c = P.colOf(m.col);
-    if ((fn === 'sum' || fn === 'avg') && c.type !== 'number') throw new Error(`"${c.label || c.name}" is not a number field. Use Count or Count distinct.`);
-    return { expr: aggSql(t, fn, P.ex(c)) };
+    if (engine.ofNumbers(fn) && c.type !== 'number') throw new Error(`"${c.label || c.name}" is not a number field. Use Count or Count distinct.`);
+    return { ast: c.row ? { t: 'agg', fn, row: c.row } : { t: 'agg', fn, col: c.name }, fns: [fn], sql: () => total(t, fn, P.ex(c)) };
   });
+  if (asked.some((m: Dict) => engine.hasPer(m.ast))) return compilePer(t, k, model, spec, opts || {}, dims, asked.map((m: Dict) => m.ast));
+  // Ranks need the rows of each group side by side: the query then reads a sub-query with the dimensions, the values and their ranks.
+  const by = dims.map((d: Dict) => d.expr);
+  if (asked.some((m: Dict) => m.fns.some((fn: string) => byRank(t, fn)))) { rank = ranked(t, by); dims.forEach((d: Dict, i: number) => { d.expr = 'd' + i; }); }
+  const measures = asked.map((m: Dict) => ({ expr: m.sql() }));
   if (!measures.length && !dims.length) throw new Error('Add at least one field.');
+  const from = () => (rank ? ` FROM (SELECT ${by.map((d: string, i: number) => `${d} AS d${i}`).concat(rank.cols()).join(', ')} FROM ${P.from()}${P.W}) dixi_r` : ` FROM ${P.from()}${P.W}`);
   // opts.names: column names of the answer (a report's data file) instead of d0… / m0….
   const nm = opts && opts.names, as = (kind: string, i: string | number) => (nm && nm[kind] && nm[kind][i] ? qId(t, nm[kind][i]) : (kind === 'dims' ? 'd' : 'm') + i);
   const sel = dims.map((d: Dict, i: any) => `${d.expr} AS ${as('dims', i)}`).concat(measures.map((m: Dict, i: any) => `${m.expr} AS ${as('measures', i)}`)).join(', ');
-  const having = (Array.isArray(spec.having) ? spec.having : []).slice(0, 10).map((h: Dict) => {
+  const having = limitsOf(spec, measures);
+  const H = having.length ? ' HAVING ' + having.join(' AND ') : '';
+  const max = Math.min(MAX_GROUPS, Math.max(1, Number(spec.limit) || MAX_GROUPS));
+  if (!dims.length) return { sql: `SELECT ${sel}${from()}${H}`, dims, measures, max: 1 };
+  const gb = ` GROUP BY ${dims.map((d: Dict) => d.expr).join(', ')}`;
+  // opts.grain: the whole answer at the dashboard's common level of detail (a report's data) — no order, no row cap here;
+  // the size is checked before the report is drafted.
+  if (opts && opts.grain) return { sql: `SELECT ${sel}${from()}${gb}${H}`, dims, measures, max: Infinity };
+  const om = spec.order && measures[Number(spec.order.m)];
+  const o = om ? `${om.expr} ${spec.order.dir === 'asc' ? 'ASC' : 'DESC'}` : dims.map((d: Dict) => d.expr).join(', ');
+  return { sql: limit(t, `SELECT ${sel}${from()}${gb}${H} ORDER BY ${o}`, max < MAX_GROUPS ? max : MAX_GROUPS + 1), dims, measures, max };
+}
+/** The limits on measures, as conditions. */
+function limitsOf(spec: Dict, measures: Dict[]): string[] {
+  return (Array.isArray(spec.having) ? spec.having : []).slice(0, 10).map((h: Dict) => {
     const m = measures[Number(h.m)]; if (!m) return '';
     const p: any[] = [];
     if (h.min !== null && h.min !== undefined && h.min !== '' && isNumber(h.min)) p.push(`${m.expr} >= ${Number(h.min)}`);
     if (h.max !== null && h.max !== undefined && h.max !== '' && isNumber(h.max)) p.push(`${m.expr} <= ${Number(h.max)}`);
     return p.join(' AND ');
   }).filter(Boolean);
-  const H = having.length ? ' HAVING ' + having.join(' AND ') : '';
-  const max = Math.min(MAX_GROUPS, Math.max(1, Number(spec.limit) || MAX_GROUPS));
-  if (!dims.length) return { sql: `SELECT ${sel} FROM ${P.from()}${P.W}${H}`, dims, measures, max: 1 };
-  const gb = ` GROUP BY ${dims.map((d: Dict) => d.expr).join(', ')}`;
-  // opts.grain: the whole answer at the dashboard's common level of detail (a report's data) — no order, no row cap here;
-  // the size is checked before the report is drafted.
-  if (opts && opts.grain) return { sql: `SELECT ${sel} FROM ${P.from()}${P.W}${gb}${H}`, dims, measures, max: Infinity };
-  const om = spec.order && measures[Number(spec.order.m)];
-  const o = om ? `${om.expr} ${spec.order.dir === 'asc' ? 'ASC' : 'DESC'}` : dims.map((d: Dict) => d.expr).join(', ');
-  return { sql: limit(t, `SELECT ${sel} FROM ${P.from()}${P.W}${gb}${H} ORDER BY ${o}`, max < MAX_GROUPS ? max : MAX_GROUPS + 1), dims, measures, max };
+}
+const MOST_PER = 3;
+/** A view with totals of totals, AVG(PER([Customer ID], SUM([Revenue]))). Each set of PER fields is a query of its own, over the same
+ *  rows: grouped by the fields of the view and of PER first, then by those of the view. The ordinary totals are one more. The answers
+ *  are put under each other and folded into one line per group, so an empty group value needs no join; the formulas come last. */
+function compilePer(t: any, k: any, model: Dict, spec: Dict, opts: Dict, dims: Dict[], asts: any[]): Dict {
+  const q = (n: string) => qId(t, n), D = dims.map((_d: Dict, i: number) => q('d' + i)), calcs = (Array.isArray(spec.calcs) ? spec.calcs : []).slice(0, opts.grain ? 500 : 50);
+  const sets = new Map<string, { by: any[]; inner: any[]; outs: Dict[] }>(), parts = new Map<string, string>(); sets.set('', { by: [], inner: [], outs: [] });
+  const place = (list: any[], ast: any) => { const x = engine.unparse(ast); let i = list.findIndex((y: any) => engine.unparse(y) === x); if (i < 0) i = list.push(ast) - 1; return i; };
+  const part = (n: any): any => {
+    const id = n.each || n.row || n.col ? engine.unparse(n) : 'rows', at = n.each ? n.each.by.map((b: any) => engine.unparse(b)).join('|') : '';
+    if (!parts.has(id)) {
+      parts.set(id, 'p' + parts.size);
+      if (!sets.has(at)) sets.set(at, { by: n.each.by, inner: [], outs: [] });
+      const s = sets.get(at)!; s.outs.push({ name: parts.get(id), fn: n.fn, n, x: n.each ? 'x' + place(s.inner, n.each.a) : '' });
+    }
+    return { t: 'col', col: parts.get(id), type: 'number' };
+  };
+  const trees = asts.map((a) => engine.mapTotals(a, part)), used = [...sets.values()].filter((s) => s.outs.length);
+  if (sets.size - 1 > MOST_PER) throw new Error(`A view can use PER with at most ${MOST_PER} different sets of fields. This one uses ${sets.size - 1}.`);
+  const inner = (more: any[], measures: any[], own: any[], names: string[]) => compileView(t, k, model, { dims: (spec.dims || []).concat(more), measures, filters: spec.filters, calcs: calcs.concat(own) },
+    Object.assign({}, opts, { grain: true, names: { dims: D.map((_d, i) => 'd' + i).concat(more.map((_m, i) => 'e' + i)), measures: names } })).sql;
+  const lines = used.map((s) => {
+    if (!s.by.length) return inner([], s.outs.map(({ n }) => (n.row ? { expr: engine.unparse(n) } : n.col ? { col: n.col, fn: n.fn } : { fn: 'count' })), [], s.outs.map((o) => o.name));
+    const own: any[] = [], text: boolean[] = [], by = s.by.map((b: any) => {
+      const type = engine.info(b).type; text.push(type === 'string');
+      if (b.t === 'col') return { col: b.col, level: type === 'date' ? 'day' : undefined };
+      own.push({ name: 'dixi per ' + own.length, expr: engine.unparse(b) }); return { col: own[own.length - 1].name };
+    });
+    const some = by.map((_b: any, i: number) => `${q('e' + i)} IS NOT NULL${text[i] ? ` AND ${q('e' + i)} <> ''` : ''}`).join(' AND ');           // a row without a customer belongs to nobody
+    const rank = s.outs.some((o) => byRank(t, o.fn)) ? ranked(t, D) : null, from = `(${inner(by, s.inner.map((a) => ({ expr: engine.unparse(a) })), own, s.inner.map((_a, i) => 'x' + i))}) dixi_e`;
+    const sel = D.concat(s.outs.map((o) => { const x = `CASE WHEN ${some} THEN ${q(o.x)} END`; return `${rank ? rank.agg(t, o.fn, x) : aggSql(t, o.fn, x)} AS ${q(o.name)}`; })).join(', ');
+    return `SELECT ${sel} FROM ${rank ? `(SELECT ${D.concat(rank.cols()).join(', ')} FROM ${from}) dixi_r` : from}${D.length ? ` GROUP BY ${D.join(', ')}` : ''}`;
+  });
+  // An ordinary total can be a date or a text, and its query stands first: NULL then takes its type. A total of totals is a number.
+  const all = used.flatMap((s) => s.outs.map((o) => ({ s, name: o.name }))), from = lines.length === 1 ? `(${lines[0]}) dixi_p`
+    : `(SELECT ${D.concat(all.map((o) => `MAX(${q(o.name)}) AS ${q(o.name)}`)).join(', ')} FROM (${lines.map((l, i) => `SELECT ${D.concat(all.map((o) => (o.s === used[i] ? q(o.name) : `${o.s.by.length ? 'NULLIF(1, 1)' : 'NULL'} AS ${q(o.name)}`))).join(', ')} FROM (${l}) dixi_l`).join(' UNION ALL ')}) dixi_u${D.length ? ` GROUP BY ${D.join(', ')}` : ''}) dixi_p`;
+  const write = writer({ t, qStr, bucket, aggSql, col: q, today: opts.relPh ? '{{run_date}}' : (opts.today instanceof Date ? opts.today : new Date()).toISOString().slice(0, 10) }), measures = trees.map((a) => ({ expr: write.value(a) }));
+  const nm = opts.names, as = (kind: string, i: number) => (nm && nm[kind] && nm[kind][i] ? q(nm[kind][i]) : (kind === 'dims' ? 'd' : 'm') + i), W = limitsOf(spec, measures), out = { dims, measures };
+  const sel = `SELECT ${D.map((d, i) => `${d} AS ${as('dims', i)}`).concat(measures.map((m, i) => `${m.expr} AS ${as('measures', i)}`)).join(', ')} FROM ${from}${W.length ? ` WHERE ${W.join(' AND ')}` : ''}`;
+  if (!D.length) return Object.assign(out, { sql: sel, max: 1 }); if (opts.grain) return Object.assign(out, { sql: sel, max: Infinity });
+  const max = Math.min(MAX_GROUPS, Math.max(1, Number(spec.limit) || MAX_GROUPS)), om = spec.order && measures[Number(spec.order.m)];
+  return Object.assign(out, { sql: limit(t, `${sel} ORDER BY ${om ? `${om.expr} ${spec.order.dir === 'asc' ? 'ASC' : 'DESC'}` : D.join(', ')}`, max < MAX_GROUPS ? max : MAX_GROUPS + 1), max });
+}
+/** A cohort view (query/cohort.ts): the rows with the first period of their customer, grouped by it and by their own period.
+ *  Row-level security and the filters on rows stand inside, so nobody learns when a customer of another region began. */
+function compileCohort(t: any, k: any, model: Dict, spec: Dict, opts: Dict) {
+  const c = spec.cohort || {}, lv = String(c.level || ''), cols = modelCols(model), res = resolver(model, (Array.isArray(spec.calcs) ? spec.calcs : []).slice(0, 50));
+  if (!CO.LEVELS.includes(lv)) throw new Error(`Unknown date level "${lv.slice(0, 12)}".`);
+  const nameOf = (n: any) => { const f = fieldOf(cols, res, n); return f ? f.name : String(n); };
+  const F = CO.split({ cohort: c, filters: Array.isArray(spec.filters) ? spec.filters.slice(0, 40) : [] } as any, nameOf, model.dateFilter);
+  if (Array.isArray(spec.having) && spec.having.length) throw new Error('A filter on a measure is not available in a cohort. Remove it.');
+  if ((spec.measures || []).some((m: Dict) => m && (m.cmp || m.over))) throw new Error('A cohort needs the measure itself, without a comparison or a table calculation.');
+  // The innermost query gives a name to every value the measures read; ranks, when needed, stand on top of it.
+  const vals = new Map<string, string>(), val = (x: any) => { if (!x) return x; if (!vals.has(x)) vals.set(x, 'x' + vals.size); return vals.get(x); };
+  const asts = (Array.isArray(spec.measures) ? spec.measures : []).slice(0, MAX_MEASURES).map((m: Dict) => measureAst(model, spec.calcs, m)); if (asts.some((a: any) => engine.hasPer(a))) throw new Error('PER is not available in a cohort. Use a measure without it.');
+  const rank = asts.some((a: any) => totalsOf(a).some((fn) => byRank(t, fn))) ? ranked(t, ['c', 'p']) : null;
+  const P = prep(t, k, model, { filters: F.rows, calcs: spec.calcs }, opts, (_t: string, fn: string, x: any) => (rank ? rank.agg(t, fn, val(x)) : aggSql(t, fn, val(x))));
+  const who = P.colOf(c.id), id = P.ex(who), date = P.dimExpr({ col: c.date, level: lv }).expr;
+  const ms = asts.map((a: any) => { if (engine.info(a).level === 'row') throw new Error('This formula is calculated for each row. Use it as a field, or aggregate it, e.g. SUM.'); return P.sql.value(a); });
+  const some = [`${id} IS NOT NULL`].concat(who.type === 'string' ? `${id} <> ''` : [], `${date} IS NOT NULL`).join(' AND ');
+  let from = `(SELECT ${[`${date} AS p`, `MIN(${date}) OVER (PARTITION BY ${id}) AS c`].concat([...vals].map(([x, n]) => `${x} AS ${n}`)).join(', ')} FROM ${P.from()}${P.W ? `${P.W} AND ${some}` : ` WHERE ${some}`}) dixi_c`;
+  if (rank) from = `(SELECT ${['c', 'p'].concat(rank.cols()).join(', ')} FROM ${from}) dixi_r`;
+  const all = `SELECT c AS d0, p AS d1, ${ms.map((m: any, i: number) => `${m} AS m${i}`).concat('MIN(c) OVER () AS lo', 'MAX(p) OVER () AS hi').join(', ')} FROM ${from} GROUP BY c, p`;
+  const W = CO.starts(F.dates, lv, opts && opts.today).flatMap((s) => {
+    if (s.op === 'span') return [s.from ? `d0 >= ${qStr(t, s.from)}` : '', s.to ? `d0 < ${qStr(t, s.to)}` : ''];
+    const part = engine.PARTS.includes(s.level!); return conditionExpr(t, s, part ? P.sql.part(s.level!, 'd0') : s.level === lv ? 'd0' : bucket(t, 'd0', s.level!), part ? 'number' : 'date');
+  }).filter(Boolean);
+  // The latest first: were there too many, the oldest cohorts would be the ones left out.
+  return { sql: limit(t, `SELECT d0, d1, ${ms.map((_m: any, i: number) => 'm' + i).concat('lo', 'hi').join(', ')} FROM (${all}) dixi_g${W.length ? ` WHERE ${W.join(' AND ')}` : ''} ORDER BY d0 DESC, d1`, MAX_GROUPS + 1), dims: [], measures: ms.map((expr: any) => ({ expr })), max: MAX_GROUPS };
 }
 /** Rows behind a view («View data»): visible columns only, the same WHERE, at most 1,000 rows. */
 function compileRows(t: any, k: any, model: Dict, spec: Dict, opts: any) {
@@ -332,4 +455,4 @@ function compileValues(t: any, k: any, model: any, col: any, level: any, opts: D
 }
 
 export { BACKSLASH, qId, qStr, qVal, isNumber, bucket, limit, split, tableRef, colType, condition, conditionExpr,
-  aggSql, modelCols, fieldOf, measureAst, resolver, modelMeasure, colExpr, compileView, compileRows, compileValues, needsDate, MAX_GROUPS, MAX_ROWS, FN };
+  aggSql, modelCols, fieldOf, measureAst, resolver, modelMeasure, colExpr, compileView, compileRows, compileValues, needsDate, MAX_GROUPS, MAX_ROWS };

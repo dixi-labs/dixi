@@ -10,7 +10,8 @@
   var GROUPS = [
     ['Conditions', [['IF', 'one result or another, by a condition', 'IF  THEN  ELSE  END'], ['ELSEIF', 'another condition, before ELSE', 'ELSEIF  THEN '], ['AND · OR · NOT', 'join conditions', ' AND '],
       ['IN', '[Region] IN ("North", "South")', ' IN ("", "")'], ['ISNULL', 'TRUE when empty', 'ISNULL()'], ['IFNULL', 'IFNULL([Discount], 0)', 'IFNULL(, 0)']]],
-    ['Totals', Q.AGG.map(function (x: any) { return [x, { SUM: 'total', AVG: 'average', MIN: 'lowest', MAX: 'highest', COUNT: 'filled values', COUNTD: 'different values' }[x as 'SUM'], x + '()']; })],
+    ['Totals', Q.AGG.map(function (x: any) { return [x, { SUM: 'total', AVG: 'average', MIN: 'lowest', MAX: 'highest', COUNT: 'filled values', COUNTD: 'different values', MEDIAN: 'the middle value', PERCENTILE: 'PERCENTILE([Order value], 0.9)', STDEV: 'spread around the average' }[x as 'SUM'], x === 'PERCENTILE' ? x + '(, 0.9)' : x + '()']; })],
+    ['Totals of totals', [['PER', 'AVG(PER([Customer ID], SUM([Net sales])))', 'AVG(PER(, SUM()))']]],
     ['Text functions', [['LEFT', 'LEFT([Code], 2)', 'LEFT(, 2)'], ['RIGHT', 'RIGHT([Code], 2)', 'RIGHT(, 2)'], ['CONTAINS', 'CONTAINS([Name], "outlet")', 'CONTAINS(, "")'], ['STARTSWITH', 'STARTSWITH([Code], "S")', 'STARTSWITH(, "")'],
       ['REPLACE', 'REPLACE([Code], "-", "")', 'REPLACE(, "", "")'], ['CONCAT', 'CONCAT([City], ", ", [Country])', 'CONCAT(, )'], ['UPPER · LOWER · TRIM', 'change the text', 'UPPER()'], ['LENGTH', 'number of characters', 'LENGTH()']]],
     ['Date functions', [['DATEDIFF', 'days from the first to the second', 'DATEDIFF("day", , )'], ['DATEADD', 'DATEADD("month", 1, [Order date])', 'DATEADD("month", 1, )'], ['TODAY', 'today', 'TODAY()'], ['DATE', 'DATE("2026-01-31")', 'DATE("")'],
@@ -24,7 +25,8 @@
   function open(o: any) {
     var esc = o.esc, E = o.editing;
     var list = Object.keys(o.fields).filter(function (k) { var f = o.fields[k]; return !f.proposed && !f.rows && f !== E; });
-    var side = '<b class="xc-cg">Fields</b>' + list.map(function (k) { var f = o.fields[k]; return '<div data-ins="[' + esc(f.label) + ']"><span class="note">' + (f.type === 'date' ? 'Date' : f.type === 'number' ? '#' : 'Abc') + '</span> <span class="notranslate">' + esc(f.label) + '</span></div>'; }).join('')
+    var one = function (k: string) { var f = o.fields[k]; return '<div data-ins="[' + esc(f.label) + ']"><span class="note">' + (f.type === 'date' ? 'Date' : f.type === 'number' ? '#' : 'Abc') + '</span> <span class="notranslate">' + esc(f.label) + '</span></div>'; }, isP = function (k: string) { return o.fields[k].role === 'p'; }, ps = list.filter(isP);
+    var side = (ps.length ? '<b class="xc-cg">Parameters</b>' + ps.map(one).join('') : '') + '<b class="xc-cg">Fields</b>' + list.filter(function (k) { return !isP(k); }).map(one).join('')
       + GROUPS.map(function (g) { return '<b class="xc-cg">' + g[0] + '</b>' + g[1].map(function (x: any) { return '<div data-ins="' + esc(x[2]) + '" title="' + esc(/[[(]/.test(x[1]) ? V.own(x[1]) : x[1]) + '"><b class="notranslate">' + x[0] + '</b> <span class="note' + (/[[(]/.test(x[1]) ? ' notranslate' : '') + '">' + esc(x[1]) + '</span></div>'; }).join(''); }).join('');
     var parse = function (src: any) { return Q.parse(src, o.resolver(E), { rows: true }); };
     var timer: any;
@@ -66,12 +68,33 @@
         x.addEventListener('input', check); check(); x.focus();
         ov.querySelector('#xcl').addEventListener('click', function (e: any) {
           var d = e.target.closest('[data-ins]'); if (!d) return;
-          var t = d.getAttribute('data-ins'), s = x.selectionStart, gap = t.search(/\(\)|\(,| {2}|""/);
+          var t = d.getAttribute('data-ins'), s = x.selectionStart, gap = t.search(/\(\)|\(,(?! SUM\(\))|\(, S| {2}|""/);
           x.value = x.value.slice(0, s) + t + x.value.slice(x.selectionEnd);
           var at = s + (gap < 0 ? t.length : gap + 1); x.focus(); x.setSelectionRange(at, at); check();          // the cursor waits where the first value goes
         });
       });
     function bad(m: any) { return '<span style="color:var(--err)">✕ <span>' + esc(m) + '</span></span>'; }
   }
-  window.DIXI_CALC = { open: open };
+  /** «Per customer, per day…»: writes AVG(PER([Customer ID], SUM([Net sales]))) for people who never learn the formula.
+   *  o = { esc, modal, names, m: { label, expr, fmt }, fields: [[label, type]], who, save(name, src, format) } */
+  function per(o: any) {
+    var esc = o.esc, own = V.own, WAY = [['AVG', 'Average'], ['MEDIAN', 'Median'], ['MAX', 'Highest'], ['MIN', 'Lowest'], ['STDEV', 'Standard deviation']];
+    var sel = function (id: string, label: string, list: any[], on: string) { return '<label class="xc-pf"><span>' + label + '</span><select class="sel" id="' + id + '">' + list.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === on ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></label>'; };
+    var read = function (ov: any) { var v = function (id: string) { return ov.querySelector('#' + id).value; }, f = v('xeF'), way = v('xeW'); return { f: f, way: way, src: way + '(PER([' + f + '], ' + (o.m.expr || 'COUNT([' + f + '])') + '))' }; };
+    o.modal('Per customer, per day', '<p class="note">First, the measure is totalled for each value of a field. Then these totals are summarized, for example the average total of a customer.</p><div class="xc-co">'
+      + sel('xeF', 'A total for each', o.fields.map(function (f: any) { return [f[0], f[1] === 'date' ? V.part(own(f[0]) + ' (each day)') : own(f[0])]; }), o.who) + sel('xeW', 'Then show', WAY, 'AVG') + '</div>'
+      + '<label class="xc-pf" style="display:block;margin-top:12px"><span>Name</span><input class="btn" id="xeN" style="width:100%;text-align:left"></label><div class="note" style="margin-top:8px"><code class="notranslate" id="xeX"></code></div><div class="note" id="xeE" style="color:var(--err)" role="alert"></div>',
+      [{ label: 'Cancel' }, { label: 'Show', pri: 1, act: function (ov: any) {
+        var name = ov.querySelector('#xeN').value.trim(), err = !name ? 'Enter a name.' : /[[\]]/.test(name) ? 'A name cannot contain [ or ].' : o.names(name) ? 'A field with this name already exists.' : '';
+        if (err) { ov.querySelector('#xeE').textContent = err; return false; }
+        o.save(name, read(ov).src, o.m.fmt);
+      } }], function (ov: any) {
+        var n = ov.querySelector('#xeN'), typed = false, again = function () {
+          var r = read(ov), base = V.shown(V.part({ AVG: 'Average', MEDIAN: 'Median', MAX: 'Highest', MIN: 'Lowest', STDEV: 'Spread' }[r.way as 'AVG'] + ' ' + own(o.m.label) + ' per ' + own(r.f))), name = base, i = 2; while (o.names(name)) name = base + ' ' + i++;
+          ov.querySelector('#xeX').textContent = r.src; ov.querySelector('#xeE').textContent = ''; if (!typed) n.value = name.replace(/[[\]]/g, '');
+        };
+        n.addEventListener('input', function () { typed = true; ov.querySelector('#xeE').textContent = ''; }); ov.addEventListener('change', function (e: any) { if (e.target.tagName === 'SELECT') again(); }); again();
+      });
+  }
+  window.DIXI_CALC = { open: open, per: per };
 })();

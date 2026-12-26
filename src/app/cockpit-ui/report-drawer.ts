@@ -4,7 +4,10 @@
     S.tab = t;
     $('#drawer').classList.toggle('wide', t === 'model'); $('#drawer').classList.toggle('full', t === 'model' && !!S.full);
     $('#dFull').hidden = t !== 'model'; $('#dFull').setAttribute('aria-pressed', String(!!S.full)); $('#dFull').title = S.full ? 'Exit full screen' : 'Full screen';
-    $$('.tab').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false'); });
+    $$('.tab').forEach(function (b) {
+      b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false');
+      var row = b.parentElement; if (b.dataset.tab === t && row) row.scrollLeft += b.getBoundingClientRect().left - row.getBoundingClientRect().left - 40;   // on a phone the tabs are wider than the screen
+    });
     $$('.pane').forEach(function (p) { p.classList.toggle('on', p.dataset.pane === t); });
     if (t === 'act' && S.cur) loadActivity(S.cur);
   }
@@ -139,7 +142,7 @@
       + (r.buildSec
         ? 'Last run took <b>' + slowBuild(r.buildSec) + '</b> (period ' + esc(fmtD(r.builtFor)) + ')'
           + (r.dataMb ? ', ' + r.dataMb + ' MB of data' : '') + '.'
-        : 'No runs recorded.') + '</p>'
+        : r.builtAt ? 'Last run: ' + esc(clockText(r.builtAt)) + ' (period ' + esc(fmtD(r.builtFor)) + ').' : 'No runs recorded.') + '</p>'
       + '<p class="note">Package version <b>' + esc(liveVersion || '—') + '</b></p>'
       + '<div class="actions"><button class="btn primary" id="runBtn"'
       + (runningKeys.indexOf(d.env.today) >= 0 ? ' disabled' : '') + '>Refresh…</button></div>'

@@ -8,11 +8,16 @@
  *  - Charts only DRAW. Metrics are defined once in the dashboard spec, never inside a chart.
  *  - Sample data is fictional («Harbor Lane Market»).
  *
- * Works in the browser (window.DixiCharts) and in Node (require) — the server reads the registry
+ * Names, groups and the words «when to use it» come from the Chart library (chart-library/library.ts), and so do the charts
+ * without a renderer here: page-kit/draw.ts draws them with the sample rows of the library, as a report draws them with its own.
+ *
+ * Works in the browser (window.DixiCharts; needs _charts/kit.js before it) and in Node (require) — the server reads the registry
  * to validate dashboards. */
 import type { Dict } from '../types/core.js';
+import LIB = require('../chart-library/library.js');
+import D = require('../page-kit/draw.js');
 
-var COLORS = ['#4C3FE0', '#FF6A3D', '#1f9d63', '#e0a100', '#7B70FF', '#3aa3c9', '#8a94ad'];
+var COLORS = ['#4C3FE0', '#f0612e', '#1a9ab8', '#c98a00', '#c2418f', '#8f86f0', '#98a0b3'];        // --c1 … --c5, --brand-2 and --ly of page-kit/page.css
 var INK = '#16123F', MUTED = '#7a849c', GRID = '#e6e9f1';
 
 function esc(s: any) {
@@ -85,7 +90,7 @@ function kpi(o: any, block: any) {
   var big = Math.max(18, Math.min(40, h * 0.26, w * 0.16));
   return svg(w, h, text(12, 18, label, { size: 12 })
     + text(12, 18 + big + 4, k.v, { size: big, fill: INK, weight: 700 })
-    + text(12, 18 + big + 22, k.d + ' vs last year', { size: 11, fill: k.up ? '#1f9d63' : '#d64545', weight: 600 })
+    + text(12, 18 + big + 22, k.d + ' vs last year', { size: 11, fill: k.up ? '#12805c' : '#c2372f', weight: 600 })
     + (h > 110 ? '<path d="' + d + '" fill="none" stroke="' + COLORS[0] + '" stroke-width="2"/>' : ''));
 }
 function axesY(w: any, h: any, pad: any, max: number, kind: string, min?: number) {
@@ -103,7 +108,7 @@ function bar(o: any) {
   var bw = (w - pad.l - pad.r) / rows.length, s = axesY(w, h, pad, max, 'money');
   rows.forEach(function (r: any, i: any) {
     var bh = (h - pad.t - pad.b) * r[1] / max, x = pad.l + i * bw + bw * 0.18;
-    s += '<rect x="' + x.toFixed(1) + '" y="' + (h - pad.b - bh).toFixed(1) + '" width="' + (bw * 0.64).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + COLORS[i === 0 ? 1 : 0] + '"/>'
+    s += '<rect x="' + x.toFixed(1) + '" y="' + (h - pad.b - bh).toFixed(1) + '" width="' + (bw * 0.64).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + COLORS[0] + '"/>'
       + text(pad.l + i * bw + bw / 2, h - 6, r[0], { anchor: 'middle', size: 10 });
   });
   return svg(w, h, s);
@@ -121,18 +126,20 @@ function hbar(o: any) {
   return svg(w, h, s);
 }
 function series(o: any, mode: string) {
-  var w = o.w, h = o.h, rows = SAMPLE.months, pad = { t: 22, r: 10, b: 22, l: 46 };
+  var w = o.w, h = o.h, rows = SAMPLE.months, pad = { t: 22, r: 10, b: 22, l: 46 }, share = mode === 'share', sum = [0, 0];
+  if (share) { rows = rows.map(function (r: any, i: number) { var a = r[1] / (r[1] + r[2]) + 0.012 * i; return [r[0], a, 1 - a]; }); mode = 'stacked'; }
+  if (mode === 'cumulative') { rows = rows.map(function (r: any) { sum = [sum[0] + r[1], sum[1] + r[2]]; return [r[0], sum[0], sum[1]]; }); mode = 'line'; }
   var max = niceMax(Math.max.apply(null, rows.map(function (r: any) { return mode === 'stacked' ? r[1] + r[2] : Math.max(r[1], r[2]); })));
   var iw = w - pad.l - pad.r, ih = h - pad.t - pad.b, n = rows.length;
   var X = function (i: number) { return pad.l + (mode === 'stacked' || mode === 'combo' ? (i + 0.5) * iw / n : i * iw / (n - 1)); };
   var Y = function (v: any) { return pad.t + ih * (1 - v / max); };
-  var s = axesY(w, h, pad, max, 'money');
+  var s = axesY(w, h, pad, max, share ? 'pct' : 'money');
   if (mode === 'stacked' || mode === 'combo') {
     var bw = iw / n * 0.62;
     rows.forEach(function (r: any, i: any) {
       var x = X(i) - bw / 2;
       s += '<rect x="' + x.toFixed(1) + '" y="' + Y(r[1]).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (ih * r[1] / max).toFixed(1) + '" fill="' + COLORS[0] + '"/>';
-      if (mode === 'stacked') s += '<rect x="' + x.toFixed(1) + '" y="' + Y(r[1] + r[2]).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (ih * r[2] / max).toFixed(1) + '" fill="' + COLORS[4] + '"/>';
+      if (mode === 'stacked') s += '<rect x="' + x.toFixed(1) + '" y="' + Y(r[1] + r[2]).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (ih * r[2] / max).toFixed(1) + '" fill="' + COLORS[1] + '"/>';
     });
   }
   var line = function (k: number, c: string, dash?: boolean) {
@@ -147,7 +154,7 @@ function series(o: any, mode: string) {
     s += line(2, COLORS[1]);
   }
   rows.forEach(function (r: any, i: any) { if (n <= 12 && (iw / n > 26 || i % 2 === 0)) s += text(X(i), h - 6, r[0], { anchor: 'middle', size: 10 }); });
-  var leg = mode === 'stacked' ? [['In store', COLORS[0]], ['Online', COLORS[4]]]
+  var leg = mode === 'stacked' ? [['In store', COLORS[0]], ['Online', COLORS[1]]]
     : mode === 'line' ? [['This year', COLORS[0]], ['Last year', COLORS[6]]]
     : mode === 'combo' ? [['Net sales', COLORS[0]], ['Target', COLORS[1]]] : [['Net sales', COLORS[0]]];
   var lx = pad.l;
@@ -182,7 +189,7 @@ function waterfall(o: any) {
   rows.forEach(function (r: any, i: any) {
     var from, to, c;
     if (r[2] === 'total') { from = 0; to = r[1]; run = r[1]; c = COLORS[0]; }
-    else { from = run; to = run + r[1]; run = to; c = r[1] >= 0 ? '#1f9d63' : '#d64545'; }
+    else { from = run; to = run + r[1]; run = to; c = r[1] >= 0 ? '#12805c' : '#c2372f'; }
     var y1 = Y(Math.max(from, to)), y2 = Y(Math.min(from, to));
     s += '<rect x="' + (pad.l + i * bw + bw * 0.15).toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + (bw * 0.7).toFixed(1) + '" height="' + Math.max(1, y2 - y1).toFixed(1) + '" fill="' + c + '"/>'
       + text(pad.l + i * bw + bw / 2, h - 6, r[0], { anchor: 'middle', size: 9 });
@@ -195,7 +202,7 @@ function table(o: any) {
   return '<table class="dx-table"><thead><tr>' + head.map(function (x, i) { return '<th' + (i ? ' class="n"' : '') + '>' + x + '</th>'; }).join('') + '</tr></thead><tbody>'
     + rows.map(function (r: any) {
       return '<tr><td>' + esc(r[0]) + '</td><td class="n">' + fmt(r[1], 'money') + '</td><td class="n">' + fmt(r[2], 'pct') + '</td>'
-        + '<td class="n" style="color:' + (r[3] >= 0 ? '#1f9d63' : '#d64545') + '">' + (r[3] >= 0 ? '▲ ' : '▼ ') + fmt(Math.abs(r[3]), 'pct') + '</td></tr>';
+        + '<td class="n" style="color:' + (r[3] >= 0 ? '#12805c' : '#c2372f') + '">' + (r[3] >= 0 ? '▲ ' : '▼ ') + fmt(Math.abs(r[3]), 'pct') + '</td></tr>';
     }).join('') + '</tbody></table>';
 }
 function note(o: any, block: any) {
@@ -213,6 +220,15 @@ function header(o: any, block: any) {
 function filter(o: any, block: any) {
   var label = (block && block.title) || 'Filter';
   return '<div class="dx-filter"><span class="dx-fl">' + esc(label) + '</span><span class="dx-fv">All <b>▾</b></span></div>';
+}
+function variance(o: any) {
+  var w = o.w, h = o.h, rows: [string, number][] = [['East', 85e3], ['West', 79e3], ['North', 57e3], ['Central', -12e3], ['South', -78e3]], pad = { l: 64, r: 60 }, rh = (h - 8) / rows.length, iw = w - pad.l - pad.r, zero = pad.l + iw * 78 / 163, s = '';
+  rows.forEach(function (r, i) {
+    var y = 4 + i * rh, bw = iw * Math.abs(r[1]) / 163e3;
+    s += text(pad.l - 8, y + rh * 0.6, r[0], { anchor: 'end', size: 11, fill: INK }) + '<rect x="' + (r[1] < 0 ? zero - bw : zero).toFixed(1) + '" y="' + (y + rh * 0.24).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (rh * 0.52).toFixed(1) + '" rx="3" fill="' + (r[1] < 0 ? '#c2372f' : '#12805c') + '"/>'
+      + text(w - 4, y + rh * 0.6, (r[1] > 0 ? '+' : '') + fmt(r[1], 'money'), { anchor: 'end', size: 10 });
+  });
+  return svg(w, h, s + '<line x1="' + zero.toFixed(1) + '" x2="' + zero.toFixed(1) + '" y1="4" y2="' + (h - 4) + '" stroke="' + INK + '" stroke-width="1.5"/>');
 }
 function gauge(o: any) {
   var w = o.w, h = o.h, r = Math.max(24, Math.min(w / 2 - 12, h - 34)), cx = w / 2, cy = Math.min(h - 18, r + 14), v = 0.72, t = 0.8;
@@ -241,7 +257,7 @@ function bullet(o: any) {
     var y = 4 + i * rh;
     s += text(pad.l - 8, y + rh * 0.6, r[0], { anchor: 'end', size: 11, fill: INK })
       + '<rect x="' + pad.l + '" y="' + (y + rh * 0.2).toFixed(1) + '" width="' + iw.toFixed(1) + '" height="' + (rh * 0.6).toFixed(1) + '" fill="#eef0f6"/>'
-      + '<rect x="' + pad.l + '" y="' + (y + rh * 0.32).toFixed(1) + '" width="' + (iw * Math.min(r[1], max) / max).toFixed(1) + '" height="' + (rh * 0.36).toFixed(1) + '" fill="' + (r[1] >= 1 ? '#1f9d63' : COLORS[0]) + '"/>'
+      + '<rect x="' + pad.l + '" y="' + (y + rh * 0.32).toFixed(1) + '" width="' + (iw * Math.min(r[1], max) / max).toFixed(1) + '" height="' + (rh * 0.36).toFixed(1) + '" fill="' + (r[1] >= 1 ? '#12805c' : COLORS[0]) + '"/>'
       + '<line x1="' + (pad.l + iw / max).toFixed(1) + '" x2="' + (pad.l + iw / max).toFixed(1) + '" y1="' + (y + rh * 0.14).toFixed(1) + '" y2="' + (y + rh * 0.86).toFixed(1) + '" stroke="' + INK + '" stroke-width="2"/>'
       + text(w - 4, y + rh * 0.6, Math.round(r[1] * 100) + '%', { anchor: 'end', size: 10 });
   });
@@ -258,7 +274,7 @@ function scatter(o: any) {
   var w = o.w, h = o.h, pad = { t: 10, r: 10, b: 22, l: 46 }, s = axesY(w, h, pad, 400e3, 'money'), iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
   for (var i = 0; i < 28; i++) {
     var x = (i * 37 % 100) / 100, y = Math.min(0.95, 0.15 + x * 0.6 + ((i * 53) % 30 - 15) / 100);
-    s += '<circle cx="' + (pad.l + x * iw).toFixed(1) + '" cy="' + (pad.t + ih * (1 - y)).toFixed(1) + '" r="4" fill="' + COLORS[i % 7 === 0 ? 1 : 0] + '" fill-opacity=".75"/>';
+    s += '<circle cx="' + (pad.l + x * iw).toFixed(1) + '" cy="' + (pad.t + ih * (1 - y)).toFixed(1) + '" r="4" fill="' + COLORS[0] + '" fill-opacity=".75"/>';
   }
   return svg(w, h, s + text(pad.l + iw / 2, h - 6, 'Sales →', { anchor: 'middle', size: 10 }));
 }
@@ -270,47 +286,30 @@ function rank(o: any) {
   }).join('') + '</ol>';
 }
 
-var TYPES = [
-  { id: 'kpi', label: 'KPI card', group: 'Single value', render: kpi, size: { w: 3, h: 160 },
-    useWhen: 'One headline number with its change versus a comparison period.',
-    avoidWhen: 'For comparing several categories, use a bar chart.',
-    shape: { dims: [0, 1], metrics: [1, 1], time: false } },
-  { id: 'bar', label: 'Column chart', group: 'Compare', render: bar, size: { w: 6, h: 280 },
-    useWhen: 'Compare a metric across up to ~8 categories with short names.',
-    avoidWhen: 'For more than about 12 categories or long names, use a horizontal bar chart.',
-    shape: { dims: [1, 1], metrics: [1, 1], time: false } },
-  { id: 'hbar', label: 'Horizontal bar chart', group: 'Compare', render: hbar, size: { w: 6, h: 280 },
-    useWhen: 'Rank many categories, or categories with long names.',
-    avoidWhen: 'For values over time, use a line chart.',
-    shape: { dims: [1, 1], metrics: [1, 1], time: false } },
-  { id: 'stacked', label: 'Stacked columns', group: 'Compare', render: function (o: any) { return series(o, 'stacked'); }, size: { w: 6, h: 280 },
-    useWhen: 'Show a total and its 2–4 components over time or by category.',
-    avoidWhen: 'For precise comparison of the inner parts, use grouped bars or lines.',
-    shape: { dims: [2, 2], metrics: [1, 1], time: true } },
-  { id: 'line', label: 'Line chart', group: 'Over time', render: function (o: any) { return series(o, 'line'); }, size: { w: 6, h: 280 },
-    useWhen: 'A trend over 6 or more periods, optionally against last year or a target.',
-    avoidWhen: 'For fewer than 4 periods, use columns.',
-    shape: { dims: [1, 2], metrics: [1, 3], time: true } },
-  { id: 'area', label: 'Area chart', group: 'Over time', render: function (o: any) { return series(o, 'area'); }, size: { w: 6, h: 280 },
-    useWhen: 'A single trend where volume is as important as direction.',
-    avoidWhen: 'For several series that would overlap, use lines.',
-    shape: { dims: [1, 1], metrics: [1, 1], time: true } },
-  { id: 'combo', label: 'Columns + line', group: 'Over time', render: function (o: any) { return series(o, 'combo'); }, size: { w: 6, h: 280 },
-    useWhen: 'Actuals as columns against a target or a rate as a line.',
-    avoidWhen: 'The two measures have unrelated scales that readers will misread.',
-    shape: { dims: [1, 1], metrics: [2, 2], time: true } },
-  { id: 'donut', label: 'Donut', group: 'Part of whole', render: donut, size: { w: 4, h: 240 },
-    useWhen: 'Share of a total across 2–6 parts.',
-    avoidWhen: 'For more than 6 parts or negative values, use a horizontal bar chart.',
-    shape: { dims: [1, 1], metrics: [1, 1], time: false } },
-  { id: 'waterfall', label: 'Waterfall', group: 'Part of whole', render: waterfall, size: { w: 6, h: 280 },
-    useWhen: 'Explain the change from a starting value to an ending value by positive and negative drivers.',
-    avoidWhen: 'Without a start and end value, use columns.',
-    shape: { dims: [1, 1], metrics: [1, 1], time: false } },
-  { id: 'table', label: 'Table', group: 'Detail', render: table, size: { w: 6, h: 240 },
-    useWhen: 'Exact values for reference, with several metrics per row.',
-    avoidWhen: 'For a trend or a comparison, use a chart.',
-    shape: { dims: [1, 3], metrics: [1, 8], time: false } },
+/** A chart of page-kit/draw.ts with the sample rows of the library. */
+function kit(id: string) {
+  return function (o: any) {
+    var x = LIB.sample(id), k = Math.min(1, o.w / 340, o.h / 210), draw = D.DRAW[x.v.chart], size = k < 1 ? ' style="zoom:' + k.toFixed(3) + ';width:' + Math.floor(o.w / k) + 'px;height:' + Math.floor(o.h / k) + 'px"' : '';
+    return '<div class="dxk"' + size + '>' + draw(x.v, Math.floor(o.w / k), Math.floor(o.h / k)).html + '</div>';                    // in a small card the whole chart gets smaller, so that it stays readable as a shape
+  };
+}
+/** Drawn here: { chart: [renderer, width of 12, height, shape] }. The others have the size of the library. */
+var S1 = { dims: [1, 1], metrics: [1, 1], time: false }, OWN: Dict = {
+  kpi: [kpi, 3, 160, { dims: [0, 1], metrics: [1, 1], time: false }], gauge: [gauge, 3, 200, { dims: [0, 0], metrics: [1, 2], time: false }],
+  bar: [bar, 6, 280, S1], hbar: [hbar, 6, 280, S1], bullet: [bullet, 6, 300, { dims: [1, 1], metrics: [2, 2], time: false }],
+  line: [function (o: any) { return series(o, 'line'); }, 6, 280, { dims: [1, 2], metrics: [1, 3], time: true }], area: [function (o: any) { return series(o, 'area'); }, 6, 280, { dims: [1, 1], metrics: [1, 1], time: true }],
+  stacked: [function (o: any) { return series(o, 'stacked'); }, 6, 280, { dims: [2, 2], metrics: [1, 1], time: true }], combo: [function (o: any) { return series(o, 'combo'); }, 6, 280, { dims: [1, 1], metrics: [2, 2], time: true }],
+  share: [function (o: any) { return series(o, 'share'); }, 8, 340, { dims: [2, 2], metrics: [1, 1], time: true }], cumulative: [function (o: any) { return series(o, 'cumulative'); }, 8, 340, { dims: [1, 1], metrics: [1, 1], time: true }], variance: [variance, 6, 340, S1],
+  donut: [donut, 4, 240, S1], waterfall: [waterfall, 6, 280, S1], funnel: [funnel, 5, 320, S1], scatter: [scatter, 6, 300, { dims: [1, 1], metrics: [2, 2], time: false }], heatmap: [heatmap, 6, 260, { dims: [2, 2], metrics: [1, 1], time: false }],
+  rank: [rank, 4, 300, S1], table: [table, 6, 240, { dims: [1, 3], metrics: [1, 8], time: false }],
+};
+var TYPES: any[] = [];
+LIB.ENTRIES.forEach(function (e) {
+  var id = e.block.chart, o = OWN[id], b = LIB.planned(e.block), n = b.by.length + (b.split ? 1 : 0), m = b.metrics.length;
+  if (LIB.ofChart(id) !== e) return;                  // «Several lines» is a use of the chart line: one card per chart here
+  TYPES.push({ id: id, label: e.name, group: e.group, useWhen: e.use, avoidWhen: e.avoid, render: o ? o[0] : kit(e.id), size: o ? { w: o[1], h: o[2] } : { w: LIB.SIZE[id][0], h: LIB.SIZE[id][1] }, shape: o ? o[3] : { dims: [n, n], metrics: [m, m], time: b.by[0] === b.time } });
+});
+TYPES.push(
   { id: 'note', label: 'Text note', group: 'Layout', render: note, size: { w: 12, h: 120 },
     useWhen: 'Commentary, definitions or next steps next to the charts.',
     avoidWhen: 'Numbers that should be a chart or a table.',
@@ -322,32 +321,7 @@ var TYPES = [
   { id: 'filter', label: 'Filter', group: 'Layout', render: filter, size: { w: 3, h: 80 },
     useWhen: 'A slicer that limits the page by date range, region or category.',
     avoidWhen: 'For a fixed filter, state it in the chart notes.',
-    shape: { dims: [1, 1], metrics: [0, 0], time: false } },
-  { id: 'gauge', label: 'Gauge', group: 'Single value', render: gauge, size: { w: 3, h: 200 },
-    useWhen: 'One rate against a target, e.g. attainment or utilisation.',
-    avoidWhen: 'Without a target, use a KPI card.',
-    shape: { dims: [0, 0], metrics: [1, 2], time: false } },
-  { id: 'funnel', label: 'Funnel', group: 'Compare', render: funnel, size: { w: 5, h: 320 },
-    useWhen: 'Steps of a process where each step keeps part of the previous one, e.g. visits to orders.',
-    avoidWhen: 'For categories that are not consecutive steps, use a bar chart.',
-    shape: { dims: [1, 1], metrics: [1, 1], time: false } },
-  { id: 'bullet', label: 'Actual vs target bars', group: 'Compare', render: bullet, size: { w: 6, h: 300 },
-    useWhen: 'Each category against its own target, e.g. quota by sales rep or budget by department.',
-    avoidWhen: 'Without targets, use a horizontal bar chart.',
-    shape: { dims: [1, 1], metrics: [2, 2], time: false } },
-  { id: 'heatmap', label: 'Heatmap table', group: 'Detail', render: heatmap, size: { w: 6, h: 260 },
-    useWhen: 'High and low values across two dimensions, e.g. region × month.',
-    avoidWhen: 'For exact values, use a table.',
-    shape: { dims: [2, 2], metrics: [1, 1], time: false } },
-  { id: 'scatter', label: 'Scatter plot', group: 'Compare', render: scatter, size: { w: 6, h: 300 },
-    useWhen: 'The relationship between two metrics across many items, e.g. sales vs margin by product.',
-    avoidWhen: 'For fewer than about 10 items, use a table or bars.',
-    shape: { dims: [1, 1], metrics: [2, 2], time: false } },
-  { id: 'rank', label: 'Ranked list', group: 'Detail', render: rank, size: { w: 4, h: 300 },
-    useWhen: 'Top N items with their values, e.g. top products or top stores.',
-    avoidWhen: 'For items of equal importance, use a table.',
-    shape: { dims: [1, 1], metrics: [1, 1], time: false } },
-];
+    shape: { dims: [1, 1], metrics: [0, 0], time: false } });
 var BY_ID: Dict = {};
 TYPES.forEach(function (t) { BY_ID[t.id] = t; });
 

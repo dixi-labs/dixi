@@ -6,7 +6,7 @@
   var S: Dict = { list: null, edit: null, err: '', busy: '', schemas: [], tables: [] };
   var EL: any = null, OPTS: Dict = {}, BENCH: any = null;     // BENCH: the SQL editor of the model being edited (sql-editor.client.ts)
   var ROLE = [['dimension', 'Dimension'], ['measure', 'Measure']];
-  var AGG = [['sum', 'Sum'], ['avg', 'Average'], ['min', 'Minimum'], ['max', 'Maximum'], ['count', 'Count'], ['countd', 'Count distinct']];
+  var AGG = [['sum', 'Sum'], ['avg', 'Average'], ['min', 'Minimum'], ['max', 'Maximum'], ['count', 'Count'], ['countd', 'Count distinct'], ['median', 'Median'], ['p90', '90th percentile'], ['stdev', 'Standard deviation']];
   var FMT = [['', 'Auto']].concat(window.DixiLook.FORMAT_NAMES);
 
   // Names and values of the data are marked, so that the language layer leaves them as they are (dixi-i18n.js).
@@ -254,7 +254,7 @@
           return '<tr class="' + (c.hidden ? 'md-hid' : '') + '"><td>' + (c.t ? '<span class="md-badge" style="margin:0 6px 0 0">' + esc(own(tj ? tj.label : c.t)) + '</span><code>' + esc(c.src) + '</code>' : '<code>' + esc(c.name) + '</code>') + (c.description ? '<div class="note">' + esc(own(c.description)) + '</div>' : '') + '</td><td><input class="btn" style="text-align:left" data-mc="' + i + '" data-k="label" value="' + esc(c.label) + '"></td>'
             + '<td><select class="sel" data-mc="' + i + '" data-k="type">' + opt(types, c.type) + '</select>' + (c.type === 'date' && c.time ? '<label class="note" style="display:block;white-space:nowrap" title="Select when the source stores these times in UTC. Days, weeks and hours are then read on the clock of this installation."><input type="checkbox" class="md-chk" data-mc="' + i + '" data-k="utc"' + (c.utc ? ' checked' : '') + '> Times are in UTC</label>' : '') + '</td>'
             + '<td><select class="sel" data-mc="' + i + '" data-k="role">' + opt(ROLE, c.role) + '</select></td>'
-            + '<td>' + (c.role === 'measure' ? '<select class="sel" data-mc="' + i + '" data-k="agg">' + opt(c.type === 'number' ? AGG : AGG.slice(4), c.agg) + '</select>' : '') + '</td>'
+            + '<td>' + (c.role === 'measure' ? '<select class="sel" data-mc="' + i + '" data-k="agg">' + opt(c.type === 'number' ? AGG.some(function (a) { return a[0] === c.agg; }) ? AGG : AGG.concat([[c.agg, String(c.agg).toUpperCase()]]) : AGG.slice(4, 6), c.agg) + '</select>' : '') + '</td>'
             + '<td>' + (c.role === 'measure' ? '<select class="sel" data-mc="' + i + '" data-k="format">' + opt(FMT, c.format) + '</select>' : c.type === 'string' && !c.hidden ? '<button class="btn sm" data-mv="' + i + '" title="Order and colors of the values">Order and colors…</button> <span class="note">' + esc(window.DIXI_VALUES.summary(c)) + '</span>' : '') + '</td>'
             + '<td>' + (c.role === 'dimension' ? '<select class="sel" data-mc="' + i + '" data-k="drill">' + opt([['', '—']].concat(dims.filter(function (d: any) { return d.name !== c.name && (d.fact ? d.t : '') === (c.fact ? c.t : ''); }).map(function (d: any) { return [d.name, own(d.label)]; })), c.drill) + '</select>' : '') + '</td>'
             + '<td><input type="checkbox" class="md-chk" data-mc="' + i + '" data-k="hidden"' + (c.hidden ? ' checked' : '') + (c._lock ? ' disabled title="Matched to a field of the model, which stands for it"' : '') + '></td></tr>';

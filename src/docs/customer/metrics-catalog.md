@@ -38,7 +38,7 @@ Two departments with the same calculation are listed under **Review**. An admin 
 
 ## 3. Draft, certified, new version
 
-Everyone who can edit a report may propose a metric. It remains a draft until it is certified. A certified version is never
+Everyone who can edit a report may propose a metric: **Catalog → Metrics → ＋ New metric**. It remains a draft until it is certified. A certified version is never
 edited: each change creates a new version. Reports keep the version they were built with, and their owners are informed when a
 newer version exists.
 
@@ -162,3 +162,13 @@ from a build pipeline is not available.
   catalog of its connection: a report that reads the table from another catalog is different.
 - Some SQL dialect constructs cannot be read. In that case Dixi indicates this and makes no comparison.
 - Dixi cannot determine whether a definition is correct for your business. Certification serves this purpose.
+
+## 9. Common problems
+
+| What you see | Why, and what to do |
+|---|---|
+| **Publish** is blocked by a metric | The report calculates a certified metric differently. Correct the report, or as an admin enter a reason |
+| Readers see no ⓘ beside a number | The report has no description for it. Open **Data → Metrics** and click **Copy AI request for metric definitions** |
+| A certified metric cannot be changed | Certified versions stay as they are. Edit it to make a new version, then certify that |
+| A report still uses the old definition | Reports keep the version they were built with. Send a new draft of the report |
+| **Check figures** although the numbers are right | A finished month really was corrected, or the business changed. The report owner clicks **Accept** and says why |

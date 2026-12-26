@@ -18,7 +18,7 @@ ${td}{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:m
 ${td}:not([colspan])>div,${td}:not([colspan]) .note,${td}:not([colspan]) .hint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 ${td}[colspan]{white-space:normal}${td}.ck{text-overflow:clip}
 ${td}.act{overflow:visible;text-align:right}${td}.act>*{vertical-align:middle}
-@media (max-width:${mid}px){${sel}{display:table;overflow:visible}${col('.c3')}{display:none}}
+@media (max-width:${mid}px){${sel}{display:table;overflow:visible}${sel}:has(>tbody>tr:only-child>td[colspan])>thead{display:none}${col('.c3')}{display:none}}
 @media (max-width:${phone}px){${sel},${sel}>tbody{display:block}${sel}>thead,${col('.c2')},${td}:empty{display:none}${sel} .ph{display:inline}
 ${tr}:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 12px;border-bottom:1px solid var(--line)}
 ${tr}:last-child{border-bottom:0}${td}{border:0;padding:0;max-width:100%}
@@ -31,8 +31,8 @@ document.addEventListener('toggle',function(e){var d=e.target;if(!d.matches||!d.
 if(d.open){var m=d.querySelector('.menu').getBoundingClientRect();if(m.bottom>innerHeight&&d.getBoundingClientRect().top>m.height+8)d.classList.add('up')}},true);`;
 
 const CSS = `
-:root{--bg:#f5f6f9;--surface:#fff;--surface-2:#f0f2f7;--line:#e2e5ec;--text:#1b2030;--muted:#667085;
---brand:#344fa2;--brand-ink:#fff;--brand-soft:#e8ecf8;--ok:#1f8a5b;--ok-soft:#e5f4ec;--warn:#b26b00;
+:root{--bg:#f5f6f9;--surface:#fff;--surface-2:#f0f2f7;--line:#e2e5ec;--text:#1b2030;--muted:#5c6579;
+--brand:#344fa2;--brand-ink:#fff;--brand-soft:#e8ecf8;--ok:#18744c;--ok-soft:#e5f4ec;--warn:#925700;
 --warn-soft:#fdf2df;--err:#c0392b;--err-soft:#fbe9e7;--radius:10px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
 --bg:#12151d;--surface:#1a1e29;--surface-2:#222737;--line:#2d3345;--text:#e6e8ef;--muted:#9aa3b5;
@@ -87,6 +87,8 @@ dialog::backdrop{background:rgba(15,23,42,.4)}
 @media (max-width:900px){table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}th,td{white-space:nowrap}
   td .note,td .hint{white-space:normal;min-width:140px}}
 @media (pointer:coarse){button,.more>summary{min-height:38px}button.chip{min-height:32px}}
+/* Safari on a phone zooms in on a field with smaller letters (see cockpit.css). */
+@media (pointer:coarse) and (max-width:760px){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}}
 /* «⋯» menu of a row: one main button at most stays in the row, the other actions live here. */
 .more{position:relative;display:inline-block}.more>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;
   height:32px;min-width:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);vertical-align:middle}.more>summary::-webkit-details-marker{display:none}
@@ -96,7 +98,7 @@ dialog::backdrop{background:rgba(15,23,42,.4)}
 .more.up .menu{top:auto;bottom:36px}
 .more .menu button{border:0;background:none;text-align:left;justify-content:flex-start;height:34px;width:100%}.more .menu button:hover{background:var(--surface-2)}
 /* A name or a count that opens something, without looking like a button. */
-button.lk{border:0;background:none;padding:0;height:auto;min-height:0;font:inherit;color:inherit;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+button.lk{border:0;background:none;padding:2px 0;height:auto;min-height:24px;font:inherit;color:inherit;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 button.lk:hover{text-decoration:underline}
 ` + fitCss('table.fit', 900, 600);
 

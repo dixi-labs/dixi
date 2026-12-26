@@ -6,6 +6,8 @@
   function esc(v: any) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c as '&']; }); }
   function $(id: string) { return document.getElementById(id); }
   var num = function (n: any) { return Number(n || 0).toLocaleString('en-US'); };
+  /** One sentence in an element of its own: the language layer translates text by text. */
+  function say(s: string) { return '<span>' + s + '</span>'; }
   function call(what: string, body?: string) {
     return fetch('_maps/' + what, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: body } : { cache: 'no-store' })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j: any) { if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { j: j }); return j; }); });
@@ -35,8 +37,8 @@
     if (p.length) h += '<div class="field"><label for="mpP">Property with the names of the areas</label><select class="sel" id="mpP" style="width:auto;max-width:100%" translate="no">' + p.map(function (x: any) { return '<option value="' + esc(x.name) + '"' + (x.name === E.prop ? ' selected' : '') + '>' + esc(x.name + ': ' + x.sample.join(', ')) + (x.distinct > x.sample.length ? '…' : '') + '</option>'; }).join('') + '</select><p class="note" style="margin:4px 0 0">These names must match the values in your data. Case and accents do not matter.</p></div>';
     if (E.busy) h += '<p class="note">Reading the file…</p>';
     if (r) {
-      h += '<div class="field">' + picture(r.areas) + '<p class="note" style="margin:6px 0 0">' + num(r.areas.length) + ' areas.' + (r.merged ? ' ' + num(r.merged) + ' shapes share a name with another and were joined to it.' : '')
-        + (r.kept < r.points ? ' ' + num(r.points) + ' points were reduced to ' + num(r.kept) + ', which a screen shows the same way.' : '') + (r.dropped ? ' ' + num(r.dropped) + ' very small parts, such as islets, were left out.' : '') + '</p>'
+      h += '<div class="field">' + picture(r.areas) + '<p class="note" style="margin:6px 0 0">' + say(num(r.areas.length) + ' areas.') + (r.merged ? ' ' + say(num(r.merged) + ' shapes share a name with another and were joined to it.') : '')
+        + (r.kept < r.points ? ' ' + say(num(r.points) + ' points were reduced to ' + num(r.kept) + ', which a screen shows the same way.') : '') + (r.dropped ? ' ' + say(num(r.dropped) + ' very small parts, such as islets, were left out.') : '') + '</p>'
         + '<details style="margin-top:4px"><summary class="note" style="cursor:pointer">Names of the areas</summary><p class="note" translate="no" style="max-height:160px;overflow:auto">' + r.areas.map(function (a: any) { return a.n; }).sort(function (a: any, b: any) { return a.localeCompare(b); }).map(esc).join(' · ') + '</p></details></div>';
     }
     if (can) h += '<div class="field"><label for="mpN">Name of the map</label><input class="btn" id="mpN" maxlength="80" style="width:260px;max-width:100%;text-align:left" value="' + esc(E.name) + '" placeholder="e.g. Sales regions"></div>';

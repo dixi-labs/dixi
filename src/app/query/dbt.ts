@@ -11,6 +11,7 @@
  * no name from a file is ever used as a key of a normal object.
  * Browser: window.DixiDbt. Node: require('./query/dbt.js'). */
 import type { Dict } from '../types/core.js';
+import Q = require('./engine.js');
 /** A piece of an expression: its text, and whether it surely has decimals. */
 interface Part { s: string; d: boolean }
 interface Column { name: string; type: string; desc: string; label?: string; filled?: boolean; extra?: boolean }
@@ -138,7 +139,7 @@ function readTests(man: any, byId: Map<string, Table>) {
 
 // ── metrics ───────────────────────────────────────────────────────────────────────────────────
 var JINJA = /\{\{|\{%|\{#/;
-var AGG: Dict<string> = { sum: 'SUM', min: 'MIN', max: 'MAX', average: 'AVG', count: 'COUNT', count_distinct: 'COUNTD' };
+var AGG: Dict<string> = { sum: 'SUM', min: 'MIN', max: 'MAX', average: 'AVG', count: 'COUNT', count_distinct: 'COUNTD', median: 'MEDIAN' };
 var WHY = {
   filter: 'It has a filter in the template language of dbt (Jinja), which Dixi does not evaluate. Create this metric in Dixi and set its scope.',
   offset: 'It compares with another period (offset). In Dixi, readers choose the comparison in Explore.',
@@ -146,6 +147,8 @@ var WHY = {
   shape: 'It has a filter in a form Dixi cannot read. Create this metric in Dixi and set its scope.',
   old: 'It was written for dbt 1.5 or earlier. Upgrade dbt and create the file again.'
 };
+/** The expression when it is one column. */
+function lone(x: string) { return /^[\p{L}_][\p{L}\p{N}_$]*$/u.test(x) ? x : ''; }
 /** The conditions of a filter as plain SQL. dbt 1.6 writes { where_sql_template }, later versions { where_filters: [{ … }] }.
  *  A filter that is there and cannot be read is an error: without it the number would be another one. */
 function conditions(x: any, depth?: number): string[] {
@@ -230,11 +233,17 @@ function readMetrics(mets: any[], sem: any[], tables: Table[], byId: Map<string,
     if (expr.length > MAX.expr) throw fail('Its expression is longer than ' + MAX.expr.toLocaleString('en-US') + ' characters.');
     agg = agg.toLowerCase();
     var base = { table: model.table.name, rows: rows };
+    if (agg === 'percentile') {
+      var o = isObj(a && a.agg_params) ? a.agg_params : x && isObj(x.m.agg_params) ? x.m.agg_params : {}, share = Number(o.percentile);
+      if (o.use_discrete_percentile || o.use_approximate_percentile) throw fail('It is a ' + (o.use_discrete_percentile ? 'discrete' : 'approximate') + ' percentile. PERCENTILE in Dixi is exact and continuous, so the number could differ.');
+      if (!(share > 0 && share < 1)) throw fail('It is a percentile, and the file does not say which one.');
+      return Object.assign(base, { fn: Q.percentile(share).toUpperCase(), expr: expr, col: lone(expr) });
+    }
     if (agg === 'sum_boolean') return Object.assign(base, { fn: 'SUM', expr: 'CASE WHEN ' + expr + ' THEN 1 ELSE 0 END', col: '' });
     var fn = Object.prototype.hasOwnProperty.call(AGG, agg) ? AGG[agg] : '';
-    if (!fn) throw fail(/^(median|percentile)$/.test(agg) ? 'It is a ' + agg + '. Formulas in Dixi have SUM, AVG, MIN, MAX, COUNT and COUNTD.' : 'The aggregation "' + agg.slice(0, 40) + '" is not supported.');
+    if (!fn) throw fail('The aggregation "' + agg.slice(0, 40) + '" is not supported.');
     if (fn === 'COUNT' && /^(1|\*)$/.test(expr)) return Object.assign(base, { fn: fn, expr: '*', col: '' });
-    return Object.assign(base, { fn: fn, expr: expr, col: /^[\p{L}_][\p{L}\p{N}_$]*$/u.test(expr) ? expr : '' });
+    return Object.assign(base, { fn: fn, expr: expr, col: lone(expr) });
   }
   byName.forEach(function (m, n) { one(n); });
   return out;

@@ -135,7 +135,7 @@ calculates with it. Write it for every report:
                    "good": "up", "compare": "same month last year", "desc": "Revenue per order" } ],
     "visuals": { "<chart id in the page>": ["avg_basket"], "tbl": { "title": "Stores", "query": "stores", "metrics": ["avg_basket"] } },
     "reconcile": [ { "metric": "revenue", "datasets": ["trend", "stores"], "where": { "month": "@latest" }, "tolerance": 0.5 } ] }
-- formula: SUM AVG MIN MAX COUNT COUNTD ABS ROUND, + - * / and [column]. [another number] stands alone, without SUM. format: number | money | pct (the formula gives a fraction, 0.123; the page writes 12.3 %: never * 100 in the formula) |
+- formula: SUM AVG MIN MAX COUNT COUNTD MEDIAN STDEV PERCENTILE([column], 0.9) ABS ROUND (MEDIAN, STDEV and PERCENTILE are over the rows of the dataset, e.g. of stores: one row per order is needed for the median order), + - * / and [column]. [another number] stands alone, without SUM. format: number | money | pct (the formula gives a fraction, 0.123; the page writes 12.3 %: never * 100 in the formula) |
   duration_s | duration_min | duration_h (the formula gives seconds, minutes or hours; the page writes 0:04:35, 5:30 or 2 d 4 h: never format time in SQL).
 - A declared page ("page") also reads two things about the values of a column, the same in every chart, table and filter:
   "size": { "label": "Size", "order": ["S", "M", "L", "XL"], "colors": { "S": "#1f9d63" } }. Values not in "order" follow it, A to Z. Use both only

@@ -14,14 +14,17 @@
  *     today?, from? (ISO days: which periods are not finished, for control limits), shapes? (areas of a filled map: marks.js),
  *     width, height, domains?: { pillId: [values in colour order] } }
  * Output — { html, type, label, marks: [group], nMarks, legend }. Marks carry data-k="<index into marks>".
- * Browser: window.DixiViz (needs window.DixiQuery, window.DixiLook, window.DixiMarks and window.DixiSteps). Node: require('./viz/viz.js'). */
-import type { Axis, Category, DrawContext, Drawing, Group, Shelves, Value, ViewModel, VizPill } from '../types/view.js';
+ * Browser: window.DixiViz (needs window.DixiQuery, window.DixiLook, window.DixiMarks, window.DixiSteps, window.DixiTrend and window.DixiForecast). Node: require('./viz/viz.js'). */
+import type { Forecast, Axis, Category, DrawContext, Drawing, Fit, Group, Shelves, TrendX, Value, ViewModel, VizPill } from '../types/view.js';
 import type { Dict } from '../types/core.js';
 interface TextOptions { size?: number; ink?: any; anchor?: string; weight?: number; fill?: string; halo?: any; rot?: number }
 import Q = require('../query/engine.js');
 import L = require('../query/look.js');
 import X = require('./marks.js');
 import Y = require('./steps.js');
+import O = require('./retention.js');
+import R = require('./trend.js');
+import F = require('./forecast.js');
 
 var COLORS = ['#4C3FE0', '#FF6A3D', '#1f9d63', '#e0a100', '#7B70FF', '#3aa3c9', '#8a94ad', '#d9467a', '#5b8c2a', '#a0522d', '#2f6db3', '#b07ce8', '#c98b00', '#4aa89a', '#e05050'];
 var ACCENT = '#FF6A3D';
@@ -83,7 +86,7 @@ function cmpOf(p?: VizPill | null) { return L.comparer(p && p.order); }
 function resolve(vm: ViewModel) {
   var sh = vm.shelves, all = ([] as VizPill[]).concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail);
   if (!all.length) return 'empty';
-  if (['pie', 'treemap', 'box', 'map', 'dual', 'funnel', 'sunburst', 'areas', 'waterfall', 'steps', 'bullet', 'gauge'].indexOf(vm.mark) >= 0) return vm.mark;
+  if (['pie', 'treemap', 'box', 'map', 'dual', 'funnel', 'sunburst', 'areas', 'waterfall', 'steps', 'bullet', 'gauge', 'cohort'].indexOf(vm.mark) >= 0) return vm.mark;
   if (vm.mark === 'text' || vm.mark === 'square') return 'table';
   var cM = sh.cols.filter(isM), rM = sh.rows.filter(isM);
   if (cM.length && rM.length) return 'scatter';
@@ -112,11 +115,13 @@ function render(vm: ViewModel) {
   else if (type === 'box') out = drawBox(ctx);
   else if (type === 'map') out = drawMap(ctx);
   else if (type === 'dual') out = drawDual(ctx);
+  else if (type === 'cohort') out = O.cohort(ctx, kit);
   else if ((Y as Dict)[type]) out = (Y as Dict)[type](ctx, kit);
   else if ((X as Dict)[type]) out = (X as Dict)[type](ctx, kit);
   else if (type === 'kpi') out = drawKpi(ctx);
   else out = drawTable(ctx);
-  if (ctx.noRun) out.html += '<div class="vz-note">Running total is not available for distinct counts: the same item can appear in several periods.</div>';
+  if (type !== 'h' && type !== 'v' && type !== 'dual' && F.wanted(vm.analytics)) out.html += '<div class="vz-note">A forecast is drawn on lines and columns only.</div>';
+  if (ctx.noRun) out.html += '<div class="vz-note">Running total is not available for distinct counts, medians, percentiles and standard deviations: they cannot be put together from single periods.</div>';
   return { html: out.html, type: type, label: out.label, marks: ctx.marks, nMarks: ctx.nMarks, legend: type === 'pie' ? '' : ctx.legend || legend(ctx) };
 }
 
@@ -209,6 +214,8 @@ function hiddenLines(ctx: DrawContext, tots: (number | null)[]) {
   }).filter(Boolean);
 }
 
+/** A trend of a drawing: the line, the first place it is drawn at, and what is written about it. */
+interface Trend { f: Fit; from: number; color?: string; o: Parameters<typeof R.words>[1] }
 function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {              // dual: two measures in one panel, columns on the left axis, a line on the right one
   var vm = ctx.vm, sh = vm.shelves, mShelf: keyof Shelves = horiz ? 'cols' : 'rows', cShelf: keyof Shelves = horiz ? 'rows' : 'cols', val = ctx.val;
   var ms = sh[mShelf].filter(isM), catP = sh[cShelf].filter(function (p: VizPill) { return !isM(p); }).concat(sh[mShelf].filter(function (p: VizPill) { return !isM(p); }));
@@ -227,16 +234,53 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
   var byCat = cats.map(function (): Group[] { return []; });
   gs.forEach(function (g) { byCat[ci.get(catKey(g))!].push(g); });
   byCat.forEach(function (a) { a.sort(function (x, y) { return serOrder.indexOf(sf.key(x)) - serOrder.indexOf(sf.key(y)); }); });
+  var innerName = function () { return named(catP[catP.length - 1]); };
   var showLbl = function (m: VizPill) { return vm.labels || sh.label.some(function (p) { return p.id === m.id; }); };
   var W = vm.width || 800, H0 = vm.height || 400, svg = '', under = '', wants = (vm.analytics || []).some(function (a) { return a.t === 'control'; });
   var why = wants ? X.controlWhy(catP, !horiz && !dual && mark === 'line', !byCat.some(function (a) { return a.length > 1; }) && serOrder.length < 2, cats, ms) : '';
   if (why) under = '<div class="vz-note">' + esc(why) + '</div>';
   if (wants) H0 = Math.max(150, H0 - (why ? room(90, W) : ms.length * room(330, W)));
-  var pale = wants && !why && X.unfinished(catP, cats, vm.today, vm.cuts), onDate = catP.some(function (p: VizPill) { return p.level; });
+  var open = X.unfinished(catP, cats, vm.today, vm.cuts), pale = wants && !why && open, onDate = catP.some(function (p: VizPill) { return p.level; });
   ctx.nMarks = gs.length * ms.length;
   var stackExt = function (m: VizPill, kind?: string) { var lo = 0, hi = 0; byCat.forEach(function (a) { var p = 0, n = 0; a.forEach(function (g) { var v = Number(val(g, m)) || 0; if ((kind || mark) === 'bar') { if (v >= 0) p += v; else n += v; } else { p = Math.max(p, v); n = Math.min(n, v); } }); hi = Math.max(hi, p); lo = Math.min(lo, n); }); return [lo, hi]; };
   // One value per category for reference and trend lines: stacked bars add up; lines and points (often ratios) average.
   var totals = function (m: VizPill, kind?: string) { return byCat.map(function (a) { var vs = a.map(function (g) { return val(g, m); }).filter(function (v) { return v !== null && v !== undefined; }).map(Number); if (!vs.length) return null; var s = vs.reduce(function (x, y) { return x + y; }, 0); return (kind || mark) === 'bar' ? s : s / vs.length; }); };
+  // Trends are worked out before anything is drawn: the axis makes room for them, and so does the note below.
+  var tr = R.wanted(vm.analytics), tx: TrendX | null = !tr ? null : horiz ? { why: 'A trend line runs from left to right. Put the date or the number on Columns.' } : R.axis(catP, cats), tight = H0 < 260;
+  var trends = ms.map(function (m: VizPill, mi: number): Trend[] {
+    if (!tr || tx!.why || (dual && mi)) return [];                       // reference lines belong to the left axis
+    var kind = kindOf(mi), ser = tr.by && kind !== 'bar' && serOrder.length > 1 ? serOrder : [null], tot = totals(m, kind), from = Infinity;
+    return ser.map(function (k) {
+      var one = k === null ? null : gs.filter(function (g) { return sf.key(g) === k; }), v = one ? [] as (number | null)[] : tot;
+      if (one) one.forEach(function (g) { var y = val(g, m); if (y !== null && y !== undefined) v[ci.get(catKey(g))!] = Number(y); });
+      from = Infinity; var pts: number[][] = [], left = 0;
+      tx!.x!.forEach(function (x, i) { if (x === null || v[i] === null || v[i] === undefined) return; from = Math.min(from, x); if (open && open[i] && tx!.time) left++; else pts.push([x, v[i]!]); });
+      var name = one ? sf.cp ? said(sf.cp, one[0].v[sf.cp.id]) : sf.dp.map(function (p) { return said(p, one![0].v[p.id]); }).join(' · ') : ms.length > 1 && !dual ? head(m) : '';
+      return { f: R.fit(pts, tr!.fit, tx!.time), from: from, color: one ? colr(one[0]) : undefined, o: { fmt: function (y) { return fmtV(y, pfmt(m)); }, own: own, esc: esc, unit: tx!.unit, x: innerName(), name: name, open: left, tight: tight } };
+    });
+  });
+  if (tr) {
+    var said1 = tx!.why ? { html: '<div class="vz-note">' + esc(tx!.why) + '</div>', chars: [tx!.why!.length] } : R.note(trends.reduce(function (a, b) { return a.concat(b); }, []));
+    under += said1.html; H0 = Math.max(150, H0 - R.room(said1.chars, W));
+  }
+  // A forecast adds the periods it speaks about to the axis, and so does it to the note below.
+  var fw = F.wanted(vm.analytics), nc0 = cats.length, past = cats.slice(), ahead: (null | { f: Forecast; at: number[]; to: number })[] = [];
+  if (fw) {
+    var lines: string[][] = [], put = function (m: VizPill, w: string[]) { lines.push(w.concat(ms.length > 1 && !dual ? ['\u0000' + head(m)] : [])); }, unitF = '', placed = new Map(cats.map(function (c, i) { return [X.place(X.periodOf(catP, c.vals)), i]; }));
+    (dual ? ms.slice(0, 1) : ms).forEach(function (m: VizPill, mi: number) {
+      var fx = horiz ? { why: 'A forecast runs from left to right. Put the date on Columns.' } : dual ? { why: 'A forecast needs one axis. Show the measures below each other instead.' } : F.axis(catP, past, m, serOrder.length < 2 && !byCat.some(function (a) { return a.length > 1; }), open, fw!);
+      ahead[mi] = null; if (fx.why) { if (!lines.some(function (l) { return l[0] === fx.why; })) lines.push([fx.why]); return; }
+      var y = F.values(fx, catP, past, totals(m, mark)), f: Forecast = y.gaps ? { n: y.y.length } : F.make(y.y, fx.unit!, fx.days!.length, fw!.p), end = function (d: string) { return part(catP.map(function (p: VizPill, i: number) { return said(p, F.named(catP, d)[i]); }).join(' · ')); };
+      put(m, F.words(f, { fmt: function (v) { return fmtV(v, pfmt(m)); }, own: own, unit: fx.unit!, from: end(fx.days![0]), to: end(fx.days![fx.days!.length - 1]), adds: m.adds, gaps: y.gaps, cut: y.cut })); if (!f.v) return;
+      unitF = fx.unit!; ahead[mi] = { f: f, to: fx.to!, at: fx.days!.map(function (d) {
+        var v = F.named(catP, d), k = JSON.stringify(v), at = X.place(X.periodOf(catP, v)); if (!placed.has(at)) { placed.set(at, cats.length); ci.set(k, cats.length); cats.push({ k: k, vals: v, tot: 0 }); byCat.push([]); }
+        return placed.get(at)!; }) };
+    });
+    if (X.inTime(catP, cats).wrong && cats.length > nc0) { cats.splice(nc0); byCat.splice(nc0); ahead = []; lines = [['The data already holds periods that lie ahead, with gaps between them. Filter them out for a forecast.']]; unitF = ''; }
+    if (unitF && !tight) lines.push([F.caution(unitF)]);
+    under += '<div class="vz-note">' + lines.map(function (l) { var nm = l.filter(function (x) { return x[0] === '\u0000'; })[0]; return '<div>' + (nm ? '<b>' + esc(nm.slice(1)) + '</b> ' : '') + l.filter(function (x) { return x !== nm; }).map(function (x) { return '<span>' + esc(x) + '</span>'; }).join(' ') + '</div>'; }).join('') + '</div>';
+    H0 = Math.max(150, H0 - R.room(lines.map(function (l) { return l.join(' ').length; }), W));
+  }
   if (horiz) {
     var colWs = catP.map(function (p: VizPill) { return Math.max(70, Math.min(240, 14 + 6.6 * Math.max(p.label.length, Math.max.apply(null, cats.map(function (c) { return wide(p, c.vals[catP.indexOf(p)]); }))))); });
     var colX = colWs.map(function (w: any, i: any) { return colWs.slice(0, i).reduce(function (s: any, x: any) { return s + x; }, 0); });
@@ -273,7 +317,7 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
     return { html: '<svg class="vz" width="' + Wt + '" height="' + H + '">' + svg + '</svg>' + under, label: label };
   }
   var leftW = 72, padR = dual ? 66 : wants && !why ? 92 : 10, nc = cats.length, plotW0 = W - leftW - padR;
-  var colW = vm.fit === 'standard' ? Math.max(34, plotW0 / nc) : Math.max(4, plotW0 / nc);
+  var colW = vm.fit === 'standard' ? Math.max(34, plotW0 / nc) : Math.max(ahead.some(Boolean) ? 0 : 4, plotW0 / nc);      // a forecast is of no use out of sight: then the whole line fits
   var innerP = catP[catP.length - 1], maxLbl = innerP ? Math.max.apply(null, cats.map(function (c) { return wide(innerP, c.vals[catP.length - 1]); })) : 0;
   var rot = innerP && colW < maxLbl * 6.2 + 6, step = Math.max(1, Math.ceil(12 / colW));
   var lblH = rot ? Math.min(84, maxLbl * 5 + 14) : 20, bottomH = lblH + Math.max(0, catP.length - 1) * 18 + 6;
@@ -294,10 +338,13 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
     else { var vs = gs.map(function (g) { return val(g, m); }).filter(function (v) { return v !== null && v !== undefined; }).map(Number); lo = Math.min.apply(null, [0].concat(vs)); hi = Math.max.apply(null, [0].concat(vs)); }
     var ctl: any = null; if (wants && !why) {                 // the limits as they are calculated: one below zero is drawn below zero
       var pv = totals(m, mark).map(function (v, i) { return onDate && !X.periodOf(catP, cats[i].vals) ? null : v; }); ctl = X.control(pv, pale);
-      var gaps = onDate ? X.inTime(catP, cats).gaps + pv.filter(function (v, i) { return v === null && X.periodOf(catP, cats[i].vals) && !(pale && pale[i]); }).length : 0;
+      var gaps = onDate ? X.inTime(catP, cats).gaps + pv.filter(function (v, i) { return i < nc0 && v === null && X.periodOf(catP, cats[i].vals) && !(pale && pale[i]); }).length : 0;
       if (ctl.few === undefined) { lo = Math.min.apply(null, vs!.concat(ctl.lo)); hi = Math.max.apply(null, vs!.concat(ctl.hi)); }      // about the spread, not the size: the axis fits the limits and the note says so
     }
     (vm.analytics || []).forEach(function (a) { if (a.t === 'const' && isFinite(a.v)) { hi = Math.max(hi, Number(a.v)); if (ctl) lo = Math.min(lo, Number(a.v)); } });
+    // The line and its band stay in the picture, as long as they do not press the points together.
+    if (!dual) { var span = hi - lo, lo0 = lo, hi0 = hi; trends[mi].forEach(function (t) { if (!t.f.why) tx!.x!.forEach(function (x) { if (x === null || x < t.from) return; [t.f.at!(x)].concat(tr!.band ? t.f.band!(x) : []).forEach(function (y) { lo = Math.min(lo, Math.max(y, lo0 - span * 0.25)); hi = Math.max(hi, Math.min(y, hi0 + span * 0.25)); }); }); }); }
+    var fc = ahead[mi]; if (fc) { var room0 = (hi - lo) * 0.8, lo1 = lo, hi1 = hi; fc.f.lo!.concat(fc.f.hi!).forEach(function (v) { lo = Math.min(lo, Math.max(v, lo1 - room0)); hi = Math.max(hi, Math.min(v, hi1 + room0)); }); }
     var ax = nice(lo, hi, Math.max(2, Math.floor((bot - top) / 45)), m);
     if (ctl) under += X.controlText(ctl, function (v) { return fmtV(v, pfmt(m)); }, Object.keys(pale || {}).length, ms.length > 1 ? esc(head(m)) : '', ax.lo > 0 || ax.hi < 0, gaps!);
     if (dual) ax = { lo: lo, hi: hi, ticks: ax.ticks.filter(function (t) { return t >= lo - 1e-9 && t <= hi + 1e-9; }) };
@@ -308,6 +355,11 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
     } else svg += T(4, y0 + 12, head(m), { weight: 700, ink: 1 });
     if (!right) ax.ticks.forEach(function (t) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(leftW - 6, Y(t) + 3, tickV(ax, t, m), { anchor: 'end', size: 10 }); });
     var base = Y(Math.min(ax.hi, Math.max(ax.lo, 0))); svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + base + '" y2="' + base + '" class="vz-axis"/>';
+    if (fc) {
+      var fs = fc.f, x1 = CX(fc.at[0]) - colW / 2, last = byCat[fc.to][0], names = fc.at.map(function (i, j) { return esc(catP.map(function (p: VizPill, q: number) { return said(p, cats[i].vals[q]); }).join(' · ') + ': ' + own(fmtV(fs.v![j], pfmt(m))) + ' (' + own(fmtV(fs.lo![j], pfmt(m))) + ' – ' + own(fmtV(fs.hi![j], pfmt(m))) + ')'); });
+      svg += '<line x1="' + x1 + '" x2="' + x1 + '" y1="' + (top - 14) + '" y2="' + bot + '" class="vz-sep" stroke-dasharray="3 3"/>' + T(x1 + (x1 + 60 > Wt2 ? -5 : 5), top - 6, 'Forecast', { size: 10, weight: 600, ink: 1, anchor: x1 + 60 > Wt2 ? 'end' : 'start' })
+        + F.draw(fs, fc.at.map(CX), Y, top, bot, [CX(fc.to), Y(totals(m, mark)[fc.to]!)], colr(last), stacked ? Math.max(1, colW * 0.72) : 0, names);
+    }
     if (stacked) {
       byCat.forEach(function (a, i) {
         var p = 0, ng = 0, tot = 0, bw = Math.max(1, colW * (innerP && innerP.bin ? 0.96 : 0.72));          // ranges of a number touch each other
@@ -326,6 +378,7 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
         pts.forEach(function (p: any[]) {
           var ix = ci.get(catKey(p[2])), odd = ctl && ctl.few === undefined && (ctl.out[ix!] ? 'Outside the control limits' : ctl.run[ix!] ? 'Run of 8 or more on one side of the mean' : '');
           if (odd) { p[2].tip = (p[2].tip || []).concat([[ms.length > 1 ? head(m) : 'Control limits', odd]]); svg += ctl.out[ix!] ? X.diamond(ctx.mark(p[2]), p[0], p[1], 7, X.OUT) : X.square(ctx.mark(p[2]), p[0], p[1], 4.5, X.ODD); }
+          else if (colW < 3 && mark !== 'circle') svg += '<circle data-k="' + ctx.mark(p[2]) + '" cx="' + p[0] + '" cy="' + p[1] + '" r="1" fill="' + col + '" stroke="transparent" stroke-width="7"/>';      // too close for rings
           else svg += '<circle' + (pale && pale[ix!] ? ' opacity=".45"' : '') + ' data-k="' + ctx.mark(p[2]) + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (mark === 'circle' ? 5 : pts.length > 40 ? 2.5 : 3.5) + '" fill="' + (mark === 'circle' ? col : 'var(--surface,#fff)') + '" stroke="' + (right && mark === 'circle' ? 'var(--surface,#fff)' : col) + '" stroke-width="2"/>';
           if (showLbl(m) && pts.length <= 40) svg += T(p[0], p[1] - 7, fmtV(val(p[2], m), pfmt(m)), { anchor: 'middle', size: 10, ink: 1 });
         });
@@ -336,14 +389,10 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
     if (right) return;                              // reference lines belong to the left axis
     var tots = totals(m, mark);
     hiddenLines(ctx, tots).forEach(function (l) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(l!.v!) + '" y2="' + Y(l!.v!) + '" stroke="' + ACCENT + '" stroke-dasharray="5 4" stroke-width="1.5"/>' + T(leftW + 6, Y(l!.v!) - 4, l!.l + ' ' + fmtV(l!.v, pfmt(m)), { size: 10, fill: ACCENT, weight: 600 }); });
-    if ((vm.analytics || []).some(function (a) { return a.t === 'trend'; }) && nc > 2 && !(innerP && Q.PARTS.indexOf(innerP.level!) >= 0)) {
-      var tp = tots.map(function (v, x) { return [x, v]; }).filter(function (p) { return p[1] !== null; }) as number[][], nn = tp.length || 1;
-      var mx = tp.reduce(function (s, p) { return s + p[0]; }, 0) / nn, my = tp.reduce(function (s, p) { return s + p[1]; }, 0) / nn, num = 0, den = 0;
-      tp.forEach(function (p) { num += (p[0] - mx) * (p[1] - my); den += (p[0] - mx) * (p[0] - mx); }); if (!den) den = 1;
-      var b = num / den, a0 = my - b * mx;
-      svg += '<line x1="' + CX(0) + '" x2="' + CX(nc - 1) + '" y1="' + Y(a0) + '" y2="' + Y(a0 + b * (nc - 1)) + '" class="vz-trend" stroke-dasharray="2 3" stroke-width="1.5"/>'
-        + T(CX(nc - 1), Y(a0 + b * (nc - 1)) - 6, 'Trend ' + own((b >= 0 ? '+' : '') + fmtV(b, pfmt(m))) + ' per period', { anchor: 'end', size: 10, weight: 600, ink: 1 });
-    }
+    trends[mi].forEach(function (t) {
+      svg += R.draw(t.f, tx!.x!.map(function (x, i) { return [CX(i), x === null || x < t.from ? NaN : x]; }).filter(function (q) { return !isNaN(q[1]); }), Y, top, bot, !!tr!.band, t.color);
+      if (trends[mi].length === 1 && !t.f.why && !t.f.flat && tx!.time && tx!.x![nc0 - 1] !== null) svg += T(CX(nc0 - 1), Math.max(top + 8, Math.min(bot - 4, Y(t.f.at!(tx!.x![nc0 - 1]!)) - 7)), 'Trend ' + own(R.slope(t.f, t.f.b!, t.o)) + ' per ' + t.o.unit, { anchor: 'end', size: 10, weight: 600, ink: 1, halo: true });
+    });
   });
   var yb = nP * (panelH + 10);
   cats.forEach(function (c, i) {
@@ -365,16 +414,23 @@ function drawScatter(ctx: DrawContext) {
   var vm = ctx.vm, sh = vm.shelves, val = ctx.val, gs = vm.groups;
   var xm = sh.cols.filter(isM)[0], ym = sh.rows.filter(isM)[0], sm = sh.size.filter(isM)[0], lp = sh.label.filter(function (p) { return !isM(p); }), sf = seriesFn(ctx);
   tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
-  var W = vm.width || 800, H = (vm.height || 400) - 10, L = 72, B = 36, Tp = 10, R = 16;
+  var W = vm.width || 800, H = (vm.height || 400) - 10, L = 72, B = 36, Tp = 10, RR = 16;
   var pts = gs.filter(function (g) { return val(g, xm) !== null && val(g, ym) !== null; });
   var xs = pts.map(function (g) { return Number(val(g, xm)); }), ys = pts.map(function (g) { return Number(val(g, ym)); });
   var ax = nice(Math.min.apply(null, [0].concat(xs)), Math.max.apply(null, [1].concat(xs)), 5, xm), ay = nice(Math.min.apply(null, [0].concat(ys)), Math.max.apply(null, [1].concat(ys)), 5, ym);
-  var X = function (v: number) { return L + (v - ax.lo) / (ax.hi - ax.lo) * (W - L - R); }, Y = function (v: number) { return H - B - (v - ay.lo) / (ay.hi - ay.lo) * (H - B - Tp); };
+  var tr = R.wanted(vm.analytics), under = '', keys = tr && tr.by && sf.cp ? uniq(pts.map(function (g) { return g.v[sf.cp.id]; })).sort(cmpOf(sf.cp)) : [undefined], tight = H < 260;
+  var trends = !tr ? [] : keys.map(function (k) {
+    var mine = pts.filter(function (g) { return keys.length < 2 || JSON.stringify(g.v[sf.cp.id]) === JSON.stringify(k); }), step = ax.ticks[1] - ax.ticks[0];
+    return { f: R.fit(mine.map(function (g) { return [Number(val(g, xm)), Number(val(g, ym))]; }), tr!.fit), xs: mine.map(function (g) { return Number(val(g, xm)); }), color: keys.length > 1 ? ctx.color(k) : undefined,
+      o: { fmt: function (y: number) { return fmtV(y, pfmt(ym)); }, own: own, esc: esc, unit: 'one', x: head(xm), step: step, stepText: fmtV(step, pfmt(xm)), name: keys.length > 1 ? said(sf.cp, k) : '', scatter: true, tight: tight } };
+  });
+  if (tr) { var below = R.note(trends); under = below.html; H = Math.max(140, H - R.room(below.chars, W)); }
+  var X = function (v: number) { return L + (v - ax.lo) / (ax.hi - ax.lo) * (W - L - RR); }, Y = function (v: number) { return H - B - (v - ay.lo) / (ay.hi - ay.lo) * (H - B - Tp); };
   var ss = sm ? pts.map(function (g) { return Number(val(g, sm)) || 0; }) : [], smin = Math.min.apply(null, ss.concat([0])), smax = Math.max.apply(null, ss.concat([1]));
   var cmv = sf.cm ? pts.map(function (g) { return Number(val(g, sf.cm)) || 0; }) : [], cmLo = Math.min.apply(null, cmv.concat([0])), cmHi = Math.max.apply(null, cmv.concat([1]));
   var s = '';
   ax.ticks.forEach(function (t) { s += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + Tp + '" y2="' + (H - B) + '" class="vz-grid"/>' + T(X(t), H - B + 14, tickV(ax, t, xm), { anchor: 'middle', size: 10 }); });
-  ay.ticks.forEach(function (t) { s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(L - 6, Y(t) + 3, tickV(ay, t, ym), { anchor: 'end', size: 10 }); });
+  ay.ticks.forEach(function (t) { s += '<line x1="' + L + '" x2="' + (W - RR) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(L - 6, Y(t) + 3, tickV(ay, t, ym), { anchor: 'end', size: 10 }); });
   s += T((L + W) / 2, H - 4, head(xm), { anchor: 'middle', weight: 700, ink: 1 }) + T(14, (H - B) / 2, head(ym), { anchor: 'middle', weight: 700, rot: -90, ink: 1 });
   pts.forEach(function (g) {
     var r = sm ? 4 + 12 * Math.sqrt(smax > smin ? ((Number(val(g, sm)) || 0) - smin) / (smax - smin) : 0.5) : 6;
@@ -382,14 +438,13 @@ function drawScatter(ctx: DrawContext) {
     s += '<circle data-k="' + ctx.mark(g) + '" cx="' + X(Number(val(g, xm))) + '" cy="' + Y(Number(val(g, ym))) + '" r="' + r + '" fill="' + col + '" fill-opacity=".75" stroke="var(--surface,#fff)"/>';
     if (lp.length && pts.length <= 80) s += T(X(Number(val(g, xm))) + r + 3, Y(Number(val(g, ym))) + 3, lp.map(function (p) { return said(p, g.v[p.id]); }).join(' · '), { size: 10, ink: 1 });
   });
-  if ((vm.analytics || []).some(function (a) { return a.t === 'trend'; }) && pts.length > 2) {
-    var n = xs.length, mx = xs.reduce(function (a, b) { return a + b; }, 0) / n, my = ys.reduce(function (a, b) { return a + b; }, 0) / n, num = 0, den = 0;
-    xs.forEach(function (x, i) { num += (x - mx) * (ys[i] - my); den += (x - mx) * (x - mx); });
-    var b = den ? num / den : 0, a0 = my - b * mx, x1 = Math.min.apply(null, xs), x2 = Math.max.apply(null, xs);
-    s += '<line x1="' + X(x1) + '" x2="' + X(x2) + '" y1="' + Y(a0 + b * x1) + '" y2="' + Y(a0 + b * x2) + '" class="vz-trend" stroke-dasharray="3 3" stroke-width="1.5"/>';
-  }
+  trends.forEach(function (t) {
+    if (t.f.why) return;
+    var x1 = Math.min.apply(null, t.xs), x2 = Math.max.apply(null, t.xs), xy = []; for (var i = 0; i <= 32; i++) { var x = x1 + (x2 - x1) * i / 32; xy.push([X(x), x]); }
+    s = R.draw(t.f, xy, Y, Tp, H - B, !!tr!.band, t.color) + s;            // behind the points
+  });
   ctx.nMarks = pts.length;
-  return { html: '<svg class="vz" width="' + W + '" height="' + H + '">' + s + '</svg>', label: 'Scatter' };
+  return { html: '<svg class="vz" width="' + W + '" height="' + H + '">' + s + '</svg>' + under, label: 'Scatter' };
 }
 
 function drawPie(ctx: DrawContext) {
@@ -616,13 +671,13 @@ function tooltip(vm: ViewModel, g: Group) {
 }
 /** Stylesheet the page includes once (uses the page's theme variables, with fallbacks for standalone pages). */
 var CSS = '.vz text{font-family:inherit}.vz-ink{fill:var(--text,#16123F)}.vz-mu{fill:var(--muted,#7a849c)}.vz-grid{stroke:var(--line,#eceef4)}.vz-axis{stroke:var(--muted,#b9bdcc);stroke-opacity:.6}'
-  + '.vz-tree [data-k]+text,.vz-tree text{pointer-events:none}.vz-sep{stroke:var(--line,#d5d8e3)}.vz-trend{stroke:var(--text,#16123F)}.vz [data-k]{cursor:pointer}.vz [data-k]:hover{opacity:.82}'
+  + '.vz-tree [data-k]+text,.vz-tree text{pointer-events:none}.vz-sep{stroke:var(--line,#d5d8e3)}.vz-trend{stroke:var(--text,#16123F)}.vz-band{fill:var(--text,#16123F)}.vz [data-k]{cursor:pointer}.vz [data-k]:hover{opacity:.82}'
   + '.vz-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted,#7a849c);align-items:center}.vz-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}'
   + '.vz-nd{fill:var(--surface-2,#f1f2f6);stroke:var(--muted,#7a849c);stroke-width:.8;stroke-opacity:.7;stroke-dasharray:2 2}.vz-legend i.vz-nd{background:var(--surface-2,#f1f2f6)!important;outline:1px dashed var(--muted,#7a849c)}.vz-lost{cursor:pointer;white-space:nowrap}.vz-lost b{font-weight:600;color:var(--text,#16123F)}.vz-lost:hover{text-decoration:underline}'
   + '.vz-grad{display:inline-block;width:90px;height:10px;border-radius:3px;background:linear-gradient(90deg,rgb(228,225,252),rgb(76,63,224))}'
   + '.vz-xt{border-collapse:collapse;font-size:12.5px}.vz-xt th,.vz-xt td{border:1px solid var(--line,#e3e6ef);padding:4px 9px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}'
   + '.vz-xt th{background:var(--surface-2,#f8f9fc);font-weight:600;text-align:center}.vz-xt .rh{text-align:left;font-weight:600;background:var(--surface-2,#fbfbfe)}.vz-xt tr.tot td{font-weight:700;border-top:2px solid var(--line,#e3e6ef)}'
-  + '.vz-xt td[data-k]{cursor:pointer}.vz-xt td[data-k]:hover{outline:2px solid var(--brand,#4C3FE0);outline-offset:-2px}'
+  + '.vz-co .top td{font-weight:700;border-bottom:2px solid var(--line,#e3e6ef)}.vz-co .vz-open{font-style:italic}.vz-xt td[data-k]{cursor:pointer}.vz-co td[data-k]{cursor:default}.vz-co th.vz-later{text-align:left}.vz-xt td[data-k]:hover{outline:2px solid var(--brand,#4C3FE0);outline-offset:-2px}'
   + '.vz-kpis{display:flex;gap:16px;flex-wrap:wrap;padding:12px 4px}.vz-kpi{border:1px solid var(--line,#e3e6ef);border-radius:10px;padding:16px 20px;min-width:180px;cursor:pointer}'
   + '.vz-kpi .l{color:var(--muted,#7a849c);font-size:12px}.vz-kpi .v{font-size:30px;font-weight:800;margin-top:4px}.vz-empty,.vz-note{color:var(--muted,#7a849c);padding:12px 2px;font-size:12.5px}';
 

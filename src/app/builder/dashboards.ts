@@ -12,6 +12,8 @@ import fs = require('node:fs');
 import path = require('node:path');
 import crypto = require('node:crypto');
 import charts = require('./charts.js');
+import chartlibrary = require('../chart-library/chartlibrary.js');
+import LIB = require('../chart-library/library.js');
 import reportpage = require('../reports/reportpage.js');  // a layout as the «page» block of a report
 import branding = require('../system/branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
 import liveDemo = require('../demo/livedemo.js');
@@ -227,9 +229,9 @@ function csvOf(sp: Dict) {
   sp.blocks.forEach((b: Dict, i: number) => rows.push([i + 1, b.title, (charts.byId as Dict)[b.chart].label, b.meta.metric, b.meta.by, b.meta.filter, b.meta.format, b.meta.note, b.w, b.h]));
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
 }
-/** One self-contained HTML file: chart library + spec + a small viewer. Opens offline, mails fine. */
+/** One self-contained HTML file: chart library and its sample rows + spec + a small viewer. Opens offline, mails fine. */
 function htmlOf(sp: Dict, foot: any) {
-  const lib = fs.readFileSync(path.join(__dirname, 'charts.js'), 'utf8')
+  const lib = chartlibrary.kit(false) + '\n' + fs.readFileSync(path.join(__dirname, 'charts.js'), 'utf8')
     + '\n' + fs.readFileSync(path.join(__dirname, 'layout.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, 'builder.css'), 'utf8');
   const data = JSON.stringify(sp).replace(/</g, '\\u003c');
@@ -450,12 +452,20 @@ function mcpTemplate(a: Dict) {
   if (!t) throw fail(`No template «${String(a && a.id || '').slice(0, 40)}». Call list_templates for the ids.`);
   return { template: t, howTo: 'Adapt name, titles and metric notes to the user, then save_version without "dashboard" to create a new dashboard from it.' };
 }
+/** The charts of Dixi for an AI: a list to choose from, or with "id" everything about one (chart-library/library.ts). */
 function mcpCharts(a: Dict) {
-  const q = lower(a && a.query);
-  const ds = charts.catalog().filter((c) => !q || [c.id, c.label, c.group, c.useWhen, c.avoidWhen].some((x) => lower(x).includes(q)));
-  return { charts: ds, total: charts.catalog().length,
-    rules: 'Pick by the data shape: a trend over 6+ periods → line; more than ~8 categories or long names → bar (horizontal); parts of a whole (2–6) → donut; '
-      + 'actual vs target → combo or actual-vs-target bars; exact lookup values → table. Every chart except header / filter / note needs meta.metric.' };
+  const id = String((a && a.id) || '').slice(0, 60);
+  if (id) {
+    const one = LIB.ofChart(id), c = one && LIB.card(one.id);
+    if (!c) throw fail(`No chart «${id}». Call search_charts with "query" or "group" for the ids.`);
+    return { chart: c, how: 'Declared page (spec.json "page"): copy "block", then replace the metric ids, the columns ("by", "split", …) and "query" by those of the report; example_rows shows what the query has to return. '
+      + 'Dashboard layout (save_version): "chart" is dashboard_builder_chart, the metric and the breakdown go into "meta". The metrics and rows here are samples: never use them as numbers.' };
+  }
+  const group = String((a && a.group) || ''), found = LIB.catalog(a && a.query, group), layout = charts.catalog().filter((c) => c.group === 'Layout' && (!a || (!a.query && !group)));
+  if (group && !LIB.GROUPS.some((g) => lower(g) === lower(group).trim())) throw fail(`No group «${group.slice(0, 40)}». Groups: ${LIB.GROUPS.join(', ')}.`);
+  return { charts: found, layout_blocks: layout.length ? layout.map((c) => ({ id: c.id, use_when: c.useWhen })) : undefined, total: LIB.ENTRIES.length, groups: LIB.GROUPS,
+    rules: 'Start from the question, not from the picture. Trend over 6+ periods: line. Against last year: line-last-year. Many groups or long names: hbar. 2 to 6 parts of a whole: donut; more parts: treemap. '
+      + 'Against a target: bullet, for one number gauge. Why a total moved: bridge. Exact values: table. Spread of a value: histogram; between groups: box or violin. The same chart for each region or team: add "facet" to its block (hbar-facet). An average, a trend, a target range or an event over a chart: "layers" (line-layers). 3D only when somebody asks for it. Then call search_charts with "id" for the data it needs and a block to start from.' };
 }
 function mcpList(user: User) {
   needsCodes();

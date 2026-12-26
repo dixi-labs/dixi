@@ -31,7 +31,7 @@
     },
     chu: function (r: any) {
       var ds = (r.chu || []).map(function (g: any) { return g.kieu === 'nhom' ? groupName(g.id) : String(g.id).split('@')[0]; });
-      if (!ds.length) return { khoa: '~', ten: 'No owner', uu: '0' };   // missing owner goes first, that's work to do
+      if (!ds.length) return { khoa: '~', ten: r.canManage ? 'No owner' : 'Shared with you', uu: '0' };   // missing owner goes first, that's work to do; a viewer is not told who owns it
       return { khoa: ds.join(', '), ten: ds.join(', '), uu: '1' + ds.join(', ') };
     },
     tuoi: function (r: any) {
@@ -102,7 +102,8 @@
     var manageHtml = r.canManage ? (r.external
           ? '<button data-upnew="' + esc(r.id) + '">' + ic('refresh') + 'Upload new version</button>'
           : '<button data-refresh="' + esc(r.id) + '"' + (busy ? ' disabled' : '') + '>' + ic('refresh') + 'Refresh data</button>')
-        + '<button data-manage="' + esc(r.id) + '">' + ic('gear') + 'Manage</button>' : '';
+        + '<button data-manage="' + esc(r.id) + '">' + ic('gear') + 'Manage</button>'
+        + (S.data.me.isAdmin && r.goDuoc && !r.isPreview ? '<button data-delreport="' + esc(r.id) + '">' + ic('trash') + 'Delete report…</button>' : '') : '';
     if (openLink || manageHtml) {
       right.push('<div class="more"><button class="btn" data-more="' + esc(r.id) + '" title="More actions" aria-label="More actions for ' + esc(r.title) + '">' + ic('more') + '</button>'
         + '<div class="more-menu" id="mm-' + esc(r.id) + '">' + openLink + manageHtml + '</div></div>');
@@ -140,12 +141,13 @@
     var rs = (d.reports || []).filter(function (r: any) { return !r.isPreview; });
     var isSample = function (r: any) { return /^sample-/.test(r.id); };
     var ownRows = rs.filter(function (r: any) { return !isSample(r); });
+    var canRefresh = ownRows.filter(function (r: any) { return !r.external; });       // an uploaded page has nothing to refresh
     var steps = [
       { xong: rs.some(isSample) || ownRows.length > 0, ten: 'Explore sample reports', mo: 'Fictional data: three finished reports, one that refreshes and shows each person only their region, and a table for Explore.', nut: '<button class="btn sm" id="stSamples">Load samples</button>' },
       { xong: S.connN > 0, ten: 'Connect your data', mo: 'Databricks, BigQuery, Postgres, SQL Server, Snowflake, Google Sheets, Excel 365…', nut: '<button class="btn sm" data-go="conn">Open Connections</button>' },
       { xong: ownRows.length > 0, ten: 'Build your first report with AI', mo: 'Describe the report to Claude, ChatGPT or another AI assistant, review the preview, then publish it.', nut: '<button class="btn sm" id="stAi">Build with AI</button> <a class="lk" href="help/first-report" target="_blank" rel="noopener">Step-by-step guide</a>' },
       { xong: ownRows.some(function (r: any) { return (r.quyen || []).some(function (g: any) { return g.vai !== 'chu'; }); }), ten: 'Share the report with your team', mo: 'Viewers are free of charge. Add people or groups on the Sharing tab of the report.', nut: ownRows.length ? '<button class="btn sm" data-stopen="' + esc(ownRows[0].id) + '" data-sttab="acl">Open Sharing</button>' : '' },
-      { xong: ownRows.some(function (r: any) { return r.sched && r.sched.enabled; }), ten: 'Schedule refresh and delivery', mo: 'Refresh the report automatically and email it to its viewers.', nut: ownRows.length ? '<button class="btn sm" data-stopen="' + esc(ownRows[0].id) + '" data-sttab="sched">Open Schedule</button>' : '' },
+      { xong: ownRows.some(function (r: any) { return r.sched && r.sched.enabled; }), ten: 'Schedule refresh and delivery', mo: 'Refresh the report automatically and email it to its viewers.', nut: canRefresh.length ? '<button class="btn sm" data-stopen="' + esc(canRefresh[0].id) + '" data-sttab="sched">Open Schedule</button>' : '' },
     ];
     var n = steps.filter(function (b) { return b.xong; }).length;
     if (n === steps.length) { box.innerHTML = ''; return; }
@@ -179,7 +181,7 @@
     if (d.me.isGuest) return 'No reports are available.';
     if (d.asked) return d.asked.declined ? 'No reports are shared with you yet. Your request was declined. You can ask again after 7 days.'
       : 'No reports are shared with you yet. Request sent on ' + esc(fmtD(vnISO(d.asked.at).slice(0, 10))) + '. Reports appear here as soon as an admin allows it.';
-    return 'No reports are shared with you yet. If you were sent a link to a report, open it to request access to that report.'
+    return 'Dixi is where your organization publishes its reports. No reports are shared with you yet. If you were sent a link to a report, open it to request access to that report.'
       + '<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input class="btn" id="askNote" maxlength="300" style="cursor:text;min-width:260px" placeholder="Which reports do you need? (optional)" aria-label="Which reports do you need? (optional)"><button class="btn primary" id="askGo">Request access</button></div>';
   }
   function renderCatalog() {
@@ -273,7 +275,7 @@
       // What is being typed in the request survives the redraw every ten seconds.
       var typed = $('#askNote'); if (typed && noneYet && !d.asked) return;
       $('#list').innerHTML = '<div class="empty">' + (wantPreview ? 'No drafts.' : wantTools ? 'No tools match.' : noneYet ? (d.me.isAdmin ? 'No reports yet. Add a report or build one with AI.'
-        : emptyForNewcomer(d)) : !S.q && !S.loai && !d.reports.some(function (r: any) { return !r.isPreview; }) ? 'No published reports yet. Review and publish a report in Drafts.' : 'No reports match.') + '</div>';
+        : emptyForNewcomer(d)) : !S.q && !S.loai && !d.reports.some(function (r: any) { return !r.isPreview; }) ? 'No published reports yet. Review and publish a report in Drafts.' : d.me.isAdmin ? 'No reports match.' : 'No reports match. You see only the reports shared with you. If a colleague has one you need, ask for its link: opening it lets you request access.') + '</div>';
     } else if (!by) {
       $('#list').innerHTML = tools.length ? toolsHtml + '<div class="list">' + rows.map(rowHtml).join('') + '</div>' : rows.map(rowHtml).join('');
     } else {

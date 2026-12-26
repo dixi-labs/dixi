@@ -51,7 +51,7 @@ function paint(el: any, o: any) {
     var bw = all.length ? Math.max.apply(null, all.map(function (b) { return b.x + b.w; })) - x0 : 0, bh = all.length ? Math.max.apply(null, all.map(function (b) { return b.y + b.h; })) - y0 : 0;
     var w = Math.max.apply(null, [320, bw].concat(pics.map(function (p) { return p.w; })));
     var cv = document.createElement('canvas'), x = cv.getContext('2d')!, F = function (size: any, weight?: number) { x.font = (weight || 400) + ' ' + size + 'px ' + font; }, mt = function (t: any) { return x.measureText(t).width; };
-    F(16, 700); var title = wrap(o.title, w, mt); F(12); var sub = wrap(o.sub, w, mt), foot = notes.reduce(function (a, n) { return a.concat(wrap(n, w, mt)); }, [] as string[]);
+    F(16, 700); var title = wrap(o.title, w, mt); F(12); var sub = wrap(o.sub, w, mt), foot = notes.reduce(function (a, n) { return n.split('\n').reduce(function (b, line) { return b.concat(wrap(line, w, mt)); }, a); }, [] as string[]);
     var leg = legend(o.legend, w, mt), top = PAD + title.length * 21 + sub.length * 17 + (leg.h ? leg.h + 6 : 0) + 8;
     var body = pics.reduce(function (s, p) { return s + p.h; }, 0) + bh, W = Math.ceil(w + 2 * PAD), H = Math.ceil(top + body + (foot.length ? 8 + foot.length * 17 : 0) + PAD);
     if (W > MAXW || H > MAXH) throw new Error('This view is too large for an image. Apply a filter, or download the CSV file.');

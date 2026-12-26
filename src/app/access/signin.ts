@@ -145,7 +145,7 @@ function page(mode: string, o: Dict) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Sign in · ${esc(name)}</title>${br ? br.faviconTag() : ''}<script src="/_i18n.js"></script>
 <style>
-:root{--bg:#f5f6f9;--surface:#fff;--line:#e2e5ec;--text:#1b2030;--muted:#667085;--brand:#344fa2;--brand-ink:#fff;--err:#c0392b;--err-soft:#fbe9e7}
+:root{--bg:#f5f6f9;--surface:#fff;--line:#e2e5ec;--text:#1b2030;--muted:#5c6579;--brand:#344fa2;--brand-ink:#fff;--err:#c0392b;--err-soft:#fbe9e7}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151d;--surface:#1a1e29;--line:#2d3345;--text:#e6e8ef;--muted:#9aa3b5;--brand:#7d95e6;--brand-ink:#0f1320;--err:#ef6b5c;--err-soft:#3a1d1a}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}

@@ -434,6 +434,7 @@ function page() {
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}${FRAME_CSS()}</style></head><body>
 <div id="flash" role="status" aria-live="polite"></div>
 <div class="toolbar"><h1>Channels</h1><span class="sub">Report delivery · Telegram, Slack, Microsoft Teams</span></div>
+<p class="note">A message when a number crosses a limit is set in the report itself: open its panel, <b>Schedule → Alerts</b>. It uses the channels below.</p>
 <div id="warn"></div>
 
 <section>
@@ -506,6 +507,7 @@ function page() {
 </dialog>
 
 <script>
+${TZ.CLIENT}
 (function(){
 var S = {}, $ = function(s){ return document.querySelector(s); };
 var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
@@ -521,7 +523,7 @@ function clearErrors(dlg){ Array.prototype.forEach.call(dlg.querySelectorAll('.e
 // Size as people read it: 18 KB, not «0.0 MB» (a small report is not an empty file).
 function sizeText(n){ return n >= 1048576 ? (n/1048576).toFixed(1)+' MB' : Math.max(1, Math.round(n/1024))+' KB'; }
 var MODE = { html: 'HTML file', gzip: 'gzipped file', link: 'link only', 'link-too-big': 'link (file over 50 MB)' };
-function timeText(ms){ if(!ms) return ''; var d = new Date(ms); return d.toLocaleString('en-GB', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); }
+function timeText(ms){ if(!ms) return ''; return new Date(Number(ms) + dixiOff(ms)).toLocaleString('en-GB', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'UTC'}); }   // the clock of Dixi, like the schedules beside it
 function whenText(j){
   return j.time + ' · ' + (j.repeat === 'weekdays' ? 'Mon–Fri' : j.repeat === 'weekly' ? (j.weekdays||[]).map(function(n){ return DAYS[n]; }).join(', ')
     : j.repeat === 'monthly' ? 'day ' + j.monthDay + ' monthly' : 'daily');

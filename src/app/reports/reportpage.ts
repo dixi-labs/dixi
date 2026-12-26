@@ -19,8 +19,9 @@ import path = require('node:path');
 import M = require('../query/metric.js');
 import LOOK = require('../query/look.js');
 import layout = require('../builder/layout.js');
+import SHAPES = require('../page-kit/shapes.js');
 
-// need: how many columns «by» takes · split: may have a second column · metrics: at most · parts: the items add up to a whole
+// by: how many columns «by» takes (leastBy: at least) · keys: columns it needs besides · split: may have a second column · metrics: at most · parts: the items add up to a whole
 // w: preferred width out of 12 · min: narrowest · h: height in px
 const CHARTS: Dict = {
   kpi: { for: 'one number with its change and the last 12 periods', by: 0, metrics: 1, w: 3, min: 2, h: 156 },
@@ -38,11 +39,42 @@ const CHARTS: Dict = {
   funnel: { for: 'steps of a process, each as a share of the one before', by: 1, metrics: 1, w: 5, min: 4, h: 320, compare: [] as any[] },
   scatter: { for: 'the relation of two metrics, one dot per item; a third metric sets the size', by: 1, metrics: 3, least: 2, w: 6, min: 5, h: 360, compare: [] as any[] },
   heatmap: { for: 'two dimensions at once: rows "by", columns "split"', by: 1, split: true, must: true, metrics: 1, w: 12, min: 6, h: 380, compare: [] as any[] },
+  variance: { for: 'only the difference to the earlier value or the target, gains and losses on two sides of zero', by: 1, metrics: 1, must: true, w: 6, min: 4, h: 340 },
+  dumbbell: { for: 'two values per item, before and now, and the distance between them', by: 1, metrics: 1, must: true, w: 6, min: 5, h: 340 },
+  slope: { for: 'who rose and who fell between two periods, up to 8 items', by: 1, metrics: 1, must: true, w: 5, min: 4, h: 360 },
+  butterfly: { for: 'two groups back to back over the same rows (women and men by age); two metrics in one unit', by: 1, metrics: 2, least: 2, w: 6, min: 5, h: 340, compare: [] as any[] },
+  radar: { for: 'a profile over 4 to 10 criteria on ONE scale ("by": the criterion); "split" compares 2 or 3 items', by: 1, split: true, metrics: 1, w: 5, min: 4, h: 380 },
+  cumulative: { for: 'the running total of the year against a target or the year before', by: 1, metrics: 1, parts: true, w: 8, min: 6, h: 340, compare: ['metric', 'previous_year'] },
+  share: { for: 'how the mix changes: every column is 100 %; needs "split"', by: 1, split: true, must: true, metrics: 1, parts: true, w: 8, min: 6, h: 340, compare: [] as any[] },
+  multiples: { for: 'the same trend for up to 12 items, one small chart each, on one scale; needs "split"', by: 1, split: true, must: true, metrics: 1, w: 12, min: 6, h: 400, compare: [] as any[] },
+  bump: { for: 'how the ranking changes over time; needs "split"', by: 1, split: true, must: true, metrics: 1, w: 8, min: 6, h: 340, compare: [] as any[] },
+  calendar: { for: 'every day of up to a year as a square: weekdays, holidays, gaps ("by": a date per day)', by: 1, metrics: 1, w: 12, min: 6, h: 280, compare: [] as any[] },
+  treemap: { for: 'many parts of a whole, also in groups: "by" takes 1 or 2 columns, the group first', by: 2, metrics: 1, parts: true, w: 6, min: 5, h: 380, compare: [] as any[] },
+  sunburst: { for: 'parts within parts, 2 or 3 levels: "by" lists them from the centre out', by: 3, metrics: 1, parts: true, w: 6, min: 5, h: 400, compare: [] as any[] },
+  mekko: { for: 'the size of each group and its mix in one picture; needs "split"', by: 1, split: true, must: true, metrics: 1, parts: true, w: 8, min: 6, h: 380, compare: [] as any[] },
+  pareto: { for: 'which few items make 80 % of the total', by: 1, metrics: 1, parts: true, w: 8, min: 5, h: 360, compare: [] as any[] },
+  tree: { for: 'where a total comes from, level by level; the reader opens a part with a click; "by" lists 2 to 4 columns', by: 4, leastBy: 2, metrics: 1, w: 12, min: 8, h: 400, compare: [] as any[] },
+  sankey: { for: 'what flows from where to where; "by" lists 2 to 4 columns, from the first step to the last', by: 4, leastBy: 2, metrics: 1, parts: true, w: 8, min: 6, h: 400, compare: [] as any[] },
+  histogram: { for: 'how many items lie in each range of a value ("by": the item that is counted, e.g. order_id or store)', by: 1, metrics: 1, w: 6, min: 5, h: 340, compare: [] as any[] },
+  box: { for: 'the spread within each group: median, middle half, outliers; "by": the group, "split": the item inside it', by: 1, split: true, must: true, metrics: 1, w: 6, min: 5, h: 360, compare: [] as any[] },
+  violin: { for: 'the shape of the spread within each group, where a box plot would hide two peaks; "by": the group, "split": the item inside it (from about 30 per group)', by: 1, split: true, must: true, metrics: 1, w: 6, min: 5, h: 360, compare: [] as any[] },
+  ridge: { for: 'how a spread moves over many groups or months, one hill each; "by": the group or the date, "split": the item inside it', by: 1, split: true, must: true, metrics: 1, w: 6, min: 5, h: 400, compare: [] as any[] },
+  scatter3d: { for: 'the relation of THREE metrics, one dot per item, for analysts: the reader turns it; "split" gives colours', by: 1, split: true, metrics: 3, least: 3, w: 6, min: 5, h: 440, compare: [] as any[] },
+  surface: { for: 'one number over two ordered dimensions as a landscape the reader turns; "by" and "split"; a heatmap is easier to read', by: 1, split: true, must: true, metrics: 1, w: 6, min: 5, h: 440, compare: [] as any[] },
+  map: { for: 'where things are and how large; needs "lat" and "lon", the columns of latitude and longitude', by: 1, keys: ['lat', 'lon'], metrics: 1, w: 6, min: 5, h: 420, compare: [] as any[] },
+  gantt: { for: 'a plan: one bar per task from "time" (its first day) to "end" (its last day); a percent metric fills the bar', by: 1, keys: ['time', 'end'], metrics: 1, w: 12, min: 8, h: 400, compare: [] as any[] },
+  sparktable: { for: 'one row per item with its trend, its latest values and the change; needs the date column', by: 1, metrics: 4, dated: true, w: 8, min: 6, h: 380 },
   table: { for: 'exact values to look up; "by" may list up to 4 columns', by: 4, metrics: 10, w: 12, min: 8, h: 480 },
   note: { for: 'a short text', by: 0, metrics: 0, w: 12, min: 12, h: 96, compare: [] as any[] },
 };
+/** "facet": the same chart once per item of a column. The others show many items already, or are one number. */
+const FACET = ['line', 'area', 'bar', 'stacked', 'combo', 'hbar', 'rank', 'donut', 'bullet', 'waterfall', 'funnel', 'scatter', 'heatmap', 'variance', 'dumbbell', 'butterfly', 'radar', 'cumulative', 'share', 'pareto', 'histogram', 'box', 'violin', 'ridge'], FACET_SIZE = { w: 12, min: 8, h: 440 };
+/** "layers": which of them a chart can carry. Those over time need the date on "by". */
+const LEVELS = ['average', 'median', 'value', 'range'], OVER = ['trend', 'moving', 'at'], LAYERS: Dict<string[]> = { line: LEVELS.concat(OVER), area: LEVELS.concat(OVER), bar: LEVELS.concat(OVER), stacked: LEVELS.concat(OVER), combo: LEVELS.concat(OVER), cumulative: ['value', 'range', 'at'], hbar: LEVELS, rank: LEVELS, scatter: ['average', 'median', 'trend'] };
+const LAYER_WORD: Dict<string> = { average: '"average"', median: '"median"', trend: '"trend"', moving: '"moving_average:3"', value: '{ "value": … }', range: '{ "from": …, "to": … }', at: '{ "at": "2026-07-01" }' };
+const MAX_LAYERS = 6, sizeOf = (b: Dict) => (b.facet ? FACET_SIZE : CHARTS[b.chart]);
 const TOP = ['title', 'subtitle', 'locale', 'currency', 'words', 'filters', 'blocks'];
-const KEYS = ['id', 'chart', 'title', 'sub', 'metric', 'metrics', 'query', 'by', 'split', 'compare', 'time', 'grain', 'period', 'sort', 'top', 'w', 'h', 'text'];
+const KEYS = ['id', 'chart', 'title', 'sub', 'metric', 'metrics', 'query', 'by', 'split', 'facet', 'layers', 'compare', 'time', 'end', 'lat', 'lon', 'grain', 'period', 'sort', 'top', 'w', 'h', 'text'];
 const GRAINS = ['day', 'week', 'month', 'quarter', 'year'], SORTS = ['value', 'asc', 'label', 'data'];
 const MAX_BLOCKS = 24, MAX_KPI = 8;
 const isObj = (x: any) => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -127,12 +159,34 @@ function check(spec: Dict) {
     if (T.least && ms.length < T.least) X(`a ${b.chart} needs ${T.least} metrics.`);
     if (!labels.includes(b.query)) X(`"query" must be one of the queries: ${labels.join(', ')}.`);
     if (!by.every(col) || (T.by && !by.length)) X(`needs "by": the column it is broken down by${b.chart === 'line' || b.chart === 'area' ? ', usually the date' : ''}.`);
+    if (T.leastBy && by.length && by.length < T.leastBy) X(`"by" lists at least ${T.leastBy} columns, from the first level to the last.`);
+    ((T.keys || []) as string[]).forEach((k) => { if (!col(k === 'time' ? b.time || timeOf(spec, b.query) : b[k])) X(`needs "${k}": ${({ time: 'the column of the first day', end: 'the column of the last day', lat: 'the column of the latitude', lon: 'the column of the longitude' } as Dict)[k]}.`); });
+    ['end', 'lat', 'lon'].forEach((k) => { if (b[k] !== undefined && !(T.keys || []).includes(k)) X(`a ${b.chart} has no "${k}".`); });
+    if (T.dated && !b.time && !timeOf(spec, b.query)) X('needs the date column: add "time" to the query or to this block.');
     if (by.length > T.by) X(T.by ? `"by" takes at most ${T.by} column${T.by > 1 ? 's' : ''}.${T.split ? ' Put the second one in "split".' : ''}` : `a ${b.chart} is one number: it takes no "by".`);
     if (b.split !== undefined && !T.split) X(`a ${b.chart} has no "split".`);
     if (b.split === undefined && T.split && T.must) X('needs "split": the column of the parts.');
     if (b.split !== undefined && !col(b.split)) X('"split" must be a column.');
     if (b.split !== undefined && by[0] === b.split) X('"by" and "split" are the same column.');
-    if (b.split !== undefined && ms.length > 1) X('"split" goes with one metric.');
+    if (b.split !== undefined && ms.length > 1 && b.chart !== 'scatter3d') X('"split" goes with one metric.');
+    if (b.facet !== undefined) {
+      if (!FACET.includes(b.chart)) X(`a ${b.chart} takes no "facet". Charts that do: ${FACET.join(', ')}.`);
+      else if (!col(b.facet)) X('"facet" must be a column: Dixi draws the chart once for each of its items.');
+      else if (by.includes(b.facet) || b.facet === b.split) X('"facet" must be another column than "by" and "split".');
+    }
+    if (b.layers !== undefined) {
+      const can = LAYERS[b.chart], dated = by[0] === (b.time || timeOf(spec, b.query)) || !!b.grain;
+      if (!can) X(`a ${b.chart} takes no "layers". Charts that do: ${Object.keys(LAYERS).join(', ')}.`);
+      else if (!Array.isArray(b.layers) || b.layers.length > MAX_LAYERS) X(`"layers" must be a list of at most ${MAX_LAYERS}, e.g. ["average", { "value": 500000, "label": "Break-even" }].`);
+      else b.layers.forEach((l: any) => {
+        const o = SHAPES.layerOf(l), says = JSON.stringify(l).slice(0, 60);
+        if (!o) return X(`layer ${says} is not known. Use ${can.map((k) => LAYER_WORD[k]).join(', ')}, each { } with a "label".`);
+        if (!can.includes(o.kind)) return X(`a ${b.chart} has no layer ${LAYER_WORD[o.kind]}; it takes ${can.map((k) => LAYER_WORD[k]).join(', ')}.`);
+        if (OVER.includes(o.kind) && b.chart !== 'scatter' && !dated) X(`layer ${LAYER_WORD[o.kind]} needs a chart over time: "by" is the date column.`);
+        if (o.kind === 'moving' && !(o.n >= 2 && o.n <= 24)) X('"moving_average:n" takes 2 to 24 periods.');
+        text(l.label, `${at}: the "label" of a layer`, 60); if (o.kind === 'at' && !o.label) X(`layer ${says} needs a "label": what happened then.`);
+      });
+    }
     if (b.time !== undefined && !col(b.time)) X('"time" must be the date column of the query.');
     if (b.grain !== undefined && !GRAINS.includes(b.grain)) X(`"grain" must be one of ${GRAINS.join(', ')}.`);
     if (b.period !== undefined && !['latest', 'all'].includes(b.period)) X('"period" must be "latest" (one period, named on the chart) or "all" (every date the query returns).');
@@ -151,11 +205,11 @@ function check(spec: Dict) {
     if (b.period === 'latest' && !b.time && !timeOf(spec, b.query)) X('"period": "latest" needs the date column: add "time" to the query or to this block.');
     if (miss.length || !ms.length) return;
     if (T.parts) ms.forEach((m) => {
-      const name = metrics.get(m).name, cs = comp.columns(m), across = [by[0], b.split].filter(Boolean).find((c) => cs.some((x: string | number) => ((cols[x] || {} as Dict).notAcross || []).includes(c)));
+      const name = metrics.get(m).name, cs = comp.columns(m), across = by.concat(b.split).filter(Boolean).find((c) => cs.some((x: string | number) => ((cols[x] || {} as Dict).notAcross || []).includes(c)));
       if (!additive(comp.ast(m))) X(`"${name}" is a ratio or an average, so its parts do not add up to a whole. Use hbar, line or table instead of ${b.chart}.`);
       else if (across) X(`"${name}" does not add up across "${across}" ("notAcross"). Use hbar or table instead of ${b.chart}.`);
     });
-    if (b.chart !== 'table' && b.chart !== 'scatter' && b.chart !== 'combo' && new Set(ms.map((m) => metrics.get(m).format || 'number')).size > 1) X('its metrics have different units. Use one chart per metric, or a combo.');
+    if (b.chart !== 'table' && b.chart !== 'sparktable' && b.chart !== 'scatter' && b.chart !== 'scatter3d' && b.chart !== 'combo' && new Set(ms.map((m) => metrics.get(m).format || 'number')).size > 1) X('its metrics have different units. Use one chart per metric, or a combo.');
   });
   if (p.blocks.filter((b: Dict) => b && b.chart === 'kpi').length > MAX_KPI) E(`at most ${MAX_KPI} kpi cards; move the others to a table.`);
   return finish(bad);
@@ -164,19 +218,20 @@ const finish = (bad: any[]) => (bad.length ? `spec.json "page": ${bad.join('\n')
 const timeOf = (spec: Dict, label: any) => { const q = (spec.queries || []).find((x: Dict) => x && x.label === label); return (q && q.time) || ''; };
 /** The words Dixi writes into a page; "words" replaces them when the report is in another language. */
 const WORDS = ['K', 'M', 'B', 'T', 'vs', 'All', 'Latest', 'Reset', 'Total', 'Other', 'top', 'of', 'Year before', 'previous period', 'no comparison', 'all dates', 'not filtered by', 'is not complete', 'of the total', 'of previous',
-  'No longer there', 'Show all', 'Week of', '(empty)', 'axis does not start at zero', 'No data for this selection', 'Could not draw this chart'];
+  'No longer there', 'Show all', 'Week of', '(empty)', 'Trend', 'Today', 'days', 'median', 'middle half', 'without outliers', 'running total', 'at zero or below left out', 'without dates left out', 'without a place left out', 'axis does not start at zero', 'No data for this selection', 'Could not draw this chart',
+  'the latest', 'average', 'trend', 'moving average', 'from the lowest to the highest', 'without a value left out', 'Reset zoom', 'Make larger', 'Close'];
 
 // ── what was left out ───────────────────────────────────────────────────────────────────────────
 /** Widths and heights: cards first, every row filled to 12 columns at one height. Widths the author gave are kept while they fit. */
 function arrange(blocks: any[]) {
-  const small = (b: Dict) => b.chart === 'kpi' || b.chart === 'gauge', out: any[] = [], minOf = (b: Dict) => (b.chart === 'table' && b.by.length + b.metrics.length > 5 ? 12 : CHARTS[b.chart].min);
+  const small = (b: Dict) => b.chart === 'kpi' || b.chart === 'gauge', out: any[] = [], minOf = (b: Dict) => (b.chart === 'table' && b.by.length + b.metrics.length > 5 ? 12 : sizeOf(b).min);
   const give = (row: any[], height?: any) => {
     const free = row.filter((b: string) => !b.fixed), rest = 12 - row.reduce((s: any, b: Dict) => s + (b.fixed ? b.w : 0), 0);
     if (free.length) {
-      const pref = free.reduce((s: any, b: Dict) => s + CHARTS[b.chart].w, 0); let left = rest;
-      free.forEach((b: Dict, i: number) => { b.w = i === free.length - 1 ? left : Math.max(minOf(b), Math.round(rest * CHARTS[b.chart].w / pref)); left -= b.w; });
+      const pref = free.reduce((s: any, b: Dict) => s + sizeOf(b).w, 0); let left = rest;
+      free.forEach((b: Dict, i: number) => { b.w = i === free.length - 1 ? left : Math.max(minOf(b), Math.round(rest * sizeOf(b).w / pref)); left -= b.w; });
     } else row[row.length - 1].w += rest;
-    const h = Math.max(...row.map((b: Dict) => b.h || height || CHARTS[b.chart].h));
+    const h = Math.max(...row.map((b: Dict) => b.h || height || sizeOf(b).h));
     row.forEach((b: Dict) => { b.h = h; delete b.fixed; out.push(b); });
   };
   const cards = blocks.filter(small), others = blocks.filter((b: any) => !small(b));
@@ -203,11 +258,11 @@ function plan(spec: Dict) {
     const ms = list(b.metrics !== undefined ? b.metrics : b.metric), by = list(b.by), compare = compareOf(b.compare) || null, time = b.chart === 'note' ? '' : b.time || timeOf(spec, b.query);
     let id = b.id;
     if (!id) { const base = [b.chart, ms[0], by[0]].filter(Boolean).join('-').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 36); id = base; for (let n = 2; used.has(id); n++) id = `${base}-${n}`; used.add(id); }
-    const title = b.title || (b.chart === 'note' ? '' : b.chart === 'table' ? by.map(label).join(' · ') : ms.map((m) => name.get(m) || m).join(', ') + (by.length ? ` by ${b.grain && by[0] === time ? b.grain : label(by[0]).toLowerCase()}` : '') + (b.split ? ` and ${label(b.split).toLowerCase()}` : ''));
-    return { id, chart: b.chart, title, sub: b.sub || '', metrics: ms, query: b.query, by, split: b.split || '', compare, time, grain: b.grain || '',
+    const title = b.title || (b.chart === 'note' ? '' : b.chart === 'table' ? by.map(label).join(' · ') : ms.map((m) => name.get(m) || m).join(', ') + (by.length ? ` by ${b.grain && by[0] === time ? b.grain : by.map((c) => label(c).toLowerCase()).join(', ')}` : '') + (b.split ? ` and ${label(b.split).toLowerCase()}` : '') + (b.facet ? `, per ${label(b.facet).toLowerCase()}` : ''));
+    return { id, chart: b.chart, title, sub: b.sub || '', metrics: ms, query: b.query, by, split: b.split || '', facet: b.facet || '', layers: (b.layers || []).map(SHAPES.layerOf), compare, time, end: b.end || '', lat: b.lat || '', lon: b.lon || '', grain: b.grain || '',
       period: b.period || (compare && /^previous/.test(compare.kind) && by[0] !== time ? 'latest' : 'all'), sort: b.sort || '', top: b.top || 0, text: b.text || '', w: b.w, h: b.h };
   });
-  const labels: Dict = {}; blocks.forEach((b: Dict) => b.by.concat(b.split || []).forEach((c: string | number) => { labels[c] = label(c); }));
+  const labels: Dict = {}; blocks.forEach((b: Dict) => b.by.concat(b.split || [], b.facet || []).forEach((c: string | number) => { labels[c] = label(c); }));
   return { title: p.title || spec.title || '', subtitle: p.subtitle || '', locale: p.locale || 'en-US', currency: p.currency || '', words: p.words || {}, labels,
     filters: list(p.filters).map((f) => (typeof f === 'string' ? { by: f } : f)).map((f) => ({ by: f.by, label: f.label || label(f.by), grain: f.grain || '' })), blocks: arrange(blocks) };
 }
@@ -243,7 +298,7 @@ function fromLayout(sp: Dict) {
 const esc = (s: any) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Dict<string>)[c]);
 function html(spec: any) {
   const p = plan(spec), read = (...f: string[]) => fs.readFileSync(path.join(__dirname, '..', ...f), 'utf8');
-  const js = [read('builder', 'layout.js'), read('query', 'look.js'), read('page-kit', 'rows.js'), read('page-kit', 'charts.js'), read('page-kit', 'page.js')].join('\n').replace(/<\/(script|head|body)/gi, '<\\/$1');
+  const js = [read('builder', 'layout.js'), read('query', 'look.js'), read('page-kit', 'shapes.js'), read('page-kit', 'rows.js'), read('page-kit', 'draw.js'), read('page-kit', 'charts.js'), read('page-kit', 'page.js')].join('\n').replace(/<\/(script|head|body)/gi, '<\\/$1');
   return `<!DOCTYPE html>
 <html lang="${esc(p.locale.slice(0, 2))}">
 <head>
@@ -296,7 +351,7 @@ function columnsError(spec: Dict, jsonDir: string) {
   p.blocks.forEach((b) => {
     if (!b.metrics.length) return;
     const c = b.compare, of = (ids: any[]) => ids.flatMap((m: any) => comp.columns(m));
-    look(b.query, b.by.concat(b.split, b.time, of(b.metrics.concat(c && c.kind === 'metric' ? c.ref : []))), `Block "${b.title}"`);
+    look(b.query, b.by.concat(b.split, b.facet, b.time, b.end, b.lat, b.lon, of(b.metrics.concat(c && c.kind === 'metric' ? c.ref : []))), `Block "${b.title}"`);
     if (c && c.kind === 'query') look(c.ref, (b.by[0] === b.time ? b.by.slice(0, 1) : b.by).concat(of(b.metrics.slice(0, 1))), `The comparison of block "${b.title}"`);
   });
   const all = p.blocks.map((b) => b.query).filter(Boolean).map(cols);
@@ -318,19 +373,27 @@ Charts:
 ${Object.keys(CHARTS).map((k) => `- ${k}: ${CHARTS[k].for}`).join('\n')}
 A block: "chart", "metric" (or "metrics"), an id of model.metrics · "query", the label of a query · "by", the column on the axis · and, when needed:
 - "split": a second column (one line or stack per item; the 5 largest have a colour, the others become Other).
+- "facet": a column: the same chart once per item (up to 12), all on one scale. "One small chart per region": "facet": "region". For ${FACET.join(', ')}.
+- "layers": what is drawn over the marks to explain them, at most ${MAX_LAYERS}: "average", "median", "trend", "moving_average:3", { "value": 500000, "label": "Break-even" },
+  { "from": 0.2, "to": 0.25, "label": "Target range" } (percent as 0.25), { "at": "2026-07-01", "until": "2026-08-31", "label": "Summer sale" }. For ${Object.keys(LAYERS).join(', ')}.
+  Write a level or an event only when a person or a query gave it; "average" and "trend" are calculated by Dixi.
 - "compare": "previous" (the period before) · "previous_year" · "query:prev" (the same columns from another query) · "metric:target" (another
   metric of the same rows). Every kpi has one. Dixi writes both dates next to the number, and does not compare a period that is still running.
 - "period": "latest" (the last complete period; "compare" previous / previous_year sets it by itself) or "all" (every date the query
   returns, the default). All blocks about «this month» on a query that returns many months need "latest".
 - "grain": day | week | month | quarter | year, when the query returns finer dates than the chart shows. "time": the date column, when the query has no "time".
+- "end": the column of the last day (gantt) · "lat", "lon": the columns of a place (map).
 - "sort": value (default; a column with an "order" in model.columns stands in that order) | asc | label | data. "top": how many items; the others become Other (rank, bullet, funnel: they are left out).
 - "title", "sub", "text" (note), "id": Dixi fills in titles, dates, comparisons and ids; write a "title" only to say it better.
 - "w" (1–12) and "h": leave them out. Dixi fills the rows and fits laptop, tablet and phone. Give them only to follow a dashboard layout.
 Order: 3–6 kpi → the main trend → breakdowns → the table. One block = one question.
+The reader can hide a line with a click on its name in the legend, zoom with a drag over dates or dots, and open every chart large: declare nothing for it.
+3D (scatter3d, surface) hides values behind others: only when a person asks for it or the page is for analysts.
 Best: ONE query that returns the finest grain the page needs (month × region × store), with the parts of every ratio. All blocks then read the
 same rows, every filter works everywhere, and the numbers agree. For "previous_year" it returns two years (13 months are not enough while a month runs: 25).
 Leave out "builder" and "model.visuals". A report in another language: "locale": "vi-VN" and "words": { "vs": "so với", "All": "Tất cả", "M": " tr", … } for
 ${WORDS.map((w) => `"${w}"`).join(' ')}.
+search_charts (Dixi connector) with "id" tells more about one chart: when it fits, how people read it, the columns it needs, and a block to start from.
 Only when the person asks for something these charts cannot draw, write your own page instead ("builder").`;
 
-export { CHARTS, WORDS, GUIDE, fromLayout, has, check, plan, visuals, html, builderFile, columnsError, additive as _additive };
+export { CHARTS, FACET, FACET_SIZE, LAYERS, WORDS, GUIDE, fromLayout, has, check, plan, visuals, html, builderFile, columnsError, additive as _additive };

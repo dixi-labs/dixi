@@ -72,6 +72,16 @@ Open `.env` and set at least:
 | `DIXI_TZ_OFFSET_MIN` | `420` | Without `DIXI_TZ`: a fixed number of minutes from UTC (420 = UTC+7). |
 
 Never share `.env`: it contains the key that encrypts your data-source passwords.
+Rarely needed, all optional:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `DIXI_DEFAULT_LANG` | browser | Language for people who have not chosen one: `en`, `vi`, `ja`, `ko` or `zh` |
+| `DIXI_RETRY_MINUTES` | `5,15,45` | When a scheduled refresh that failed is tried again |
+| `DIXI_EXPLORE_PER_MIN` | `30` | Queries one person may start in Explore per minute |
+| `DIXI_KEEP_REPLACED_DAYS` | `30` | How long a replaced version of a past period can be put back |
+| `DIXI_COMPARE_MAX_MB` | `80` | Reports larger than this are published without the comparison of old and new numbers |
+
 **Store a copy of `DIXI_SECRET_KEY` in a secure location.** Without it, every saved connection must be entered again.
 
 ### 3.4 Second run: start Dixi
