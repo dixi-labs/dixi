@@ -1,54 +1,60 @@
-# Why Dixi exists, and where it is going
+# Vision: BI after drag-and-drop
 
-## BI after drag-and-drop
+Dixi is building the next generation of BI, in the open. A report starts from what a person wants to know, AI does most of the building, and the
+people who work with data keep every tool they need to check it, change it and go deeper. Drag-and-drop stays. It is one way in, no longer the only one.
 
-We believe the next generation of BI is **written by AI and published as HTML**. You describe the report, AI writes the queries and
-the page, a person approves it. Nobody drags charts onto a canvas, and nobody is held back by the visuals a tool happens to ship.
+We are not copying an existing BI tool with AI added on the side. We ask what a report should be when writing one takes minutes, and what must
+stay true so that a company can rely on it.
 
-What does not change is why companies have BI at all: numbers that people can rely on. That part still needs a data model, one
-definition per metric, access rules, refresh and history. **AI is the author. Dixi is the publisher.**
+## What a report becomes
 
-| Part of BI | Before | With Dixi |
+| | A report until now | The report we are building |
 |---|---|---|
-| Building the report | Drag and drop, one visual at a time | AI writes it as HTML, from your definitions |
-| Data model | Inside the BI file | Read from the SQL and checked: tables, joins, keys |
-| Metric catalog | Often a wiki page | Certified definitions; a report that differs needs a written reason |
-| Access | Usually per workspace or role | Per person and per row, cut on the server |
-| Refresh and history | Usually the latest numbers | Each refresh is a period you can open again |
-| Publishing | Often a licence per reader | One link, no fee per reader |
+| **Starts from** | An empty canvas and a list of visuals | A question, in words, a sketch, a chart or SQL |
+| **Is made of** | Often a file that only its own tool can open | Text: queries, definitions and a page. People and AI can read it, compare it and put it back |
+| **A number** | Shows a value | Can say what it means, how it is calculated and where it comes from |
+| **A reader** | Looks, then asks a colleague | Asks beside the report, and goes on exploring from it, within the rows they may see |
+| **Time** | Shows the latest state | Can keep each period, so last month's numbers can be opened as they were reported |
+| **A change** | Often goes live when somebody saves | Arrives as a draft that shows which numbers move. A person publishes |
 
-Our goal is to make Dixi **the fastest way from a question to a published report that people can trust**.
+## Four ways in, one report
 
-## Why Dixi exists
+An analyst does not work in one way, so Dixi does not ask for it:
 
-More and more people ask AI to build their reports as HTML — and the reports are good.
+- **Say it.** Describe the report to Claude, ChatGPT or another AI. It reads your models and definitions through [MCP](mcp.md).
+- **Draw it.** Drag fields in Explore, and build a dashboard from the charts.
+- **Write it.** SQL, calculated fields, or the report's own files, kept in git.
+- **Compute it.** A notebook reads the same rows and sends a report back as a draft.
 
-**Why HTML?** Because it can be anything: a dashboard, a one-page brief, a mobile scorecard, a custom chart no BI tool ships.
-Design stops being the bottleneck — you describe what you need, and AI does the building and the polishing.
+Whichever way it starts, the result should be the same thing: one report package, with the same definitions, checks, access and history. Somebody can
+start a report by talking and finish it in SQL.
 
-**Why not just use an enterprise BI platform?** It works, but the cost often grows with every reader (per-user
-licences, or a large capacity before readers are free), heavy reports can be slow at peak hours, and every new layout
-has to fit inside the visuals the tool ships. A static HTML report served from your own
-server loads fast, costs nothing per extra reader, and can look exactly the way the business needs.
+## Principles
 
-But a report in a chat window is not yet a report a team can rely on. The same questions come back every week:
+1. **AI proposes, a person publishes.** No AI tool can publish, delete or change who sees what.
+2. **A number is calculated, never written.** AI chooses the calculation. Dixi runs it.
+3. **One meaning per metric.** Definitions live outside the page, and a report that calculates one differently is flagged.
+4. **Rows are removed on the server.** Nothing is hidden in the browser.
+5. **Any AI, or none.** Everything AI does in Dixi can also be done by hand, and no provider is required.
+6. **Yours to keep.** It runs on your server, reports are text, and leaving takes your files with you.
 
-- **How do we share it without exposing raw data?** An HTML file carries its whole dataset; anyone can open the source.
-- **How does it stay up to date?** A file is a snapshot. Next week someone rebuilds it by hand.
-- **How do we stop depending on a chat session?** A report that exists only because someone prompted an AI on Monday is not a process. It has to run every day, on its own.
-- **Where are the metrics and decisions written down?** Which revenue definition, which filters, which targets — in a versioned spec, not in someone's head.
-- **Where do all these reports live?** Not scattered across chat threads, inboxes and download folders.
-- **How does each reader see only their own numbers?** A store manager sees their store; a regional lead sees their region.
-- **How does AI build reports fast — and get the numbers right?** A generic chat guesses column names and metric definitions. It needs your model, your templates and a way to hand the result over.
+## Where we are
 
-Dixi is our answer: **let AI do what it does best — design the report — and give everything after that a proper home.**
+We would rather show the gaps than hide them. They are also the best places to help.
 
-| The question                       | What Dixi does                                                                 |
-|------------------------------------|--------------------------------------------------------------------------------|
-| Share without exposing raw data    | Reports are served behind sign-in; each reader receives only the data they may see |
-| Keep it up to date                 | Read-only connectors and a scheduler refresh the data; every refresh is a new data period |
-| Don't depend on a chat session     | AI builds the report once; after that it runs as a daily workflow, no AI needed |
-| Write down metrics and decisions   | A `spec.json` per report and a shared semantic layer, reviewed before publishing |
-| One place for every report         | Workspaces, one permanent link per report, version history                     |
-| Right people, right numbers        | Row-level security per person or group, with a “view as” preview               |
-| Fast, correct reports from AI      | A Claude skill/plugin and an MCP server for Claude and ChatGPT: the AI reads your semantic layer and templates, builds the report and submits it to Dixi as a preview — one review, then publish |
+| Part | Today | Missing |
+|---|---|---|
+| Describe a report, publish it safely | Works: draft, checks, row access, schedule, periods | Tests of report quality with several AI providers |
+| Explore by drag-and-drop | Models, calculated fields, comparisons over time, 22 chart types | Median and percentiles, a fixed level of detail, forecasts |
+| Charts | 49 in reports and dashboards | Explore draws with a second engine and does not have all of them |
+| From a report to deeper analysis | Questions beside a report, zoom and hide in a chart | Opening a chart of a report in Explore |
+| Report format | Text files, [described with an example](report-structure.md) | A version number and a schema that any tool can check against |
+| Adding a source, chart or channel | Possible, by changing several files of the core | One file per addition, against a stable interface |
+
+[Where the architecture is going](architecture.md#where-it-is-going) says how we want to close the last four.
+
+## What we leave to others
+
+- **A data warehouse.** Dixi reads yours. It does not store or transform your raw data.
+- **A notebook.** Analysts have good ones. Dixi gives them the data behind a report and takes the result back.
+- **An AI model.** Bring the one you trust.

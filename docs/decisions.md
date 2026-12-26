@@ -10,6 +10,20 @@ Dixi is one Node.js process. Its state is JSON files in one data folder, written
 - **Why:** an installation is one container, a backup is one folder, and nobody has to run a database, a cache and a queue.
 - **Cost:** two copies cannot share a data folder, and growth means a faster server, not more servers.
 
+## A report is text
+
+A report is a package of files: `spec.json`, SQL and a page. There is no binary format, and a report made by dragging becomes the same package as one
+written by an AI. [What is inside](report-structure.md).
+
+- **Why:** people and AI can read it, compare two versions, keep it in git and fix one line.
+- **Cost:** everything that can change a number must be in those files or in the catalog, so a new feature starts with its place in the format.
+
+## Several ways in, one result
+
+AI, Explore, SQL, git and notebooks all lead to a draft with the same checks. A feature that works for only one of them is not finished.
+
+- **Why:** AI makes the first version fast, and analysts need to take over at any point. See the [vision](vision.md).
+
 ## A report is run once and read many times
 
 A refresh runs the queries, builds the page and keeps it as a data period. Opening a report reads a file. It does not query the source.
@@ -47,8 +61,8 @@ The server uses the HTTP module of Node.js. The browser side is plain scripts, w
 
 - **Why:** fewer packages to update and to trust, and a report with charts stays small enough to e-mail.
 - **Cost:** each chart type is written by hand, so there are fewer of them than in tools built on a chart library.
-- **The exception:** a report that needs an unusual chart can take one from the Chart library. Dixi then puts Apache ECharts into that report, about
-  1.1 MB, and into no other.
+- **One set:** the Chart library, the Dashboard Builder and reports made with AI use the same charts (`page-kit/`), so what a person chooses is what
+  the report shows. Explore, and charts that come from it, still use `viz/`. See [Where it is going](architecture.md#where-it-is-going).
 
 ## TypeScript on the server, checked before it runs
 
