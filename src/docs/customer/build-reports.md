@@ -50,8 +50,11 @@ Click **Next: choose the data**, name the report, select the connection and the 
 
 ![The preview appears in Dixi](img/first-report-preview.png)
 
-**You want a chart that Dixi does not draw by itself**, such as a sankey or a calendar? Open **Reports → Chart library**, choose a chart, click
-**Copy for AI** and paste it into the same chat.
+**You want a certain chart?** Open **Reports → Chart library** to see which one fits your question and what data it needs. Then write its name in
+**Requested change**, for example *show the complaints as a Pareto*. You can also ask for:
+
+- **one small chart per region** (or team, product, month), all on one scale: *show the revenue per month, one chart per region*;
+- **lines that explain a chart**: the average, the trend, a moving average, a target range, or an event: *mark the summer sale from 1 July to 31 August*.
 
 If something is wrong, Dixi writes the message to send back to the AI. To change something, write it in **Requested change** and send the
 new request in the same chat.

@@ -26,7 +26,7 @@
   function css() {
     if (document.getElementById('exCss')) return;
     var s = document.createElement('style'); s.id = 'exCss';
-    s.textContent = '.ex-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.ex-row .sel,.ex-row .btn{max-width:none}'
+    s.textContent = '.ex-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.ex-row .sel,.ex-row .btn{max-width:100%}'
       + '.ex-cols{display:flex;flex-wrap:wrap;gap:6px}.ex-col{border:1px solid var(--line);border-radius:8px;padding:3px 9px;font-size:12.5px;cursor:pointer;background:var(--surface)}'
       + '.ex-col:hover,.ex-col.on{border-color:var(--brand);color:var(--brand)}.ex-col i{font-style:normal;color:var(--muted);margin-left:5px;font-size:11px}'
       + '.ex-b{display:grid;grid-template-columns:110px 1fr;gap:8px 12px;align-items:start}.ex-b>b{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding-top:7px}'

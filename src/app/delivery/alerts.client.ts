@@ -31,6 +31,8 @@
     var e = c.edit, d = c.d, s = setOf(c, e.dataset), m = e.metric ? metric(c, e.metric) : null;
     var dates = s.columns.filter(function (k: any) { return k.date && k.many > 1; }), rest = s.columns.filter(function (k: any) { return !k.num && dates.indexOf(k) < 0; });
     var fixed = Object.keys(e.where).filter(function (k) { return e.where[k] !== '@latest'; })[0] || e.fcol || '', late = dates.filter(function (k: any) { return e.where[k.name] === '@latest'; })[0];
+    var last = late && late.values.length ? String(late.values[late.values.length - 1]) : '', months = !!last && late.values.every(function (v: any) { return /^\d{4}-\d{2}(-01.*)?$/.test(String(v)); });
+    var running = months && last.slice(0, 7) === new Date().toISOString().slice(0, 7);
     var pct = e.op === 'drop' || e.op === 'rise', unit = pct ? '% from the previous day' : m && m.format === 'pct' ? '%' : (m && window.DixiLook.UNIT_NAME[m.format]) || '';
     var h = '<div class="card" style="margin:10px 0 0;background:var(--surface-2)">'
       + '<div class="field"><label>Number</label><div class="actions" style="margin:0">'
@@ -45,7 +47,8 @@
         + (dates.length ? pick('alLate', dates.map(function (k: any) { return [k.name, 'Latest ' + k.label + ' only']; }).concat([['', 'All dates']]), late ? late.name : '', 'Dates') : '')
         + (rest.length ? pick('alFcol', [['', 'All rows']].concat(rest.map(function (k: any) { return [k.name, 'Only where ' + k.label + ' is']; })), fixed, 'Filter') : '')
         + (fixed ? '<input class="btn" id="alFval" list="alVals" style="text-align:left" aria-label="Value" placeholder="value" value="' + esc(e.where[fixed] || '') + '"><datalist id="alVals">'
-          + ((s.columns.filter(function (k: any) { return k.name === fixed; })[0] || {}).values || []).map(function (v: any) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>' : '') + '</div></div>';
+          + ((s.columns.filter(function (k: any) { return k.name === fixed; })[0] || {}).values || []).map(function (v: any) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>' : '') + '</div>'
+        + (running ? '<p class="note">The latest month is not over yet, so its total is still growing. A “below” limit on it alerts at the start of every month.</p>' : '') + '</div>';
     }
     h += '<div class="field"><label>Alert when it</label><div class="actions" style="margin:0">' + pick('alOp', OPS, e.op, 'Condition')
       + '<input class="btn" id="alLimit" inputmode="decimal" style="width:140px;text-align:left" aria-label="Limit" value="' + esc(e.limit) + '">' + (unit ? '<span class="note">' + unit + '</span>' : '')

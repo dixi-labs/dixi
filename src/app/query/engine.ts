@@ -13,7 +13,17 @@
 import type { Aggregate, Ast, AstInfo, BinsDef, Dim, Filter, Level, Measure, Resolver, Row, RunParts, Signature, Value, ValueType, GroupDef } from '../types/view.js';
 import type { Dict } from '../types/core.js';
 
-var AGG = ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'COUNTD'];
+var AGG = ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT', 'COUNTD', 'MEDIAN', 'PERCENTILE', 'STDEV'];
+/* How an aggregation is named in a tree and in a request: sum, avg, min, max, count, countd, stdev (of a sample), median, and p90 for the
+ * 90th percentile (p97.5 …). A percentile between two values is on the straight line between them, in every source: rank (n - 1) × share. */
+/** The share of a percentile: median 0.5, p90 0.9; null for every other aggregation. */
+function share(fn: any): number | null { if (fn === 'median') return 0.5; var m = /^p(\d{1,2}(?:\.\d{1,4})?)$/.exec(String(fn)), v = m ? Number(m[1]) : 0; return v > 0 ? Number((v / 100).toFixed(6)) : null; }
+function percentile(s: number) { var v = Number((s * 100).toFixed(4)); return v === 50 ? 'median' : 'p' + v; }
+function isFn(fn: any) { return typeof fn === 'string' && (['sum', 'avg', 'min', 'max', 'count', 'countd', 'stdev'].indexOf(fn) >= 0 || share(fn) !== null); }
+/** Aggregations of numbers only. */
+function ofNumbers(fn: string) { return fn === 'sum' || fn === 'avg' || fn === 'stdev' || share(fn) !== null; }
+/** Written in a formula: p90 → PERCENTILE([Order value], 0.9). */
+function aggText(fn: string, x: string) { var s = share(fn); return s === null || fn === 'median' ? fn.toUpperCase() + '(' + x + ')' : 'PERCENTILE(' + x + ', ' + s + ')'; }
 /* Functions worked out on one value at a time: the types they take and the type they give. «lit» = a constant written in the
  * formula (whole number or text), because the sources disagree on everything else. query/rowsql.js writes them per source. */
 var FUNCS: Dict<Signature> = {
@@ -37,7 +47,7 @@ var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
  * cmp    := sum [('=' | '<>' | '<' | '<=' | '>' | '>=') sum | ['NOT'] 'IN' '(' constant (',' constant)* ')']
  * sum    := term (('+' | '-') term)* ·  term := factor (('*' | '/') factor)*
  * factor := number | "text" | TRUE | FALSE | DATE("2026-01-31") | '-' factor | '(' expr ')' | [Field]
- *         | AGG '(' expr ')' | FUNC '(' … ')' | IF expr THEN expr (ELSEIF expr THEN expr)* [ELSE expr] END
+ *         | AGG '(' expr ')' | AGG '(' PER '(' [Field] (',' [Field])* ',' expr ')' ')' | FUNC '(' … ')' | IF expr THEN expr (ELSEIF expr THEN expr)* [ELSE expr] END
  * resolve(name) → { kind: 'col', name, type } | { kind: 'calc', name, ast } | null.
  *
  * A formula lives on ONE of two levels: worked out for each row («IF [Net sales] > 100 THEN "Large" …») or, once a SUM, an
@@ -60,6 +70,7 @@ function parse(src: any, resolve: Resolver, opts?: any) {
   if (!toks.length) throw new Error('Enter a formula, e.g. SUM([Gross profit]) / SUM([Net sales]).');
   if (toks.length > 6000) throw new Error('The formula is too long.');
   var k = 0, depth = 0, branches = 0;
+  var PER = 'PER stands inside an aggregation and works out a total for each value of a field, e.g. AVG(PER([Customer ID], SUM([Net sales]))): the average total of a customer.';
   function peek() { return toks[k]; }
   function next() { return toks[k++]; }
   function word(w: string) { var t = peek(); return t !== undefined && t.toUpperCase() === w; }
@@ -107,7 +118,7 @@ function parse(src: any, resolve: Resolver, opts?: any) {
       return { t: 'col', col: f.name, type: f.type };
     }
     var fn = tk.toUpperCase();
-    if (AGG.indexOf(fn) >= 0) return aggregate(fn);
+    if (AGG.indexOf(fn) >= 0 || (fn === 'SS' && opts && opts.parts)) return aggregate(fn);         // SS: a part of STDEV, asked for by query/grain.ts only
     if (fn === 'IF') return branch();
     if (fn === 'TRUE' || fn === 'FALSE') return { t: 'bool', v: fn === 'TRUE' };
     if (fn === 'DATE') {
@@ -117,27 +128,52 @@ function parse(src: any, resolve: Resolver, opts?: any) {
       return { t: 'date', v: v };
     }
     if (FUNCS[fn]) return call(fn);
+    if (fn === 'PER') throw new Error(PER);
     if (fn === 'CASE') throw new Error('CASE is not available. Use IF … THEN … ELSEIF … THEN … ELSE … END.');
     throw new Error('Unknown function or term "' + tk + '". Available functions: ' + AGG.concat(['IF'], Object.keys(FUNCS), ['DATE']).join(', ') + '.');
   }
   function aggregate(fn: string): Ast {
+    var num = ['SUM', 'AVG', 'MEDIAN', 'PERCENTILE', 'STDEV', 'SS'].indexOf(fn) >= 0, pc = fn === 'PERCENTILE';
+    /** The end of the aggregation → its name in the tree. */
+    var end = function (what: string) {
+      if (!pc) { want(')', what); return fn.toLowerCase(); }
+      var t = next() === ',' ? next() : '', v = /^\d/.test(t || '') ? Number(t) : NaN, shut = next() === ')';
+      if (!(v > 0 && v < 1 && shut)) throw new Error('PERCENTILE requires a field and a share between 0 and 1, e.g. PERCENTILE([Order value], 0.9): 90% of the rows have this value or a lower one.');
+      return percentile(v);
+    };
     want('(', 'after ' + fn);
     if (peek() === undefined || peek() === ')') throw new Error(fn + ' requires a [Field].');
-    var one = peek()[0] === '[' && toks[k + 1] === ')', c = one ? resolve(name(peek())) : null;
+    if (word('PER') && toks[k + 1] === '(') { var each = per(fn); return { t: 'agg', fn: end('to close ' + fn), each: each }; }
+    var one = peek()[0] === '[' && toks[k + 1] === (pc ? ',' : ')'), c = one ? resolve(name(peek())) : null;
     if (one && !c) throw new Error('No field ' + peek() + '.');
     if (c && c.kind === 'col') {                                   // SUM([Net sales]): the plain case, kept as { fn, col }
-      next(); next();
-      if (c.type !== 'number' && (fn === 'SUM' || fn === 'AVG'))
+      next();
+      if (c.type !== 'number' && num)
         throw new Error(fn + ' requires a numeric field. Use COUNTD([' + (c.label || c.name) + ']) to count distinct values.');
-      return { t: 'agg', fn: fn.toLowerCase(), col: c.name };
+      return { t: 'agg', fn: end('to close ' + fn), col: c.name };
     }
     if (!rowsOk && !c) { if (peek()[0] !== '[') throw new Error(fn + ' requires a [Field].'); next(); want(')', 'after ' + toks[k - 1]); }
-    var row = expr(); want(')', 'to close ' + fn);
+    var row = expr(), full = end('to close ' + fn);
     var o = info(row);
     if (o.level === 'agg') throw new Error(c ? '[' + c.name + '] is already aggregated. Use it without ' + fn + '.' : fn + ' cannot contain another aggregation.');
     if (!o.level) throw new Error(fn + ' requires a [Field].');
-    if (o.type !== 'number' && (fn === 'SUM' || fn === 'AVG')) throw new Error(fn + ' requires a number, and this gives ' + TYPE_NAME[o.type] + '.');
-    return { t: 'agg', fn: fn.toLowerCase(), row: row };
+    if (o.type !== 'number' && num) throw new Error(fn + ' requires a number, and this gives ' + TYPE_NAME[o.type] + '.');
+    return { t: 'agg', fn: full, row: row };
+  }
+  /** PER([Customer ID], SUM([Net sales])): the fields, then what is totalled for each of their values. */
+  function per(fn: string) {
+    if (!rowsOk) throw new Error('PER is available only in models and Explore.');
+    if (fn === 'COUNTD' || fn === 'SS') throw new Error('COUNTD cannot count the results of PER. Use COUNTD([Field]) for the number of different values.');
+    next(); next(); var list: Ast[] = [];
+    do { list.push(expr()); } while (peek() === ',' && next());
+    want(')', 'to close PER');
+    var a = list.pop()!, o = info(a);
+    if (!list.length || o.level !== 'agg') throw new Error('The last value of PER is a total, after the fields. ' + PER);
+    if (list.length > 3) throw new Error('PER accepts at most 3 fields.');
+    if (o.type !== 'number') throw new Error('The total in PER must give a number, and this gives ' + TYPE_NAME[o.type] + '.');
+    if (hasPer(a)) throw new Error('PER cannot stand inside another PER.');
+    list = list.map(function (x) { if (info(x).level !== 'row') throw new Error('Before its last value, PER accepts only fields and calculations per row. ' + PER); while (x.t === 'calc') x = x.ast; return x; });
+    return { by: list, a: a };
   }
   function branch(): Ast {
     var cases: { c: Ast; v: Ast }[] = [], last: Ast | null = null;
@@ -179,7 +215,7 @@ function parse(src: any, resolve: Resolver, opts?: any) {
 /** The parts of a node, whatever its kind. */
 function kids(n: Ast): Ast[] {
   if (n.t === 'calc') return [n.ast];
-  if (n.t === 'agg') return n.row ? [n.row] : [];
+  if (n.t === 'agg') return n.each ? n.each.by.concat(n.each.a) : n.row ? [n.row] : [];
   if (n.t === 'if') return n.cases.reduce(function (a: Ast[], x) { return a.concat([x.c, x.v]); }, []).concat(n.e ? [n.e] : []);
   if (n.t === 'call') return n.args;
   return [(n as any).a, (n as any).b].filter(Boolean);
@@ -233,80 +269,100 @@ function info(n: Ast): AstInfo {
   // @ts-ignore: a formula read from a file may hold a node nobody knows
   throw new Error('Invalid formula.');
 }
+/** Is a total of totals in it (PER)? */
+function hasPer(n: Ast): boolean { return n.t === 'agg' && !!n.each || kids(n).some(hasPer); }
 /** Does it look at single rows — a condition, a text function, SUM of an expression? */
-function usesRows(n: Ast) { return n.t === 'col' || (n.t === 'agg' && !!n.row) || ['str', 'date', 'bool', 'cmp', 'and', 'or', 'not', 'in', 'if', 'call'].indexOf(n.t) >= 0 || kids(n).some(usesRows); }
+function usesRows(n: Ast) { return n.t === 'col' || (n.t === 'agg' && !!(n.row || n.each)) || ['str', 'date', 'bool', 'cmp', 'and', 'or', 'not', 'in', 'if', 'call'].indexOf(n.t) >= 0 || kids(n).some(usesRows); }
 /** YEAR, MONTH, WEEKDAY… of a date: a number to group by, not to add up. */
 function isLabel(n: Ast) { while (n.t === 'calc') n = n.ast; return n.t === 'call' && ['YEAR', 'QUARTER', 'MONTH', 'WEEKDAY', 'DAY', 'HOUR'].indexOf(n.fn) >= 0; }
-/** The formula as text again (fields by column name, other calculated fields written out): parsing it gives the same tree. */
-function unparse(n: Ast): string {
-  var q = function (v: any) { return '"' + String(v).split('"').join('""') + '"'; }, w = function (x: Ast) { return ['op', 'neg', 'cmp', 'and', 'or', 'not', 'in'].indexOf(bare(x).t) >= 0 ? '(' + unparse(x) + ')' : unparse(x); };
+/** The value of a parameter, marked with its name: the formula stays the same formula when the value changes. */
+function param(n: Ast, name: string): Ast { return n.t === 'neg' ? { t: 'neg', a: param(n.a, name) } : n.t === 'num' ? { t: 'num', v: n.v, p: name } : n; }
+/** Does a formula depend on a parameter? inRows: inside what it works out per row, where totals cannot be reused. */
+function usesParam(n: Ast, inRows?: boolean): boolean { return inRows ? n.t === 'agg' ? kids(n).some(function (x) { return usesParam(x); }) : kids(n).some(function (x) { return usesParam(x, true); }) : n.t === 'num' ? !!n.p : kids(n).concat(n.t === 'in' ? n.list : []).some(function (x) { return usesParam(x); }); }
+/** The formula as text again (fields by column name, other calculated fields written out): parsing it gives the same tree.
+ *  names: parameters stay [Name]; otherwise their value is written. */
+function unparse(n: Ast, names?: boolean): string {
+  var q = function (v: any) { return '"' + String(v).split('"').join('""') + '"'; }, w = function (x: Ast) { x = bare(x); return !(names && x.t === 'neg' && x.a.t === 'num' && x.a.p) && ['op', 'neg', 'cmp', 'and', 'or', 'not', 'in'].indexOf(x.t) >= 0 ? '(' + U(x) + ')' : U(x); }, U = function (x: Ast) { return unparse(x, names); };
   var bare = function (x: Ast) { while (x.t === 'calc') x = x.ast; return x; };
   switch (n.t) {
-    case 'num': return n.v < 0 ? '-' + String(-n.v) : String(n.v);
+    case 'num': return names && n.p ? '[' + n.p + ']' : n.v < 0 ? '-' + String(-n.v) : String(n.v);
     case 'str': return q(n.v);
     case 'date': return 'DATE(' + q(n.v) + ')';
     case 'bool': return n.v ? 'TRUE' : 'FALSE';
     case 'col': return '[' + n.col + ']';
-    case 'calc': return unparse(n.ast);
-    case 'agg': return n.fn.toUpperCase() + '(' + (n.row ? unparse(n.row) : '[' + n.col + ']') + ')';
-    case 'neg': return '-' + w(n.a);
-    case 'fn': return n.fn.toUpperCase() + '(' + unparse(n.a) + (n.n === null || n.n === undefined ? '' : ', ' + n.n) + ')';
+    case 'calc': return U(n.ast);
+    case 'agg': return aggText(n.fn, n.each ? 'PER(' + n.each.by.concat(n.each.a).map(U).join(', ') + ')' : n.row ? U(n.row) : '[' + n.col + ']');
+    case 'neg': return names && n.a.t === 'num' && n.a.p ? U(n.a) : '-' + w(n.a);
+    case 'fn': return n.fn.toUpperCase() + '(' + U(n.a) + (n.n === null || n.n === undefined ? '' : ', ' + n.n) + ')';
     case 'op': case 'cmp': return w(n.a) + ' ' + n.op + ' ' + w(n.b);
     case 'and': case 'or': return w(n.a) + ' ' + n.t.toUpperCase() + ' ' + w(n.b);
     case 'not': return 'NOT ' + w(n.a);
-    case 'in': return w(n.a) + ' IN (' + n.list.map(unparse).join(', ') + ')';
-    case 'if': return 'IF ' + n.cases.map(function (x) { return unparse(x.c) + ' THEN ' + unparse(x.v); }).join(' ELSEIF ') + (n.e ? ' ELSE ' + unparse(n.e) : '') + ' END';
-    case 'call': return n.fn + '(' + n.args.map(unparse).join(', ') + ')';
+    case 'in': return w(n.a) + ' IN (' + n.list.map(U).join(', ') + ')';
+    case 'if': return 'IF ' + n.cases.map(function (x) { return U(x.c) + ' THEN ' + U(x.v); }).join(' ELSEIF ') + (n.e ? ' ELSE ' + U(n.e) : '') + ' END';
+    case 'call': return n.fn + '(' + n.args.map(U).join(', ') + ')';
   }
   // @ts-ignore: a formula read from a file may hold a node nobody knows
   throw new Error('Invalid formula.');
 }
 /** A short stable name for a formula (same formula → same name), for the columns of a report's data. */
-function idOf(n: Ast) { var t = unparse(n), h = 0xcbf29ce484222325n; for (var i = 0; i < t.length; i++) h = ((h ^ BigInt(t.charCodeAt(i))) * 0x100000001b3n) & 0xffffffffffffffffn; return 'x' + h.toString(36); }
+function idOf(n: Ast) { var t = unparse(n, true), h = 0xcbf29ce484222325n; for (var i = 0; i < t.length; i++) h = ((h ^ BigInt(t.charCodeAt(i))) * 0x100000001b3n) & 0xffffffffffffffffn; return 'x' + h.toString(36); }
 /** Columns a formula reads (to check them against the model and against hidden columns). */
 function columnsOf(ast: Ast | null | undefined, out?: string[]) {
   out = out || [];
   if (!ast) return out;
-  if ((ast.t === 'agg' && !ast.row || ast.t === 'col') && out.indexOf(ast.col!) < 0) out.push(ast.col!);
+  if ((ast.t === 'agg' && !ast.row && !ast.each || ast.t === 'col') && out.indexOf(ast.col!) < 0) out.push(ast.col!);
   kids(ast).forEach(function (x) { columnsOf(x, out); });
   return out;
 }
 /* A formula in terms of numbers that can be added up later: SUM = sum of sums, COUNT = sum of counts, AVG = sum of sums /
- * sum of counts, MIN of mins, MAX of maxes. Used for a report's data (query/grain.js) and for running totals: the running
+ * sum of counts, MIN of mins, MAX of maxes; STDEV = from count, sum and the squared distances to the mean of each part (exact, and
+ * without the rounding errors of a sum of squares); a median or a percentile needs every value: the column stays, with its number of rows. Used for a report's data (query/grain.js) and for running totals: the running
  * total of a margin is the margin of everything so far, not the percentages added together. */
-function partName(fn: string, col: string | undefined, row?: Ast) { if (row) col = idOf(row); return fn === 'count' && !col ? 'n__rows' : ({ sum: 'sum__', count: 'cnt__', min: 'min__', max: 'max__' } as Dict<string>)[fn] + col!; }
-/** The formula rewritten on those numbers. distinct(col) → the name of the column a COUNTD counts there. */
-function reaggregate(ast: Ast, distinct?: (col: string | undefined, row?: Ast) => string) {
-  var re = function (n: Ast): Ast {
-    switch (n.t) {
-      case 'agg':
-        if (n.fn === 'countd') return { t: 'agg', fn: 'countd', col: distinct!(n.col, n.row) };
-        if (n.fn === 'avg') return { t: 'op', op: '/', a: { t: 'agg', fn: 'sum', col: partName('sum', n.col, n.row) }, b: { t: 'agg', fn: 'sum', col: partName('count', n.col, n.row) } };
-        return { t: 'agg', fn: n.fn === 'min' || n.fn === 'max' ? n.fn : 'sum', col: partName(n.fn, n.col, n.row) };
-      case 'calc': return re(n.ast);
-      case 'neg': return { t: 'neg', a: re(n.a) };
-      case 'fn': return { t: 'fn', fn: n.fn, a: re(n.a), n: n.n };
-      case 'op': case 'cmp': return { t: n.t, op: n.op, a: re(n.a), b: re(n.b) };
-      case 'and': case 'or': return { t: n.t, a: re(n.a), b: re(n.b) };
-      case 'not': return { t: 'not', a: re(n.a) };
-      case 'in': return { t: 'in', a: re(n.a), list: n.list };
-      case 'if': return { t: 'if', cases: n.cases.map(function (x) { return { c: re(x.c), v: re(x.v) }; }), e: n.e ? re(n.e) : null };
-      case 'call': return { t: 'call', fn: n.fn, args: n.args.map(re) };
-    }
-    return n;
+function partName(fn: string, col: string | undefined, row?: Ast) { if (row) col = idOf(row); return fn === 'count' && !col ? 'n__rows' : ({ sum: 'sum__', count: 'cnt__', min: 'min__', max: 'max__', ss: 'ss__' } as Dict<string>)[fn] + col!; }
+/** The same formula with something else in the place of every total. */
+function mapTotals(n: Ast, put: (total: Aggregate) => Ast): Ast {
+  var re = function (x: Ast) { return mapTotals(x, put); };
+  switch (n.t) {
+    case 'agg': return put(n);
+    case 'calc': return re(n.ast);
+    case 'neg': return { t: 'neg', a: re(n.a) };
+    case 'fn': return { t: 'fn', fn: n.fn, a: re(n.a), n: n.n };
+    case 'op': case 'cmp': return { t: n.t, op: n.op, a: re(n.a), b: re(n.b) };
+    case 'and': case 'or': return { t: n.t, a: re(n.a), b: re(n.b) };
+    case 'not': return { t: 'not', a: re(n.a) };
+    case 'in': return { t: 'in', a: re(n.a), list: n.list };
+    case 'if': return { t: 'if', cases: n.cases.map(function (x) { return { c: re(x.c), v: re(x.v) }; }), e: n.e ? re(n.e) : null };
+    case 'call': return { t: 'call', fn: n.fn, args: n.args.map(re) };
+  }
+  return n;
+}
+/** The formula rewritten on those numbers. distinct(col) → the name of the column a COUNTD or a percentile reads there.
+ *  made(row) → the name of a column with one value per line, for what depends on a parameter; '' = add up as usual. */
+function reaggregate(ast: Ast, distinct?: (col: string | undefined, row?: Ast) => string, made?: (row: Ast) => string) {
+  var re = function (n: Ast): Ast { return mapTotals(n, one); }, one = function (n: Aggregate): Ast {
+    // A total for each customer stays what it is, on the columns that hold the customers and on the parts of the total.
+    if (n.each) return { t: 'agg', fn: n.fn, each: { by: n.each.by.map(function (b): Ast { var o = info(b); return { t: 'col', col: b.t === 'col' ? distinct!(b.col) : made && made(b) || distinct!(undefined, b), type: o.type === 'boolean' && b.t !== 'col' && !(made && made(b)) ? 'string' : o.type }; }), a: re(n.each.a) } };
+    var mine = made && n.row ? made(n.row) : ''; if (mine) return { t: 'agg', fn: n.fn, col: mine, w: 'n__rows' };
+    if (n.fn === 'countd') return { t: 'agg', fn: 'countd', col: distinct!(n.col, n.row) };
+    if (share(n.fn) !== null) return { t: 'agg', fn: n.fn, col: distinct!(n.col, n.row), w: 'n__rows' };
+    if (n.fn === 'stdev') return { t: 'agg', fn: 'stdev', col: partName('ss', n.col, n.row), of: { sum: partName('sum', n.col, n.row), n: partName('count', n.col, n.row) } };
+    if (n.fn === 'avg') return { t: 'op', op: '/', a: { t: 'agg', fn: 'sum', col: partName('sum', n.col, n.row) }, b: { t: 'agg', fn: 'sum', col: partName('count', n.col, n.row) } };
+    return { t: 'agg', fn: n.fn === 'min' || n.fn === 'max' ? n.fn : 'sum', col: partName(n.fn, n.col, n.row) };
   };
   return re(ast);
 }
 /** What a running total needs: { ast, parts: [{ name, fn, col | row }] }; null when the measure simply adds up (a SUM or a COUNT);
- *  { none: true } for a distinct count — the same customer in two months is still one customer. */
+ *  { none: true } for a distinct count or a total per customer — the same customer in two months is still one customer — and for a median, a percentile or a
+ *  standard deviation, which cannot be put together from those of single periods. */
 function runningParts(ast: Ast): RunParts | null {
   while (ast.t === 'calc') ast = ast.ast;
+  if (hasPer(ast)) return { none: true };
   if (ast.t === 'agg' && (ast.fn === 'sum' || ast.fn === 'count')) return null;
   var parts: Dict = {}, distinct = false;
   var add = function (fn: string, n: Aggregate) { var name = partName(fn, n.col, n.row); parts[name] = { name: name, fn: fn, col: n.col || null }; if (n.row) parts[name].row = n.row; };
   (function walk(n: any): void {
     if (!n) return;
-    if (n.t === 'agg') { if (n.fn === 'countd') distinct = true; else if (n.fn === 'avg') { add('sum', n); add('count', n); } else add(n.fn, n); return; }
+    if (n.t === 'agg') { if (n.fn === 'countd' || n.fn === 'stdev' || share(n.fn) !== null) distinct = true; else if (n.fn === 'avg') { add('sum', n); add('count', n); } else add(n.fn, n); return; }
     kids(n).forEach(walk);
   })(ast);
   if (distinct) return { none: true };
@@ -314,9 +370,28 @@ function runningParts(ast: Ast): RunParts | null {
 }
 /* ── aggregation in JavaScript ──────────────────────────────────────────────────────────────────── */
 function num(v: Value) { if (v === null || v === undefined || v === '') return null; var n = Number(v); return isFinite(n) ? n : null; }
-function agg(rows: Row[], col: string | null | undefined, fn: string) {
+/** The value at a share of the sorted numbers: rank (n - 1) × share, on the straight line between two neighbors. list: [value, how often]. */
+function atShare(list: [number, number][], s: number) {
+  list.sort(function (a, b) { return a[0] - b[0]; });
+  var n = list.reduce(function (t, x) { return t + x[1]; }, 0); if (!n) return null;
+  var at = Number(((n - 1) * s).toFixed(9)), lo = Math.floor(at), pick = function (i: number) { for (var k = 0, sum = 0; k < list.length; k++) { sum += list[k][1]; if (i < sum) return list[k][0]; } return list[list.length - 1][0]; };
+  var a = pick(lo); return at === lo ? a : a + (pick(lo + 1) - a) * (at - lo);
+}
+/** more: w = the column that says how many rows a line stands for; of = the parts of a standard deviation (reaggregate). */
+function agg(rows: Row[], col: string | null | undefined, fn: string, more?: Partial<Aggregate>) {
+  var sh = share(fn), of = more && more.of, times = function (r: Row) { return more && more.w ? num(r[more.w]) || 0 : 1; };
+  if (sh !== null) {
+    var vals: [number, number][] = []; rows.forEach(function (r) { var v = num(r[col!]), w = times(r); if (v !== null && w > 0) vals.push([v, w]); });
+    return atShare(vals, sh);
+  }
+  if (fn === 'stdev' || fn === 'ss') {
+    var N = 0, S = 0, D = 0, part = rows.map(function (r) { var v = num(r[col!]); return of ? { n: num(r[of.n]) || 0, s: num(r[of.sum]) || 0, d: v || 0 } : { n: v === null ? 0 : times(r), s: (v || 0) * times(r), d: 0 }; }).filter(function (p) { return p.n > 0; });
+    part.forEach(function (p) { N += p.n; S += p.s; }); if (!N) return null;
+    var mean = S / N; part.forEach(function (p) { D += p.d + p.n * Math.pow(p.s / p.n - mean, 2); });
+    return fn === 'ss' ? D : N < 2 ? null : Math.sqrt(D / (N - 1));
+  }
   if (fn === 'count' && !col) return rows.length;
-  if (fn === 'count') { var c = 0; for (var i = 0; i < rows.length; i++) if (rows[i][col!] !== null && rows[i][col!] !== undefined) c++; return c; }
+  if (fn === 'count') { var c = 0; for (var i = 0; i < rows.length; i++) if (rows[i][col!] !== null && rows[i][col!] !== undefined) c += times(rows[i]); return c; }
   if (fn === 'countd') { var s = new Set(); rows.forEach(function (r) { var v = r[col!]; if (v !== null && v !== undefined) s.add(String(v)); }); return s.size; }
   if (fn === 'min' || fn === 'max') {
     var best: any = null;
@@ -325,7 +400,7 @@ function agg(rows: Row[], col: string | null | undefined, fn: string) {
     return best === null ? null : (num(best) !== null ? num(best) : best);
   }
   var sum = 0, n = 0;
-  rows.forEach(function (r) { var v = num(r[col!]); if (v !== null) { sum += v; n++; } });
+  rows.forEach(function (r) { var v = num(r[col!]); if (v !== null) { var w = times(r); sum += v * w; n += w; } });
   if (!n) return null;
   return fn === 'avg' ? sum / n : sum;
 }
@@ -340,7 +415,8 @@ function value(n: Ast, rows: Row[] | null, row: Row | null, today: any): Value {
     case 'col': a = row![n.col]; return a === null || a === undefined ? null : n.type === 'number' ? num(a) : n.type === 'date' ? isoDay(a) : n.type === 'boolean' ? bool(a) : String(a);
     case 'calc': return v(n.ast);
     case 'agg':
-      if (!n.row) return agg(rows!, n.col, n.fn);
+      if (n.each) return agg(perEach(n.each, rows!, today), 'x', n.fn);
+      if (!n.row) return agg(rows!, n.col, n.fn, n);
       return agg(rows!.map(function (r) { return { x: value(n.row!, null, r, today) }; }), 'x', n.fn);
     case 'neg': a = v(n.a); return a === null ? null : -a;
     case 'fn': a = v(n.a); return a === null ? null : n.fn === 'abs' ? Math.abs(a) : round(a, n.n);
@@ -359,6 +435,15 @@ function value(n: Ast, rows: Row[] | null, row: Row | null, today: any): Value {
   }
   // @ts-ignore: a formula read from a file may hold a node nobody knows
   return null;
+}
+/** One line for every value of the fields of a PER, with its total. A row where one of them is empty belongs to nobody. */
+function perEach(e: { by: Ast[]; a: Ast }, rows: Row[], today: any): Row[] {
+  var sub = new Map<string, Row[]>();
+  rows.forEach(function (r) {
+    var k = e.by.map(function (b) { return value(b, null, r, today); }); if (k.some(function (x) { return x === null || x === ''; })) return;
+    var key = JSON.stringify(k), g = sub.get(key); if (g) g.push(r); else sub.set(key, [r]);
+  });
+  return Array.from(sub.values()).map(function (g) { return { x: value(e.a, g, null, today) }; });
 }
 function call(n: Extract<Ast, { t: 'call' }>, v: (x: Ast) => Value, row: Row | null, today: any): Value {
   if (n.fn === 'ISNULL') return v(n.args[0]) === null;
@@ -616,6 +701,6 @@ function tableCalc(kind: string, items: any[], run?: RunParts | null) {
 }
 
 export = { VERSION: 1, AGG, FUNCS, PARTS, LEVEL_NAME, checkDef, defExpr, binLabel, binSteps, suggestBins, LEVELS, RELATIVE, CALCS, MON,
-  parse, columnsOf, info, kids, usesRows, isLabel, unparse, idOf, partName, rowValue, reaggregate, runningParts, shiftLevel, addDate: addTo, evalAst, agg,
+  parse, columnsOf, info, kids, usesRows, isLabel, unparse, param, usesParam, idOf, partName, rowValue, hasPer, mapTotals, reaggregate, runningParts, share, percentile, isFn, ofNumbers, aggText, shiftLevel, addDate: addTo, evalAst, agg,
   isoDay, levelOf, levelLabel, relRange, placeholders, fillPlaceholders,
   run, compare, tableCalc };

@@ -27,6 +27,14 @@ After you sign in, **Reports** lists only the reports shared with you.
 - **Check the date before you read the numbers.** The line under the title says which days the data covers and when it was read.
 - **Filters** are at the top. Select a value, and the numbers and charts are calculated again for it.
 - **ⓘ** next to a number says how it is calculated.
+- **Look closer at a chart:**
+  - Point to it, or touch it, to read the exact values.
+  - Click a name in the legend to hide it. Click again to bring it back; double-click to see only that one.
+  - With a mouse, drag over some months, or over some points, to zoom in. **Reset zoom** goes back.
+  - **⤢** at the top right of a chart opens it as large as the window. **Esc** closes it.
+  - A 3D chart turns when you drag it, or with the arrow keys.
+
+  This changes only what you see now: nobody else sees it, and it is gone when you reload the page.
 - **Your data**, at the bottom left, means that you see only your own part, for example *Your data: region North*. A total on the page
   is the total of that part, not of the whole company.
 

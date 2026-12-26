@@ -20,6 +20,7 @@ import crypto = require('node:crypto');
 import atomic = require('../lib/atomic.js');
 import R = require('../query/dbt.js');
 import L = require('../query/lineage.js');
+import E = require('../query/engine.js');
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
 
 const MAX_BODY = 32 * 1024 * 1024;     // what the browser sends is a small part of the files (query/dbt.js «pick»)
@@ -68,7 +69,7 @@ function find(name: string, conn?: any) {
 const inSchema = (schema: any, table: any) => [schema, table].filter(Boolean).join('.');
 
 // ── what an import would do ─────────────────────────────────────────────────────────────────────
-const written = (m: Dict) => { const x = (m.col ? last(m.table) + '.' : '') + m.expr; return m.fn === 'COUNTD' ? `COUNT(DISTINCT ${x})` : `${m.fn}(${x})`; };
+const written = (m: Dict) => { const x = (m.col ? last(m.table) + '.' : '') + m.expr; const p = E.share(m.fn.toLowerCase()); return m.fn === 'COUNTD' ? `COUNT(DISTINCT ${x})` : p !== null ? `PERCENTILE_CONT(${p}) WITHIN GROUP (ORDER BY ${x})` : `${m.fn}(${x})`; };
 /** A metric on a column, written for the catalog: on the Explore model of that table when there is one (Dixi can calculate it),
  *  else as the SQL expression (Dixi can compare it with reports). */
 function definition(user: User, m: Dict, adapter: any, had: any) {
@@ -81,7 +82,7 @@ function definition(user: User, m: Dict, adapter: any, had: any) {
     if (!c || (!/^COUNT/.test(m.fn) && c.type !== 'number')) continue;                             // the latest date is not a number
     // a label of another field may be the same word as the name of this column
     if (x.columns.some((y: Dict) => y !== c && !y.hidden && [y.name, y.label].some((n) => String(n || '').toLowerCase() === c.name.toLowerCase()))) continue;
-    found.push({ conn: x.source.conn, def: { kind: 'model', model: x.id, expr: `${m.fn}([${c.name}])`, filters: [] as any[] } });
+    found.push({ conn: x.source.conn, def: { kind: 'model', model: x.id, expr: E.aggText(m.fn.toLowerCase(), `[${c.name}]`), filters: [] as any[] } });
   }
   const same = found.find((x) => x.def.model === had); if (same) return same.def;                // the metric is on this model already: a new model elsewhere changes nothing
   // two connections with this table may be production and a copy of it: a person decides, by making the metric on one of them

@@ -21,11 +21,11 @@
         + esc(shortTime(d.lastError.at)) + ' · data period ' + esc(fmtD(d.lastError.period)) + '</p><pre class="code">' + esc(d.lastError.error || 'The run failed.') + '</pre></div>' : '')
       + runTimes(d.time)
       + '<div class="card"><h3>Recent runs</h3>' + (d.runs.length
-        ? '<table class="t"><thead><tr><th>Finished</th><th>Data period</th><th>Duration</th><th>Started by</th><th>Result</th></tr></thead><tbody>'
+        ? '<div style="overflow-x:auto"><table class="t"><thead><tr><th>Finished</th><th>Data period</th><th>Duration</th><th>Started by</th><th>Result</th></tr></thead><tbody>'
           + d.runs.map(function (x: any) {
             return '<tr><td class="note">' + esc(shortTime(x.at)) + '</td><td>' + esc(fmtD(x.period)) + '</td><td>' + dixiDur(x.ms) + (x.slow ? ' <span title="' + esc(x.slow) + '" style="color:var(--warn)">⚠</span>' : '') + '</td>'
               + '<td class="note">' + esc(x.by || '—') + '</td><td>' + resultText(x) + (x.error ? '<div class="note">' + esc(String(x.error).slice(0, 120)) + '</div>' : '') + '</td></tr>';
-          }).join('') + '</tbody></table>'
+          }).join('') + '</tbody></table></div>'
         : '<p class="note">No runs recorded. Manually uploaded reports have no runs.</p>') + '</div>'
       + '<div class="card"><h3>Viewers</h3>' + (d.people.length
         ? '<table class="t"><thead><tr><th>Viewer</th><th>Views</th><th>Last viewed</th></tr></thead><tbody>'

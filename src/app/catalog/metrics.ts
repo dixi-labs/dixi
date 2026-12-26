@@ -102,7 +102,7 @@ function treeOf(ast: any, leaf: any) {
 }
 /** The same as text, when the leaves are texts. */
 const canonAst = (ast: any, leaf: Fn) => { const r = treeOf(ast, (fn: any, col: any) => { const x = leaf(fn, col); return x === null ? null : { x }; }); return r && r.x; };
-const wrapAgg = (fn: string, x: any) => (fn === 'countd' ? `count(distinct${x})` : `${fn}(${x})`);
+const wrapAgg = (fn: string, x: any) => (fn === 'countd' ? `count(distinct${x})` : E.aggText(fn, x).toLowerCase());
 /** How the columns of a model are written at the source: the column itself, or the expression of the model's own SELECT. */
 function sourceCols(m: Dict) {
   const by = new Map();
@@ -203,7 +203,7 @@ function translate(expr: any) {
   const had = kept && kept.asts.get(expr); if (had) return had;
   const refs: any[] = [];
   const src = String(expr || '').replace(/\[([^\]]+)\]/g, (a, n) => { refs.push(n.trim().toLowerCase()); return `MAX([${n}])`; });
-  if (/\b(SUM|AVG|MIN|MAX|COUNT|COUNTD)\s*\(/i.test(String(expr || ''))) throw fail('A metric based on other metrics can use only their names, e.g. [net_revenue] / [orders]. To aggregate a column, define the metric on a model.');
+  if (new RegExp('\\b(' + E.AGG.join('|') + ')\\s*\\(', 'i').test(String(expr || ''))) throw fail('A metric based on other metrics can use only their names, e.g. [net_revenue] / [orders]. To aggregate a column, define the metric on a model.');
   if (!refs.length) throw fail('Reference at least one metric, e.g. [net_revenue] / [orders].');
   let ast; try { ast = E.parse(src, (n: string) => ({ kind: 'col', name: n.trim().toLowerCase(), type: 'number' })); } catch (e) { throw fail(`Formula: ${e.message}`); }
   if (kept) kept.asts.set(expr, ast);
@@ -656,6 +656,8 @@ function sql(user: User, b: Dict) {
   const meas: any[] = [], seen = new Map(), words = (fn: string, c: any) => `${c}${fn === 'sum' ? '' : '_' + fn}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_').slice(0, 40);
   const formula = Object.create(null);
   const addPart = (fn: string, col: any) => { const k = `${fn}|${col || ''}`; if (!seen.has(k)) { seen.set(k, words(fn, col || 'rows')); meas.push(col ? { fn, col } : { fn: 'count' }); } return { t: 'agg', fn: fn === 'min' || fn === 'max' ? fn : 'sum', col: seen.get(k) }; };
+  const alone = (n: Dict): boolean => (n.t === 'agg' ? !!n.each || n.fn === 'stdev' || E.share(n.fn) !== null : E.kids(n as any).some(alone));
+  for (const [r, v] of need) if (alone(E.parse(v.expr, Q.resolver(m, [])))) throw fail(`"${r}" uses MEDIAN, PERCENTILE or STDEV. These cannot be calculated again from grouped rows. Query its values with query_metrics, for exactly the fields the report shows.`);
   const rollUp = (n: Dict): any => (!n ? n : n.t === 'agg' ? (n.fn === 'avg' ? { t: 'op', op: '/', a: addPart('sum', n.col), b: addPart('count', n.col) } : addPart(n.fn, n.col)) : n.t === 'calc' ? rollUp(n.ast) : Object.assign({}, n, { a: rollUp(n.a), b: rollUp(n.b) }));
   for (const [r, v] of need) formula[r] = M.text(rollUp(E.parse(v.expr, Q.resolver(m, []))));
   // numbers built on others: their parts are in the same SQL, so the whole formula can be written out

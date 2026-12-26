@@ -391,7 +391,10 @@
       var el = document.getElementById('paneRls'), id = el && el.getAttribute('data-rls-id'), c = id && cache[id]; if (!el) return;
       paint(id);
       // The list saves itself a moment later; then ask again whom «Data scopes» reaches.
-      if (c && c.d && c.d.on) { clearTimeout(c.hoi); c.hoi = setTimeout(function () { fetchData(id).then(function (d: any) { c.d.shared = d.shared; c.d.without = d.without; paint(id); }).catch(function () { /* the old answer stays */ }); }, 1500); }
+      if (c && c.d && c.d.on) { clearTimeout(c.hoi); c.hoi = setTimeout(function () { fetchData(id).then(function (d: any) { c.d.shared = d.shared; var before = uncovered(id, c).length; c.d.without = d.without; paint(id);
+        // Said beside «Saved» too: the warning itself stands further down and is easy to miss.
+        var st = document.getElementById('qSt');
+        if (st && uncovered(id, c).length > before) st.innerHTML = '<span style="color:var(--warn)">Saved, but the person or group you added will see no data yet. Add a rule under Row-level security.</span>'; }).catch(function () { /* the old answer stays */ }); }, 1500); }
     },
   };
 })();

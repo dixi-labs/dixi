@@ -7,6 +7,8 @@ Priorities change with feedback – comment in Discussions.
 - Connectors: BigQuery, Databricks, Snowflake, PostgreSQL, MySQL, SQL Server, Google Sheets, Excel 365, CSV/JSON from a URL, uploaded files
 - Semantic layer: metrics, dimensions, relationships
 - Explore: drag-and-drop analysis on the semantic layer, with calculated fields, comparisons over time and saved analyses
+- For analysts: median, percentiles and standard deviation, totals of totals, trend lines, cohorts, what-if parameters and forecasts
+- Chart library: 49 charts, with when to use each one
 - Company handbook: approved business rules, sent to every AI that builds reports
 - Row-level security per person and group, preview “view as”
 - MCP server for Claude, ChatGPT and other agents
@@ -29,7 +31,8 @@ describes each one.
 4. **Channels:** one file per delivery channel
 
 ## Next: for analysts
-- Median, percentiles and standard deviation, and a fixed level of detail
+- Grouping by a calculated total, such as customers by number of orders
+- Forecasts that know holidays which move between months
 - Open a chart of a report in Explore, with the same metric and filters
 - All charts of the library in Explore
 
@@ -40,7 +43,6 @@ describes each one.
 
 ## Later
 - ClickHouse connector
-- Forecasts in Explore
 - Public template gallery with community submissions
 
 Items marked `help wanted` in Issues are good to pick up.

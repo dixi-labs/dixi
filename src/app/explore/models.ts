@@ -22,6 +22,7 @@ import LOOK = require('../query/look.js');
 import TZ = require('../lib/tz.js');
 import liveDemo = require('../demo/livedemo.js');
 import T = require('../query/timecalc.js');
+import CO = require('../query/cohort.js');
 import SP = require('../query/spots.js');
 import X = require('../query/sqltext.js');
 import runSql = require('../datasources/sqlrun.js');
@@ -157,7 +158,7 @@ function mergeCols(source: any[], tableRows: any, existing: any) {
       if (!fixedClock()) throw new Error(`"${c.label}": this installation is in a time zone with daylight saving, which one fixed shift cannot follow. Convert the time in the SELECT of the model.`);
       c.utc = true;
     }
-    if (role === 'measure') c.agg = Q.FN.includes(b.agg) ? b.agg : (old && old.agg) || (type === 'number' ? 'sum' : 'countd');
+    if (role === 'measure') c.agg = E.isFn(b.agg) ? b.agg : (old && old.agg) || (type === 'number' ? 'sum' : 'countd');
     const f = b.format !== undefined ? b.format : old && old.format;
     if (LOOK.FORMATS.includes(f)) c.format = f;
     LOOK.keep(c, b, old);                                     // own order and colours of its values
@@ -229,7 +230,7 @@ async function askSource({ t, k, conn }: Dict, m: any, spec: Dict, opts: Dict, k
     const rows = R.firstValues(result);
     return { rows: rows.slice(0, c.max), truncated: !!result.truncated || rows.length > c.max, sql: c.sql, cols: c.cols };
   };
-  if (FX.has(m)) return FX.ask(t, k, m, spec, opts, kind, exec);
+  if (FX.has(m) && !spec.cohort) return FX.ask(t, k, m, spec, opts, kind, exec);
   return exec(kind === 'rows' ? Q.compileRows(t, k, m, spec, opts) : kind === 'values' ? Q.compileValues(t, k, m, spec.col, spec.level, Object.assign({ filters: spec.filters, calcs: spec.calcs }, opts)) : Q.compileView(t, k, m, spec, opts));
 }
 
@@ -243,7 +244,9 @@ async function runView(user: User, m: any, spec: any, kind: string) {
   spec = Object.assign({}, spec || {});
   // «Top N» filters: first ask the source for the N values, then filter on them.
   const fs0 = Array.isArray(spec.filters) ? spec.filters.slice(0, 40) : [];
-  const otherFilters = fs0.filter((f: Dict) => f.op !== 'top');
+  // In a cohort, a filter on the date chooses cohorts and not rows (query/cohort.ts): it is no part of «which N».
+  const others = fs0.filter((f: Dict) => f.op !== 'top'), cols0 = spec.cohort && Q.modelCols(m), res0 = spec.cohort && Q.resolver(m, (Array.isArray(spec.calcs) ? spec.calcs : []).slice(0, 50));
+  const otherFilters = spec.cohort ? CO.split({ cohort: spec.cohort, filters: others } as any, (n: any) => (Q.fieldOf(cols0, res0, n) || { name: String(n) }).name, m.dateFilter).rows : others;
   const tops: any[] = [];
   const said = new Set<any>();
   for (const f of fs0.filter((x: Dict) => x.op === 'top')) {
@@ -254,8 +257,8 @@ async function runView(user: User, m: any, spec: any, kind: string) {
     // Several fact tables: a line without the measure (no rows there, or not shown to this person) is in no Top N.
     tops.push({ col: f.col, level: f.level, op: 'in', values: top.rows.filter((r: any) => !FX.has(m) || r[1] !== null).map((r: any[]) => f.level ? E.levelOf(r[0], f.level) : r[0]).filter((v: any) => v !== null && v !== undefined) });
   }
-  spec.filters = otherFilters.concat(tops);
-  if (kind === 'query' && T.has(spec)) return timeView(user, m, spec, opts, day, { t, k, conn }, said);
+  spec.filters = others.concat(tops);
+  if (kind === 'query' && !spec.cohort && T.has(spec)) return timeView(user, m, spec, opts, day, { t, k, conn }, said);
   const key = JSON.stringify(['model', m.id, m.version, kind, opts.scope, day, spec]);      // day: an answer kept over midnight is yesterday's
   const hit = spec.fresh ? null : R.fromCache(key);
   if (hit) return Object.assign({ cached: true }, hit);
@@ -473,7 +476,7 @@ const mcp = {
 const GUEST_OK = new Set(['list', 'get', 'query', 'rows', 'values', 'explain', 'spots']);
 const GUEST_MSG = 'Live demo: read-only. This feature is available in your own installation of Dixi.';
 const guestOn = () => !!String(process.env.DIXI_GUEST_USER || '').trim();
-const STATIC_FILES: Dict = { 'engine.js': ['query', 'engine.js'], 'look.js': ['query', 'look.js'], 'values.js': ['explore', 'models-values.client.js'], 'ask.js': ['query', 'ask.js'], 'viz.js': ['viz', 'viz.js'], 'marks.js': ['viz', 'marks.js'], 'steps.js': ['viz', 'steps.js'], 'png.js': ['viz', 'png.js'], 'view.js': ['viz', 'view.js'], 'board.js': ['viz', 'board.js'], 'grain.js': ['query', 'grain.js'], 'time.js': ['query', 'timecalc.js'], 'sqltext.js': ['query', 'sqltext.js'], 'sql-editor.js': ['datasources', 'sql-editor.client.js'], 'analyses.js': ['explore', 'explore-analyses.client.js'], 'select.js': ['viz', 'select.js'], 'pick.js': ['explore', 'explore-select.client.js'], 'spots.js': ['explore', 'explore-spots.client.js'], 'calc.js': ['explore', 'explore-calc.client.js'], 'groups.js': ['explore', 'explore-groups.client.js'], 'facts.js': ['explore', 'models-facts.client.js'], 'canvas.js': ['explore', 'explore-canvas.client.js'], 'manage.js': ['explore', 'models.client.js'] };
+const STATIC_FILES: Dict = { 'engine.js': ['query', 'engine.js'], 'cohort.js': ['query', 'cohort.js'], 'cohortchart.js': ['viz', 'retention.js'], 'look.js': ['query', 'look.js'], 'values.js': ['explore', 'models-values.client.js'], 'ask.js': ['query', 'ask.js'], 'viz.js': ['viz', 'viz.js'], 'marks.js': ['viz', 'marks.js'], 'steps.js': ['viz', 'steps.js'], 'trend.js': ['viz', 'trend.js'], 'forecast.js': ['viz', 'forecast.js'], 'png.js': ['viz', 'png.js'], 'view.js': ['viz', 'view.js'], 'params.js': ['viz', 'params.js'], 'paramdialog.js': ['explore', 'explore-params.client.js'], 'board.js': ['viz', 'board.js'], 'grain.js': ['query', 'grain.js'], 'time.js': ['query', 'timecalc.js'], 'sqltext.js': ['query', 'sqltext.js'], 'sql-editor.js': ['datasources', 'sql-editor.client.js'], 'analyses.js': ['explore', 'explore-analyses.client.js'], 'select.js': ['viz', 'select.js'], 'pick.js': ['explore', 'explore-select.client.js'], 'spots.js': ['explore', 'explore-spots.client.js'], 'calc.js': ['explore', 'explore-calc.client.js'], 'groups.js': ['explore', 'explore-groups.client.js'], 'facts.js': ['explore', 'models-facts.client.js'], 'canvas.js': ['explore', 'explore-canvas.client.js'], 'manage.js': ['explore', 'models.client.js'] };
 function api(req: Req, res: Res, url: URL, user: User) {
   const p = url.pathname;
   if (!p.startsWith('/_models/')) return false;

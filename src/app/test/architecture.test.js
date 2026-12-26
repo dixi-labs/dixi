@@ -62,20 +62,31 @@ test('no file grows past 1,500 lines, and cockpit.ts stays the front door it is'
   assert.deepEqual(files.map((f) => [f, text(f).split('\n').length]).filter(([f, n]) => n > limit(f)), []);
 });
 
-test('query/, viz/ and the shared parts of builder/ and page-kit/ work in a page too: in the order a page loads them, each puts itself on window', () => {
+test('query/, viz/ and the shared parts of builder/, page-kit/ and chart-library/ work in a page too: in the order a page loads them, each puts itself on window', () => {
   const page = vm.createContext({}); vm.runInContext('var self = this;', page);
-  const load = { DixiQuery: 'query/engine', DixiLook: 'query/look', DixiMetric: 'query/metric', DixiTime: 'query/timecalc', DixiGrain: 'query/grain', DixiAsk: 'query/ask', DixiSqlText: 'query/sqltext', DixiDbt: 'query/dbt',
-    DixiMarks: 'viz/marks', DixiSteps: 'viz/steps', DixiViz: 'viz/viz', DixiView: 'viz/view', DixiSelect: 'viz/select', DixiPng: 'viz/png', DixiBoard: 'viz/board',
-    DixiCharts: 'builder/charts', DixiLayout: 'builder/layout', DixiRows: 'page-kit/rows' };
+  const load = { DixiQuery: 'query/engine', DixiLook: 'query/look', DixiMetric: 'query/metric', DixiTime: 'query/timecalc', DixiCohort: 'query/cohort', DixiGrain: 'query/grain', DixiAsk: 'query/ask', DixiSqlText: 'query/sqltext', DixiDbt: 'query/dbt',
+    DixiMarks: 'viz/marks', DixiSteps: 'viz/steps', DixiCohortChart: 'viz/retention', DixiTrend: 'viz/trend', DixiForecast: 'viz/forecast', DixiViz: 'viz/viz', DixiView: 'viz/view', DixiParams: 'viz/params', DixiSelect: 'viz/select', DixiPng: 'viz/png', DixiBoard: 'viz/board',
+    DixiShapes: 'page-kit/shapes', DixiRows: 'page-kit/rows', DixiDraw: 'page-kit/draw', DixiLibrary: 'chart-library/library', DixiCharts: 'builder/charts', DixiLayout: 'builder/layout' };
   for (const [name, file] of Object.entries(load)) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file + '.js'), 'utf8'), page, { filename: file + '.js' });
     assert.deepEqual(Object.keys(page[name]), Object.keys(require('../' + file + '.js')), name);
   }
   assert.equal(page.module, undefined);
+  const names = Object.values(load).map((f) => path.basename(f)); assert.equal(new Set(names).size, names.length, 'the build knows a part by its file name: no two alike');
   // …and they find each other there: a formula through the engine, a chart through viz, marks and look.
   assert.equal(page.DixiMetric.text(page.DixiQuery.parse('SUM([a])', () => ({ kind: 'col', name: 'a', type: 'number' }))).length > 0, true);
   const fields = page.DixiView.fields({ fields: [{ name: 'a', label: 'A', type: 'number', role: 'measure' }], calcs: [] }, page.DixiView.blank());
   assert.ok(fields['c:a']);
+});
+
+test('a page loads a part after the parts it needs: report, builder and Explore', SOURCE, () => {
+  const served = Object.fromEntries([...text('explore/models.ts').matchAll(/'([\w-]+\.js)': \['(\w+)', '([\w-]+)\.js'\]/g)].map((m) => [m[1], m[2] + '/' + m[3]]));
+  const slot = Object.fromEntries([...text('builder/dash-report.ts').matchAll(/(\w+): rd\('(\w+)', '([\w-]+)\.js'\)/g)].map((m) => [m[1], m[2] + '/' + m[3]]));
+  const pages = { report: [...text('viz/report.html').matchAll(/<script>\/\*@(\w+)@\*\//g)].map((m) => slot[m[1]]), builder: [...text('builder/index.html').matchAll(/_models\/([\w-]+\.js)"/g)].map((m) => served[m[1]]), explore: [...text('cockpit-core/page.ts').matchAll(/_models\/([\w-]+\.js)"/g)].map((m) => served[m[1]]) };
+  for (const [name, list] of Object.entries(pages)) {
+    assert.ok(list.length > 8, name);
+    list.forEach((f, i) => { if (!f || !files.includes(f + '.ts')) return; for (const m of text(f + '.ts').matchAll(/^import \w+ = require\('(\.[^']+)\.js'\)/gm)) { const need = path.posix.join(path.posix.dirname(f), m[1]); assert.ok(list.indexOf(need) >= 0 && list.indexOf(need) < i, `${name}: ${f} needs ${need} before it`); } });
+  }
 });
 
 test('the screens are scripts a browser reads: the build left no type and no module in them', () => {

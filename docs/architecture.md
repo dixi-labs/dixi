@@ -42,7 +42,7 @@ Each area of Dixi has a folder with its server code (`.ts`) and its browser code
 | `delivery/` | E-mail, Telegram, Slack, Teams, alerts, share links |
 | `system/` | Health, backup, usage, help, branding, translation, start and stop |
 | `demo/` | The public live demo |
-| `chart-library/` | The Chart library page and its ready-made charts (Apache ECharts) |
+| `chart-library/` | The Chart library page, and what each chart is for (`library.ts`), read by the page, the Dashboard Builder and the MCP server |
 | `cockpit-core/`, `cockpit-api/`, `cockpit-ui/` | The admin app: its books and rules, its addresses, its screens |
 | `server-routes/` | The report page, the workspace page, previews |
 | `query/`, `viz/`, `page-kit/` | Calculations and charts, shared by the server, the screens and the reports |
@@ -94,7 +94,7 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | Data entry (uploads and forms) | `datasources/datasets-entry.client.ts`, `datasources/datasets-formfill.client.ts` | `datasources/datasets.ts` |
 | Explore, Models, Catalog | `explore/explore*.client.ts`, `explore/models.client.ts`, `catalog/catalog.client.ts` | `explore/explore.ts`, `explore/models.ts`, `explore/analyses.ts` (saved analyses), `catalog/metrics.ts`, `query/` |
 | Company handbook (*Catalog → Handbook*) | `catalog/handbook.client.ts` | `catalog/handbook.ts` |
-| Chart library | `chart-library/chartlibrary.client.ts` | `chart-library/chartlibrary.ts` |
+| Chart library | `chart-library/chartlibrary.client.ts` | `chart-library/chartlibrary.ts`, `chart-library/library.ts`; the drawings are in `page-kit/` |
 | Dashboard Builder | `builder/` | `builder/dashboards.ts`, `builder/dash-report.ts` |
 
 ### Features

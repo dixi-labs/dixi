@@ -21,7 +21,7 @@
             + (adm ? ' <button class="btn sm danger" data-racxoa="' + esc(x.id) + '">Delete permanently…</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div>'
         + '<p class="note">Restoring a report also restores its access, row-level security, schedule, share links, versions and data periods. While a report is in Trash, its schedule does not run and its links show that it was deleted.</p>'
-      : '<div class="empty">Trash is empty.</div>';
+      : '<div class="empty">Trash is empty. A deleted report stays here for 30 days.</div>';
   }
   function renderAdmins() {
     var envAdmins = S.data.env.admins || [];

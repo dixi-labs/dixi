@@ -45,7 +45,7 @@ We would rather show the gaps than hide them. They are also the best places to h
 | Part | Today | Missing |
 |---|---|---|
 | Describe a report, publish it safely | Works: draft, checks, row access, schedule, periods | Tests of report quality with several AI providers |
-| Explore by drag-and-drop | Models, calculated fields, comparisons over time, 22 chart types | Median and percentiles, a fixed level of detail, forecasts |
+| Explore by drag-and-drop | Models, calculated fields, medians and percentiles, totals of totals, trend lines, cohorts, parameters, forecasts | Grouping by a calculated total, such as customers by number of orders; moving holidays in forecasts |
 | Charts | 49 in reports and dashboards | Explore draws with a second engine and does not have all of them |
 | From a report to deeper analysis | Questions beside a report, zoom and hide in a chart | Opening a chart of a report in Explore |
 | Report format | Text files, [described with an example](report-structure.md) | A version number and a schema that any tool can check against |

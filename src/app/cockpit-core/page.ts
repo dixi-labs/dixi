@@ -32,8 +32,9 @@ function page(user: User) {
 <header>
   <button class="burger" id="burger" aria-label="Menu">&#9776;</button>
   ${SITE_URL ? `<a class="logo" href="${SITE_URL}/" target="_top" title="Dixi home">${branding.logoHtml()}</a>` : `<div class="logo">${branding.logoHtml()}</div>`}
-  <div class="search"><input id="q" type="search" placeholder="Search by name, code or tag  (press /)"></div>
+  <div class="search"><input id="q" type="search" aria-label="Search reports" placeholder="Search by name, code or tag  (press /)"></div>
   <a class="btn primary" id="signIn" href="#" target="_top" style="display:none" title="Sign in to edit and manage reports">Sign in</a>
+  <a class="help-l" id="helpLink" href="help/" target="_blank" rel="noopener" title="Guide to this page" aria-label="Guide to this page">?</a>
   <button class="avatar" id="avatar" title="Account"></button>
 </header>
 <div class="menu" id="meMenu"></div>
@@ -105,7 +106,7 @@ function page(user: User) {
     </section>
 
     <section class="view" data-view="charts">
-      <div class="toolbar"><h1>Chart library</h1><span class="sub">Ready-made charts to copy into a report</span><span class="spacer"></span></div>
+      <div class="toolbar"><h1>Chart library</h1><span class="sub">Find the chart that fits your question</span><span class="spacer"></span></div>
       <div id="clWrap"></div>
     </section>
 
@@ -279,14 +280,20 @@ function page(user: User) {
 <script src="_models/time.js"></script>
 <script src="_models/marks.js"></script>
 <script src="_models/steps.js"></script>
+<script src="_models/cohort.js"></script>
+<script src="_models/cohortchart.js"></script>
+<script src="_models/trend.js"></script>
+<script src="_models/forecast.js"></script>
 <script src="_models/viz.js"></script>
 <script src="_models/png.js"></script>
 <script src="_models/view.js"></script>
+<script src="_models/params.js"></script>
 <script src="_models/ask.js"></script>
 <script src="_models/values.js"></script>
 <script src="_models/facts.js"></script>
 <script src="_models/manage.js"></script>
 <script src="_models/calc.js"></script>
+<script src="_models/paramdialog.js"></script>
 <script src="_models/groups.js"></script>
 <script src="_models/analyses.js"></script>
 <script src="_models/select.js"></script>

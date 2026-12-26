@@ -35,7 +35,7 @@ test('metrics: a formula only where it gives the same number, else the reason', 
   assert.equal(f('net_sales'), 'SUM amount'); assert.equal(f('margin'), 'SUM amount - cost'); assert.equal(f('customers'), 'COUNTD customer'); assert.equal(f('receipt_lines'), 'COUNT *');
   assert.equal(f('large_lines'), 'SUM CASE WHEN amount > 100 THEN 1 ELSE 0 END');
   assert.equal(f('margin_pct'), '[margin] / [net_sales]'); assert.equal(f('cost_share'), '100.0 * [total_cost] / ([net_sales])');
-  assert.match(f('sales_north'), /filter in the template language/); assert.match(f('median_sale'), /median/); assert.match(f('stock'), /non-additive dimension/); assert.match(f('sales_filled'), /fills days/);
+  assert.match(f('sales_north'), /filter in the template language/); assert.equal(f('median_sale'), 'MEDIAN amount'); assert.match(f('stock'), /non-additive dimension/); assert.match(f('sales_filled'), /fills days/);
   assert.match(f('growth'), /another period/); assert.match(f('running_sales'), /Cumulative/); assert.match(f('visit_to_sale'), /Conversion/); assert.match(f('north_share'), /built on "sales_north"/);
   const at = (n) => x.metrics.findIndex((m) => m.name === n); assert.ok(at('margin') < at('margin_pct') && at('net_sales') < at('margin_pct'), 'parts come first');
 });
@@ -50,8 +50,10 @@ test('derived metrics: only arithmetic, and no division that drops decimals', ()
 
 test('the newer form without measures, and semantic_manifest.json', () => {
   const m = F.manifest(); m.metrics = Object.fromEntries([F.metric('orders', 'simple', { metric_aggregation_params: { semantic_model: 'sales', agg: 'count_distinct', expr: 'receipt_line' } }), F.metric('amount', 'simple', { metric_aggregation_params: { semantic_model: 'sales', agg: 'sum' } }),
-    F.metric('eop', 'simple', { metric_aggregation_params: { semantic_model: 'sales', agg: 'sum', non_additive_dimension: { name: 'day' } } })]);
+    F.metric('p95', 'simple', { metric_aggregation_params: { semantic_model: 'sales', agg: 'percentile', expr: 'amount', agg_params: { percentile: 0.95 } } }), F.metric('p95d', 'simple', { metric_aggregation_params: { semantic_model: 'sales', agg: 'percentile', expr: 'amount', agg_params: { percentile: 0.95, use_discrete_percentile: true } } }),
+    F.metric('p', 'simple', { metric_aggregation_params: { semantic_model: 'sales', agg: 'percentile', expr: 'amount' } }), F.metric('eop', 'simple', { metric_aggregation_params: { semantic_model: 'sales', agg: 'sum', non_additive_dimension: { name: 'day' } } })]);
   const x = read(m); assert.equal(by(x.metrics, 'orders').expr, 'receipt_line'); assert.equal(by(x.metrics, 'amount').col, 'amount'); assert.match(by(x.metrics, 'eop').why, /"day"/);
+  assert.equal(by(x.metrics, 'p95').fn, 'P95'); assert.match(by(x.metrics, 'p95d').why, /discrete percentile/); assert.match(by(x.metrics, 'p').why, /which one/);
   const full = F.manifest(), semantic = { semantic_models: Object.values(full.semantic_models).map((s) => { delete s.depends_on; return s; }), metrics: Object.values(full.metrics) }; full.metrics = {}; full.semantic_models = {};
   assert.equal(by(read(full, { semantic }).metrics, 'net_sales').table, 'shop.main.sales');
 });
@@ -312,9 +314,10 @@ test('looking stores nothing; an import needs the list the person saw', async ()
 test('a first import: drafts only, calculated by Dixi where a model exists, and the right numbers', async () => {
   const a = await bring(F.manifest(), { choices: { customers: 'keep' } });
   assert.equal(a.stored, true); assert.equal(state(a, 'customers'), 'skipped');
-  const all = ok(await call('/_metrics/list')).metrics; assert.deepEqual(all.map((m) => m.ref).sort(), ['cost_share', 'large_lines', 'margin', 'margin_pct', 'net_sales', 'receipt_lines', 'total_cost']);
+  const all = ok(await call('/_metrics/list')).metrics; assert.deepEqual(all.map((m) => m.ref).sort(), ['cost_share', 'large_lines', 'margin', 'margin_pct', 'median_sale', 'net_sales', 'receipt_lines', 'total_cost']);
   assert.ok(all.every((m) => m.status === 'draft' && m.dbt.project === F.P));
   const n = await get('net_sales'); assert.equal(n.kind, 'model'); assert.equal(n.expr, 'SUM([amount])'); assert.equal(n.name, 'Net sales'); assert.equal(n.desc, 'Sales after returns, without tax');
+  assert.equal((await get('median_sale')).expr, 'MEDIAN([amount])');
   const mg = await get('margin'); assert.equal(mg.kind, 'sql'); assert.equal(mg.expr, 'SUM(amount - cost)'); assert.equal(mg.versions[0].table, 'shop.main.sales');
   const q = ok(await post('/_metrics/query', { metrics: ['net_sales', 'cost_share'], by: ['store'] })); assert.deepEqual(q.rows.sort(), [['S1', 100, 60], ['S2', 300, 140 / 300 * 100]]);
   assert.doesNotMatch(fs.readFileSync(path.join(work, '_data', 'dbt.json'), 'utf8'), /SECRET/);

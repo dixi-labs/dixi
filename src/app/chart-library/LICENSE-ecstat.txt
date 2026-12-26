@@ -1,2 +1,0 @@
-ecStat.min.js is echarts-stat 1.2.0 (https://github.com/ecomfe/echarts-stat), unchanged from the npm package.
-Its package.json declares the license "BSD"; the package carries no separate license text.

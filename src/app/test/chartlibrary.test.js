@@ -1,76 +1,129 @@
-// The Chart library: every chart has its code, its picture and a group; a chart page needs nothing from outside and stays in its
-// sandbox; and a report that asks for ECharts gets it when it is built.
+// The Chart library: every entry is complete, its block is a block a report may declare, and it draws, small and large, with the code
+// that draws reports. What an AI gets from search_charts comes from the same entries.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
-const { spawnSync } = require('node:child_process');
-const APP = path.join(__dirname, '..'), DIR = path.join(APP, 'chart-library');
-const library = require('../chart-library/chartlibrary.js');
-const L = library.lib();
+const vm = require('node:vm');
+const L = require('../chart-library/library.js'), D = require('../page-kit/draw.js'), B = require('../builder/charts.js'), server = require('../chart-library/chartlibrary.js');
+const RP = require('../reports/reportpage.js'), S = require('../page-kit/shapes.js');
 
-function get(url) {
+function get(url, head = {}) {
   const r = { code: 0, head: {}, body: '' };
-  return new Promise((ok) => {
-    const res = { writeHead(c, h) { r.code = c; r.head = h || {}; }, end(b) { r.body = b == null ? '' : b; ok(r); } };
-    if (!library.api({ method: 'GET' }, res, new URL(url, 'http://x'))) ok(null);
-  });
+  const done = server.api({ method: 'GET', headers: head }, { writeHead(c, h) { r.code = c; r.head = h || {}; }, end(b) { r.body = b == null ? '' : b; } }, new URL(url, 'http://x'));
+  return done ? r : null;
 }
 
-test('every chart has code that is JavaScript, a picture, its sample files and a known group; nothing is left over', () => {
-  assert.ok(L.charts.length > 250, `only ${L.charts.length} charts`);
-  assert.equal(new Set(L.charts.map((c) => c.id)).size, L.charts.length, 'an id twice');
-  const groups = new Set(L.groups.map((g) => g.id)), names = (d, x) => fs.readdirSync(path.join(DIR, d)).map((f) => f.replace(x, '')).sort(), ids = L.charts.map((c) => c.id).sort();
-  for (const c of L.charts) {
-    assert.ok(c.groups.length && c.groups.every((g) => groups.has(g)), `${c.id}: group`);
-    const code = fs.readFileSync(path.join(DIR, 'code', c.id + '.js'), 'utf8');
-    assert.doesNotThrow(() => new vm.Script(code), `${c.id}: code`);
-    assert.doesNotMatch(code, /ROOT_PATH|CDN_PATH|[一-鿿]/, `${c.id}: something of the original is left`);
-    for (const m of code.matchAll(/\$\.get(?:JSON)?\(\s*'([^']+)'/g)) assert.ok((c.files || []).includes(m[1]), `${c.id} reads ${m[1]}`);
+test('every chart of a report is in the library, and every entry says what somebody has to know', () => {
+  assert.equal(new Set(L.ENTRIES.map((e) => e.id)).size, L.ENTRIES.length, 'an id twice');
+  assert.deepEqual([...new Set(L.ENTRIES.map((e) => e.block.chart))].sort(), Object.keys(RP.CHARTS).filter((c) => c !== 'note').sort());
+  assert.deepEqual(L.GROUPS.filter((g) => !L.ENTRIES.some((e) => e.group === g)), []);
+  const page = get('/_charts.client.js').body;
+  assert.deepEqual(L.GROUPS.filter((g) => !page.includes("'" + g + "': '<")), [], 'a group without an icon in the menu');
+  for (const e of L.ENTRIES) {
+    assert.ok(L.GROUPS.includes(e.group), e.id);
+    for (const k of ['name', 'use', 'avoid', 'read', 'data', 'also']) assert.ok(e[k] && e[k].length > 3, `${e.id}: ${k}`);
+    assert.ok(e.use.length < 130, `${e.id}: "use" stands on a card`);
+    const c = RP.CHARTS[e.block.chart]; assert.deepEqual(L.SIZE[e.block.chart], [c.w, c.h], `${e.id}: size`);
+    if (e.block.facet) assert.deepEqual(L.sizeOf(e), [RP.FACET_SIZE.w, RP.FACET_SIZE.h]);
   }
-  for (const g of L.groups) assert.ok(L.charts.some((c) => c.groups.includes(g.id)), `${g.label} is empty`);
-  assert.deepEqual(names('code', /\.js$/), ids); assert.deepEqual(names('thumbs', /\.webp$/), ids);
-  assert.deepEqual(names('data', /$^/), [...new Set(L.charts.flatMap((c) => c.files || []))].sort());
+  assert.deepEqual(Object.keys(L.SIZE).sort(), Object.keys(RP.CHARTS).filter((c) => c !== 'note').sort());
 });
 
-test('a chart page is complete, asks for nothing from outside and runs in a sandbox', async () => {
-  const r = await get('/_charts/page?id=sankey-energy');
-  assert.equal(r.code, 200);
-  assert.match(r.head['content-security-policy'], /^sandbox allow-scripts; default-src 'none'/); assert.doesNotMatch(r.head['content-security-policy'], /allow-same-origin/);
-  assert.match(r.body, /"energy\.json": ?\{/); assert.match(r.body, /<title>[^<]+<\/title>/);
-  assert.doesNotMatch(r.body.replace(/<script>[\s\S]*?<\/script>/g, ''), /<(?:script|link|img)[^>]+(?:src|href)=/);
-  assert.equal((r.body.match(/<script>/g) || []).length, (r.body.match(/<\/script>/g) || []).length, 'no script ends early');
-  assert.match((await get('/_charts/page?id=pie-simple&download=1')).head['content-disposition'], /^attachment; filename="chart-pie-simple\.html"$/);
-  assert.match((await get('/_charts/page?id=pie-simple&dark=1')).body, /, 'dark'\)/);
+test('the block of every entry is one a package may declare', () => {
+  const blocks = L.ENTRIES.map((e) => Object.assign({ id: e.id }, e.block)), queries = {};
+  for (const q of L.queries) queries[q] = Object.assign({ label: q, connection: 'dixi', file: `queries/${q}.sql` }, L.TIME[q] ? { time: L.TIME[q] } : {});
+  for (let i = 0; i < blocks.length; i += 8) {
+    const some = blocks.slice(i, i + 8), spec = { title: 'Sample', queries: L.queries.map((q) => queries[q]), model: { metrics: L.METRICS }, page: { blocks: some } };
+    assert.equal(RP.check(spec), null);
+  }
 });
 
-test('an id is only looked up in the list, never used as a path', async () => {
-  for (const id of ['../index', '..%2F..%2Fserver', 'nope', '', '__proto__']) assert.equal((await get('/_charts/code?id=' + id)).code, 404, id);
-  assert.equal(await get('/_maps/list'), null, 'other addresses are not its business');
-  const v = await get(`/_charts/thumb?id=bar-simple&v=${L.v}`); assert.equal(v.code, 200); assert.match(v.head['cache-control'], /immutable/);
-  assert.equal((await get('/_charts/thumb?id=bar-simple&v=old')).head['cache-control'], 'no-cache');
+test('every entry draws in a narrow card and in a wide one: no number that is none, nothing without a place', () => {
+  for (const e of L.ENTRIES) {
+    const s = L.sample(e.id); assert.ok(s.v, e.id);
+    const draw = D.DRAW[s.v.chart]; if (!draw) continue;                       // the others are drawn by charts.ts, into an element
+    for (const [w, h] of [[280, 200], [420, 300], [1000, 400]]) {
+      const o = draw(s.v, w, h);
+      assert.doesNotMatch(o.html, /NaN|undefined|Infinity|\[object/, `${e.id} at ${w}`); assert.ok(o.html.length > 400, e.id);
+      assert.doesNotMatch(o.html, /#[0-9a-f]{3,6}\b(?!;)/i, `${e.id}: a colour that is no variable of page.css`);
+    }
+    assert.equal(draw(L.sample(e.id).v, 500, 340).html, draw(L.sample(e.id).v, 500, 340).html, `${e.id}: the same every time`);
+  }
 });
 
-test('an AI finds a chart by group or word, and gets the code with the way to use it', () => {
-  const all = library.forAi({}); assert.equal(all.charts.length, 0); assert.ok(all.groups.find((g) => g.group === 'Treemap').charts >= 5);
-  const t = library.forAi({ group: 'treemap' }); assert.ok(t.charts.length >= 5 && t.charts.every((c) => c.groups.includes('Treemap')));
-  assert.ok(library.forAi({ search: 'waterfall' }).charts.length >= 1);
-  assert.match(library.forAi({ group: 'nope' }).error, /Groups: Line, Bar/);
-  const c = library.forAi({ id: 'sankey-energy' }); assert.match(c.code, /type: 'sankey'/); assert.match(c.how, /<script data-dixi="echarts"><\/script>/); assert.deepEqual(c.sample_files, ['energy.json']);
+test('the breakdown tree opens the part that is clicked, and only that one', () => {
+  const s = L.sample('tree'), a = D.DRAW.tree(s.v, 900, 400), keys = [...a.html.matchAll(/data-open="0\|([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(keys.length, 5); assert.equal(a.open('0|' + keys[0]), false, 'the largest is open already');
+  assert.equal(a.open('0|' + keys[2]), true); assert.notEqual(D.DRAW.tree(s.v, 900, 400).html, a.html);
 });
 
-test('a report page that asks for ECharts carries it after the build; another page does not grow', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-ec-'));
-  try {
-    const json = path.join(dir, 'json'); fs.mkdirSync(json); fs.writeFileSync(path.join(json, 'a.json'), '{"rows":[]}');
-    const build = (extra) => {
-      const tpl = path.join(dir, 'page.html'); fs.writeFileSync(tpl, `<!doctype html><html><head><title>t</title>${extra}</head><body><script>async function ingestInlineGz(l){}</script></body></html>`);
-      const r = spawnSync(process.execPath, ['reports/inject-lean.mjs', json, '--output', dir], { cwd: APP, encoding: 'utf8', env: Object.assign({}, process.env, { BUILDER_TEMPLATE: tpl }) });
-      assert.equal(r.status, 0, r.stdout + r.stderr); return fs.readFileSync(path.join(dir, 'report.html'), 'utf8');
-    };
-    const w = build('<script data-dixi="echarts"></script>'), code = /<script>([\s\S]*?)<\/script>/.exec(w.slice(w.indexOf('<title>')))[1];
-    const page = { navigator: { userAgent: '' } }; page.window = page.self = page; vm.runInNewContext(code, page);
-    assert.equal(page.echarts.version, L.version);
-    assert.ok(build('').length < 50000);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+/* ── one chart per item, layers, distributions, three axes ─────────────── */
+const block = (id, b) => { L.byId[id] = Object.assign({ tips: [] }, { id, name: id, block: b }); try { return L.sample(id).v; } finally { delete L.byId[id]; } };
+test('one chart per item: every panel holds its own rows, all on the same axis and in the same order', () => {
+  const v = L.sample('hbar-facet').v, rows = L.rowsOf('sales').filter((r) => r.month === '2026-12-01');
+  assert.deepEqual(v.facets.map((p) => p.k), ['North', 'East', 'South', 'West', 'Central'], 'the largest first');
+  for (const p of v.facets) for (const x of p.v.items) assert.equal(x.v, rows.filter((r) => r.region === p.k && r.category === x.k).reduce((s, r) => s + r.revenue, 0));
+  assert.equal(new Set(v.facets.map((p) => p.v.items.map((x) => x.k).join())).size, 1);
+  const h = block('h', { chart: 'histogram', metric: 'order_value', query: 'orders', by: 'order_id', facet: 'region' });
+  assert.equal(new Set(h.facets.map((p) => p.v.edges.join())).size, 1, 'the same ranges'); assert.equal(h.facets.reduce((s, p) => s + p.v.n, 0), 600);
+  const many = block('m', { chart: 'line', metric: 'revenue', query: 'sales', by: 'month', facet: 'month' }); assert.equal(many.facets.length <= 12, true);
+  assert.match(block('t', { chart: 'hbar', metric: 'revenue', query: 'stores', by: 'region', facet: 'store' }).notes.join(), /12/, 'says that some are left out');
+});
+test('layers: averages and trends are calculated, dates find their place, the last word is the numbers', () => {
+  const v = block('l', { chart: 'line', metric: 'orders', query: 'sales', by: 'month', layers: ['average', 'median', 'trend', 'moving_average:3', { value: 5, label: 'x' }, { at: '2026-05-01', until: '2026-07-31', label: 'Works' }, { at: '2031-01-01', label: 'later' }] });
+  const vals = v.series[0].values, of = (f) => v.layers.filter(f), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b)), a + ' = ' + b), skip = v.partial, done = vals.filter((x, i) => i !== skip), sum = (a) => a.reduce((s, x) => s + x, 0);
+  near(of((l) => l.name === 'average')[0].v, sum(done) / done.length);
+  const ma = of((l) => l.kind === 'moving')[0].values; assert.deepEqual(ma.slice(0, 2), [null, null]); near(ma[5], sum(vals.slice(3, 6)) / 3);
+  const at = of((l) => l.t === 'at'); assert.equal(at.length, 1, 'a date after the data is not drawn'); assert.deepEqual([v.axis[at[0].i], v.axis[at[0].j]].map((a) => a.slice(0, 7)), ['2026-05', '2026-07']);
+  const f = S.fit([[0, 1], [1, 3], [2, 5]]); near(f.a, 1); near(f.b, 2); near(f.r2, 1); assert.equal(S.fit([[1, 1], [1, 2], [1, 3]]), null);
+});
+test('density: the area is one, never beyond the values, and few items stay dots', () => {
+  const vals = Array.from({ length: 200 }, (_, i) => 50 + 10 * Math.sin(i * 12.9) + i / 20).sort((a, b) => a - b), d = S.density(vals, 200);
+  assert.equal(d[0][0], vals[0]); assert.equal(d[199][0], vals[199]); const area = d.reduce((s, p, i) => (i ? s + (p[0] - d[i - 1][0]) * (p[1] + d[i - 1][1]) / 2 : 0), 0); assert.ok(area > 0.85 && area <= 1.001, 'area ' + area);
+  assert.deepEqual(S.density([4, 4, 4, 4], 10), []);
+  const few = block('v', { chart: 'violin', metric: 'revenue', query: 'stores', by: 'region', split: 'store' }); assert.ok(few.items.every((x) => x.n < 8 && !x.curve.length)); assert.match(D.DRAW.violin(few, 400, 300).html, /<circle/);
+});
+test('three axes: turning changes the picture, the labels and the box stay inside it', () => {
+  for (const id of ['scatter3d', 'surface']) {
+    const s = L.sample(id), seen = new Set();
+    for (const turn of [[-32, 24], [20, 40], [110, 10], [-150, 80], [179, 6]]) {
+      s.v.X.view = { turn }; const o = D.DRAW[id](s.v, 520, 380); assert.deepEqual(o.turn, turn); seen.add(o.html); assert.doesNotMatch(o.html, /NaN/);
+      for (const m of o.html.matchAll(/<circle cx="([-\d.]+)" cy="([-\d.]+)"/g)) assert.ok(+m[1] > 0 && +m[1] < 520 && +m[2] > 0 && +m[2] < 380, id + ' ' + turn);
+    }
+    assert.equal(seen.size, 5);
+  }
+});
+
+test('the Dashboard Builder has a card for every chart, small and large, with the words of the library', () => {
+  for (const t of B.catalog()) {
+    for (const [w, h] of [[190, 80], [620, 300]]) { const s = B.renderBlock({ chart: t.id, title: 'Sales', meta: {} }, w, h); assert.ok(s.length > 60, t.id); assert.doesNotMatch(s, /NaN|undefined|Unknown chart/, `${t.id} at ${w}`); }
+    if (t.group !== 'Layout') assert.equal(t.useWhen, L.ofChart(t.id).use, t.id);
+  }
+});
+
+test('people find a chart under the name they know', () => {
+  for (const [q, id] of [['pie', 'donut'], ['80/20', 'pareto'], ['spider', 'radar'], ['year over year', 'line-last-year'], ['target', 'gauge'], ['project plan', 'gantt'], ['decomposition', 'tree'], ['sparkline', 'multiples'], ['quartiles', 'box'], ['facet', 'hbar-facet'], ['joyplot', 'ridge'], ['regression', 'scatter-trend'], ['moving average', 'line-layers'], ['kde', 'violin'], ['3d', 'surface']])
+    assert.ok(L.search(q).some((e) => e.id === id), `${q} → ${id}, got ${L.search(q).map((e) => e.id)}`);
+  for (const [q, id] of [['Which reasons make most of the complaints?', 'pareto'], ['show me the share of sales by region', 'donut'], ['how did the ranking change over time', 'bump']])
+    assert.ok(L.search(q).slice(0, 4).some((e) => e.id === id), `${q} → ${L.search(q).map((e) => e.id)}`);
+  assert.deepEqual(L.search('candlestick'), []); assert.equal(L.search('').length, L.ENTRIES.length);
+  assert.ok(L.search('', 'over time').every((e) => e.group === 'Over time'));
+});
+
+test('an AI gets the block, the metrics, the columns with example rows, and the size', () => {
+  const c = L.card('gantt'); assert.deepEqual(Object.keys(c.example_rows[0]), ['task', 'start_date', 'end_date', 'steps_done', 'steps']);
+  assert.equal(c.block.end, 'end_date'); assert.equal(c.query_time, 'start_date'); assert.equal(c.metrics[0].formula, 'SUM([steps_done]) / SUM([steps])'); assert.deepEqual(c.size, { w: 12, h: 400 });
+  assert.equal(L.card('nothing'), null); assert.equal(L.card('constructor'), null);
+  for (const e of L.ENTRIES) { const n = L.needs(e); assert.ok(n.columns.length && n.rows.length === 3, e.id); for (const r of n.rows) for (const k of n.columns) assert.notEqual(r[k], undefined, `${e.id}: ${k}`); }
+});
+
+test('the page gets its drawing code in one file and the look of a report for a shadow root', () => {
+  const js = get('/_charts/kit.js'); assert.equal(js.code, 200);
+  const page = vm.createContext({}); vm.runInContext('var self = this, window = this;', page); vm.runInContext(js.body, page);
+  assert.equal(page.DixiLibrary.ENTRIES.length, L.ENTRIES.length); assert.equal(typeof page.DixiChart.draw, 'function');
+  assert.equal(page.DixiDraw.DRAW.pareto(page.DixiLibrary.sample('pareto').v, 600, 340).html, D.DRAW.pareto(L.sample('pareto').v, 600, 340).html, 'the browser draws what the server draws');
+  const css = get('/_charts/kit.css').body; assert.match(css, /^:host\{color-scheme:light/); assert.match(css, /:host\(\[data-dark\]\)\{color-scheme:dark[^{}]*--c5:#d0559f\}/);
+  assert.doesNotMatch(css, /:root|^body|^html|prefers-color-scheme/m); assert.equal(css.split('{').length, css.split('}').length);
+  assert.equal(get('/_charts/kit.js', { 'if-none-match': js.head.etag }).code, 304);
+  assert.equal(get('/_charts/code?id=line'), null); assert.equal(get('/_charts/../server.js'), null);
 });

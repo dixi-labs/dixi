@@ -11,12 +11,16 @@
  *   runJs(rows, jsSpec, today)  → the block's answer rows [dims…, measures…], the same shape the source gives.
  *
  * Re-aggregation is exact: SUM of sums, COUNT = SUM of counts, AVG = SUM of sums / SUM of counts, MIN of mins, MAX of
- * maxes; COUNT DISTINCT keeps the counted column in the grain and counts it here. Formulas are rewritten the same way.
+ * maxes; COUNT DISTINCT keeps the counted column in the grain and counts it here;
+ * a median or a percentile keeps its column too, with the number of rows of each value. Formulas are rewritten the same way.
+ * What depends per row on a parameter ([Limit] in IF [Revenue] > [Limit]…) cannot be totalled beforehand: the columns it reads stay, with
+ * the number of rows, and the page works the field out again for each value of the parameter (made).
  *   answer(rows, grain, spec, today) → the rows of a block, comparisons with another period included (query/timecalc.js).
  * Browser: window.DixiGrain (needs window.DixiQuery; window.DixiTime for comparisons). Node: require('./query/grain.js'). */
-import type { Ast, Calc, Measure, Named, Resolver, Row, Spec } from '../types/view.js';
+import type { Ast, Calc, Made, Measure, Named, Resolver, Row, Spec } from '../types/view.js';
 import type { Dict } from '../types/core.js';
 import Q = require('./engine.js');
+import CO = require('./cohort.js');
 const time = () => require('./timecalc.js') as typeof import('./timecalc.js');
 
 var FINE: Dict<number> = { year: 1, quarter: 2, month: 3, day: 4, '': 5 };       // '' = the raw value; weeks and parts of a date: see design()
@@ -33,7 +37,7 @@ function resolverOf(model: Dict, locals?: Calc[]) {
     if (c) return { kind: 'col', name: c.name, label: c.label || c.name, type: c.type };
     var f = all.filter(function (x: any) { return String(x.name).toLowerCase() === k; })[0];
     if (!f) return null;
-    if (!calcs[k]) { if (busy[k]) throw new Error('[' + f.name + '] refers to itself.'); busy[k] = 1; try { calcs[k] = Q.parse(f.expr, res, { rows: true }); } finally { delete busy[k]; } }
+    if (!calcs[k]) { if (busy[k]) throw new Error('[' + f.name + '] refers to itself.'); busy[k] = 1; try { calcs[k] = Q.parse(f.expr, res, { rows: true }); if (f.param) calcs[k] = Q.param(calcs[k], f.name); } finally { delete busy[k]; } }
     return { kind: 'calc', name: f.name, ast: calcs[k] };
   };
   return res;
@@ -91,12 +95,15 @@ function design(model: Dict, specs: Spec[], opts?: Dict) {
     if (rels.every(function (f) { return f && f.rel === rels[0].rel; })) early = { col: when, op: 'rel', rel: rels[0].rel, back: back };
     else if (!rels.some(Boolean) && on.every(function (fs) { return time().windowOf(fs, new Date()).lo; })) early = { col: when, op: 'span', from: Q.addDate(on.map(function (fs) { return time().windowOf(fs, new Date()).lo; }).sort()[0], 'month', -back) };
   }
+  if (early && early.col !== model.dateFilter && specs.some(function (sp) { return sp.cohort && field(sp.cohort.date, resolverOf(model, sp.calcs)).key === when; })) early = null;      // cohorts look for the first order in all rows
+  /** Does a filter choose cohorts, and not rows (query/cohort.ts)? */
+  function starts(f: any, sp: Spec) { if (!sp.cohort) return false; var d = safeKey({ col: sp.cohort.date }, sp); return d !== model.dateFilter && safeKey(f, sp) === d; }
   function safeKey(f: any, sp: Spec) { try { return field(f.col, resolverOf(model, sp.calcs)).key; } catch (e) { return ''; } }
   // Filters every block shares go to the source (smaller grain); a required date filter can only be honoured this way.
   var shared: any = null;
   specs.forEach(function (sp) {
     // (a filter on a field calculated per row stays in the browser: its name can mean something else in another chart)
-    var mine = (sp.filters || []).filter(function (f) { if (f.op === 'top' || (when && Q.PARTS.indexOf(f.level!) < 0 && safeKey(f, sp) === when)) return false; try { return !field(f.col, resolverOf(model, sp.calcs)).row; } catch (e) { return true; } }).map(KEY);
+    var mine = (sp.filters || []).filter(function (f) { if (f.op === 'top' || starts(f, sp) || (when && Q.PARTS.indexOf(f.level!) < 0 && safeKey(f, sp) === when)) return false; try { return !field(f.col, resolverOf(model, sp.calcs)).row; } catch (e) { return true; } }).map(KEY);
     shared = shared === null ? mine : shared.filter(function (k: any) { return mine.indexOf(k) >= 0; });
   });
   shared = shared || [];
@@ -106,8 +113,11 @@ function design(model: Dict, specs: Spec[], opts?: Dict) {
   // the year and hours come round again: each is a column of its own, worked out by the source.
   var APART: Dict<number> = { week: 1 }; Q.PARTS.forEach(function (p) { APART[p] = 1; });
   var keyAt = function (key: any, level?: string) { return level && APART[level] ? key + '@' + level : key; };
+  var made: Dict = {};                                                                                   // key of a field that depends on a parameter
+  function needMade(ast: Ast) { made[Q.idOf(ast)] = 1; Q.columnsOf(ast).forEach(function (c) { needDim(c, ''); }); needBase('n'); }
   function needDim(name: string | undefined, level?: string, res?: Resolver) {
-    var f = field(name, res), col = f.key, lv = level || '';
+    var f = field(name, res); if (f.row && Q.usesParam(f.row)) return needMade(f.row);
+    var col = f.key, lv = level || '';
     if (APART[lv] && f.type === 'date') { var k = keyAt(col, lv); if (f.row) { rows[col] = f.row; labels[col] = String(name); } if (!(k in dims)) { dims[k] = lv; order.push(k); } return; }
     if (f.row) { rows[col] = f.row; labels[col] = String(name); }
     if (lv && f.type !== 'date') lv = '';
@@ -116,13 +126,20 @@ function design(model: Dict, specs: Spec[], opts?: Dict) {
   }
   function needBase(fn: any, a?: any) { var col = a ? a.row ? Q.idOf(a.row) : a.col : '', k = fn + ':' + col; if (!base[k]) { base[k] = { fn: fn, col: col || null, row: a && a.row }; border.push(k); } if (a && a.name) labels[col] = labels[col] || a.name; }
   function needRow(ast: Ast) { var k = Q.idOf(ast); rows[k] = ast; if (!(k in dims)) order.push(k); dims[k] = ''; }
-  function needAgg(a: any) {
+  function needAgg(a: any): any {
+    if (a.each) {                                                         // a total per customer: the customers stay in the data, a date by day
+      a.each.by.forEach(function (b: Ast) { if (b.t === 'col') needDim(b.col, b.type === 'date' ? 'day' : ''); else if (Q.usesParam(b)) needMade(b); else needRow(b); });
+      return walkAggs(a.each.a, needAgg);
+    }
+    if (a.row && Q.usesParam(a.row)) return needMade(a.row);
     if (a.fn === 'count' && !a.col && !a.row) return needBase('n');
     if (a.fn === 'sum') return needBase('sum', a);
     if (a.fn === 'avg') { needBase('sum', a); return needBase('cnt', a); }
     if (a.fn === 'count') return needBase('cnt', a);
     if (a.fn === 'min' || a.fn === 'max') return needBase(a.fn, a);
-    if (a.fn === 'countd') return a.row ? needRow(a.row) : needDim(a.col, '');
+    if (a.fn === 'stdev') { needBase('sum', a); needBase('cnt', a); return needBase('ss', a); }
+    if (Q.share(a.fn) !== null) needBase('n');
+    if (a.fn === 'countd' || Q.share(a.fn) !== null) return a.row ? needRow(a.row) : needDim(a.col, '');
     throw new Error('Unknown aggregation ' + a.fn + '.');
   }
   function needFilter(f: any, res: Resolver) {
@@ -136,26 +153,31 @@ function design(model: Dict, specs: Spec[], opts?: Dict) {
     (sp.measures || []).forEach(function (m) { walkAggs(measureAst(m, res, field), needAgg); });
     (sp.filters || []).forEach(function (f) { needFilter(f, res); if (f.op === 'top') walkAggs(measureAst(f.by || { fn: 'count' }, res, field), needAgg); });
   });
+  specs.forEach(function (sp) { if (sp.cohort) needDim(sp.cohort.id, '', resolverOf(model, sp.calcs)); });
   if (when) needDim(when, 'day');
   (opts.extraDims || []).forEach(function (d: any) { needDim(d.col, d.level); });
   if (!border.length) needBase('n');
   var named = function (key: any) { return dims[key] ? key.split('@')[0] + '__' + dims[key] : key; };
-  var keyOf = function (col: any, res?: Resolver, level?: string) { return keyAt(field(col, res).key, level); }, dname = function (col: any, res?: Resolver, level?: string) { return named(keyOf(col, res, level)); };
+  var keyOf = function (col: any, res?: Resolver, level?: string) { var k = field(col, res).key; return k in made ? k : keyAt(k, level); }, dname = function (col: any, res?: Resolver, level?: string) { return named(keyOf(col, res, level)); };
   var bname = function (b: any) { return b.fn === 'n' ? 'n__rows' : b.fn + '__' + b.col; };
   var gDims = order.map(function (c) { var b = c.split('@')[0], d: Dict = { col: b, level: dims[c] || undefined, name: named(c) }; if (rows[b]) { d.row = rows[b]; d.label = labels[b]; } return d; });
   var gMeas = border.map(function (k) { var b = base[k]; var o: Dict = { fn: b.fn, col: b.col, name: bname(b) }; if (b.row) { o.row = b.row; o.label = labels[b.col]; } return o; });
 
-  function reAst(ast: Ast) { return Q.reaggregate(ast, function (col, row) { return row ? named(Q.idOf(row)) : dname(col); }); }
+  function reAst(ast: Ast, put: (row: Ast) => string) { return Q.reaggregate(ast, function (col, row) { return row ? named(Q.idOf(row)) : dname(col); }, put); }
   /** A block's spec on the grain: columns renamed, measures as re-aggregations, shared filters dropped (already applied). */
   function rewrite(sp: Spec) {
     var res = resolverOf(model, sp.calcs);
-    var dim = function (d: any) { if (!(keyOf(d.col, res, d.level) in dims)) throw new Error('"' + d.col + '" is not in the data of this report.'); return d.level ? { col: dname(d.col, res, d.level), level: d.level } : { col: dname(d.col, res) }; };
+    var out: Made[] = [], put = function (row: Ast) { if (!Q.usesParam(row)) return ''; var k = Q.idOf(row); if (!out.some(function (m) { return m.name === k; })) out.push({ name: k, ast: row }); return k; };
+    var dim = function (d: any) { var f = field(d.col, res), k = keyOf(d.col, res, d.level); if (f.row) put(f.row); if (!(k in dims) && !(k in made)) throw new Error('"' + d.col + '" is not in the data of this report.'); return d.level ? { col: dname(d.col, res, d.level), level: d.level } : { col: dname(d.col, res) }; };
+    var co = sp.cohort && { id: dim({ col: sp.cohort.id }).col, date: dim({ col: sp.cohort.date, level: sp.cohort.level }).col, level: sp.cohort.level }, dates = (sp.filters || []).filter(function (f) { return starts(f, sp) && f.op !== 'top'; });
     return {
+      made: out, cohort: co, dates: dates,
       dims: (sp.dims || []).map(dim),
-      measures: (sp.measures || []).map(function (m) { return { ast: reAst(measureAst(m, res, field)) }; }),
-      filters: (sp.filters || []).filter(function (f) { return f.op === 'top' || shared.indexOf(KEY(f)) < 0; }).map(function (f) {
+      measures: (sp.measures || []).map(function (m) { return { ast: reAst(measureAst(m, res, field), put) }; }),
+      filters: (sp.filters || []).filter(function (f) { return f.op === 'top' || starts(f, sp) || shared.indexOf(KEY(f)) < 0; }).filter(function (f) { return dates.indexOf(f) < 0; }).map(function (f) {
+        var r = field(f.col, res).row; if (r) put(r);
         var o: Dict = Object.assign({}, f, { col: dname(f.col, res, f.level) });
-        if (f.op === 'top') o.by = { ast: reAst(measureAst(f.by || { fn: 'count' }, res, field)) };
+        if (f.op === 'top') o.by = { ast: reAst(measureAst(f.by || { fn: 'count' }, res, field), put) };
         return o;
       }),
       having: sp.having || []
@@ -181,7 +203,16 @@ function sourceSpec(g: any) {
 
 /** Run a block's grain spec on the embedded rows → [[dims…, measures…]], like the source answers. Top N and
  *  measure filters (having) are resolved here, the way models.js resolves them at the source. */
-function topValues(rows: Row[], js: any, today?: any) {
+/** The rows with the fields that depend on a parameter, for its value now. The charts of a page ask one after another: the last few stay. */
+var KEPT: { rows: Row[]; key: string; out: Row[] }[] = [];
+function withMade(rows: Row[], made: Made[] | undefined, today?: any): Row[] {
+  if (!made || !made.length) return rows;
+  var key = made.map(function (m) { return Q.unparse(m.ast); }).join('|') + (today || ''), was = KEPT.filter(function (k) { return k.rows === rows && k.key === key; })[0]; if (was) return was.out;
+  var out = rows.map(function (r) { var o = Object.assign({}, r); made.forEach(function (m) { o[m.name] = Q.rowValue(m.ast, r, today); }); return o; });
+  KEPT.push({ rows: rows, key: key, out: out }); if (KEPT.length > 4) KEPT.shift(); return out;
+}
+function topValues(data: Row[], js: any, today?: any) {
+  var rows = withMade(data, js.made, today);
   var plain = js.filters.filter(function (f: any) { return f.op !== 'top'; });
   return js.filters.filter(function (f: any) { return f.op === 'top'; }).map(function (f: any) {
     var r = Q.run(rows, { dims: [{ col: f.col, level: f.level }], measures: [f.by], filters: plain }, { today: today }).rows;
@@ -202,8 +233,10 @@ function answer(rows: Row[], g: any, spec: Spec, today?: any) {
   var p = T.plan(sp, { asOf: asOf || day, today: new Date(day + 'T00:00:00Z'), ast: function (m: Measure) { return g.astOf(m, sp.calcs); }, isDate: function (c: any) { return g.isDate(c, sp.calcs); } });
   var a = p.finish(p.asks.map(function (s) { return runJs(rows, g.rewrite(s), today); })), out: any = a.rows; out.note = a.note; return out;
 }
-function runJs(rows: Row[], js: any, today?: any) {
-  var plain = js.filters.filter(function (f: any) { return f.op !== 'top'; }), tops = topValues(rows, js, today);
+function runJs(data: Row[], js: any, today?: any) {
+  var rows = withMade(data, js.made, today);
+  var plain = js.filters.filter(function (f: any) { return f.op !== 'top'; }), tops = topValues(data, js, today);
+  if (js.cohort) return CO.run(rows, { cohort: js.cohort, measures: js.measures, filters: plain.concat(tops.filter(function (f: any) { return f.col !== js.cohort.date; })), dates: js.dates.concat(tops.filter(function (f: any) { return f.col === js.cohort.date; })) }, today);
   var out = Q.run(rows, { dims: js.dims, measures: js.measures, filters: plain.concat(tops) }, { today: today }).rows;
   var nd = js.dims.length;
   (js.having || []).forEach(function (h: any) {

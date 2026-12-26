@@ -42,6 +42,15 @@
     goToAddress('stay');
   });
   /** `how`: nothing = a step the person can go Back from · 'replace' = the page they start on · 'stay' = the address is already right. */
+  /** The «?» in the top bar opens the guide to the open page (test/help-links.test.js checks that each one exists). */
+  var GUIDES: any = {
+    catalog: 'read-reports', mine: 'read-reports', bo: 'user-guide#workspaces', charts: 'user-guide#which-chart-to-use',
+    explore: 'user-guide#part-2-exploring-data-and-building-charts', metrics: 'metrics-catalog', conn: 'connect-your-data',
+    entry: 'connect-your-data#data-entry-upload-a-file-or-fill-in-a-form', lich: 'user-guide#schedule', tele: 'slack-teams',
+    shares: 'user-guide#share', people: 'who-can-do-what', acl: 'who-can-do-what', admins: 'who-can-do-what#only-admins',
+    scopes: 'data-scopes', nhom: 'user-guide#groups', health: 'user-guide#health', usage: 'user-guide#usage',
+    trash: 'user-guide#delete-and-restore', settings: 'user-guide#settings',
+  };
   function go(view: any, how?: string) {
     S.view = view;
     var addr = hashOf(view);
@@ -53,6 +62,7 @@
     $$('#nav .nav-i').forEach(function (b) { b.setAttribute('aria-current', navActive(b.dataset.go) && (!b.dataset.lock || b.dataset.lock === S.lock) ? 'true' : 'false'); });
     $('#nav').classList.remove('on');
     if ($('#meMenu')) $('#meMenu').classList.remove('on');
+    if ($('#helpLink')) $('#helpLink').href = 'help/' + (GUIDES[section] || '');
     if (section === 'account') renderAccount();
     if (section === 'people') renderPeople();
     if (section === 'acl' || section === 'admins' || section === 'people' || section === 'scopes') drawPeopleTabs(section);

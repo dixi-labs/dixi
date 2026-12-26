@@ -64,7 +64,7 @@ You act as the signed-in person, with their rights. Nothing you make is publishe
    - `spec.json` with `queries`, `period`, `model` and `page`. Start from `references/exec-overview/spec.json`. In `page`: the
      filters, then one block per question — `chart`, `metric`, `query`, `by`, and `compare`. Leave out `w`, `h`, colours, dates
      and number formats: Dixi fills them in, for laptop, tablet and phone. From a dashboard version keep its `w`, `h`, titles and order.
-   - No `builder`. Write your own `builder/report.html` only when the person asks for something the charts of Dixi cannot draw (`chart_library` has sample charts with code),
+   - No `builder`. Write your own `builder/report.html` only when the person asks for something the charts of Dixi cannot draw (`search_charts` lists them),
      and say that this page will not follow later improvements of the set.
 6. Run the checklist (§7 of the standard), then send it:
    - **a new report → `create_report`** with a permanent `code` (lowercase, hyphens — it becomes the link; agree it
@@ -95,7 +95,7 @@ charts or layout, offer to move the report to a declared `page`: same queries, n
   layout rules: rows fill 12 columns at one height, header → filters → 3–6 KPI cards → trend → breakdowns →
   table) →
   `save_version` **without** `dashboard` creates a new dashboard (a draft). Give the user its code.
-- `search_charts` tells which chart type fits which data. Rules of thumb: trend over 6+ periods → line; more
+- `search_charts` tells which chart type fits which data: `query` in the words of the question, `group`, or `id` for one chart with the data it needs and an example block. Rules of thumb: trend over 6+ periods → line; more
   than ~8 categories or long names → horizontal bar; parts of a whole (2–6) → donut; actual vs target →
   actual-vs-target bars (`bullet`); exact values to look up → table.
 - Changing an existing dashboard: `get_version` → edit the spec → `save_version` with `dashboard` and a

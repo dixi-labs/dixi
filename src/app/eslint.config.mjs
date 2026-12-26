@@ -7,7 +7,7 @@ import globals from 'globals';
 const UNUSED = { args: 'none', caughtErrors: 'none', ignoreRestSiblings: true };
 
 export default [
-  { ignores: ['node_modules/', 'brand/', 'chart-library/code/', 'chart-library/data/', '**/*.min.js'] },
+  { ignores: ['node_modules/', 'brand/', '**/*.min.js'] },
   js.configs.recommended,
   {
     rules: {

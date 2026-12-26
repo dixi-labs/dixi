@@ -20,14 +20,15 @@ const r = spawnSync(process.execPath, [tsc, '-p', here, '--noEmit', 'false', '--
 if (r.status !== 0) process.exit(r.status || 1);
 fs.rmSync(path.join(out, 'types'), { recursive: true, force: true });        // only types: nothing in it runs
 
-// query/, viz/ and parts of builder/ and page-kit/ also run in the browser and inside a report, where there is no require(): each of these files gets a coat that
+// query/, viz/ and parts of builder/, page-kit/ and chart-library/ also run in the browser and inside a report, where there is no require(): each of these files gets a coat that
 // works in both places. In Node it is a module as the compiler wrote it; in a page it takes what it needs from window and puts
 // itself there under its own name. A page loads them in order, so a file finds what it needs; what is missing stays undefined.
 const BROWSER = {
-  query: { engine: 'DixiQuery', look: 'DixiLook', metric: 'DixiMetric', grain: 'DixiGrain', timecalc: 'DixiTime', ask: 'DixiAsk', dbt: 'DixiDbt', sqltext: 'DixiSqlText' },
-  viz: { marks: 'DixiMarks', steps: 'DixiSteps', viz: 'DixiViz', view: 'DixiView', select: 'DixiSelect', png: 'DixiPng', board: 'DixiBoard' },
+  query: { engine: 'DixiQuery', look: 'DixiLook', metric: 'DixiMetric', cohort: 'DixiCohort', grain: 'DixiGrain', timecalc: 'DixiTime', ask: 'DixiAsk', dbt: 'DixiDbt', sqltext: 'DixiSqlText' },
+  viz: { marks: 'DixiMarks', steps: 'DixiSteps', retention: 'DixiCohortChart', trend: 'DixiTrend', forecast: 'DixiForecast', viz: 'DixiViz', view: 'DixiView', params: 'DixiParams', select: 'DixiSelect', png: 'DixiPng', board: 'DixiBoard' },
   builder: { charts: 'DixiCharts', layout: 'DixiLayout' },
-  'page-kit': { rows: 'DixiRows' },
+  'page-kit': { shapes: 'DixiShapes', rows: 'DixiRows', draw: 'DixiDraw' },
+  'chart-library': { library: 'DixiLibrary' },
 };
 const NAMES = Object.assign({}, ...Object.values(BROWSER));
 for (const [dir, files] of Object.entries(BROWSER)) for (const [name, global] of Object.entries(files)) {

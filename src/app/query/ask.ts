@@ -16,6 +16,7 @@ import type { Dict } from '../types/core.js';
 /** Fields chosen for a view, before they have a place on it. */
 interface Picks { dims: { f: string; level?: string }[]; measures: { f: string; agg?: string; cmp?: any; over?: any; dimCount?: boolean }[]; filters: Pill[]; chart?: string; locals?: Calc[] }
 import Q = require('./engine.js');
+import CO = require('./cohort.js');
 
 var seq = 0;
 function pid() { return 'a' + Date.now().toString(36) + (++seq); }
@@ -30,6 +31,7 @@ function place(F: Fields, picks: Dict): ViewState {
   var dt = D.filter(function (p: any) { return F[p.f].type === 'date'; })[0], nd = D.filter(function (p: any) { return p !== dt; });
   var chart = picks.chart || '';
   if (chart === 'steps' && !D.length && M.length > 1) { sh.rows = M; S.mark = 'steps'; return S; }
+  if (chart === 'cohort' && dt && nd.length) { sh.rows = [dt]; sh.detail = [nd[0]]; sh.color = M.slice(0, 1); S.mark = 'cohort'; return S; }
   if (!D.length) { sh.label = M; S.mark = 'auto'; return S; }
   if (!M.length) { sh.rows = D; S.mark = 'text'; return S; }
   if (chart === 'table') { sh.rows = D; sh.label = M; S.mark = 'text'; return S; }
@@ -45,7 +47,9 @@ function place(F: Fields, picks: Dict): ViewState {
 }
 
 /* ── the vocabulary ───────────────────────────────────────────────────────────────────────────── */
-var AGG_WORDS: [RegExp, string][] = [[/\b(average|avg|mean)\s+(of\s+)?$/, 'avg'], [/\b(total|sum)\s+(of\s+)?$/, 'sum'], [/\b(max|maximum|highest|largest|biggest)\s+(of\s+)?$/, 'max'],
+/** «90th percentile of», «p95», «percentile 90 of» → p90, p95. */
+var PCT = /\b(?:p(\d{1,2}(?:\.\d)?)|(\d{1,2}(?:\.\d)?)(?:st|nd|rd|th)? percentile|percentile (\d{1,2}(?:\.\d)?))\s+(?:of\s+)?$/;
+var AGG_WORDS: [RegExp, string][] = [[/\bmedian\s+(of\s+)?$/, 'median'], [/\b(standard deviation|std dev|stdev|stddev)\s+(of\s+)?$/, 'stdev'], [/\b(average|avg|mean)\s+(of\s+)?$/, 'avg'], [/\b(total|sum)\s+(of\s+)?$/, 'sum'], [/\b(max|maximum|highest|largest|biggest)\s+(of\s+)?$/, 'max'],
   [/\b(min|minimum|lowest|smallest)\s+(of\s+)?$/, 'min'], [/\b(distinct|unique)\s+$/, 'countd'], [/\b(number of|count of|count|how many)\s+(distinct\s+|unique\s+)?$/, 'count']];
 var LEVEL_WORDS: [RegExp, string][] = [[/\b(by weekday|per weekday|weekdays|day of (the )?week|days of (the )?week)\b/, 'weekday'], [/\b(month of (the )?year|months of (the )?year|seasonality)\b/, 'moy'], [/\b(hourly|per hour|by hour|each hour|hours|hour of (the )?day)\b/, 'hour'],
   [/\b(weekly|per week|by week|each week|week by week)\b/, 'week'], [/\b(daily|per day|by day|each day|days)\b/, 'day'], [/\b(monthly|per month|by month|each month|months|month by month)\b/, 'month'],
@@ -91,7 +95,7 @@ function parse(text: string, F: Fields, opts?: Dict) {
 
   // «vs last year», «compared with the previous month»: before the dates, which would read «last year» as a filter.
   var cmp: any = null, lvl2 = '', vs = '(?:vs\\.?|versus|against|compared (?:to|with)|than|to)\\s+(?:the\\s+)?';
-  if (take(new RegExp('\\b' + vs + '(?:same (?:period|month|time|week|quarter)s?\\s+(?:of\\s+)?)?(?:last|previous|prior) year\\b')) || take(/\b(year[ -]over[ -]year|yoy)\b/)) cmp = 'ly';
+  if (take(new RegExp('\\b' + vs + '(?:(?:same (?:period|month|time|week|quarter)s?\\s+(?:of\\s+)?)?(?:last|previous|prior) year|year before)\\b')) || take(/\b(year[ -]over[ -]year|yoy)\b/)) cmp = 'ly';
   else { var pv = take(new RegExp('\\b' + vs + '(?:last|previous|prior) (period|month|week|quarter|day)\\b')) || take(/\b(month|week|quarter)[ -]over[ -](?:month|week|quarter)\b/); if (pv) { cmp = 'pp'; lvl2 = pv[1] === 'period' ? '' : pv[1]; } }
   // Relative dates first (they hold words like «months» that must not read as a level).
   var rel = relOf(t);
@@ -105,6 +109,8 @@ function parse(text: string, F: Fields, opts?: Dict) {
   else if (take(/\b(pie chart|pie|donut|share of|breakdown)\b/)) chart = 'pie';
   else if (take(/\b(bar chart|bars?|columns? chart)\b/)) chart = 'bar';
   else if (take(/\b(table|crosstab)\b/)) chart = 'table';
+  // «customer retention by month»: a date and who, unless the model has a field of that name.
+  else if (!names.some(function (x) { return /\b(retention|cohorts?)\b/.test(x.n); }) && take(/\b(retention|cohorts?)( (analysis|table|curves?))?\b/)) chart = 'cohort';
   // «number of rows / orders» when the model has no such field
   var rowsHit = names.some(function (x) { return /^(orders?|transactions?)$/.test(x.n); }) ? null : take(ROWS_WORDS);
   if (rowsHit) { picks.measures.push({ f: '#rows' }); said.push('Number of rows'); }
@@ -130,7 +136,8 @@ function parse(text: string, F: Fields, opts?: Dict) {
     var re = new RegExp('(^|\\s)' + esc(x.n) + '(?=\\s|$)'), m;
     while ((m = re.exec(t))) {
       var before = t.slice(0, m.index + m[1].length), agg = '';
-      AGG_WORDS.some(function (w) { var a = w[0].exec(before); if (a) { agg = w[1]; t = t.slice(0, a.index) + ' '.repeat(a[0].length) + t.slice(a.index + a[0].length); return true; } return false; });
+      var pc = PCT.exec(before), pf = pc ? 'p' + Number(pc[1] || pc[2] || pc[3]) : ''; if (pc && Q.isFn(pf)) { agg = pf === 'p50' ? 'median' : pf; t = t.slice(0, pc.index) + ' '.repeat(pc[0].length) + t.slice(pc.index + pc[0].length); }
+      else AGG_WORDS.some(function (w) { var a = w[0].exec(before); if (a) { agg = w[1]; t = t.slice(0, a.index) + ' '.repeat(a[0].length) + t.slice(a.index + a[0].length); return true; } return false; });
       t = t.slice(0, m.index) + ' '.repeat(m[0].length) + t.slice(m.index + m[0].length);
       var f = F[x.k];
       if (f.role === 'm') {
@@ -144,7 +151,11 @@ function parse(text: string, F: Fields, opts?: Dict) {
   if (!level && lvl2) level = lvl2;
   // A level or a line with no date field named → the model's date field.
   var dateKey = opts.dateField && F['c:' + opts.dateField] ? 'c:' + opts.dateField : Object.keys(F).filter(function (k) { return F[k].type === 'date' && F[k].role === 'd'; })[0];
-  if ((level || chart === 'line') && dateKey && !picks.dims.some(function (d) { return F[d.f].type === 'date'; })) picks.dims.unshift({ f: dateKey, level: level || 'month' });
+  if (chart === 'cohort') {
+    var ids = picks.dims.filter(function (d) { return F[d.f].type !== 'date'; }), say = ids.length ? CO.who(Object.fromEntries(ids.map(function (d) { return [d.f, F[d.f]]; }))) || ids[0].f : CO.who(F);
+    if (say && dateKey) picks.dims = picks.dims.filter(function (d) { return F[d.f].type === 'date'; }).slice(0, 1).concat({ f: say }); else chart = '';
+  }
+  if ((level || chart === 'line' || chart === 'cohort') && dateKey && !picks.dims.some(function (d) { return F[d.f].type === 'date'; })) picks.dims.unshift({ f: dateKey, level: level || 'month' });
   if (level) picks.dims.forEach(function (d) { if (F[d.f].type === 'date') d.level = level; });
   // A counted dimension («number of stores») is a local calculated field COUNTD([Store]) — exact, and visible as a
   // formula the person can open; never «number of rows», which would mean something else.
@@ -158,7 +169,7 @@ function parse(text: string, F: Fields, opts?: Dict) {
   var FF = Object.assign({}, F);
   picks.locals.forEach(function (l: any) { FF['l:' + l.name] = { key: 'l:' + l.name, label: l.name, role: 'm', expr: l.expr, fmt: 'number', type: 'number', local: true }; });
   F = FF;
-  if (!picks.measures.length && picks.dims.length) picks.measures.push({ f: '#rows' });
+  if (!picks.measures.length && picks.dims.length && chart !== 'cohort') picks.measures.push({ f: '#rows' });
   // Top N on the first non-date dimension, by the first measure.
   if (top) {
     var td = picks.dims.filter(function (d) { return F[d.f].type !== 'date'; })[0];
@@ -174,7 +185,8 @@ function parse(text: string, F: Fields, opts?: Dict) {
   }
   if (cmp && picks.measures.length) {
     var hasDate = picks.dims.some(function (d) { return F[d.f].type === 'date'; }) || picks.filters.some(function (p) { return F[p.f] && F[p.f].type === 'date'; });
-    if (!hasDate && dateKey) { picks.filters.push({ id: pid(), f: dateKey, rel: 'mtd' }); said.push(own(F[dateKey].label) + ': ' + part(Q.RELATIVE.mtd)); }       // compare what? This month, said and shown
+    // Compare what? «vs last year» means this year so far, everything else this month. It is said and shown.
+    if (!hasDate && dateKey) { var span = cmp === 'ly' ? 'ty' : 'mtd'; picks.filters.push({ id: pid(), f: dateKey, rel: span }); said.push(own(F[dateKey].label) + ': ' + part(Q.RELATIVE[span])); }
     picks.measures = picks.measures.concat(picks.measures.slice(0, 2).map(function (m) { return Object.assign({}, m, { cmp: { to: cmp, show: 'pct' } }); }));
     said.push(cmp === 'ly' ? '% vs last year' : '% vs previous period');
   }
@@ -185,8 +197,9 @@ function parse(text: string, F: Fields, opts?: Dict) {
   var desc = picks.measures.map(function (m) { var f = F[m.f]; return f.col ? own((m.agg || f.agg || 'sum').toUpperCase() + '(' + f.label + ')') : nm(f); }).filter(function (x, i, all) { return all.indexOf(x) === i; }).join(', ');
   if (picks.dims.length) desc = part(desc) + ' by ' + part(picks.dims.map(function (d) { var f = F[d.f]; return f.type === 'date' ? part(part(d.level || 'month') + ' of ' + own(f.label)) : own(f.label); }).join(', '));
   if (ok) said.unshift(desc);
-  if (chart) said.push({ line: 'Line', pie: 'Pie', bar: 'Bars', table: 'Table', waterfall: 'Waterfall', steps: 'Conversion funnel' }[chart]);
-  var unknown = t.split(' ').filter(function (w) { return w && w.length > 2 && STOP.indexOf(w) < 0 && !/^\d+$/.test(w); });
+  if (chart) said.push({ line: 'Line', pie: 'Pie', bar: 'Bars', table: 'Table', waterfall: 'Waterfall', steps: 'Conversion funnel', cohort: 'Cohort retention' }[chart]);
+  var unknown = t.split(' ').filter(function (w) { return w && w.length > 2 && STOP.indexOf(w) < 0 && !/^\d+$/.test(w); }), whoWords = chart === 'cohort' ? ' ' + norm(F[picks.dims[picks.dims.length - 1].f].label) + ' ' : '';
+  unknown = unknown.filter(function (w) { return whoWords.indexOf(' ' + w.replace(/s$/, '')) < 0; });       // «customer retention»: the customer is Customer ID
   return { state: S, said: said, unknown: unknown, ok: ok, picks: picks };
 }
 

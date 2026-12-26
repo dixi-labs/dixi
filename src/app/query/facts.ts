@@ -121,7 +121,8 @@ function ownerOf(m: any, n: Dict) {
 /** A total on a table: its fields are there, and its dates are not finer than the table. */
 function totalFits(m: any, T: any, n: Dict) {
   for (const c of columnsOf(n)) hasField(m, T, c);
-  if (n.row) rowFits(m, T, n.row);
+  if (n.each) { n.each.by.forEach((b: any) => rowFits(m, T, b)); totals(n.each.a, []).forEach((x: any) => totalFits(m, T, x)); }
+  else if (n.row) rowFits(m, T, n.row);
   else if (n.col && !['min', 'max'].includes(n.fn)) { const c = T.model.columns.find((x: Dict) => x.name === n.col); if (c.type === 'date' && T.level(n.col) !== 'day') throw coarse(T, labelOf(m, n.col), T.level(n.col)); }
 }
 /** → { dims: [{ d, c }], filters: [{ f, c }], measures: [{ ast, totals: [{ n, a }] } | null], home, use: [aliases], notes } */
@@ -139,7 +140,7 @@ function read(m: Dict, spec: Dict): Dict {
     const ast: any = Q.measureAst(m, spec.calcs, x), n = ast.t === 'agg' && x.fact !== undefined && x.expr === undefined && x.calc === undefined ? Object.assign({ fact: String(x.fact) }, ast) : ast;
     if (E.info(ast).level === 'row') throw new Error(`${x.calc !== undefined ? `"${String(x.calc).slice(0, 60)}"` : 'This formula'} is calculated for each row. Use it as a field, or aggregate it, e.g. SUM.`);
     const c = n.t === 'agg' && n.col && m.columns.find((y: Dict) => y.name === n.col);
-    if (c && (n.fn === 'sum' || n.fn === 'avg') && c.type !== 'number') throw new Error(`"${c.label || c.name}" is not a number field. Use Count or Count distinct.`);
+    if (c && E.ofNumbers(n.fn) && c.type !== 'number') throw new Error(`"${c.label || c.name}" is not a number field. Use Count or Count distinct.`);
     const all = totals(n, []).map((y: any) => { const a = ownerOf(m, y); return { n: y, a: a !== null ? a : columnsOf(y).every((n1: any) => homeHas.has(n1)) ? home : '' }; });
     // «Target per store» counts the stores of one table: those with a target and no sales are not in it, and nobody would see that.
     const inBoth = (y: Dict, z: Dict) => z.a !== y.a && y.n.fact === undefined && ownerOf(m, y.n) === null && columnsOf(y.n).every((n1: any) => tableOf(m, z.a).model.columns.some((c1: Dict) => c1.name === n1));
@@ -196,8 +197,8 @@ function plan(t: string, k: any, m: any, spec: Dict, opts: Dict): Dict {
     const sub = { dims: dims.map((d: Dict, i: string) => ({ col: own(d.c, 'dixi d' + i), level: d.level || undefined })), filters: p.filters.map(({ g, c }: any, i: string) => Object.assign({}, g, { col: own(c, 'dixi f' + i) })), measures: [] as any[], calcs };
     R.measures.forEach((x: Dict) => x && x.totals.forEach((y: Dict) => {
       if (y.a !== p.T.alias) return;
-      const n = y.n, key = JSON.stringify([y.a, n.fn, n.row ? E.unparse(n.row) : n.col || '']);
-      if (!at.has(key)) { at.set(key, { a: y.a, i: sub.measures.length, count: /^count/.test(n.fn) }); sub.measures.push(n.row ? { expr: E.unparse(n) } : n.col ? { col: n.col, fn: n.fn } : { fn: 'count' }); }
+      const n = y.n, key = JSON.stringify([y.a, n.fn, n.row || n.each ? E.unparse(n) : n.col || '']);
+      if (!at.has(key)) { at.set(key, { a: y.a, i: sub.measures.length, count: /^count/.test(n.fn) }); sub.measures.push(n.row || n.each ? { expr: E.unparse(n) } : n.col ? { col: n.col, fn: n.fn } : { fn: 'count' }); }
       n.at = at.get(key);
     }));
     if (hidden(p.T, opts)) return { T: p.T, ask: null };

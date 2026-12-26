@@ -16,6 +16,7 @@ import TZ = require('../lib/tz.js');
 import RT = require('../reports/runtimes.js');
 import { CSS as FRAME_CSS, TIP_JS } from './dixi-ui.js';
 import { readBody, jsonTo } from '../lib/http-util.js';
+import { connectionHint } from '../datasources/connection-hint.js';
 
 let ctx: any = null;   // { DATA, isAdmin, cockpit, reports(), state, telegram, connectors, publicUrl }
 let book = { alert: { enabled: false, bot: '', chatId: '', topicId: '' }, sent: {} as Dict };
@@ -144,7 +145,7 @@ function board() {
     const t = k.lastTest, u = k.lastUse, o = k.oauth || {};
     // Same rule as the Connections page: a report that really refreshed within a day of a failed test is the better evidence.
     const newest = u && u.ok && (!t || t.ok || u.at > t.at - 86400000) ? u : [t, u].filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null;
-    let status = newest ? (newest.ok ? 'ok' : 'error') : 'unknown', why = newest && !newest.ok ? (newest.error || 'The last use or test failed.') : '';
+    let status = newest ? (newest.ok ? 'ok' : 'error') : 'unknown', why = newest && !newest.ok ? (connectionHint(k.type, newest.error) || newest.error || 'The last use or test failed.') : '';
     // connectors.js calls these «expired» and «none» (until 20.12.2026 this line waited for «error», so Health said «failed»).
     if (o.status === 'expired') { status = 'signin'; why = o.error || 'Sign-in must be renewed.'; } else if (o.status === 'none') status = 'signin';
     if (status === 'error') issues.push({ key: `conn:${k.id}:error`, sev: 'warn', kind: 'connection', id: k.id, title: `Connection "${k.name || k.id}" failed`, detail: why, at: newest && newest.at, action: 'connections' });

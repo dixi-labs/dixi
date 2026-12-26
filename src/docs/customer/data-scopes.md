@@ -133,3 +133,13 @@ After a genuine change, such as a reorganization, click **Apply changes…**. An
 
 The table is stored in Dixi's data folder (`rls.sqlite`), is included in every backup, and is not accessible from reports or the
 Dashboard Builder. Only admins can open the page.
+
+## Common problems
+
+| What you see | Why, and what to do |
+|---|---|
+| Somebody opens a report and sees no data | They have access to the report but no row here. Add one, or add their group |
+| Their row is there and they still see nothing | The value is written differently from the report's data, or the row has ended. **Dimensions** lists values that exist in no report; ended rows are under “Ended” |
+| Somebody sees more than you allowed | Rows add up. Another row, a group or `*` gives the rest: **Check a person** shows each source. Admins and report owners see every row |
+| You removed a row and it came back | It comes from your database. Remove it there, or change the query of the sync |
+| Dixi asks for an end date | The person is outside your organization. Set **Until**, one year at most |

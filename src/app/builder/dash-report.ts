@@ -23,6 +23,7 @@ import E = require('../query/engine.js');
 import G = require('../query/grain.js');
 import FX = require('../query/facts.js');
 import W = require('../viz/view.js');
+import PARAMS = require('../viz/params.js');
 import M = require('../query/metric.js');
 import RM = require('../reports/reportmodel.js');
 import LOOK = require('../query/look.js');
@@ -72,12 +73,14 @@ function figures(pub: Dict, g: Dict, blocks: any, label: string, scopeOut: Dict)
     const re = g.rewrite(P.plan.spec), ids: any[] = [];
     P.use.forEach((p) => {
       const k = (P.plan.mi as Dict)[p.id]; if (k === undefined || p.cmp || p.over) return;          // a comparison is not a number of its own
-      const formula = M.text(re.measures[k].ast), name = W.pname(F, p).slice(0, 80);
+      // What a parameter changes per row is worked out on the page: there is no column to check that number against.
+      const ast = re.measures[k].ast; if (re.made.some((x: Dict) => E.columnsOf(ast).includes(x.name))) return;
+      const formula = M.text(ast), at = E.usesParam(ast) ? PARAMS.texts(PARAMS.used(F, S).filter((c: Dict) => E.unparse(ast, true).includes(`[${c.name}]`))) : [], name = W.pname(F, p).slice(0, 80);
       let x = scopeOut.metrics.find((y: Dict) => y.formula === formula && y.name === name);
       if (!x) {
         let id = slug(name).slice(0, 34).replace(/^(\d)/, 'n$1'), n = 2; while (scopeOut.metrics.some((y: Dict) => y.id === id)) id = `${id.replace(/_\d+$/, '')}_${n++}`;
         const f = (F as Dict)[p.f] || {}, fmt = W.fmtOf(f, p); x = { id, name, formula, format: LOOK.FORMATS.includes(fmt) ? fmt : 'number' };
-        if (f.desc) x.desc = String(f.desc).slice(0, 400);
+        if (f.desc || at.length) x.desc = [f.desc && String(f.desc), at.length && `As the report opens: ${at.join(', ')}. Readers can change this.`].filter(Boolean).join(' ').slice(0, 400);
         scopeOut.metrics.push(x);
       }
       if (!ids.includes(x.id)) ids.push(x.id);
@@ -177,7 +180,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
 function page(layout: Dict, look: any, maps: any) {
   const rd = (...p: string[]) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/<\/script/gi, '<\\/script');
   const V = (require('../viz/viz.js') as typeof import('../viz/viz.js'));
-  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), LAYOUTJS: rd('builder', 'layout.js'),
+  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), COHORT: rd('query', 'cohort.js'), COHORTCHART: rd('viz', 'retention.js'), TREND: rd('viz', 'trend.js'), FORECAST: rd('viz', 'forecast.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), PARAMS: rd('viz', 'params.js'), LAYOUTJS: rd('builder', 'layout.js'),
     BOARD: rd('viz', 'board.js'), CSS: V.CSS, LAYOUT: JSON.stringify(layout).replace(/</g, '\\u003c'), TITLE: String(layout.title).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Dict<string>)[c]) };
   // The template itself is read as is — only what goes INSIDE its <script> tags is escaped.
   return fs.readFileSync(path.join(__dirname, '..', 'viz', 'report.html'), 'utf8').replace(/\/\*@(\w+)@\*\/|@@(\w+)@@/g, (all, a, b) => { const k = a || b; return k in parts ? parts[k] : all; });

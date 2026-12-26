@@ -2,6 +2,52 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
+## Next version (in progress, not released)
+
+**Changed**
+- **A guide behind every page.** The **?** in the top bar opens the guide to the page you are on. The user guide has new parts on workspaces, groups,
+  Health and Settings, and every part of it now has its own address.
+- **Easier to read.** Gray, green and orange text is darker on a light background, and small buttons are larger to tap.
+- **Failed connections say what to do.** The list shows the reason under “Error”, and Health uses the same words instead of a technical message.
+- **Channels shows times on the clock of Dixi**, like the schedules beside them. It used the clock of your computer before.
+- **Ask in Explore: “vs last year” compares this year so far**, not only this month. “Compared with the year before” is understood too.
+- **Sharing says at once when somebody will see no data**, and no longer warns about a group whose people all have rows of their own.
+- **Easier to find:** admins delete a report in the **⋯** menu of its row, and Channels says where alerts are set. An alert on the latest month warns
+  while that month is not over.
+
+**Fixed**
+- **Tablets and phones.** In Explore, a tap on a field opens its menu on a tablet too; before, that needed a double-click or a right-click. On a phone,
+  Safari no longer zooms in when you select a field to type in, the **Tables** tab fits the screen, the open tab of a report stays in view, and
+  dialogs keep their buttons above the browser bar. The grey shadow along the edges of the page is gone.
+
+**New**
+- **Forecast.** Under **Analytics** in Explore: the next periods of a line or of columns by date, with an 80% or 95% range, their total, and how far off the method was when it
+  forecast the last periods from the ones before. If repeating the year before is as good, Dixi does that and says so. It works on dashboards and in reports too. See `user-guide.md`.
+- **Trend lines that say how sure they are.** Below the chart: the slope per month (or week, day…), its 95% confidence range, R², p and the number of points; on a
+  scatter plot also the correlation. New: constant growth in %, a confidence band and one line per color, in the menu **Trend ▾**. Periods that are not
+  over yet no longer count, so a trend can differ from the one shown before the upgrade. See `user-guide.md`, *Trend line*.
+- **Median, percentile and standard deviation**, in the menu of a measure and in formulas: `MEDIAN([Order value])`, `PERCENTILE([Delivery minutes], 0.9)`,
+  `STDEV([Order value])`. Exact and the same on every type of connection, in dashboards, reports, catalog metrics and through MCP. Metrics of dbt with
+  these aggregations can now be imported. MySQL needs version 8.0 or later. See `calculated-fields.md`.
+- **Per customer, per day: totals of totals.** What does an average customer spend, what is sold on an average day, how many customers ordered at least 3 times?
+  In the menu of a measure (**Per customer, per day…**) or as a formula: `AVG(PER([Customer ID], SUM([Net sales])))`. In Explore, on dashboards, in reports and
+  through MCP. See `calculated-fields.md`, *Per customer, per day*.
+- **Cohort retention.** Customers grouped by the month of their first order, and how many come back later, as a table or as curves. In Explore, on
+  dashboards and in reports. See `user-guide.md`, *Cohort retention*.
+- **Parameters: what if.** A slider that every reader can move, e.g. a price change from −20% to 20%. Charts, dashboards and reports follow it. Create one in
+  Explore with **⇿ Create parameter** and use its name in a calculated field. See `calculated-fields.md`, *Parameters: what if*.
+- **Chart library.** 49 charts in 9 groups, under **Reports → Chart library**, to help you choose: when to use each one, when to choose another, how to
+  read it and the data it needs, with an example. All of them have the same colors and sizes, light and dark, and fit laptop, tablet and phone.
+  The same charts are in the Dashboard Builder. An AI connected to Dixi finds them with `search_charts`, so you can ask it for one by name. It replaces
+  the earlier page with charts of Apache ECharts; its MCP tool `chart_library` is gone.
+- **New charts in reports made with AI:** variance bars, before and after, butterfly, radar, small multiples, slope, ranking over time, calendar, treemap,
+  sunburst, size and mix, Pareto, breakdown tree, flow (sankey), histogram, box plot, timeline, map with points and table with trends.
+- **For analysts:** violin plot and ridgeline (the shape of a spread), 3D scatter and 3D surface that you turn with the mouse, a finger or the arrow keys.
+- **One small chart per region, team or month** (`"facet"` in a declared page): works for 24 chart types, all panels on one scale.
+- **Average, trend, moving average, target range and events over a chart** (`"layers"`). Dixi calculates the averages and trends.
+- **Work with a chart in a report:** click a name in the legend to hide it, double-click to see only that one, drag over dates or points to zoom, and open
+  any chart as large as the window. These work offline too, in a report sent as a file. Reports get them at their next refresh. See `read-reports.md`.
+
 ## 1.2.1 — December 2026
 
 - **Coming from 1.1.0 or earlier? Read the notes of 1.2.0 too.** They contain a security fix for Snowflake connections, and a change in how reports
