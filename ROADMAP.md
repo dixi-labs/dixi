@@ -18,14 +18,29 @@ Priorities change with feedback – comment in Discussions.
 - Dataset preview (first rows, row counts) in the report Data tab
 - Refresh-time statistics (median, slowest) per report
 
-## Next
+## Next: a base that others can build on
+
+These four come first, because everything else gets easier with them. [Where the architecture is going](docs/architecture.md#where-it-is-going)
+describes each one.
+
+1. **Report format** with a version number and a schema, so any tool can check a report
+2. **Charts:** one way to declare a chart in Explore, dashboards and reports, and one file per chart type
+3. **Connectors:** one file per data source
+4. **Channels:** one file per delivery channel
+
+## Next: for analysts
+- Median, percentiles and standard deviation, and a fixed level of detail
+- Open a chart of a report in Explore, with the same metric and filters
+- All charts of the library in Explore
+
+## Next: smaller
 - Warning when a table is not covered by row-level security
 - Delivery channel: Zalo
 - More report templates (retail, education, HR, finance)
 
 ## Later
 - ClickHouse connector
-- Plugin API for connectors and channels
+- Forecasts in Explore
 - Public template gallery with community submissions
 
 Items marked `help wanted` in Issues are good to pick up.

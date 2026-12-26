@@ -4,11 +4,11 @@
 
 <h1 align="center">Dixi</h1>
 
-<h3 align="center">Your AI builds the report. Dixi makes sure each person sees only their own rows.</h3>
+<h3 align="center">BI after drag-and-drop.</h3>
 
 <p align="center">
-  Open-source, self-hosted publishing for the HTML reports that Claude, ChatGPT and other AIs write:<br>
-  one permanent link, scheduled refresh, agreed metrics, row-level security.
+  Describe a report, draw it, write it in SQL or compute it in a notebook. The result is one thing:<br>
+  a report in plain text that refreshes itself, explains its numbers and shows each person only their own rows.
 </p>
 
 <p align="center">
@@ -42,6 +42,12 @@ installer prints. **Load samples** adds four reports of a fictional retailer. Th
 [your first report](src/docs/customer/first-report.md) with any AI chat; you need no database.
 
 Needs Docker with Compose v2 and `bash` (Linux, macOS, or Windows with WSL or Git Bash). For a server: [docs/install.md](docs/install.md).
+
+## What we are building
+
+A report starts from a question. AI does most of the building, and the people who work with data keep the tools they need to check it, change it and go
+deeper. Dixi is open source and self-hosted, works with any AI, and is not finished: [the vision](docs/vision.md) says what works today and what is
+missing. Those gaps are the best places to help.
 
 ## What you get
 
@@ -127,7 +133,8 @@ New to the code? [Which file to open for what](docs/architecture.md#want-to-chan
 | Cost per extra reader            | none                   | often a licence  | varies             | **none**             |
 | Runs on your servers             | –                      | varies           | varies             | **yes**              |
 
-Explore covers everyday questions. If your team mainly builds dashboards by hand, a classic BI tool does that better.
+Explore has models, calculated fields, comparisons over time and saved analyses. Medians, a fixed level of detail and forecasts are still missing, so
+keep your BI tool beside Dixi while you need those.
 
 ## Where your data goes
 
@@ -137,7 +144,7 @@ reads `https://usedixi.com/version.json` to look for a new version; it sends not
 
 ## More
 
-- [Examples](examples) · [Architecture](docs/architecture.md) · [Design decisions](docs/decisions.md) · [What is inside a report](docs/report-structure.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md) · [Why Dixi exists](docs/vision.md)
+- [Examples](examples) · [Architecture](docs/architecture.md) · [Design decisions](docs/decisions.md) · [What is inside a report](docs/report-structure.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md) · [Vision](docs/vision.md)
 - [Three free report skills](skills) for your AI, MIT licensed; they work without Dixi.
 - [Release notes](src/docs/customer/release-notes.md) · [Report a vulnerability](SECURITY.md)
 - [Contributing](CONTRIBUTING.md): connectors, templates, translations and docs are welcome.
