@@ -2,6 +2,15 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
+## 1.2.1 — December 2026
+
+- **Coming from 1.1.0 or earlier? Read the notes of 1.2.0 too.** They contain a security fix for Snowflake connections, and a change in how reports
+  keep earlier periods that needs a decision from you.
+- **The role in `list_reports` is in English.** AI assistants and scripts that read reports through the MCP endpoint now get `viewer`, `editor`,
+  `owner` or `admin`. Before, they got internal codes. **If a script of yours compares this value, change it.**
+- **Examples for people who work with data**, in the repository under `examples/`: a small Python client, a notebook that reads the rows of a report
+  into pandas and sends a forecast back as a draft, and a report with three mistakes for the number check to find.
+
 ## 1.2.0 — December 2026
 
 - **Security, Snowflake connections only.** Filter values are now quoted correctly; before, row-level security could be bypassed. **Upgrade if you
