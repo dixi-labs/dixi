@@ -178,6 +178,7 @@ function oraTime(v: any, zoned: boolean) {
   if (Number.isNaN(d.getTime())) return String(v);
   return zoned ? d.toISOString() : `${String(d.getFullYear()).padStart(4, '0')}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
+const ORACLE_AGAIN = 5, ORACLE_WAIT_MS = 1000;
 export async function queryOracle(c: Dict, req: Dict) {
   if (!req.sql) throw new Error('Oracle: SQL is empty.');
   const k = c.config, tls = !!k.sslMode && String(k.sslMode).toLowerCase() !== 'disable';
@@ -190,10 +191,22 @@ export async function queryOracle(c: Dict, req: Dict) {
     conn.module = 'dixi';
     // The format the server writes and READS dates in: '2026-01-31' in a query is then the date every other source would take it for.
     await conn.execute(`ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI:SS' NLS_TIMESTAMP_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF' NLS_TIMESTAMP_TZ_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FFTZH:TZM' NLS_NUMERIC_CHARACTERS = '.,'`);
-    await conn.execute('SET TRANSACTION READ ONLY');
     const text = new Set([db.DB_TYPE_DATE, db.DB_TYPE_TIMESTAMP, db.DB_TYPE_TIMESTAMP_TZ, db.DB_TYPE_TIMESTAMP_LTZ, db.DB_TYPE_NUMBER, db.DB_TYPE_CLOB, db.DB_TYPE_NCLOB, db.DB_TYPE_LONG]);
-    const r = await conn.execute(H.readOnlySql(req.sql, 'Oracle'), [], { outFormat: db.OUT_FORMAT_ARRAY, maxRows: H.MAX_ROWS + 1, fetchArraySize: 1000, prefetchRows: 1000,
-      fetchTypeHandler: (m: Dict) => (text.has(m.dbType) ? { type: db.STRING } : m.dbType === db.DB_TYPE_BLOB || m.dbType === db.DB_TYPE_RAW ? { type: db.BUFFER } : undefined) });
+    const sql = H.readOnlySql(req.sql, 'Oracle'), opts = { outFormat: db.OUT_FORMAT_ARRAY, maxRows: H.MAX_ROWS + 1, fetchArraySize: 1000, prefetchRows: 1000,
+      fetchTypeHandler: (m: Dict) => (text.has(m.dbType) ? { type: db.STRING } : m.dbType === db.DB_TYPE_BLOB || m.dbType === db.DB_TYPE_RAW ? { type: db.BUFFER } : undefined) };
+    // ORA-01466: the table was created or changed so recently that the snapshot of this transaction is older. Oracle's own advice is to end the
+    // transaction and ask again. Every try is read only, and all of them together stay within the time limit of the query.
+    const until = Date.now() + ms;
+    let r: any;
+    for (let again = 0; ; again++) {
+      await conn.execute('SET TRANSACTION READ ONLY');
+      try { r = await conn.execute(sql, [], opts); break; } catch (e: any) {
+        if (e.code !== 'ORA-01466' || again >= ORACLE_AGAIN || until - Date.now() <= ORACLE_WAIT_MS) throw e;
+        await conn.rollback();
+        await sleep(ORACLE_WAIT_MS);
+        conn.callTimeout = Math.max(1, until - Date.now());
+      }
+    }
     if (!r.metaData) throw new Error('Oracle: the statement returned no result set.');
     if (r.rows.length > H.MAX_ROWS) throw tooMany();
     const numbers = new Set([db.DB_TYPE_NUMBER, db.DB_TYPE_BINARY_DOUBLE, db.DB_TYPE_BINARY_FLOAT, db.DB_TYPE_BINARY_INTEGER]), times = new Set([db.DB_TYPE_DATE, db.DB_TYPE_TIMESTAMP, db.DB_TYPE_TIMESTAMP_TZ, db.DB_TYPE_TIMESTAMP_LTZ]);

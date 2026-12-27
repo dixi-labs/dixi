@@ -26,7 +26,7 @@ A single figure, such as a card, can be typed as it is shown: `1.2M`, `12.5%`, `
 
 ## 2. Add them to Dixi
 
-**Library → Add report → Move from another tool.** Enter the name, the code and the current tool, then add the files. The report does
+**Library → + Add → Report → Move from another tool.** Enter the name, the code and the current tool, then add the files. The report does
 not have to exist yet. For a report that is already in Dixi: open it, **Overview → Compare with the old report**.
 
 ![Add report: upload a finished page, refresh from a data source, or move from another tool](img/move-start.png)

@@ -22,15 +22,16 @@ ENV NODE_ENV=production \
 # a fix available). Apply them at build time; the few packages with no fix yet stay until Debian publishes one.
 RUN apt-get update && apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-# The only two libraries: pg + mysql2 for Postgres / MySQL connections (Connections page). Versions are pinned
+# Libraries of the connections (Connections page): pg, mysql2, mssql, oracledb, DuckDB. Versions are pinned
 # in package.json + package-lock.json; npm ci installs EXACTLY that tree. Placed before the app itself so code changes
 # do not reinstall; the build machine's node_modules is blocked by .dockerignore so it never leaks in.
 COPY app/package.json app/package-lock.json /app/
 # Dixi never runs npm/npx/corepack/yarn at runtime. They ship inside the Node base image with their own bundled
 # libraries (tar, brace-expansion, cross-spawn…: 35 of the 60 HIGH/CRITICAL findings of 14.12.2026), so delete them
 # right after the install, in the same layer.
+# DuckDB (files on S3 / Google Cloud Storage) comes twice, for glibc and for musl; this image is Debian, so the copy for musl (92 MB) goes too.
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force \
- && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* /root/.npm \
+ && rm -rf node_modules/@duckdb/node-bindings-linux-*-musl /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* /root/.npm \
            /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=build /out/ /app/
 # Skills for the «Build with AI» plugin, zipped per request with this installation's address (app/ai/claude-kit.ts).

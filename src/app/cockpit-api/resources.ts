@@ -6,19 +6,10 @@ import fs = require('node:fs');
 import path = require('node:path');
 import { books, ctx } from '../cockpit-core/books.js';
 import { periodPath, listPeriods } from '../cockpit-core/periods.js';
+import children = require('../lib/children.js');
 
 export = () => {
-  /** The process's OWN cgroup directory (cgroup v2, line «0::<path>» in /proc/self/cgroup).
-   *  In a container it is the root /sys/fs/cgroup; under systemd it is
-   *  /sys/fs/cgroup/system.slice/<name>.service — the root has NO memory.max, so before
-   *  12.12.2026 the Usage page on the VPS did not see the RAM cap. If unreadable, fall back to the root as before. */
-  const CG = (() => {
-    try {
-      const m = String(fs.readFileSync('/proc/self/cgroup', 'utf8')).match(/^0::(\S*)$/m);
-      const d = path.join('/sys/fs/cgroup', m ? m[1] : '/');
-      return fs.existsSync(path.join(d, 'memory.current')) ? d : '/sys/fs/cgroup';
-    } catch (e) { return '/sys/fs/cgroup'; }
-  })();
+  const CG = children.CGROUP;
   /** Real pod RAM: cgroup is the number the platform uses to kill the app, rss is only the main process. */
   function measureMemory() {
     const out: Dict = { rssMb: Math.round(process.memoryUsage().rss / 1048576) };
@@ -135,6 +126,7 @@ export = () => {
         // peak — a 5-second spike that drops back slips through. Named separately so it is not confused with the kernel's number.
         dinhMauMb: SAMPLES.reduce((a: number, x: Dict) => (x.dungMb > a ? x.dungMb : a), 0) || null,
         build: ctx.building ? ctx.building() : null,
+        work: children.limits(),
         khoiDong: books.bootBook.dong.slice(-12),
         mau: SAMPLES,
         baoCao: ctx.REPORTS.map((r: Dict) => {

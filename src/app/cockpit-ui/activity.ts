@@ -7,7 +7,7 @@
     var c = ACT[id];
     if (c && Date.now() - c.at < 60000) { el.innerHTML = activityHtml(c.d); return; }
     el.innerHTML = '<p class="note">Loading…</p>';
-    fetch('_activity?id=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (d: any) {
+    fetch('_activity?id=' + encodeURIComponent(id)).then(readJson).then(function (d: any) {
       if (d.error) throw new Error(d.error);
       ACT[id] = { at: Date.now(), d: d };
       if (S.cur === id) el.innerHTML = activityHtml(d);

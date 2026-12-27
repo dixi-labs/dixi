@@ -8,7 +8,7 @@ const path = require('node:path');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'cockpit-ui', f), 'utf8');
 /** The screens are one script without modules: run the three files with the few things of base.js they ask for. */
 function screen(S) {
-  const names = 'HASH, HASH_OLD, LIBRARY, viewOfHash, hashOf, isLibrary, inTab, matches, sortRows, itemsHtml, emptyText, appTile, appCard';
+  const names = 'HASH, HASH_OLD, LIBRARY, viewOfHash, hashOf, isLibrary, inTab, matches, sortRows, itemsHtml, rowHtml, isLate, emptyText, appTile, appCard';
   const page = { addEventListener() {}, DIXI_CFG: { appIcons: { dice: '<path d="M0 0"/>' }, appColors: { blue: '#3458b8' } } };
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), none = () => '';
   const codeOf = (id) => (S.data.reports.find((r) => r.id === id) || {}).ma || id.toUpperCase();
@@ -42,8 +42,33 @@ test('what needs attention comes first, then the latest; apps by name', () => {
 
 test('reports are rows and apps are cards; in Drafts everything is a row', () => {
   const S = state([item('a'), app('b')]), L = screen(S), html = L.itemsHtml(S.data.reports);
-  assert.equal(html.match(/class="row"/g).length, 1); assert.equal(html.match(/class="app-card"/g).length, 1); assert.ok(html.indexOf('class="row"') < html.indexOf('app-card'));
+  assert.equal(html.match(/class="row lib"/g).length, 1); assert.equal(html.match(/class="app-card"/g).length, 1); assert.ok(html.indexOf('class="row lib"') < html.indexOf('app-card'));
   S.view = 'preview'; assert.doesNotMatch(L.itemsHtml(S.data.reports), /app-card/);
+});
+
+test('the row: its name opens it, only Publish is a strong button, and the code is for editors', () => {
+  const L = screen(state([])), mine = L.rowHtml(item('sales', { canManage: true, title: '<b>Sales' })), read = L.rowHtml(item('sales'));
+  assert.match(mine, /class="r-n" data-name="sales" href="r\/sales#dixi-edit"[^>]*translate="no">&#60;b&#62;Sales</); assert.match(mine, /class="rid">SALES</); assert.doesNotMatch(mine, /btn primary/);
+  assert.doesNotMatch(read, /class="rid"|data-row=/); assert.match(read, /data-name="sales" href="r\/sales"/);
+  assert.doesNotMatch(L.rowHtml(item('new', { ready: false })), /<a /, 'nothing to open yet');
+});
+
+test('late is said of what is published, not of a draft', () => {
+  const L = screen(state([])), age = { state: 'old', late: true, text: '9 days', tip: '' };
+  assert.deepEqual([item('a', { age }), item('a-preview', { age, isPreview: true }), app('b')].map(L.isLate), [true, false, false]);
+});
+
+test('one missed answer is asked again; three in a row, or an ended session, are said once and taken back', async () => {
+  const box = { hidden: true, innerHTML: '' }, el = { appendChild() {}, remove() {} }, toasts = [], later = [];
+  let next; const answer = (status, body) => { next = new Response(body, { status }); };
+  const page = { createElement: () => el, querySelector: (s) => (s === '#netNote' ? box : { appendChild: (e) => toasts.push(e.textContent) }) };
+  const B = new Function('window', 'document', 'localStorage', 'fetch', 'render', 'setTimeout', `${read('base.js')}\nreturn { load, okJson, S };`)({}, page, {}, async () => next, () => {}, (f) => later.push(f));
+  answer(200, '{"tag":"1","reports":[]}'); await B.load(); assert.equal(B.S.sig, '1');
+  for (let i = 0; i < 2; i++) { answer(502, '<html>Bad gateway'); await B.load(); assert.equal(box.hidden, true); }
+  assert.equal(later.length, 2, 'asked again soon'); answer(502, '<html>'); await B.load(); assert.match(box.innerHTML, /Connection to Dixi lost/); assert.equal(box.hidden, false);
+  answer(200, '{"same":true}'); await B.load(); assert.equal(box.hidden, true);
+  answer(401, '{"error":"no"}'); await B.load(); assert.match(box.innerHTML, /session has ended/); assert.deepEqual(B.S.data.reports, [], 'what is on the screen stays'); assert.deepEqual(toasts, []);
+  await assert.rejects(B.okJson(new Response('<html>', { status: 503 })), /restarting/); await assert.rejects(B.okJson(new Response('{"error":"Name is missing."}', { status: 400 })), /Name is missing/);
 });
 
 test('the card: one link to open, an icon or the first letter, the freshness only with data', () => {

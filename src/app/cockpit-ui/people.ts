@@ -9,7 +9,7 @@
   }
   function renderPeople() {
     var box = $('#pplWrap'); if (!box) return;
-    fetch('_people').then(function (r) { return r.json(); }).then(function (d: any) {
+    fetch('_people').then(readJson).then(function (d: any) {
       if (d.error) { box.innerHTML = '<div class="empty">' + esc(d.error) + '</div>'; return; }
       S.people = d; drawPeople();
     }).catch(function (e: any) { box.innerHTML = '<div class="empty">Could not read: ' + esc(e.message) + '</div>'; });
@@ -60,7 +60,7 @@
     if (S.pplMo === email) { S.pplMo = null; S.pplCt = ''; return drawPeople(); }
     S.pplMo = email; S.pplCt = ''; drawPeople();
     fetch('_nhu?email=' + encodeURIComponent(email))
-      .then(function (r) { return r.json().then(function (j: any) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
+      .then(okJson)
       .then(function (j: any) {
         if (S.pplMo !== email) return;
         var p = (S.people.people || []).filter(function (x: any) { return x.email === email; })[0] || {};

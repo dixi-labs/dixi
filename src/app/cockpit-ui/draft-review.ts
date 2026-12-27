@@ -113,5 +113,5 @@
         confirmBox('<h3>Turn off approvals?</h3><p class="note">One person can then publish changes that alter numbers, also changes they sent themselves.</p>', go, 'Turn off', 'Cancel', function () { draw(j); });
       };
     };
-    fetch('_approvals').then(function (x) { return x.json(); }).then(function (j: any) { if (j.log) draw(j); }).catch(function () { /* the card stays on Loading */ });
+    fetch('_approvals').then(readJson).then(function (j: any) { if (j.log) draw(j); }).catch(function () { /* the card stays on Loading */ });
   }

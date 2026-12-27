@@ -15,6 +15,7 @@ import fs = require('node:fs');
 import path = require('node:path');
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import children = require('../lib/children.js');
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
 
 let ctx: any = null;            // { DATA, ROOT, childEnv, isAdmin, isGuest, connectors, canEdit, reports, fileFor, datasets }
@@ -118,7 +119,7 @@ function runReportSql(m: Dict, sql: any, max: number) {
 async function run(id: string, sql: string | undefined, maxRows: number) {
   const env = Object.assign(ctx.childEnv({}, 512), await ctx.connectors.envFor(id),
     { DIXI_QUERY: JSON.stringify({ sql, timeoutMs: TIMEOUT_MS, maxRows }) });
-  return new Promise<any>((resolve) => {
+  return children.run(ctx.connectors.workMb(id), () => new Promise<any>((resolve) => {
     const p = spawn(process.execPath, ['--import', pathToFileURL(path.join(ctx.ROOT, 'preload.mjs')).href, path.join(ctx.ROOT, 'datasources', 'dixi-query.mjs'), '--explore'],
       { cwd: ctx.ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
@@ -130,7 +131,7 @@ async function run(id: string, sql: string | undefined, maxRows: number) {
       const lastLine = out.trim().split('\n').reverse().find((l) => l.startsWith('{'));
       try { resolve(JSON.parse(lastLine!)); } catch (e) { resolve({ ok: false, error: (err || 'The query ended without a result. It may have exceeded the 60-second limit.').slice(-500) }); }
     });
-  });
+  })).catch((e) => ({ ok: false, error: e.message }));      // no room within 30 seconds
 }
 /** Rows as arrays of their values (catalogue queries: the column NAME differs per engine, the order does not). */
 const firstValues = (result: Dict) => (result.rows || []).map((r: any) => Object.values<any>(r));

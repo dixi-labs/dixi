@@ -12,6 +12,7 @@
 import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import children = require('../lib/children.js');
 import ledger = require('../lib/ledger.js');
 import TZ = require('../lib/tz.js');
 import RT = require('../reports/runtimes.js');
@@ -173,6 +174,7 @@ function board() {
   // Storage: the disk (or, on Dixi Managed, the storage of the plan) is filling up.
   try { const x = storageIssue(fs.statfsSync(ctx.DATA), process.env.DIXI_STORAGE_HELP); if (x) issues.push(x); } catch (e) { /* not readable here */ }
 
+  issues.push(...children.issues());        // queries refused for lack of memory
   issues.push(...ledger.issues());          // a ledger that was damaged, or that cannot be written
 
   let monitor = null;
@@ -260,6 +262,15 @@ function api(req: Req, res: Res, url: URL, user: User) {
     return true;
   }
   if (req.method === 'GET' && p === '/_health/board') { json(200, board()); return true; }
+  if (req.method === 'POST' && p === '/_health/limit') {
+    readBody(req, 1000).then((b) => {
+      if (!b) return json(400, { error: 'Invalid request.' });
+      children.setLimit(Number(String(b.mb || '').trim() || 0));
+      const l = children.limits();
+      json(200, { ok: true, message: l.chosenMb ? `Saved. Queries and refreshes may use ${l.capMb} MB.` : `Saved. The limit is automatic: ${l.capMb} MB.` });
+    }).catch(failed(json));
+    return true;
+  }
   if (req.method === 'POST' && (p === '/_health/alert' || p === '/_health/alert/test')) {
     readBody(req, 8192).then(async (b) => {
       if (!b) return json(400, { error: 'Invalid request.' });
@@ -341,7 +352,12 @@ details.res summary{cursor:pointer;font-weight:600}
 <section><details class="res"><summary>Run history</summary>
 <table class="fit" style="margin-top:8px"><thead><tr><th style="width:120px">Finished</th><th style="width:16%">Report</th><th class="c2" style="width:150px">Data period</th><th style="width:110px">Duration</th><th class="c3" style="width:16%">Started by</th><th>Result</th></tr></thead><tbody id="runs"></tbody></table></details></section>
 
-<section><details class="res" id="res"><summary>Server resources</summary><div id="resBody" class="kv"></div></details></section>
+<section><details class="res" id="res"><summary>Server resources</summary><div id="resBody" class="kv"></div>
+<div class="al" id="lim" hidden>
+  <label for="lMb">Memory for queries and refreshes (MB)</label><span><input id="lMb" inputmode="numeric" style="width:120px" aria-describedby="lHint"> <button class="pri" id="lSave">Save</button></span>
+  <span></span><span id="lHint" style="color:var(--muted)"></span>
+</div></details></section>
+
 
 <script>
 var $ = function (s) { return document.querySelector(s); };
@@ -409,9 +425,15 @@ function load(){
     var alarms = (ram.chamTran || 0) + (ram.biGiet || 0) + (cpu.soLanBiBop || 0);
     $('#resBody').innerHTML = '<div><b>' + (ram.dungMb || 0) + ' / ' + (ram.tranMb || '—') + ' MB</b>Memory in use</div>'
       + '<div><b>' + (b.so || 0) + ' / ' + (b.tranSo || 0) + '</b>Refreshes running</div>'
+      + (h.work ? '<div title="' + h.work.running + ' queries running, ' + h.work.waiting + ' waiting"><b>' + h.work.usedMb + ' / ' + h.work.capMb + ' MB</b>Reserved for queries and refreshes</div>' : '')
       + '<div><b>' + (h.uptimePhut || 0) + ' min</b>Time since restart</div>'
       + '<div><b>' + (alarms ? alarms : 'None') + '</b>Memory limit hits / kills / CPU throttling</div>';
     if (alarms) $('#res').open = true;
+    var w = h.work; $('#lim').hidden = !w; if (!w) return;
+    var box = $('#lMb'); box.disabled = $('#lSave').disabled = w.fixed; box.placeholder = 'Automatic: ' + w.mostMb;
+    if (!box.matches(':focus')) box.value = w.fixed ? w.capMb : w.chosenMb || '';
+    $('#lHint').textContent = w.fixed ? 'Set on the server (DIXI_WORK_MEM_MB).'
+      : 'Leave empty for automatic. From ' + w.minMb + ' to ' + w.mostMb + '. About ' + w.atOnce + ' queries can run at the same time; the others wait for their turn.';
   }).catch(function(){});
 }
 document.addEventListener('click', function(e){
@@ -424,6 +446,7 @@ document.addEventListener('click', function(e){
       .catch(function(er){ flash(er.message, true); t.disabled = false; });
     return;
   }
+  if (t.id === 'lSave') post('_health/limit', { mb: $('#lMb').value }).then(function(j){ flash(j.message); $('#lMb').blur(); load(); }).catch(function(er){ flash(er.message, true); });
   if (t.id === 'aSave') {
     post('_health/alert', { enabled: $('#aOn').checked, bot: $('#aBot').value, chatId: $('#aChat').value, topicId: $('#aTopic').value })
       .then(function(j){ flash(j.message); load(); }).catch(function(er){ flash(er.message, true); });

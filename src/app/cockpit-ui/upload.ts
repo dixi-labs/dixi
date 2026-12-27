@@ -62,7 +62,7 @@
     var enc = new TextEncoder();
     toast('Fetching package ' + codeOf(id) + ' ' + v + '…');
     return fetch('_pkg_files?id=' + encodeURIComponent(id) + '&v=' + encodeURIComponent(v))
-      .then(function (r) { return r.json().then(function (j: any) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
+      .then(okJson)
       .then(function (d: any) {
         var parts: any[] = [], entries: any[] = [], off = 0;
         return d.files.reduce(function (sum: any, f: any) {
@@ -302,7 +302,7 @@
           var seq = i + 1;
           var q = route + '&seq=' + seq + '&total=' + chunks + (seq === chunks ? '&sha256=' + sha : '');
           return fetch(q, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: gz.subarray(i * CH, Math.min((i + 1) * CH, gz.length)) })
-            .then(function (r) { return r.json().then(function (j: any) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
+            .then(okJson)
             .then(function (j: any) { i++; progress('sent ' + i + '/' + chunks + ' chunks', 10 + Math.round(i / chunks * 88)); return i < chunks ? sendChunk() : j; });
         }
         return Promise.resolve(sendChunk());

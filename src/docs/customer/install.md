@@ -32,6 +32,13 @@ Dixi keeps **all data on your server**. It never sends your data or user informa
 
 Dixi itself uses about 150 MB of memory at rest; the compose file caps it at 1 GB (`DIXI_MEM_LIMIT`).
 
+**Memory and people at the same time.** Dixi keeps about 250 MB of that cap for itself and shares the rest between queries and refreshes. A query
+counts for 100 MB, so 1 GB runs about 7 at the same time and 2 GB about 17. A query on files in S3 or Google Cloud Storage counts for 484 MB
+(`DIXI_FILES_MEMORY_MB` plus 100), so 1 GB runs one at a time and 2 GB three. More than that wait for their turn, people before
+background work. After 30 seconds without room, the person reads *Dixi is busy*, and **Health** shows it. To give people more room, raise
+`DIXI_MEM_LIMIT`. To use less than what fits, set **Health → Server resources → Memory for queries and refreshes**, or `DIXI_WORK_MEM_MB`
+in `.env`, which then wins over the page.
+
 **Outbound proxy.** If the server reaches the internet only through a proxy, add
 `HTTPS_PROXY=http://proxy.example.com:3128` to `.env`: data refreshes (the queries to your sources) use it.
 “Sign in with …” connections, email, Telegram delivery and Let's Encrypt still need direct outbound access.
@@ -158,7 +165,7 @@ added in **People → Admins**.
 1. **Connections**: add a data source (PostgreSQL, MySQL, SQL Server, Oracle, ClickHouse, BigQuery, Snowflake,
    Databricks, Redshift, Athena, Trino, files on S3 / Google Cloud Storage, Google Sheets, Excel 365, CSV/JSON link), then click **Test connection**. Setup for each type:
    `docs/connect-your-data.md`. For “Sign in with Microsoft / Google / Databricks”, first follow `docs/sign-in-connections.md`.
-2. **Library → + Add report**: upload a finished HTML report, or a report package that refreshes on a schedule.
+2. **Library → + Add → Report**: upload a finished HTML report, or a report package that refreshes on a schedule.
 3. **Access**: give people or groups access to each report. **Workspaces** group reports for a team.
 4. Optional: **Share links** for people without an account, **Telegram delivery**, **Data entry** (file uploads and forms).
 5. **Settings → Branding**: your app name, organization name, main color, top bar, logo and favicon. Saved in the
@@ -314,6 +321,7 @@ docker compose start app
 | The browser shows a certificate error, or `docker compose logs caddy` reports *challenge failed* | `DIXI_DOMAIN` must point to this server and ports 80 and 443 must be reachable from the internet. |
 | The sign-in page reappears after sign-in / “Wrong name or password” | Name-and-password: check the line in `deploy/users.caddy` and `docker compose restart caddy` (a new person needs the restart). “Sign-in is temporarily unavailable”: caddy is not running; run `docker compose up -d`. SSO: check the redirect URI registered with your provider. |
 | *“Not signed in”* after signing in | `DIXI_PROXY_SECRET` differs between your proxy and `.env`, or the proxy does not send `X-Remote-User`. |
+| People read *Dixi is busy: too many queries are running at the same time* | Raise `DIXI_MEM_LIMIT` (e.g. `2g`) in `.env` and run `./install.sh`, or schedule large refreshes outside working hours. |
 | A report rebuild stops with *out of memory* | Raise `DIXI_MEM_LIMIT` (e.g. `2g`) in `.env` and run `./install.sh`, or reduce the data in the report's SQL. |
 | *“The change was not saved”* | Dixi could not write to the data folder, so the earlier setting stays. **Health** names the file and the reason. Usually the disk is full: `df -h`. |
 | **Health** says *The file … was damaged* | Dixi put the file aside. If it says that it uses the copy of the last save, check the disk of the server. If there was no copy, restore the file (section 9). Until then only admins can open reports if the file is `grants.json`. |

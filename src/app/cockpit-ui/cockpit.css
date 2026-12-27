@@ -68,6 +68,10 @@ a.a-n::after{content:'';position:absolute;inset:0;border-radius:inherit}a.a-n:fo
 .nh[aria-expanded="false"] .mui{transform:rotate(-90deg)}
 .nh .dem{margin-left:auto;font-weight:500;letter-spacing:0;text-transform:none}
 .r-title{font-weight:600;font-size:14px}
+/* The name opens the item. For somebody who only reads, the link covers the row; for an editor the row opens Manage. */
+.row.lib{position:relative;grid-template-columns:minmax(0,1fr) auto}
+.r-n{color:inherit;text-decoration:none;overflow-wrap:anywhere}.r-n:hover{color:var(--brand);text-decoration:underline}
+.row.lib:not([data-row]) .r-n::after{content:'';position:absolute;inset:0}.row.lib .r-info,.row.lib .badge[title],.row.lib .r-right>*{position:relative}
 .r-info{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1px solid var(--line);color:var(--muted);font-size:10px;font-weight:700;margin-left:6px;cursor:help;vertical-align:1px}
 .r-info:hover{border-color:var(--brand);color:var(--brand)}
 .r-meta{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;align-items:center}
@@ -75,6 +79,7 @@ a.a-n::after{content:'';position:absolute;inset:0;border-radius:inherit}a.a-n:fo
 .age{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;white-space:nowrap}
 .age-ok{background:var(--ok-soft);color:var(--ok)}
 .age-warn{background:var(--warn-soft);color:var(--warn)}
+.age-none{background:var(--surface-2);color:var(--muted)}
 .age-old{background:var(--err-soft);color:var(--err)}
 .sel{height:32px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);padding:0 8px;font-size:12px;max-width:150px}
 .rid{font-family:ui-monospace,monospace;font-size:11px;text-transform:uppercase;color:var(--muted);letter-spacing:.3px}
@@ -231,7 +236,14 @@ a.nav-i{text-decoration:none}
 /* Frame pages (Connections, Telegram): fill the whole main area, no padding so the child page aligns itself. */
 .view.khung.on{margin:-20px -24px -48px}.khung-f{display:block;width:100%;border:0;height:calc(100vh - 70px);height:calc(100dvh - 70px);background:var(--bg)}
 .row[data-row]{cursor:pointer}.row[data-row]:hover{border-color:var(--brand)}
-#catTabs{margin-left:6px}#catTabs[hidden]{display:none}
+#catTabs[hidden]{display:none}
+/* The bar of the Library: tabs on the left, Filter and Add on the right, the same height on every tab. The line of text between them
+   shows only when there is room for all of it: the empty first item makes it wrap out of sight instead of being cut. */
+.cat-l,.cat-r{display:flex;align-items:center;gap:8px}.cat-l{gap:14px}.cat-r{margin-left:auto}
+.toolbar.cat .sub{flex:1 1 0;min-width:0;height:20px;line-height:20px;overflow:hidden;display:flex;flex-wrap:wrap;gap:0 5px}.toolbar.cat .sub::before{content:'';width:1px;height:20px}.toolbar.cat .sub>span{white-space:nowrap}
+#filterBtn.on{border-color:var(--brand);color:var(--brand);background:var(--brand-soft)}.flt-t{max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.more-menu.flt{padding:12px}.more-menu.flt label{display:grid;gap:4px;font-size:12px;color:var(--muted);margin-bottom:10px}.more-menu.flt .sel{width:230px;max-width:none;font-size:13px}.more-menu.flt button{width:auto;padding:6px 10px;color:var(--brand)}
+.lic-note.net{position:sticky;top:64px;z-index:14}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:var(--surface);padding:6px 12px;cursor:pointer;font-size:13px;color:var(--text)}
 .seg button[aria-pressed="true"],.seg button[aria-current="page"]{background:var(--brand);color:var(--brand-ink)}
@@ -320,10 +332,18 @@ details.tech code{background:var(--surface-2);padding:1px 5px;border-radius:4px}
   /* Open side menu dims the page; a tap on the dimmed part only closes the menu (see the click handler) —
      before 13.12.2026 that tap went through and opened whatever row sat underneath. */
   nav.on + main::after{content:'';position:fixed;inset:56px 0 0 0;background:rgba(10,14,25,.45);z-index:27}
-  /* Catalog toolbar: the three pickers share rows instead of one row each, so the list starts higher. */
   .toolbar .sel{flex:1 1 calc(50% - 8px);min-width:0!important}
+  /* The menus of the bar open from its right edge: a button near the left would push them out of the screen. */
+  .cat-r{position:relative}.cat-r .more{position:static}
   /* Two KPI cards per row on a phone instead of one long column (Usage had 7 stacked cards). */
   .kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+}
+@media (max-width:560px){
+  .cat-l:has(#catTabs:not([hidden])) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .cat-l,.cat-r,#catTabs{width:100%}#catTabs button{flex:1;padding:6px 4px;white-space:nowrap}.toolbar.cat .sub{display:none}
+  .cat-r{gap:6px}.cat-r .btn{padding:0 9px}.cat-r #aiOpen{margin-left:auto}
+  /* Name and … on the first line, then what is known about it, then the date and Open. */
+  .row.lib{grid-template-columns:minmax(0,1fr);gap:8px;padding:10px 12px}.row.lib .r-title,.row.lib .r-meta{padding-right:44px}.row.lib .r-right{justify-content:flex-start}.row.lib .r-right>.more{position:absolute;top:6px;right:8px}
 }
 /* Touch screens: buttons at least ~36–40px high so a finger hits the right one. */
 @media (pointer:coarse){

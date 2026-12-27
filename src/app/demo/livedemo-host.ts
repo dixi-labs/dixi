@@ -61,7 +61,7 @@ async function start(dir: string, locked: boolean) {
     'DIXI_REPORT_TRUSTED', 'DIXI_FRAME_ANCESTORS']) if (E[k]) env[k] = E[k];
   Object.assign(env, { PORT: String(port), DIXI_BIND: '127.0.0.1', DIXI_TRUSTED_PROXIES: 'loopback', DIXI_PROXY_SECRET: secret, WORK_DIR: dir, DATA_DIR: path.join(dir, '_data'),
     ADMIN_EMAILS: seed.ADMIN, DIXI_ORG_NAME: seed.ORG, DIXI_EMAIL_DOMAINS: seed.DOMAIN, DIXI_BASIC_DOMAIN: seed.DOMAIN, DIXI_SECRET_KEY: keyOf(dir), DBX_STORE: '0',
-    MAX_PERIODS: '12', CHILD_HEAP_MB: '160', BUILD_BUDGET_MB: '160', BUILD_MAX: '1', DIXI_LIVE_DEMO: locked ? '1' : '' });
+    MAX_PERIODS: '12', CHILD_HEAP_MB: '160', BUILD_BUDGET_MB: '160', DIXI_WORK_MEM_MB: '300', BUILD_MAX: '1', DIXI_LIVE_DEMO: locked ? '1' : '' });
   const child = spawn(process.execPath, ['--max-old-space-size=160', '-r', './dixi-auth.js', 'server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   let tail = '';
   for (const s of [child.stdout, child.stderr]) s!.on('data', (b) => { tail = (tail + b).slice(-4000); });

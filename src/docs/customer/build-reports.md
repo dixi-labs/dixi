@@ -78,7 +78,7 @@ From now on Dixi refreshes the report on its schedule, without an AI. Change the
 
 ## 5. Share it, and decide who sees which rows
 
-Click the row of the report and open the **Sharing** tab.
+On the row of the report, choose **⋯ → Manage** and open the **Sharing** tab.
 
 ![The Sharing tab: Ana sees the North, Ben sees the South](img/first-report-sharing.png)
 

@@ -1,5 +1,5 @@
 // The connections added on 27.12.2026, through the same door as every other one (dixi-connect.mjs: runQuery), against servers that speak
-// their protocol: ClickHouse, Trino, Athena, S3 and Google Cloud Storage. Oracle and a real server of each kind: dialects.test.js, when it is given one.
+// their protocol: ClickHouse, Trino, Athena, S3 and Google Cloud Storage. Oracle has a driver, so here only its second try; a real server of each kind: dialects.test.js.
 //   cd app && npm run build && node --test ../build/test/connect-more.test.js
 'use strict';
 const test = require('node:test');
@@ -140,4 +140,28 @@ test('files on Google Cloud Storage: a service account, the same tables', async 
   const c = { id: 'g', type: 'files', config: { provider: 'gcs', bucket: 'shop', prefix: 'lake/', _cache: path.join(work, 'gcs') }, secret: { serviceAccountJson: JSON.stringify({ client_email: 'a@b.iam', private_key: privateKey, token_uri: `http://127.0.0.1:${port}/token` }) } };
   assert.deepEqual((await run(c, { sql: 'SELECT store, SUM(qty) AS q FROM orders GROUP BY 1 ORDER BY 1' })).rows, [{ store: 'S1', q: 11 }, { store: 'S2', q: 7 }]);
   delete process.env.DIXI_GCS_URL;
+});
+
+test('Oracle: a table changed a moment ago (ORA-01466) is asked again in a new read-only transaction, any other error is not', async (t) => {
+  const db = require('oracledb'), logs = {};
+  t.mock.method(db, 'getConnection', async ({ user }) => {
+    const [code, times] = user.split('/'), log = logs[user] = []; let left = Number(times);
+    return { execute: async (sql) => {
+      log.push(sql.split(' ')[0]);
+      if (!sql.startsWith('SELECT')) return {};
+      if (left-- > 0) throw Object.assign(new Error(code + ': said by the server'), { code });
+      return { metaData: [{ name: 'n', dbType: db.DB_TYPE_NUMBER }], rows: [['7']] };
+    }, rollback: async () => { log.push('ROLLBACK'); }, close: async () => { log.push('CLOSE'); } };
+  });
+  const ask = (user, timeoutMs) => run({ id: 'o', type: 'oracle', config: { host: 'db', user, database: 'FREEPDB1' }, secret: { password: 'x' } }, { sql: 'SELECT 7 AS "n" FROM dual', timeoutMs });
+  const one = ['SET', 'SELECT', 'ROLLBACK'];
+  await Promise.all([
+    ask('ORA-01466/2').then((r) => assert.deepEqual(r.rows, [{ n: 7 }])),
+    assert.rejects(ask('ORA-01466/99'), /ORA-01466/, 'it does not ask for ever'),
+    assert.rejects(ask('ORA-01466/98', 900), /ORA-01466/, 'no time left for another try'),
+    assert.rejects(ask('ORA-00942/1'), /ORA-00942/),
+  ]);
+  assert.deepEqual(logs['ORA-01466/2'], ['ALTER', ...one, ...one, ...one, 'CLOSE']);
+  assert.deepEqual(logs['ORA-01466/99'], ['ALTER', ...Array(6).fill(one).flat(), 'CLOSE']);
+  for (const u of ['ORA-01466/98', 'ORA-00942/1']) assert.deepEqual(logs[u], ['ALTER', ...one, 'CLOSE'], u);
 });

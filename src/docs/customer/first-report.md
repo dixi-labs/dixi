@@ -96,7 +96,7 @@ The list may mark the report as behind. It compares the last date in the data wi
 
 ## 5. Decide who sees what
 
-In the message that follows **Publish**, click **Share**. Later, click the report's row to open its panel, then **Sharing**.
+In the message that follows **Publish**, click **Share**. Later, choose **⋯ → Manage** on the report's row, then **Sharing**.
 
 > Look for the **Row-level security** card first. If it is missing, the AI left out the `rls` block, and everyone you add would see all
 > rows. Do not share the report yet: see [If something does not work](#if-something-does-not-work).

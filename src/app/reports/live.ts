@@ -22,6 +22,7 @@ import zlib = require('node:zlib');
 import crypto = require('node:crypto');
 import { spawn } from 'node:child_process';
 import P = require('./period.js');
+import children = require('../lib/children.js');
 import TZ = require('../lib/tz.js');
 
 const TTL_DEFAULT = 30;
@@ -430,8 +431,8 @@ function hashDirect(spec: Dict, jsonDir: string) {
 }
 
 // ── refresh ───────────────────────────────────────────────────────────────────
-function child(args: any, cwd: any, env: any, timeoutMs: number | undefined) {
-  return new Promise<any>((resolve, reject) => {
+function child(mb: number, args: any, cwd: any, env: any, timeoutMs: number | undefined) {
+  return children.run(mb, () => new Promise<any>((resolve, reject) => {
     const p = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     const t = setTimeout(() => { p.kill('SIGKILL'); reject(new Error(`Timed out after ${Math.round(timeoutMs! / 1000)} s`)); }, timeoutMs);
@@ -443,7 +444,7 @@ function child(args: any, cwd: any, env: any, timeoutMs: number | undefined) {
       if (code !== 0) return reject(new Error((err || out).trim().split('\n').slice(-3).join(' ').slice(0, 400) || `exit ${code}`));
       resolve(out);
     });
-  });
+  }));
 }
 let running = 0;
 const waiting: any[] = [];
@@ -484,7 +485,7 @@ async function refresh(id: string, cfg: Dict) {
         if (P.declared(spec)) connEnv.DIXI_VARS = JSON.stringify(P.vars(P.range(spec, q, today, t0)));
         connEnv.DIXI_PERIOD_TZ = P.tzOf(spec);
         connEnv.DIXI_RANGE_FILE = path.join(work, 'range', `${q.label}.json`);
-        await child(['--import', ctx.PRELOAD, path.join(ctx.ROOT, 'datasources', 'dixi-query.mjs'), `--run-date=${today}`], pkg,
+        await child(ctx.workMb(q.connection), ['--import', ctx.PRELOAD, path.join(ctx.ROOT, 'datasources', 'dixi-query.mjs'), `--run-date=${today}`], pkg,
           ctx.childEnv(Object.assign(connEnv, { OUT_DIR: json }), heap), QUERY_TIMEOUT_MS);
         lastUsed(true);
       } catch (e) { lastUsed(false, e); throw e; }
@@ -511,7 +512,7 @@ async function refresh(id: string, cfg: Dict) {
     // The log keeps full refreshes only; a live page still carries what they wrote.
     const numbers = periodInfo && spec.log && !spec.rls ? (require('./runlog.js') as typeof import('./runlog.js')).embed(id) : [];
     const pageInfo = numbers.length ? Object.assign({}, periodInfo, { log: numbers, logNames: Object.fromEntries(spec.log.map((x: Dict) => [x.id, x.name || x.id])) }) : periodInfo;
-    await child(['--import', ctx.PRELOAD, path.join(ctx.ROOT, 'reports', 'inject-lean.mjs'), json, '--output', out], pkg,
+    await child(children.PAGE, ['--import', ctx.PRELOAD, path.join(ctx.ROOT, 'reports', 'inject-lean.mjs'), json, '--output', out], pkg,
       ctx.childEnv(Object.assign({ BUILDER_TEMPLATE: templatePage }, pageInfo ? { DIXI_PERIOD: JSON.stringify(pageInfo) } : {}), heap), INJECT_TIMEOUT_MS);
     const built = path.join(out, 'report.html');
     ctx.postProcess(built);
@@ -555,7 +556,7 @@ function ensureFresh(id: string, opts: Dict) {
   if (!(force ? age > FORCE_MIN_MS : age > cfg.ttl * 1000 - 2000)) return Promise.resolve();
   const coolDown = Math.max(cfg.ttl * 1000, FAIL_COOLDOWN_MS);
   if (s.errAt && now - s.errAt < (force ? FORCE_MIN_MS : coolDown)) return Promise.resolve();
-  if (!s.running) s.running = refresh(id, cfg).finally(() => { s.running = null; });
+  if (!s.running) s.running = children.background(() => refresh(id, cfg)).finally(() => { s.running = null; });
   return Promise.race([s.running, new Promise<void>((r) => setTimeout(r, WAIT_MS))]);
 }
 /** For the cockpit: { ttl, at, ms, count, error } of a live report, null otherwise. */

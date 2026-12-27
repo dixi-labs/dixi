@@ -18,6 +18,7 @@ import type { Dict, Req, Res, User } from '../types/core.js';
 import urlModule = require('node:url');
 import fs = require('node:fs');
 import path = require('node:path');
+import children = require('../lib/children.js');
 import ledger = require('../lib/ledger.js');
 import crypto = require('node:crypto');
 import { spawn } from 'node:child_process';
@@ -522,9 +523,12 @@ function saveConnection(b: Dict, user: User) {
   return null;
 }
 
+/** Memory one query of this kind of connection needs (lib/children.ts). */
+const workMb = (type: string) => (type === 'files' ? children.FILES : children.QUERY);
+
 /** Test a connection in a child process (same environment as a real build: preload, proxy, timeout). */
 function testConnection(conn: Dict, req: Dict, blockPrivate: any) {
-  return new Promise<any>((resolve) => {
+  return children.run(workMb(conn.type), () => new Promise<any>((resolve) => {
     const env = Object.assign(ctx.childEnv({}, 512), { DIXI_CONN: JSON.stringify(conn), DIXI_QUERY: JSON.stringify(req || {}) });
     if (blockPrivate) env.DIXI_BLOCK_PRIVATE = '1';
     const p = spawn(process.execPath, ['--import', urlModule.pathToFileURL(path.join(ctx.ROOT, 'preload.mjs')).href, path.join(ctx.ROOT, 'datasources', 'dixi-query.mjs'), '--test'],
@@ -538,7 +542,7 @@ function testConnection(conn: Dict, req: Dict, blockPrivate: any) {
       const lastLine = out.trim().split('\n').reverse().find((l) => l.startsWith('{'));
       try { resolve(JSON.parse(lastLine!)); } catch (e) { resolve({ ok: false, error: (err || out || 'Test ended without a result. It may have timed out (2 min).').slice(-600) }); }
     });
-  });
+  })).catch((e) => ({ ok: false, error: e.message }));
 }
 
 // ── API ───────────────────────────────────────────────────────────────────────
@@ -1374,5 +1378,5 @@ load();
 // statusList: the Health page (health.js) — public view of every connection, no secrets.
 export = { init, api, encrypt, decrypt, envFor, TYPES, canUse, listFor, canCreate, kinds, isSql: (id: string) => id === 'dixi' || !!(find(id) && DIALECT[find(id).type]),
   /** The kind of source for everything that writes or reads SQL: Athena speaks the SQL of Trino, files that of DuckDB. */
-  typeOf: (id: string) => { if (id === 'dixi') return 'dixi'; const t = (find(id) || {} as Dict).type || ''; return DIALECT[t] || t; }, typeNameOf: (id: string) => { const it = find(id); return it ? TYPES[it.type].name : ''; }, configOf: (id: string) => Object.assign({}, (find(id) || {} as Dict).config || {}), has: (id: string) => id === 'dixi' || !!find(id), sheetConnections, sheetAppend, markUsed: wasUsed,
+  typeOf: (id: string) => { if (id === 'dixi') return 'dixi'; const t = (find(id) || {} as Dict).type || ''; return DIALECT[t] || t; }, typeNameOf: (id: string) => { const it = find(id); return it ? TYPES[it.type].name : ''; }, configOf: (id: string) => Object.assign({}, (find(id) || {} as Dict).config || {}), has: (id: string) => id === 'dixi' || !!find(id), sheetConnections, sheetAppend, markUsed: wasUsed, workMb: (id: string) => workMb((find(id) || {} as Dict).type),
   statusList: () => book.items.map((it) => { const c = publicView(it); return { id: c.id, name: c.name, type: c.type, typeName: c.typeName, lastTest: c.lastTest, lastUse: c.lastUse, oauth: c.oauth, usedBy: c.usedBy, reports: c.reports }; }) };

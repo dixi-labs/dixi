@@ -10,6 +10,7 @@ import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import { spawn } from 'node:child_process';
+import children = require('../lib/children.js');
 import { mail } from '../lib/http-util.js';
 import appspec = require('./appspec.js');
 
@@ -84,7 +85,7 @@ function numbers(id: string) {
   return work;
 }
 function compare(id: string, f: Dict, x: any) {
-  return new Promise<any>((done) => {
+  return children.background(() => children.run(children.COMPARE, () => new Promise<any>((done) => {
     let out = '', err = '', late = false;
     const stop = (why: string, again?: any) => { ctx.note(`${id}-preview`, `numbers not compared: ${why}${err ? ` · ${err.trim().split('\n').pop()!.slice(0, 200)}` : ''}`); done(Object.assign(none(`Numbers were not compared: ${why}.`), again ? { again: true } : {})); };
     const p = spawn(process.execPath, [path.join(ctx.ROOT, 'reports', 'change-numbers.mjs')], { cwd: ctx.ROOT, env: ctx.childEnv({}, HEAP_MB), stdio: ['pipe', 'pipe', 'pipe'] });
@@ -100,7 +101,7 @@ function compare(id: string, f: Dict, x: any) {
       try { done(JSON.parse(out.trim().split('\n').pop()!)); } catch { stop('the result could not be read', true); }
     });
     p.stdin.end(JSON.stringify({ a: { file: x.a, spec: f.a.spec, readAt: x.readAt[0] }, b: { file: x.b, spec: f.b.spec, readAt: x.readAt[1] }, changes: f.changes }));
-  });
+  })));
 }
 /** Right after a preview is built, so that the answer is usually there before anyone presses Publish. */
 function afterPreview(r: Dict) {

@@ -157,7 +157,7 @@
   /** Telegram sends on the Schedules page (14.12.2026): one timeline of «what runs when». Edited on Channels. */
   var DOW_EN2 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function drawSendList() {
-    fetch('_telegram').then(function (r) { return r.json(); }).then(function (d: any) {
+    fetch('_telegram').then(readJson).then(function (d: any) {
       var el = $('#lichGui'); if (!el) return;
       var when = function (j: any) {
         var t = j.time || '';

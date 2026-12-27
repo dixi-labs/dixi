@@ -31,7 +31,7 @@
       var n = ageDays(r.activePeriod), a = r.age;
       if (!hasData(r)) return { khoa: 'n', ten: 'Without data', uu: '5' };
       // Monthly, weekly: «older than a week» is what they are; what matters is whether this is the latest one.
-      if (a && a.every !== 'day' && n! > 2) return a.state === 'ok' ? { khoa: 'm', ten: 'Latest month or week', uu: '1' } : { khoa: 'd', ten: 'Older than a week', uu: '4' };
+      if (a && a.every !== 'day' && a.every !== 'once' && n! > 2) return a.state === 'ok' ? { khoa: 'm', ten: 'Latest month or week', uu: '1' } : { khoa: 'd', ten: 'Older than a week', uu: '4' };
       if (n === null) return { khoa: 'x', ten: 'Never refreshed', uu: '0' };
       if (n === 0) return { khoa: 'a', ten: 'Today', uu: '1' };
       if (n <= 2) return { khoa: 'b', ten: 'Within 2 days', uu: '2' };
@@ -72,11 +72,12 @@
   function rowHtml(r: any) {
     // Status badge shows ONLY when something is up: "Ready" stuck on every row
     // says nothing and just makes the row longer.
-    var meta = ['<span class="rid">' + esc(codeOf(r.id)) + '</span>'];
+    // The code is for the people who look after the report; a reader knows it by its name.
+    var meta = r.canManage ? ['<span class="rid">' + esc(codeOf(r.id)) + '</span>'] : [];
     if (isApp(r)) meta.push('<span class="badge b-mute" title="Type">App</span>');
     if (r.topic) meta.push('<span class="badge b-mute" title="Topic" translate="no">' + esc(r.topic) + '</span>');
     if (r.phase !== 'san-sang') meta.push(phaseBadge(r));
-    if (r.isPreview) meta.push('<span class="badge b-warn" title="Not published">Draft</span>');
+    if (r.isPreview && S.view !== 'preview') meta.push('<span class="badge b-warn" title="Not published">Draft</span>');
     var sender = r.isPreview && r.preview && r.preview.by || '';
     if (sender && sender.toLowerCase() !== String(S.data.me.email).toLowerCase()) meta.push('<span>Sent by <span translate="no">' + esc(sender) + '</span></span>');
     // "Manual upload" says exactly what to do to update it, while "built elsewhere"
@@ -96,7 +97,7 @@
 
     var right = [ageBadge(r), periodSelect(r)];
     // With no build yet, the left-hand badge already says so; don't repeat it.
-    if (r.ready) right.push('<a class="btn primary" id="open-' + esc(r.id) + '" href="' + openHref(r) + '" target="_blank" rel="noopener">Open</a>');
+    if (r.ready) right.push('<a class="btn" id="open-' + esc(r.id) + '" href="' + openHref(r) + '" target="_blank" rel="noopener">Open</a>');
     // A draft whose last run failed has nothing to publish: the same place opens the reason.
     if (r.choKichHoat) right.push(r.error ? '<button class="btn" data-drafterr="' + esc(r.id) + '">View error</button>'
       : r.approval === 'changes' ? '<button class="btn" data-drafterr="' + esc(r.id) + '">Changes requested</button>'
@@ -104,15 +105,18 @@
       : !S.data.env.mayPackage ? '<span class="note">Waiting for an admin to publish</span>'
       : '<button class="btn primary" data-kichhoat="' + esc(r.id.replace(/-preview$/, '')) + '">Publish</button>');
     right.push(moreMenu(r));
-    return '<div class="row"' + (r.canManage ? ' data-row="' + esc(r.id) + '" title="Click to manage"' : '') + '><div><div class="r-title">' + esc(r.title) + noteMark(r) + '</div><div class="r-meta">' + meta.join('') + '</div></div>'
+    var name = r.ready ? '<a class="r-n" data-name="' + esc(r.id) + '" href="' + openHref(r) + '" target="_blank" rel="noopener" translate="no">' + esc(r.title) + '</a>' : '<span translate="no">' + esc(r.title) + '</span>';
+    return '<div class="row lib"' + (r.canManage ? ' data-row="' + esc(r.id) + '" title="Click to manage"' : '') + '><div><div class="r-title">' + name + noteMark(r) + '</div><div class="r-meta">' + meta.join('') + '</div></div>'
       + '<div class="r-right">' + right.join('') + '</div></div>';
   }
+  /** Old data is a matter of what is published; a draft is new, whatever its period. */
+  function isLate(r: any) { return hasData(r) && !r.isPreview && (!r.age || r.age.late); }
   /** What a person has to do something about comes first: it failed, its figures changed oddly, its data is late; then the rest. */
   function attention(r: any) {
-    return r.error || r.approval === 'you' ? 0 : (r.look || []).length ? 1 : hasData(r) && (!r.age || r.age.late) ? 2 : 3;
+    return r.error || r.approval === 'you' ? 0 : (r.look || []).length ? 1 : isLate(r) ? 2 : 3;
   }
-  function sortRows(rows: any) {
-    var by = S.sort, byName = function (a: any, b: any) { return String(a.title).localeCompare(String(b.title), 'vi', { sensitivity: 'base', numeric: true }); };
+  function sortRows(rows: any, how?: string) {
+    var by = how || S.sort, byName = function (a: any, b: any) { return String(a.title).localeCompare(String(b.title), 'vi', { sensitivity: 'base', numeric: true }); };
     return rows.slice().sort(function (a: any, b: any) {
       // Apps are found by their place, like on a phone: among the ones that need nothing the order is the name, not the last upload.
       if (by === 'attention') return attention(a) - attention(b) || (isApp(a) && isApp(b) ? byName(a, b) : (b.builtAt || 0) - (a.builtAt || 0));
@@ -136,7 +140,7 @@
     if (!me.isAdmin || me.isDemo || hideStart || S.view !== 'catalog') { box.innerHTML = ''; return; }
     if (S.connN === undefined) {
       S.connN = 0;
-      fetch('_connections').then(function (r) { return r.json(); }).then(function (j: any) { S.connN = (j.items || []).length; renderStart(); }).catch(function () {});
+      fetch('_connections').then(readJson).then(function (j: any) { S.connN = (j.items || []).length; renderStart(); }).catch(function () {});
     }
     var rs = (d.reports || []).filter(function (r: any) { return !r.isPreview; });
     var isSample = function (r: any) { return /^sample-/.test(r.id); };
@@ -196,7 +200,7 @@
   /** Draw a part of the page again without losing the keyboard: the button or link that had the focus gets it back. */
   function redraw(box: any, html: string) {
     var a: any = document.activeElement, key = '';
-    if (a && a !== box && box.contains(a)) ['id', 'data-go', 'data-more', 'data-nhom', 'data-period', 'data-manage', 'data-look'].some(function (k) { var v = a.getAttribute(k); if (v) key = '[' + k + '="' + CSS.escape(v) + '"]'; return !!v; });
+    if (a && a !== box && box.contains(a)) ['id', 'data-go', 'data-more', 'data-name', 'data-nhom', 'data-period', 'data-manage', 'data-look'].some(function (k) { var v = a.getAttribute(k); if (v) key = '[' + k + '="' + CSS.escape(v) + '"]'; return !!v; });
     box.innerHTML = html;
     if (key && (a = box.querySelector(key))) a.focus({ preventScroll: true });
   }
@@ -215,7 +219,7 @@
     });
     tabs.hidden = !items.length || shown.length < 2;
     redraw(tabs, shown.map(function (v) {
-      return '<button data-go="' + v + '"' + (v === S.view ? ' aria-current="page"' : '') + (v === 'preview' ? ' title="Not published"' : '') + '>' + (v === 'catalog' ? 'All' : LIBRARY[v] + ' (' + n(v) + ')') + '</button>';
+      return '<button data-go="' + v + '"' + (v === S.view ? ' aria-current="page"' : '') + (v === 'preview' ? ' title="Not published"' : '') + '>' + LIBRARY[v] + ' (' + n(v) + ')' + '</button>';
     }).join(''));
   }
   /** Why the list is empty, and the way on. */
@@ -247,27 +251,40 @@
     var by = Object.hasOwn(GROUPINGS, S.nhom) && S.nhom !== 'type' ? S.nhom : '';      // «by type» is what the tabs do now
     var appsTab = S.view === 'apps';
     // Nothing to group, sort or filter: a new installation, or a person without access.
-    $('#nhomTheo').style.display = $('#sort').style.display = items.length ? '' : 'none';
-    $('#nhomTheo').value = by;
-    $('#addRep').style.display = d.me.isAdmin ? '' : 'none';
-    $('#addRep').textContent = appsTab ? '＋ Add app' : '＋ Add report'; $('#addRep').dataset.addrep = appsTab ? 'app' : '';
+    $('#catFilter').style.display = items.length ? '' : 'none';
+    $('#catAdd').style.display = d.me.isAdmin ? '' : 'none';
     $('#aiOpen').style.display = !d.me.isGuest ? '' : 'none';
     $('#catMore').style.display = d.me.isAdmin && d.env.luuBen ? '' : 'none';
     drawTabs(items);
     // The topics to choose from are the ones in use among the items this person sees. The number is for the open tab.
     var topics = topicsOf(items.filter(function (r) { return inTab('catalog', r); })), here = items.filter(function (r) { return inTab(S.view, r); });
+    // Apps without data have no schedule and no age: those choices would do nothing, so the tab does not offer them.
+    var still = appsTab && !here.some(hasData), sort = still && (S.sort === 'attention' || S.sort === 'stale') ? 'name' : S.sort;
+    if (still && (by === 'lich' || by === 'tuoi')) by = '';
+    var offer = function (select: string, value: string, on: boolean) { var o = $(select + ' option[value=' + value + ']'); o.hidden = o.disabled = !on; };
+    offer('#nhomTheo', 'lich', !still); offer('#nhomTheo', 'tuoi', !still); offer('#sort', 'attention', !still); offer('#sort', 'stale', !still);
+    var codes = items.some(function (r) { return r.canManage; }); offer('#sort', 'id', codes); if (!codes && sort === 'id') sort = 'name';
+    $('#nhomTheo').value = by; $('#sort').value = sort;
     if (S.topic && !topics.some(function (x) { return x.name === S.topic; })) S.topic = '';     // renamed or gone: an empty list nobody can explain
     var sel = $('#topicSel'), options = '<option value="">All topics</option>' + topics.map(function (x) {
-      return '<option value="' + esc(x.name) + '" translate="no">' + esc(x.name) + ' (' + here.filter(function (r) { return r.topic === x.name; }).length + ')</option>';
+      var n = here.filter(function (r) { return r.topic === x.name; }).length;
+      return n || x.name === S.topic ? '<option value="' + esc(x.name) + '" translate="no">' + esc(x.name) + ' (' + n + ')</option>' : '';
     }).join('');
     if (S.topicsDrawn !== options) sel.innerHTML = S.topicsDrawn = options;
     sel.value = S.topic || '';
-    sel.style.display = topics.length ? '' : 'none';
+    $('#topicRow').style.display = topics.length ? '' : 'none';
+    // A topic hides items, also on the next visit: the button says which one. Order and grouping hide nothing.
+    var filterText = S.topic ? '<span>Filter:</span> <span class="flt-t" translate="no">' + esc(S.topic) + '</span>' : 'Filter';
+    if (S.filterDrawn !== filterText) $('#filterBtn').innerHTML = S.filterDrawn = filterText;
+    $('#filterBtn').classList.toggle('on', !!S.topic);
 
-    var rows = sortRows(here.filter(matches)), apps = S.view === 'preview' ? 0 : rows.filter(isApp).length, reports = rows.length - apps;
-    var late = rows.filter(function (r: any) { return hasData(r) && (!r.age || r.age.late); }).length, sub: string[] = [];
-    if (S.view === 'preview') sub.push(reports + (reports === 1 ? ' draft' : ' drafts'));
-    else {
+    var rows = sortRows(here.filter(matches), sort), apps = S.view === 'preview' ? 0 : rows.filter(isApp).length, reports = rows.length - apps;
+    // The tabs count everything; this line says what the search and the filter left, and what is waiting.
+    var late = rows.filter(isLate).length, sub: string[] = [];
+    if (S.view === 'preview') {
+      var waiting = rows.filter(function (r: any) { return r.choKichHoat && !r.error && r.approval !== 'changes'; }).length;
+      if (waiting) sub.push(waiting + ' waiting for review');
+    } else if (S.q || S.topic) {
       if (!appsTab && (reports || !apps)) sub.push(reports + (reports === 1 ? ' report' : ' reports'));
       if (appsTab || apps) sub.push(apps + (apps === 1 ? ' app' : ' apps'));
     }

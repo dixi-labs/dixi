@@ -228,6 +228,7 @@ export = (server: Dict) => {
         }
         return sendFile(fv);
       }).catch((e: Dict) => {
+        if (e.code === 503) return send(503, 'text/html; charset=utf-8', page('Dixi is busy', '<h1>Dixi is busy right now</h1><p class="sub">Too many reports and queries are open at the same time. Try again in a minute.</p>', 0));
         console.log(`[rls] ${m[1]} ${periodKey}: could not build the filtered view: ${e.message}`);
         note(m[1], `row-level security: could not build a filtered view: ${String(e.message).slice(0, 300)}`);
         send(500, 'text/html; charset=utf-8', page('Could not prepare the report',

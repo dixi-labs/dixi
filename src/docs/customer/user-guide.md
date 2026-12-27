@@ -288,7 +288,7 @@ Open **Content → Chart gallery**. It shows the charts that reports and the Das
 
 ### Open the management panel
 
-Click the report's row, or **⋯ → Manage**. Tabs: **Overview · Sharing · Schedule ·
+Choose **⋯ → Manage**, or click the row beside the name. The name itself opens the report. Tabs: **Overview · Sharing · Schedule ·
 Data · Activity · History**.
 
 ### Set the type and the topic
@@ -313,7 +313,7 @@ report: try it, then an admin publishes it. To change it later, use **Build with
 
 **Upload a finished page.** For admins, when you already have the `.html` file.
 
-1. Open **Library → Apps** and click **+ Add app**.
+1. Open **Library** and click **+ Add → App**.
 2. Enter a code and a name, and select the file. There is no data period to enter.
 3. Only you and the other admins see it now. **⋯ → Manage → Sharing** gives access to others, as for a report.
 
@@ -500,6 +500,10 @@ sharing settings. After 30 days it is permanently deleted.
 For admins. **Needs attention** lists what failed: a refresh, a connection, a backup, a metric that moved away from its reference figure. Each line says
 what happened and where to fix it. When nothing is listed, nothing needs you.
 
+**Server resources** shows the memory, the processor and the disk. **Memory for queries and refreshes** is the limit for everything Dixi runs at the same
+time. Leave it empty: Dixi then uses what the server has. Enter a smaller number to keep memory free. When the limit is reached, new queries wait
+for their turn, and whoever has the fewest running goes first, so one busy team does not hold up the others.
+
 ### Settings
 
 For admins. **Topics** lists the topics in use: rename one everywhere, or remove it. **Branding** sets your name, logo and colors. **Approvals** asks for a second
@@ -513,7 +517,7 @@ a report, without writing SQL, and **Compare** a figure with its source table, g
 
 ### Move a report from another tool
 
-**Add report → Move from another tool** compares the numbers of the old report with the new one
+**+ Add → Report → Move from another tool** compares the numbers of the old report with the new one
 before it is published. For a report that is already in Dixi: **Overview → Compare with the old report**. See `move-a-report.md`.
 
 ### The company handbook

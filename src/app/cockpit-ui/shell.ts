@@ -235,7 +235,7 @@
     // People who edit nothing still get Explore when a team shares a connection with them: ask once.
     if (S.exploreN === undefined && !canEdit && !d.me.isGuest) {
       S.exploreN = 0;
-      fetch('_explore/sources').then(function (r) { return r.json(); }).then(function (j: any) { S.exploreN = (j.sources || []).length + (j.models || 0); if (S.exploreN) renderNav(); }).catch(function () {});
+      fetch('_explore/sources').then(readJson).then(function (j: any) { S.exploreN = (j.sources || []).length + (j.models || 0); if (S.exploreN) renderNav(); }).catch(function () {});
     }
     $('#nav').innerHTML = navGroup('Content',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)

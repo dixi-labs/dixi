@@ -115,6 +115,8 @@ database, and it sets the limits:
 - Two copies of Dixi on the same data folder are not supported: each would overwrite the books of the other.
 - More people need a faster CPU rather than more servers. Finished reports are files, so opening one is cheap; the reports list of
   the admin app is the heaviest page, because it looks at every report the person can open.
+- Every child process (queries, filtered pages, comparisons, refreshes) asks `lib/children.ts` for its room first: one limit, taken from the memory of the
+  container (`DIXI_WORK_MEM_MB` overrides it). A new `spawn` goes through `children.run`; for a query, `connectors.workMb(id)` says how much. People go before background work, and the person with the fewest running first.
 - Refreshes run in child processes under a memory budget (`BUILD_BUDGET_MB`, `BUILD_MAX`), so a heavy one waits instead of taking
   the server down.
 

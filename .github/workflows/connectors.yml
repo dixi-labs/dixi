@@ -22,9 +22,11 @@ jobs:
         ports: ['1521:1521']
         options: --health-cmd healthcheck.sh --health-interval 10s --health-timeout 5s --health-retries 30
       trino:
-        image: trinodb/trino:latest
+        image: trinodb/trino:484
         ports: ['8080:8080']
-        options: --health-cmd "curl -fs http://localhost:8080/v1/info | grep -q 'starting.*false'" --health-interval 5s --health-timeout 5s --health-retries 40
+        # The health check of the image itself (/usr/lib/trino/bin/health-check). The image has bash and curl but no grep, so a command of our own
+        # with grep in it never passes. Only the patience is ours: the image gives up after about 40 s, Trino needs longer here.
+        options: --health-interval 5s --health-timeout 5s --health-start-period 10s --health-retries 40
     defaults:
       run:
         working-directory: src/app
