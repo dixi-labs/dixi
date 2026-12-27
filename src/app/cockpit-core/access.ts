@@ -214,7 +214,7 @@ function setAcl(id: string, next: Dict, by: any) {
 // for the recent entries so they can still be checked when there is a dispute.
 
 // ── who has ever opened the cockpit ──────────────────────────────────────────
-/** Record that someone just opened the cockpit. Writes AT MOST ONCE PER DAY per person:
+/** Record that someone just opened Dixi: any page, also only the link of a report (server.ts asks). Writes AT MOST ONCE PER DAY per person:
  *  this ledger syncs to the store, writing on every page open is a wasted network call each time. */
 function actAs(user: User) {
   const e = mail(user && user.email);

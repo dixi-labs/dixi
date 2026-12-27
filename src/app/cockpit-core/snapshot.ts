@@ -9,7 +9,7 @@ import { ctx, books } from './books.js';
 import { emptyTrash, trashOf } from './library.js';
 import { kindOfReport, codeOf, assignMissingCodes } from './labels.js';
 import {
-  DOMAIN_TEN, profileOf, ROLE_NAMES, listGroups, inGroup, grantsOf, roleText, canView, canEdit, runTextFor, canOwn, mayDraft, draftOwner, ownersOf, visibleReports, grantsMarkOf, actAs,
+  DOMAIN_TEN, profileOf, ROLE_NAMES, listGroups, inGroup, grantsOf, roleText, canView, canEdit, runTextFor, canOwn, mayDraft, draftOwner, ownersOf, visibleReports, grantsMarkOf,
   hasVisited, visitorList,
 } from './access.js';
 import { listSets } from './workspaces.js';
@@ -26,7 +26,6 @@ function snapshot(user: User) {
   const admin = ctx.isAdmin(user), me = String((user && user.email) || '').trim().toLowerCase();
   const usedBy: Dict = {};                             // group → reports it opens
   const ruled = ctx.rls ? ctx.rls.counts() : null;   // reports with row rules, read once for the whole list
-  actAs(user);                                   // record the visit, at most once a day
   assignMissingCodes();                                      // newly added reports get a code right away
   const reports = visibleReports(user).map((r: Dict) => {
     const s = runTextFor(user, r.id, ctx.state[r.id] || {}, ruled);

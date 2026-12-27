@@ -1963,5 +1963,8 @@
  "This installation is backed up for you every night. Those backups do not use your storage.": "この Dixi は毎晩自動でバックアップされます。そのバックアップはお客様の容量を使いません。",
  "To keep your own copy, select Back up now, then Download. Only the latest copy is kept here, and it uses your storage. Saved connection passwords must be entered again if you restore this copy elsewhere.": "ご自身の控えが必要な場合は、バックアップを実行してからダウンロードしてください。ここに残るのは最新の 1 件だけで、お客様の容量を使います。別の環境に復元する場合は、接続のパスワードを再入力する必要があります。",
  "The server check has stopped": "サーバーの確認が停止しています",
- "Problems on this server are no longer detected.": "このサーバーの問題は検出されていません。"
+ "Problems on this server are no longer detected.": "このサーバーの問題は検出されていません。",
+ "See who can open what. Grant edit and owner access per report, to individual people or groups.": "誰がどのレポートを開けるかを確認できます。編集権限と所有者権限は、レポートごとに個人またはグループへ付与します。",
+ "Add people or groups on the Sharing tab of the report.": "レポートの「共有」タブで、個人またはグループを追加します。",
+ "Fictional data: three finished reports, one that refreshes and shows each person only their region, and sales data to explore.": "架空のデータです。完成済みのレポート 3 件、更新され各自の地域だけが表示されるレポート 1 件、探索用の売上データが含まれます。"
 }

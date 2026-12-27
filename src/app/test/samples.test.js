@@ -47,6 +47,16 @@ test('samples: four reports in one click, the first with charts and its table, n
   const h = await call('/_health'); assert.doesNotMatch(h.text, /"key":"report:sample-/, 'a new installation starts with a warning');
 });
 
+test('samples: Explore opens on the sales at once; loading again adds nothing, also after the model was deleted', async () => {
+  const list = async () => (await call('/_models/list')).json.models, [m, ...more] = await list();
+  assert.equal(m.name, 'Harbor Lane sales'); assert.deepEqual(more, []);
+  const q = await post('/_models/query', { id: m.id, spec: { dims: [{ col: 'region' }], measures: [{ calc: 'Average order value' }, { col: 'revenue', fn: 'sum' }] } });
+  assert.equal(q.status, 200, q.text); assert.equal(q.json.rows.length, 3, q.text);
+  assert.equal((await post('/_samples/install', {})).json.model, false); assert.equal((await list()).length, 1);
+  await post('/_models/delete', { id: m.id }); await post('/_samples/install', {}); assert.deepEqual(await list(), []);
+  assert.equal((await post('/_models/restore', { id: m.id })).status, 200);
+});
+
 test('samples: shared with two people, each sees their own region; without a rule, nothing', async () => {
   const r = await report();
   const person = (id) => ({ kieu: 'nguoi', id, vai: 'xem', den: '' });
@@ -56,7 +66,10 @@ test('samples: shared with two people, each sees their own region; without a rul
   const ana = (await call('/_rls/try?id=sample-sales&who=' + ANA)).json, ben = (await call('/_rls/try?id=sample-sales&who=' + BEN)).json;
   assert.match(JSON.stringify(ana), /region: North/); assert.doesNotMatch(JSON.stringify(ana), /South/);
   assert.match(ben.text, /no data/);
-  assert.equal((await call('/r/sample-sales', { as: ANA })).status, 200);
+  // Ana only ever opens the link of the report: that is a visit too. Ben never came.
+  const seen = async (e) => (await call('/_people')).json.people.find((p) => p.email === e).lastSeen;
+  assert.equal(await seen(ANA), ''); assert.equal((await call('/r/sample-sales', { as: ANA })).status, 200);
+  assert.match(await seen(ANA), /^\d{4}-\d{2}-\d{2}$/); assert.equal(await seen(BEN), '');
 });
 
 test('months written without a day («2026-07») are grouped like full dates', () => {

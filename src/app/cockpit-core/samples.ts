@@ -34,4 +34,11 @@ function livePackage() {
   return { spec: JSON.parse(files.find((f) => f.path === 'spec.json').content), files };
 }
 
-export { LIVE, pages, livePackage };
+/** The sample table, and the model on it: without a model, Explore has nothing to open. */
+const TABLE = 'sample_sales';
+const MODEL = { name: 'Harbor Lane sales', description: 'Sales per month, store and category. Fictional data.', source: { conn: 'dixi', kind: 'table', schema: 'main', table: TABLE },
+  columns: [{ name: 'month', label: 'Month', type: 'date' }, { name: 'region', label: 'Region', drill: 'store' }, { name: 'store', label: 'Store' }, { name: 'category', label: 'Category' },
+    { name: 'revenue', label: 'Revenue', format: 'money' }, { name: 'orders', label: 'Orders' }, { name: 'shrinkage', label: 'Shrinkage', format: 'money' }],
+  calcs: [{ name: 'Average order value', expr: 'SUM([Revenue]) / SUM([Orders])', format: 'money', status: 'approved', description: 'Revenue per order' }] };
+
+export { LIVE, TABLE, MODEL, pages, livePackage };

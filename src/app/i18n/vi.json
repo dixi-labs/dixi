@@ -4150,5 +4150,8 @@
  "The shapes of this file have no size.": "Các hình trong tệp này không có kích thước.",
  "The lines of this file are too jagged to be reduced to {} points here. Simplify the file first, in the program it comes from.": "Đường nét trong tệp này quá gấp khúc, không rút gọn được còn {} điểm. Hãy làm đơn giản tệp trước, trong phần mềm đã tạo ra nó.",
  "The borders of this file meet in more than {} points. Use a file with fewer areas or less detail.": "Ranh giới trong tệp này gặp nhau ở hơn {} điểm. Hãy dùng tệp ít khu vực hoặc ít chi tiết hơn.",
- "The file is larger than {} MB. Use one with less detail: a map keeps at most {} points.": "Tệp lớn hơn {} MB. Hãy dùng tệp ít chi tiết hơn: một bản đồ giữ tối đa {} điểm."
+ "The file is larger than {} MB. Use one with less detail: a map keeps at most {} points.": "Tệp lớn hơn {} MB. Hãy dùng tệp ít chi tiết hơn: một bản đồ giữ tối đa {} điểm.",
+ "See who can open what. Grant edit and owner access per report, to individual people or groups.": "Xem ai mở được báo cáo nào. Cấp quyền sửa và quyền chủ sở hữu theo từng báo cáo, cho từng người hoặc nhóm.",
+ "Add people or groups on the Sharing tab of the report.": "Thêm người hoặc nhóm trong tab Chia sẻ của báo cáo.",
+ "Fictional data: three finished reports, one that refreshes and shows each person only their region, and sales data to explore.": "Dữ liệu hư cấu: ba báo cáo hoàn chỉnh, một báo cáo tự làm mới và chỉ cho mỗi người xem khu vực của mình, cùng dữ liệu bán hàng để khám phá."
 }

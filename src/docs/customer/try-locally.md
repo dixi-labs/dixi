@@ -14,8 +14,7 @@ Dixi needs about 1 GB of memory inside Docker. Docker Desktop's default (2 GB or
 ## 1. Install Docker
 
 - **macOS**: install **Docker Desktop for Mac** (choose *Apple Silicon* or *Intel* to match your Mac), start it,
-  and wait until it says *Engine running*. On Apple Silicon, Dixi's image runs through Docker's built-in
-  x86 emulation, slightly slower than on a server.
+  and wait until it says *Engine running*. Dixi runs natively on both.
 - **Windows**: install **Docker Desktop for Windows** with the **WSL 2** option, restart when prompted, and start
   Docker Desktop. Then open the Microsoft Store and install **Ubuntu**, which provides a Linux terminal.
   In Docker Desktop → *Settings → Resources → WSL integration*, turn it on for Ubuntu.
@@ -72,11 +71,11 @@ docker compose start       # start again
 docker compose down -v     # remove Dixi's containers and ALL its data from this computer
 ```
 
-To remove everything, also delete the images and the folder (it holds `.env` with your secret key, the sign-in
-list and any backup you downloaded into it):
+To remove everything, use these commands instead of the last one. They also delete the images and the folder (it holds
+`.env` with your secret key, the sign-in list and any backup you downloaded into it):
 
 ```bash
-docker image rm dixi:latest caddy:2.11.9-alpine quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+docker compose down -v --rmi all
 cd ../.. && rm -rf dixi
 ```
 
@@ -116,4 +115,3 @@ in the test folder removes it completely.
 | `bind: address already in use` | Another program uses the port. Set other values for `DIXI_HTTP_PORT` / `DIXI_HTTPS_PORT` in `.env`, then run `./install.sh` again. |
 | `permission denied` running `./install.sh` | `chmod +x install.sh` (the file lost its permission while copying). |
 | Page does not load at `https://localhost:8443` | Run `docker compose ps`: both `app` and `caddy` should be *Up*. Then run `docker compose logs --tail 50 caddy`. |
-| Very slow on an Apple Silicon Mac | Docker Desktop → *Settings → General*: turn on *Use Rosetta for x86/amd64 emulation*. |
