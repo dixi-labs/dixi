@@ -57,6 +57,13 @@ test('work inside work does not wait for itself', async () => {
   assert.equal(await C.heavy.run(() => C.run(300, async () => C.limits().running)), 0, 'a step of a refresh has its room already');
 });
 
+test('work that never ends gives its room back after an hour, once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let finish; const lost = C.run(200, () => new Promise((r) => { finish = r; })); await new Promise((r) => setImmediate(r)); assert.equal(C.limits().usedMb, 200);
+  t.mock.timers.tick(59 * 60000); assert.equal(C.limits().usedMb, 200); t.mock.timers.tick(2 * 60000); assert.deepEqual([C.limits().usedMb, C.limits().running], [0, 0]);
+  finish(); await lost; assert.deepEqual([C.limits().usedMb, C.limits().running], [0, 0]);
+});
+
 test('one larger than everything still runs, alone', async () => {
   const big = job('a@example.com', 5000); await tick(); assert.equal(big.on, true);
   const small = job('b@example.com'); await tick(); assert.equal(small.on, false);

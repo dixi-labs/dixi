@@ -28,6 +28,8 @@ const FLOOR = 2 * QUERY;
 const MIN = FLOOR + QUERY;
 const env = (k: string) => Math.max(0, Number(process.env[k]) || 0);
 const WAIT_MS = env('DIXI_WORK_WAIT_MS') || 30000, AGED_MS = 20000;
+/** Every child has a time limit of its own, far below this. Work that never says it ended must not keep its room for ever: refreshes would stop. */
+const HELD_MS = 60 * 60000;
 
 /** The process's OWN cgroup directory (cgroup v2, line «0::<path>» in /proc/self/cgroup). In a container it is the root
  *  /sys/fs/cgroup; under systemd a folder below it, and the root has NO memory.max. */
@@ -94,7 +96,11 @@ async function run<T>(mb: number, fn: () => Promise<T>): Promise<T> {
     j.go = () => { if (t) clearTimeout(t); ok(); };
     waiting.push(j); serve();
   });
-  try { return await asker.run({ who: me.who, inside: true }, fn); } finally { give(j); }
+  let held = true;
+  const back = () => { if (held) { held = false; clearTimeout(t); give(j); } };
+  const t = setTimeout(() => { console.log(`[work] ${mb} MB taken back: the work did not end within ${HELD_MS / 60000} minutes`); back(); }, HELD_MS);
+  t.unref();
+  try { return await asker.run({ who: me.who, inside: true }, fn); } finally { back(); }
 }
 /** From here on, what this request starts belongs to this person. */
 const person = (email: string) => asker.enterWith({ who: email || 'guest' });

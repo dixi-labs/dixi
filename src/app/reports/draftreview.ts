@@ -86,6 +86,8 @@ function numbers(id: string) {
 }
 function compare(id: string, f: Dict, x: any) {
   return children.background(() => children.run(children.COMPARE, () => new Promise<any>((done) => {
+    // Published or withdrawn while this waited for its turn: there is nothing left to compare.
+    if (!fs.existsSync(x.a) || !fs.existsSync(x.b)) return done(Object.assign(none('The draft is no longer there.'), { again: true }));
     let out = '', err = '', late = false;
     const stop = (why: string, again?: any) => { ctx.note(`${id}-preview`, `numbers not compared: ${why}${err ? ` · ${err.trim().split('\n').pop()!.slice(0, 200)}` : ''}`); done(Object.assign(none(`Numbers were not compared: ${why}.`), again ? { again: true } : {})); };
     const p = spawn(process.execPath, [path.join(ctx.ROOT, 'reports', 'change-numbers.mjs')], { cwd: ctx.ROOT, env: ctx.childEnv({}, HEAP_MB), stdio: ['pipe', 'pipe', 'pipe'] });

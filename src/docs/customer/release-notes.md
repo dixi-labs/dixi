@@ -2,6 +2,13 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
+## 1.5.1 — December 2026
+
+One fix: no new settings, and nothing to change after the upgrade. **If you run 1.5.0, upgrade.** Coming from 1.4.0 or earlier? Read the notes of 1.5.0 too.
+
+- **Refreshes no longer stop after a draft is published.** In 1.5.0, publishing or withdrawing a draft while Dixi was still comparing its numbers left the
+  memory of that comparison reserved. On a server with 1 GB no refresh started any more until Dixi was restarted. The memory now comes back at once.
+
 ## 1.5.0 — December 2026
 
 **Before you upgrade:** the new settings are optional, and your stored data stays as it is. On a server with 1 GB, large refreshes may now run one after
