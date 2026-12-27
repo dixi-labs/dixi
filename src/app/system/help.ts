@@ -15,12 +15,19 @@ const DIRS = [path.join(__dirname, '..', 'help'), path.join(__dirname, '..', '..
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,60}$/;
 const HIDDEN = new Set(['readme']);   // the folder's index holds our own release checklist
 const PIC_RE = /^img\/[a-z0-9][a-z0-9-]{0,60}\.png$/;
+const FILE_RE = /^files\/[a-z0-9][a-z0-9-]{0,60}\.(csv|xlsx)$/;
 // By reader first (who uses Dixi, who runs it, who writes code for it), then by what a person came to do. A guide that is missing
 // here still shows, under «More».
 const GROUPS: [string, string, [string, string][]][] = [
   ['Users', 'Start here', [
     ['what-dixi-does', 'Reports written by AI, checked by a person, read through one link.'],
+    ['where-to-start', 'Never made a report? From a question to the right numbers, and four examples to choose from.'],
     ['first-report', 'An AI writes a report from sample data, you publish it, and two people open one link and see different numbers.']]],
+  ['Users', 'Learn by example', [
+    ['case-raw-file', 'From an export or a data set to a report that somebody can plan with.'],
+    ['case-first-metrics', 'Let an AI interview you, agree on five metrics, put them in the Catalog, build the report.'],
+    ['case-weekly-excel', 'Explain a messy file once. After that, Monday is one upload.'],
+    ['case-no-data', 'Turn a complaint into a form, collect for a week, and answer it.']]],
   ['Users', 'Read and explore', [
     ['read-reports', 'Open, filter, print and download reports. One page to forward to colleagues.'],
     ['user-guide', 'Explore data and build charts. Share, schedule and manage reports.'],
@@ -164,6 +171,14 @@ function serve(req: Req, res: Res, url: URL) {
     const file = PIC_RE.test(pic[1]) && dir() ? path.join(dir(), pic[1]) : '';
     let data = null; try { data = file ? fs.readFileSync(file) : null; } catch (e) { /* no such picture */ }
     res.writeHead(data ? 200 : 404, data ? { 'content-type': 'image/png', 'cache-control': 'private, max-age=3600' } : { 'content-type': 'text/plain' });
+    res.end(data || 'not found'); return true;
+  }
+  // The sample files of the examples: files/coffee-orders.csv is a link in the text.
+  const file = /^\/help\/(files\/[^/]+)$/.exec(url.pathname);
+  if (file && req.method === 'GET') {
+    let data = null; try { data = FILE_RE.test(file[1]) && dir() ? fs.readFileSync(path.join(dir(), file[1])) : null; } catch (e) { /* no such file */ }
+    const name = file[1].slice(6);
+    res.writeHead(data ? 200 : 404, data ? { 'content-type': name.endsWith('.csv') ? 'text/csv; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'private, max-age=3600' } : { 'content-type': 'text/plain' });
     res.end(data || 'not found'); return true;
   }
   if (!m || req.method !== 'GET') return false;

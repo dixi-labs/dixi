@@ -88,6 +88,17 @@ test('help: guides by reader and task, every guide listed once, pictures served'
   for (const bad of ['/help/img/nope.png', '/help/img/..%2F..%2Fserver.js', '/help/img/x.svg']) assert.equal((await call(bad, { as: ANA })).status, 404, bad);
 });
 
+test('help: the sample files of the guides are served, and nothing else', async () => {
+  const names = new Set();
+  for (const d of require('../system/help.js').list()) for (const m of (await call('/help/' + d.name, { as: ANA })).text.matchAll(/href="(files\/[^"]+)"/g)) names.add(m[1]);
+  assert.ok(names.size >= 6, 'the examples have files');
+  for (const f of names) {
+    const r = await fetch(`http://127.0.0.1:${PORT}/help/${f}`, { headers: { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': ANA } });
+    assert.equal(r.status, 200, f); assert.match(r.headers.get('content-disposition'), /^attachment/, f); assert.ok((await r.arrayBuffer()).byteLength > 500, f);
+  }
+  for (const bad of ['/help/files/nope.csv', '/help/files/..%2FREADME.md', '/help/files/..%2F..%2Fserver.js', '/help/files/']) assert.equal((await call(bad, { as: ANA })).status, 404, bad);
+});
+
 test('help: a picture comes from the img/ folder only', () => {
   const { render } = require('../system/help.js');
   assert.match(render('![A "x"](img/a.png)'), /<img src="img\/a\.png" alt="A &quot;x&quot;" loading="lazy">/);

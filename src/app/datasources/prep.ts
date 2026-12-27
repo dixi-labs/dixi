@@ -543,7 +543,7 @@ const FIND = [
       if (!v.length || !v.every((x: any) => typeof x === 'string' && readDate(x, order) !== null)) return false;
       // Only what Data entry does not read by itself: month first, dots, month names.
       if (order === 'mdy') return v.some((x: any) => readDate(x, 'dmy') === null);
-      return v.some((x: any) => (order === 'my' ? /[a-z]/i.test(clean(x)) || /^\d{1,2}[/-]\d{4}$|^\d{4}[/-]\d{1,2}$/.test(clean(x)) : /^\d{1,2}(\.\d{1,2}\.|[ -][A-Za-z])/.test(clean(x)) || /[/-]\d{2}$/.test(clean(x))));
+      return v.some((x: any) => (order === 'my' ? /[a-z]/i.test(clean(x)) || /^\d{1,2}[/-]\d{4}$|^\d{4}[/-]\d{1,2}$/.test(clean(x)) : /^\d{1,2}(\.\d{1,2}\.|[ -][A-Za-z])/.test(clean(x)) || /^\d{1,2}[/-]\d{1,2}[/-]\d{2}$/.test(clean(x))));
     }).map((x: Dict) => x.name);
     return cols.length ? { do: 'date', columns: cols, order } : null;
   }),
