@@ -7,7 +7,7 @@ import crypto = require('node:crypto');
 import fs = require('node:fs');
 import path = require('node:path');
 import PERIOD = require('../reports/period.js');
-import { mail, readBody } from '../lib/http-util.js';
+import { mail, readBody, failed } from '../lib/http-util.js';
 import { books, ctx, readJson } from '../cockpit-core/books.js';
 import { dropFromExternalBook, addToReportsBook, setPending } from '../cockpit-core/library.js';
 import { saveModel, modelOf } from '../cockpit-core/records.js';
@@ -413,7 +413,7 @@ export = () => {
         if (err) return json(422, { error: err });
         ctx.note(id, `edited description of code version ${v}`);
         json(200, { ok: true, message: 'Description saved.' });
-      });
+      }).catch(failed(json));
       return true;
     }
 
@@ -426,7 +426,7 @@ export = () => {
         const err = await deleteVersion(id, v);
         if (err) return json(422, { error: err });
         json(200, { ok: true, message: `Version ${v} deleted.` });
-      });
+      }).catch(failed(json));
       return true;
     }
 

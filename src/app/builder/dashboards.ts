@@ -10,6 +10,7 @@
 import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import atomic = require('../lib/atomic.js');
 import crypto = require('node:crypto');
 import charts = require('./charts.js');
 import chartlibrary = require('../chart-library/chartlibrary.js');
@@ -17,7 +18,7 @@ import LIB = require('../chart-library/library.js');
 import reportpage = require('../reports/reportpage.js');  // a layout as the «page» block of a report
 import branding = require('../system/branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
 import liveDemo = require('../demo/livedemo.js');
-import { readBody, jsonTo } from '../lib/http-util.js';
+import { readBody, jsonTo, failed } from '../lib/http-util.js';
 
 let ctx: any = null;            // { DATA, ROOT, isAdmin, isGuest, findReport, draftReport }
 const DIR = () => path.join(ctx.DATA, 'dashboards');
@@ -40,12 +41,7 @@ const okId = (id: string) => /^d[a-f0-9]{8}$/.test(String(id || ''));
 
 function readJson(f: any, fb: any) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return fb; } }
 /** Write via a temp file + rename, so a crash mid-write never leaves half a JSON file. */
-function writeJson(f: any, v: any) {
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(v, null, 1), 'utf8');
-  fs.renameSync(tmp, f);
-}
+const writeJson = (f: any, v: any) => atomic.writeFile(f, JSON.stringify(v, null, 1));
 const idxFile = (id: string) => path.join(DIR(), id, 'index.json');
 const verFile = (id: string, n: any) => path.join(DIR(), id, `v${n}.json`);
 function index(id: string) { return okId(id) ? readJson(idxFile(id), null) : null; }
@@ -331,7 +327,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const c = clean(b && b.spec);
       if (c.error) return json(400, { error: c.error });
       sendFile(res, url.searchParams.get('as'), c.spec, `${c.spec!.name || 'Dashboard'} · unsaved draft · ${new Date().toISOString().slice(0, 10)}`, `${slug(c.spec!.name)}-draft`);
-    });
+    }).catch(failed(json));
     return true;
   }
   if (req.method === 'POST' && p === '/_dash/save') {
@@ -340,7 +336,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const r = saveVersion(user, b.id, b.spec, b.note);
       if (r.error) return json(/already/.test(r.error) ? 409 : /not found/.test(r.error) ? 404 : 400, { error: r.error });
       json(200, { ok: true, id: r.d.id, code: r.d.code, n: r.n, current: r.d.current });
-    });
+    }).catch(failed(json));
     return true;
   }
   // Version status: draft / sent (to AI) / built (+ the report built from it).
@@ -351,7 +347,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const problem = setStatus(user, d, +b.n, String(b.status || ''), b.report);
       if (problem) return json(400, { error: problem });
       json(200, { ok: true, version: publicVersion(d, d.versions.find((x: Dict) => x.n === +b.n)) });
-    });
+    }).catch(failed(json));
     return true;
   }
   // Delete = move to Deleted (soft): the folder, versions and code stay, the code is never handed out again, and the
@@ -368,7 +364,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       writeJson(idxFile(d.id), d);
       console.log(`[dashboards] ${mail(user)} ${isDelete ? 'deleted' : 'restored'} ${d.code || d.id} «${d.name || ''}»`);
       json(200, { ok: true, id: d.id, code: d.code });
-    });
+    }).catch(failed(json));
     return true;
   }
   // «Make report draft» (v4, A3): charts built from models → a report package in Library › Drafts, no AI needed.
@@ -395,7 +391,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
         console.log(`[dash] report draft of ${d.code} v${n} failed: ${e && e.stack}`);
         json(500, { error: String((e && e.message) || e).slice(0, 400) });
       }
-    });
+    }).catch(failed(json));
     return true;
   }
   if (req.method === 'POST' && p === '/_dash/pin') {
@@ -408,7 +404,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       d.current = n; d.updatedAt = Date.now();
       writeJson(idxFile(d.id), d);
       json(200, { ok: true, current: n });
-    });
+    }).catch(failed(json));
     return true;
   }
   json(404, { error: 'not found' });

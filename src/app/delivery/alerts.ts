@@ -18,7 +18,7 @@ import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import crypto = require('node:crypto');
-import atomic = require('../lib/atomic.js');
+import ledger = require('../lib/ledger.js');
 import LOOK = require('../query/look.js');
 import exportx = require('../reports/exportx.js');
 import runlog = require('../reports/runlog.js');
@@ -33,11 +33,11 @@ const file = () => path.join(ctx.DATA, 'alerts.json');
 const cut = (v: string | null, n: number | undefined) => String(v == null ? '' : v).trim().slice(0, n);
 
 function init(c: Dict) {
-  ctx = c;
-  try { const d = JSON.parse(fs.readFileSync(file(), 'utf8')); book = { alerts: Array.isArray(d.alerts) ? d.alerts : [], log: Array.isArray(d.log) ? d.log : [] }; }
-  catch (e) { book = { alerts: [] as any[], log: [] as any[] }; if (e.code !== 'ENOENT') console.log('[alerts] alerts.json cannot be read:', e.message); }
+  ctx = c; load();
 }
-function save() { fs.mkdirSync(ctx.DATA, { recursive: true }); atomic.writeFile(file(), JSON.stringify(book, null, 1), { mode: 0o600 }); }
+function load() { const d = ledger.load(file()) || {}; book = { alerts: Array.isArray(d.alerts) ? d.alerts : [], log: Array.isArray(d.log) ? d.log : [] }; }
+/** Without `undo` after a check: the memory keeps what was sent, or a full disk would send the same alert again each time. */
+function save(undo?: () => void) { ledger.save(file(), JSON.stringify(book, null, 1), { mode: 0o600, undo }); }
 const find = (id: string) => book.alerts.find((a) => a.id === id);
 
 // ── the number ────────────────────────────────────────────────────────────────
@@ -255,7 +255,7 @@ async function post(p: string, chunks: any) {
     a!.state = r.old && same(r.old, a) && r.old.state ? { hist: r.old.state.hist } : {};
     if (r.old) book.alerts[book.alerts.indexOf(r.old)] = a; else book.alerts.push(a);
     try { a!.state.value = value(a, exportx.datasets(ctx.fileOf(a!.report, ''))); } catch (e) { a!.state.error = e.message; }
-    save();
+    save(load);
     return [200, { ok: true, alert: view(a) }];
   }
   if (p === '/_alerts/try') {                                   // what the number is now, before anything is saved
@@ -272,8 +272,8 @@ async function post(p: string, chunks: any) {
   }
   const a = find(String(b.id || ''));
   if (!a) return [404, { error: 'Alert not found.' }];
-  if (p === '/_alerts/delete') { book.alerts = book.alerts.filter((x) => x !== a); save(); return [200, { ok: true }]; }
-  if (p === '/_alerts/toggle') { a.enabled = !!b.enabled; a.rev++; if (a.state) { a.state.told = false; a.state.sendError = ''; } save(); return [200, { ok: true }]; }
+  if (p === '/_alerts/delete') { book.alerts = book.alerts.filter((x) => x !== a); save(load); return [200, { ok: true }]; }
+  if (p === '/_alerts/toggle') { a.enabled = !!b.enabled; a.rev++; if (a.state) { a.state.told = false; a.state.sendError = ''; } save(load); return [200, { ok: true }]; }
   return [404, { error: 'not found' }];
 }
 

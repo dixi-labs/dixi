@@ -136,7 +136,9 @@ What will not change: one process, state in files, rights checked on the server,
   code of the screens (`*.client.ts`, `cockpit-ui/`, `builder/`, `page-kit/`) is TypeScript without import/export: the build only takes the types out. `query/` and `viz/` also run in the page. Imports name the `.js` file they become: `./rls.js` is `rls.ts`.
 - `types/` holds the shared types. In `types/access.ts` a scope of `null` means every row and an empty list means no row, and the compiler keeps
   the two apart.
-- State is kept in JSON files in the data folder; `lib/atomic.ts` writes them safely, `lib/filecache.ts` reads the small ones again only
+- State is kept in JSON files in the data folder. Read and save them with `lib/ledger.ts`: it keeps a second copy (`.bak`), puts a damaged file
+  aside instead of replacing it, tells **Health**, and throws when a save fails, so an answer never says «saved» when it is not. Pass `undo` to
+  put the memory back. `lib/atomic.ts` writes any other file safely, `lib/filecache.ts` reads the small ones again only
   when they changed.
 - A module with its own addresses reads the request and answers with `lib/http-util.ts`.
 - `test/architecture.test.js` keeps the shape: only the entry points at the root, `lib/` needs nothing but itself, no dependency cycles, nothing requires `server.ts`, no copied helpers, no file past

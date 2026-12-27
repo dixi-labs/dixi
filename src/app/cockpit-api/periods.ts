@@ -8,7 +8,7 @@ import fs = require('node:fs');
 import path = require('node:path');
 import datamodel = require('../reports/datamodel.js');
 import PERIOD = require('../reports/period.js');
-import { readBody } from '../lib/http-util.js';
+import { readBody, failed } from '../lib/http-util.js';
 import { books, ctx, DATE_RE, VER_RE, readJson, writeJson } from '../cockpit-core/books.js';
 import { saveModel } from '../cockpit-core/records.js';
 import { canEdit, canOwn } from '../cockpit-core/access.js';
@@ -62,7 +62,7 @@ export = () => {
         ctx.note(id, `${user.email} requested a build of period ${rd}${b.overwrite ? ' (overwrite)' : ''}${b.reason ? ` — reason: ${String(b.reason).slice(0, 200)}` : ''}`);
         json(200, { ok: true, message: ok ? `Refresh queued for period ${rd}.`
           : `Period ${rd} is already refreshing. You can refresh another period at the same time.` });
-      });
+      }).catch(failed(json));
       return true;
     }
 
@@ -79,7 +79,7 @@ export = () => {
         if (result === 'khong-thay') return json(409, { error: `Period ${period} is not running. The run may already be complete.` });
         ctx.note(id, `${user.email} stopped period ${period} (${result})`);
         json(200, { ok: true, ket: result, ky: period });
-      });
+      }).catch(failed(json));
       return true;
     }
 
@@ -127,7 +127,7 @@ export = () => {
         if (next.dates.enabled) parts.push(`on dates ${next.dates.list.join(',')} ${next.dates.times.join(', ')}`);
         ctx.note(id, `${user.email} changed the schedule: ${parts.length ? parts.join(' + ') : 'paused'}${next.keep === 'run' ? ', every run kept' : ''}`);
         json(200, Object.assign({ ok: true }, next, { ephemeral: books.EPHEMERAL }));
-      });
+      }).catch(failed(json));
       return true;
     }
 
@@ -240,7 +240,7 @@ export = () => {
         ctx.state[id].activePeriod = d;
         ctx.note(id, `${user.email} made period ${d} the published version`);
         json(200, { ok: true, active: d });
-      });
+      }).catch(failed(json));
       return true;
     }
 
@@ -273,7 +273,7 @@ export = () => {
         if (ctx.state[id].activePeriod === d) ctx.state[id].activePeriod = activePeriod(id);
         ctx.note(id, `${user.email} deleted data period ${d}`);
         json(200, { ok: true, deleted: d, active: activePeriod(id) });
-      });
+      }).catch(failed(json));
       return true;
     }
 

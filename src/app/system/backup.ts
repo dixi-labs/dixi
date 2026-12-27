@@ -83,6 +83,7 @@ function listFiles(root: string) {
       const r = rel ? rel + '/' + d.name : d.name;
       if (!rel && (d.name === '_backups' || d.name === 'tmp' || d.name === '.tmp')) continue;
       if (d.isDirectory()) { out.push({ r, dir: true }); walk(r); }
+      else if ((!rel || rel === '_data') && d.name.endsWith('.json.bak')) continue;       // the second copy of a ledger (lib/ledger.ts)
       else if (d.isFile() && !/\.(tmp|partial)$/.test(d.name)) out.push({ r, dir: false });
     }
   })('');

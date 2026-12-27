@@ -16,6 +16,7 @@
 import type { Dict, Fn, Req, Res, Tool, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import crypto = require('node:crypto');
 import zlib = require('node:zlib');
 import { guard } from '../query/sqltext.js';
@@ -27,7 +28,7 @@ import P = require('../reports/period.js');
 import AS = require('../reports/appspec.js');                    // reports and apps: "type", "icon", "color", and an app without queries
 import RP = require('../reports/reportpage.js');                // the page declared in spec.json
 import RM = require('../reports/reportmodel.js');               // which dates a refresh reads
-import { readBody, jsonTo } from '../lib/http-util.js';
+import { readBody, jsonTo, failed } from '../lib/http-util.js';
 import gitpush = require('../reports/gitpush.js');               // reports kept in git: the command dixi.mjs calls /mcp too
 
 const VERSION = '1.0.0';
@@ -50,15 +51,9 @@ const bookFile = () => path.join(ctx.DATA, 'mcp-tokens.json');
 const auditFile = () => path.join(ctx.DATA, 'mcp-audit.jsonl');
 const hash = (t: string) => crypto.createHash('sha256').update(String(t)).digest('hex');
 function loadBook() {
-  try { tokenBook = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); if (!Array.isArray(tokenBook.tokens)) tokenBook = { tokens: [] as any[] }; }
-  catch (e) { tokenBook = { tokens: [] as any[] }; }
+  tokenBook = ledger.load(bookFile()); if (!tokenBook || !Array.isArray(tokenBook.tokens)) tokenBook = { tokens: [] as any[] };
 }
-function saveBook() {
-  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
-  const tmp = bookFile() + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(tokenBook, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, bookFile());
-}
+function saveBook(usageOnly?: boolean) { ledger.save(bookFile(), JSON.stringify(tokenBook, null, 1), { mode: 0o600, undo: loadBook, log: usageOnly }); }
 function audit(o: Dict) {
   try { fs.appendFileSync(auditFile(), JSON.stringify(Object.assign({ at: new Date().toISOString() }, o)) + '\n', { mode: 0o600 }); }
   catch (e) { /* the audit trail must never break a call */ }
@@ -136,7 +131,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       return json(200, { ok: true, revoked: n });
     }
     json(404, { error: 'not found' });
-  });
+  }).catch(failed(json));
   return true;
 }
 
@@ -1271,7 +1266,7 @@ function handle(req: Req, res: Res) {
   readBody(req, BODY_MAX).then(async (body) => {
     if (body === null) return send(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: `Parse error (or body over ${BODY_MAX / 1048576} MB).` } });
     token.lastUsed = Date.now(); token.calls = (token.calls || 0) + 1;
-    try { saveBook(); } catch (e) { /* usage counters are best effort */ }
+    try { saveBook(true); } catch (e) { /* usage counters are best effort */ }
     const call = { token, user };
     if (Array.isArray(body)) {
       const out = (await Promise.all(body.map((x) => handleOne(x, call)))).filter(Boolean);

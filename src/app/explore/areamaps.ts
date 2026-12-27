@@ -17,7 +17,7 @@ import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import crypto = require('node:crypto');
-import { readBody, jsonTo } from '../lib/http-util.js';
+import { readBody, jsonTo, failed } from '../lib/http-util.js';
 import { writeFile } from '../lib/atomic.js';
 import filecache = require('../lib/filecache.js');
 
@@ -201,7 +201,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       if (what === 'delete') { const m = get(b.id); if (!m) throw fail('This map no longer exists.'); fs.unlinkSync(path.join(dir(), m.id + '.json')); return json(200, { ok: true, maps: list() }); }
       const m = save(b, String(user.email || '')); return json(200, { ok: true, map: head(m), maps: list() });
     } catch (e) { if (!e.user) console.log(`[maps] ${what}: ${e.message}`); return json(422, { error: e.user ? e.message : 'The file could not be read as a map.', props: e.props, prop: e.prop }); }
-  });
+  }).catch(failed(json));
   return true;
 }
 

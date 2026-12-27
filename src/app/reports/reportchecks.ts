@@ -14,6 +14,7 @@
 import type { Dict } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import atomic = require('../lib/atomic.js');
 import filecache = require('../lib/filecache.js');
 import M = require('../query/metric.js');
 import E = require('../query/engine.js');
@@ -137,7 +138,7 @@ function judge(spec: Dict, run: Dict, runs: any) {
 // ── the book ────────────────────────────────────────────────────────────────────────────────────
 const checksFile = (id: string) => path.join(ctx.WORK, id, 'checks.json');
 function loadBook(id: string) { try { const x = JSON.parse(fs.readFileSync(checksFile(id), 'utf8')); return { runs: x.runs || [], issues: x.issues || [], key: x.key || '', at: x.at || 0, ok: x.ok || {} }; } catch { return { runs: [] as any[], issues: [] as any[], key: '', at: 0, ok: {} as Dict }; } }
-function saveBook(id: string, b: Dict) { fs.mkdirSync(path.dirname(checksFile(id)), { recursive: true }); fs.writeFileSync(checksFile(id) + '.tmp', JSON.stringify(b)); fs.renameSync(checksFile(id) + '.tmp', checksFile(id)); }
+function saveBook(id: string, b: Dict) { atomic.writeFile(checksFile(id), JSON.stringify(b)); }
 /** After a build. Only the version people open decides what is shown; an old date read again joins the history quietly. */
 function after(id: string, spec: any, run: Dict, current: boolean) {
   const b = loadBook(id);

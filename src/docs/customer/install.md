@@ -289,6 +289,15 @@ docker compose run --rm --no-deps --user 0 -v "$PWD:/backup" app sh -c 'find /da
 docker compose start app
 ```
 
+Restore one settings file, for example when **Health** says that `grants.json` (who may open which report) was damaged and has no copy. The other
+files stay as they are; changes made to this file after the backup are lost:
+
+```bash
+docker compose stop app
+docker compose run --rm --no-deps --user 0 -v "$PWD:/backup" app sh -c 'cd /data && f=$(tar tzf /backup/<backup file>.tar.gz | grep -E "^(\./)?_data/grants\.json$") && tar xzf /backup/<backup file>.tar.gz "$f" && chown node:node "$f"'
+docker compose start app
+```
+
 ## 10. Security checklist
 
 - [ ] `DIXI_SECRET_KEY` and `DIXI_PROXY_SECRET` are set (install.sh does this) and `.env` is readable by root only.
@@ -306,6 +315,8 @@ docker compose start app
 | The sign-in page reappears after sign-in / “Wrong name or password” | Name-and-password: check the line in `deploy/users.caddy` and `docker compose restart caddy` (a new person needs the restart). “Sign-in is temporarily unavailable”: caddy is not running; run `docker compose up -d`. SSO: check the redirect URI registered with your provider. |
 | *“Not signed in”* after signing in | `DIXI_PROXY_SECRET` differs between your proxy and `.env`, or the proxy does not send `X-Remote-User`. |
 | A report rebuild stops with *out of memory* | Raise `DIXI_MEM_LIMIT` (e.g. `2g`) in `.env` and run `./install.sh`, or reduce the data in the report's SQL. |
+| *“The change was not saved”* | Dixi could not write to the data folder, so the earlier setting stays. **Health** names the file and the reason. Usually the disk is full: `df -h`. |
+| **Health** says *The file … was damaged* | Dixi put the file aside. If it says that it uses the copy of the last save, check the disk of the server. If there was no copy, restore the file (section 9). Until then only admins can open reports if the file is `grants.json`. |
 | Other problems | Run `docker compose ps` and `docker compose logs --tail 100 app`, and send the output to support. |
 
 ## 12. Uninstall

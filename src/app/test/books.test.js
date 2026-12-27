@@ -72,7 +72,7 @@ test('kinds become types and topics, any number of times, and the old ledgers ar
 });
 
 test('kinds that arrive from the store are turned as well; without a copy of the old ledgers nothing is', () => {
-  for (const f of ['items.json', 'kinds.before-types.json', 'tags.before-types.json']) fs.rmSync(path.join(B.books.DATA, f), { force: true });
+  for (const f of ['items.json', 'items.json.bak', 'kinds.before-types.json', 'tags.before-types.json']) fs.rmSync(path.join(B.books.DATA, f), { force: true });
   put('kinds.json', {}); put('tags.json', {}); B.loadBooks(); assert.deepEqual(B.books.items, {});
   const atomic = require('../lib/atomic.js'), write = atomic.writeFile;
   atomic.writeFile = (f, ...a) => { if (/before-types/.test(f)) throw new Error('disk full'); return write(f, ...a); };
@@ -84,10 +84,24 @@ test('kinds that arrive from the store are turned as well; without a copy of the
   assert.deepEqual(B.books.items, { t: { type: 'report' } }, 'the store knows the types already');
 });
 
-test('a broken file is an empty ledger, not a crash', () => {
-  fs.writeFileSync(path.join(B.books.DATA, 'grants.json'), '{broken');
+test('a broken file without a copy is an empty ledger, not a crash; approvals stay asked for', () => {
+  for (const f of ['grants.json', 'approvals.json']) { fs.rmSync(path.join(B.books.DATA, f + '.bak'), { force: true }); fs.writeFileSync(path.join(B.books.DATA, f), '{broken'); }
+  B.books.acl = {}; B.writeJson(B.aclFile(), { r: { public: true, viewers: [] } });
   fs.writeFileSync(path.join(B.books.DATA, 'builds.json'), '[]');
   B.loadBooks();
-  assert.deepEqual(B.books.grantBook, {});
+  assert.deepEqual(B.books.grantBook, { r: [] }, 'what acl.json knows is closed, not opened');
+  assert.equal(B.books.approvals.on, true);
   assert.deepEqual(B.books.buildBook, { dong: [] });
+});
+
+test('a save that fails throws and puts the memory back; a log only says it in Health', () => {
+  B.writeJson(B.titlesFile(), B.books.titles = { a: 'kept' });
+  const atomic = require('../lib/atomic.js'), write = atomic.writeFile;
+  atomic.writeFile = () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+  try {
+    B.books.titles.b = 'never saved'; assert.throws(() => B.writeJson(B.titlesFile(), B.books.titles), /storage is full/);
+    B.books.opens.tong = 77; B.writeJson(B.opensFile(), B.books.opens, false);
+  } finally { atomic.writeFile = write; }
+  assert.deepEqual(B.books.titles, { a: 'kept' }); assert.equal(B.books.opens.tong, 77);
+  const keys = require('../lib/ledger.js').issues().map((i) => i.key); assert.ok(keys.includes('ledger:write:usage.json') && keys.includes('ledger:write:titles.json'));
 });

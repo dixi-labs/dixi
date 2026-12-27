@@ -50,7 +50,7 @@ function assignMissingCodes() {
     books.codes[g] = m;
     changed = true;
   }
-  if (changed) writeJson(codesFile(), books.codes);
+  if (changed) try { writeJson(codesFile(), books.codes); } catch { /* the next page load gives the codes again */ }
 }
 
 export { cleanName, CODE_RE, baseIdOf, codeOf, codeInUse, setCode, assignMissingCodes };

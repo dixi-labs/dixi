@@ -25,6 +25,7 @@ import brandmark = require('../system/brandmark.js');
 import liveDemo = require('../demo/livedemo.js');
 import webhooks = require('./webhooks.js');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import zlib = require('node:zlib');
 import crypto = require('node:crypto');
 import { readBody, jsonTo } from '../lib/http-util.js';
@@ -69,17 +70,10 @@ function decrypt(o: Dict) {
 // ── ledger ─────────────────────────────────────────────────────────────────────
 const bookFile = () => path.join(ctx.DATA, 'telegram.json');
 function loadBook() {
-  try {
-    const d = JSON.parse(fs.readFileSync(bookFile(), 'utf8'));
-    book = { bots: Array.isArray(d.bots) ? d.bots : [], hooks: Array.isArray(d.hooks) ? d.hooks : [], jobs: Array.isArray(d.jobs) ? d.jobs : [], log: Array.isArray(d.log) ? d.log : [] };
-  } catch (e) { book = { bots: [] as any[], hooks: [] as any[], jobs: [] as any[], log: [] as any[] }; }
+  const d = ledger.load(bookFile()) || {};
+  book = { bots: Array.isArray(d.bots) ? d.bots : [], hooks: Array.isArray(d.hooks) ? d.hooks : [], jobs: Array.isArray(d.jobs) ? d.jobs : [], log: Array.isArray(d.log) ? d.log : [] };
 }
-function saveBook() {
-  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
-  const tmpFile = bookFile() + '.tmp';
-  fs.writeFileSync(tmpFile, JSON.stringify(book, null, 1), { mode: 0o600 });
-  fs.renameSync(tmpFile, bookFile());
-}
+function saveBook() { ledger.save(bookFile(), JSON.stringify(book, null, 1), { mode: 0o600, undo: loadBook }); }
 const bot = (id: string) => book.bots.find((b) => b.id === id);
 const job = (id: string) => book.jobs.find((j) => j.id === id);
 const hook = (id: string) => book.hooks.find((h) => h.id === id);

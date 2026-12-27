@@ -14,6 +14,7 @@
 import type { Dict, Fn, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import exportx = require('./exportx.js');      // rows out of a built report file
 import crypto = require('node:crypto');
 import { read } from '../query/lineage.js';
@@ -36,14 +37,12 @@ const queryKeyOf = (sql: string, dates: string) => ({ sql, dates: P.DATE_VARS.te
 
 function init(c: any) {
   ctx = c;
-  try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')) || {}; } catch { book = {}; }
+  book = ledger.load(bookFile()) || {};
 }
 function saveBook() {
   const ks = Object.keys(book);
   if (ks.length > MAX_BOOK) ks.sort((a, b) => book[b].at - book[a].at).slice(MAX_BOOK).forEach((k) => delete book[k]);
-  const t = bookFile() + '.tmp-' + process.pid;
-  fs.writeFileSync(t, JSON.stringify(book), { mode: 0o600 });
-  fs.renameSync(t, bookFile());
+  ledger.save(bookFile(), JSON.stringify(book), { mode: 0o600, log: true });        // answers of the source: it can be asked again
 }
 
 // ── what the package says ───────────────────────────────────────────────────────────────────────

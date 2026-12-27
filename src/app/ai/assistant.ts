@@ -14,6 +14,7 @@ import crypto = require('node:crypto');
 import fs = require('node:fs');
 import path = require('node:path');
 import atomic = require('../lib/atomic.js');
+import ledger = require('../lib/ledger.js');
 import T = require('./assistant-tools.js');
 import G = require('./ai-gateway.js');
 import exportx = require('../reports/exportx.js');
@@ -24,7 +25,7 @@ let ctx: any = null, book = { reports: {} as Dict };
 const bookFile = () => path.join(ctx.DATA, 'ask-reports.json'), logDir = () => path.join(ctx.DATA, 'ask-log');
 function init(c: Dict) {
   ctx = c; G.init({ DATA: c.DATA, today: c.today });
-  try { const b = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); book = { reports: b.reports || {} }; } catch (e) { book = { reports: {} as Dict }; if (e.code !== 'ENOENT') console.log(`[ask] ask-reports.json cannot be read: ${e.message}`); }
+  book = { reports: (ledger.load(bookFile()) || {}).reports || {} };
 }
 const said = (m: string | undefined, code?: number | undefined) => Object.assign(new Error(m), { user: true, code: code || 422 });
 
@@ -37,7 +38,7 @@ function canAsk(user: User, id: string) { return G.on() && !/-preview$/.test(id)
 /** Does /r/<id> open inside Dixi's page with the Ask button? Not when printing or looking with the eyes of somebody else. */
 const frames = (user: User, id: string, q: Dict) => !['ask', 'frame', 'print', 'as'].some((k) => q.has(k)) && canAsk(user, id);
 /** The report was deleted for good: a new one with the same id starts without it. */
-function forget(id: string) { if (!Object.hasOwn(book.reports, id)) return; const n: Dict = Object.assign({}, book.reports); delete n[id]; atomic.writeFile(bookFile(), JSON.stringify({ reports: n }), { mode: 0o600 }); book = { reports: n }; }
+function forget(id: string) { if (!Object.hasOwn(book.reports, id)) return; const n: Dict = Object.assign({}, book.reports); delete n[id]; ledger.save(bookFile(), JSON.stringify({ reports: n }), { mode: 0o600 }); book = { reports: n }; }
 
 // ── the data one person may see ─────────────────────────────────────────────────────────────────
 const opened = new Map();                    // the last few reports, parsed: a conversation asks several times about the same file
@@ -247,7 +248,7 @@ function saveReport(user: User, id: string, b: Dict) {
   if (b.on && !metricsOf(id).length) throw said('This report has no metric definitions (the "model" block of spec.json), so there is nothing the assistant could calculate with.');
   const cols = Object.keys((((ctx.cockpit.specOf(id) || {} as Dict).model || {} as Dict).columns) || {}), hidden = [...new Set([].concat(b.hidden || []).map(String))].filter((k) => cols.includes(k));
   const n = Object.assign({}, book.reports, { [id]: { on: !!b.on, hidden, by: mail(user.email), at: Date.now() } });
-  atomic.writeFile(bookFile(), JSON.stringify({ reports: n }), { mode: 0o600 }); book = { reports: n };
+  ledger.save(bookFile(), JSON.stringify({ reports: n }), { mode: 0o600 }); book = { reports: n };
   ctx.note(id, `${mail(user.email)} turned Ask ${b.on ? 'on' : 'off'}${hidden.length ? `; never sent to AI: ${hidden.join(', ')}` : ''}`);
 }
 

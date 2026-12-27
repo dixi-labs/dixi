@@ -22,6 +22,7 @@
 import type { Dict, Fn, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import crypto = require('node:crypto');
 import { CSS as FRAME_CSS, TIP_JS } from '../system/dixi-ui.js';
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
@@ -66,15 +67,9 @@ const bookFile = () => path.join(ctx.DATA, 'datasets.json');
 const dbPath = () => path.join(ctx.DATA, 'datasets.sqlite');
 const fileDir = (code: string) => path.join(ctx.DATA, 'datasets-files', code);
 function loadBook() {
-  try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); if (!Array.isArray(book.items)) book = { items: [] as any[] }; }
-  catch (e) { book = { items: [] as any[] }; }
+  book = ledger.load(bookFile()); if (!book || !Array.isArray(book.items)) book = { items: [] as any[] };
 }
-function saveBook() {
-  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
-  const tmpFile = bookFile() + '.tmp';
-  fs.writeFileSync(tmpFile, JSON.stringify(book, null, 1), { mode: 0o600 });
-  fs.renameSync(tmpFile, bookFile());
-}
+function saveBook() { ledger.save(bookFile(), JSON.stringify(book, null, 1), { mode: 0o600, undo: loadBook }); }
 const find = (code: string) => book.items.find((x: Dict) => x.code === code);
 function openDb() {
   if (db) return db;

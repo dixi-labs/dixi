@@ -2,7 +2,7 @@
 // /_profile · /_people · /_people_revoke · /_groups · /_admins
 
 import type { Dict } from '../types/core.js';
-import { mail, readBody } from '../lib/http-util.js';
+import { mail, readBody, failed } from '../lib/http-util.js';
 import { books, ctx, EMAIL_RE, writeJson, profilesFile, groupsFile, addedAdminsFile } from '../cockpit-core/books.js';
 import { cleanName, codeOf } from '../cockpit-core/labels.js';
 import {
@@ -37,7 +37,7 @@ export = () => {
         if (!name && !start) delete books.profiles[e]; else books.profiles[e] = { name, start, luc: Date.now() };
         writeJson(profilesFile(), books.profiles);
         json(200, { ok: true, profile: books.profiles[e] || {}, message: 'Account saved.' });
-      });
+      }).catch(failed(json));
       return true;
     }
 

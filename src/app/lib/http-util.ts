@@ -2,6 +2,7 @@
 //
 //   readBody(req, limit) → the JSON body as an object · {} when empty · null when it is not JSON or larger than `limit` bytes
 //   jsonTo(res)          → (code, object) => answer with JSON that no cache keeps
+//   failed(json)          → for the .catch of a request: the error as an answer, so the page never waits for one that does not come
 //   mail(x)              → an e-mail address the way the books store it: trimmed, lower case, never undefined
 
 import type { Req, Res } from '../types/core.js';
@@ -21,6 +22,8 @@ const jsonTo = (res: Res, headers?: any) => (code: number, obj: any) => {
   res.end(JSON.stringify(obj));
 };
 
+const failed = (json: (code: number, obj: any) => void) => (e: any) => json((e && e.status) || 500, { error: String((e && e.message) || e) });
+
 const mail = (x: string | null) => String(x || '').trim().toLowerCase();
 
-export { readBody, jsonTo, mail };
+export { readBody, jsonTo, failed, mail };
