@@ -43,7 +43,6 @@ describes each one.
 - More report templates (retail, education, HR, finance)
 
 ## Later
-- ClickHouse connector
 - Public template gallery with community submissions
 
 Items marked `help wanted` in Issues are good to pick up.
