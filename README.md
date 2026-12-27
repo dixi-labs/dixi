@@ -32,7 +32,7 @@
 ## Quick start
 
 ```bash
-git clone --branch v1.4.0 https://github.com/dixi-labs/dixi.git
+git clone --branch v1.5.0 https://github.com/dixi-labs/dixi.git
 cd dixi/src
 ./install.sh --local
 ```
@@ -62,7 +62,7 @@ a draft. Publish shows what changed, with the old numbers next to the new ones.
 <img src="src/docs/customer/img/publish-changes.png" alt="The Publish dialog: the changed filter, and published numbers next to those of the draft" width="720">
 
 **One link that stays up to date.** Dixi runs the queries on a schedule, without the AI. It reads BigQuery, Databricks, Snowflake, PostgreSQL,
-MySQL, SQL Server, Google Sheets, Excel 365 and CSV.
+MySQL, SQL Server, Oracle, ClickHouse, Redshift, Athena, Trino, Google Sheets, Excel 365, and CSV, Parquet and JSON files, also on S3 and Google Cloud Storage.
 
 **One definition per metric.** The AI reads your certified metrics instead of guessing, and a report that calculates one differently is flagged.
 
@@ -115,14 +115,14 @@ Three ways to start, and all of them end in a draft that a person publishes:
 - **Design it first.** In the **Dashboard Builder**, place the charts and note on each one which metric it shows. **Build with AI** hands the layout and the notes to
   your AI, which asks about what is missing and writes the report.
 - **Explore first.** Build charts from your data in **Explore** and add them to a dashboard. **Make report draft** turns it into a report with real numbers, without AI.
-  An AI can take it further once it is published. From the next version on it can also continue the draft: it reads your charts and the notes you wrote on them.
+  **Continue with AI** hands that draft to your AI, which reads the charts and the notes you wrote on them, and sends the next version of the draft.
 
 What is behind it:
 
 - **A report is text**: a `spec.json`, SQL files and an HTML page. You can [read, compare and restore](docs/report-structure.md) every version.
 - **One container.** One Node.js process that keeps its state in files; there is no database to run. That also sets
   [the limits](docs/architecture.md#how-far-it-goes): one server, no cluster.
-- **Four runtime dependencies**: three database drivers and the Anthropic SDK. TypeScript, no web framework.
+- **Six runtime dependencies**: four database drivers, DuckDB for files, and the Anthropic SDK. TypeScript, no web framework.
 - **About 700 tests**, many of them against a real server on an empty folder. CI also installs Dixi with Docker and runs the notebook.
 
 New to the code? [Which file to open for what](docs/architecture.md#want-to-change-something-open-this-file).

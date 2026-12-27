@@ -2,9 +2,11 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
-## Next version (in progress, not released)
+## 1.5.0 — December 2026
 
-**Before you upgrade:** nothing to change; the new settings are optional. Update the Dixi plugin for Claude to 1.7.2 if an AI should continue drafts.
+**Before you upgrade:** the new settings are optional, and your stored data stays as it is. On a server with 1 GB, large refreshes may now run one after
+another instead of at the same time, see *Fixed*. Update the Dixi plugin for Claude to 1.7.2 if an AI should continue drafts.
+Coming from 1.3.1 or earlier? Take a backup and read the notes of 1.4.0 too.
 
 **New**
 - **An AI can continue a draft that was never published.** Until now an AI could open a report only after its first publication, so a draft from
@@ -16,6 +18,8 @@ Read this before every upgrade: what changed, and whether a backup is required f
   Cloud Storage** (CSV, Parquet, JSON: each folder is a table). All of them work in reports, models and Explore, read-only as before. Setup for
   each: `connect-your-data.md`. The image grows by about 100 MB (DuckDB, which reads the files). New optional settings: `DIXI_FILES_MAX_MB`,
   `DIXI_FILES_MAX_FILES`, `DIXI_FILES_KEEP_MB`, `DIXI_FILES_MEMORY_MB`, `DIXI_FILES_DIR`.
+  ClickHouse, Oracle and Trino are tested against real servers. Redshift and Athena have not been tried on a real account yet: check the
+  first numbers, and please report what you find.
 - **More reports on one screen.** The Library has one bar on every tab: tabs on the left, **Filter** and **+ Add** on the right. **Filter** holds the topic, the grouping
   and the order. The name of a report is a link that opens it. The code of a report, such as A007, is shown only to people who can edit it; everybody can search for it.
 - **The age of old data is a date.** An uploaded file shows its day, e.g. **Data of 12 Dec**; one without a regular pace is never marked as late. Data that ends more than
