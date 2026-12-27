@@ -11,6 +11,7 @@
 import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import { jsonTo } from '../lib/http-util.js';
 
 const LOGO_MAX = 150 * 1024;      // bytes of the image itself
@@ -36,13 +37,8 @@ const ENV_ORG = (clean(process.env.DIXI_ORG_NAME, 60) || 'your organization');
 
 // ── book ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const bookFile = () => path.join(ctx.DATA, 'branding.json');
-function loadBook() { try { saved = JSON.parse(fs.readFileSync(bookFile(), 'utf8')) || {}; } catch (e) { saved = {}; } }
-function saveBook() {
-  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
-  const tmpFile = bookFile() + '.tmp';
-  fs.writeFileSync(tmpFile, JSON.stringify(saved, null, 1));
-  fs.renameSync(tmpFile, bookFile());
-}
+function loadBook() { saved = ledger.load(bookFile()) || {}; }
+function saveBook() { ledger.save(bookFile(), JSON.stringify(saved, null, 1), { undo: loadBook }); }
 function init(c: Dict) { ctx = c; loadBook(); }
 
 // ── colours ────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -62,7 +62,7 @@ function emptyTrash() {
   const expired = books.trash.filter((x: Dict) => x.at < cutoff);
   if (!expired.length) return;
   for (const x of expired) { try { fs.rmSync(trashDir(x.id), { recursive: true, force: true }); if (ctx.compare) ctx.compare.forget(x.id); if (ctx.assistant) ctx.assistant.forget(x.id); } catch (e) { /* ignore */ } }
-  setTrash(books.trash.filter((x: Dict) => x.at >= cutoff));
+  try { setTrash(books.trash.filter((x: Dict) => x.at >= cutoff)); } catch { return; }      // tried again in an hour
   console.log(`[cockpit] trash: erased ${expired.length} item(s) older than ${TRASH_DAYS} days`);
 }
 /** What this person sees in Trash: admins everything, owners what they owned. */

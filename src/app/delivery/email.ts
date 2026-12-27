@@ -18,6 +18,7 @@ import fs = require('node:fs');
 import brandmark = require('../system/brandmark.js');   // «Powered by Dixi» line and the attached report's badge
 import branding = require('../system/branding.js');     // the brand colour for the button
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import net = require('node:net');
 import tls = require('node:tls');
 import os = require('node:os');
@@ -32,8 +33,8 @@ let book = { jobs: [] as any[] };
 const sending = new Set<any>();
 
 const bookFile = () => path.join(ctx.DATA, 'email.json');
-function loadBook() { try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); if (!Array.isArray(book.jobs)) book = { jobs: [] as any[] }; } catch (e) { book = { jobs: [] as any[] }; } }
-function saveBook() { fs.mkdirSync(ctx.DATA, { recursive: true }); fs.writeFileSync(bookFile() + '.tmp', JSON.stringify(book, null, 1), { mode: 0o600 }); fs.renameSync(bookFile() + '.tmp', bookFile()); }
+function loadBook() { book = ledger.load(bookFile()); if (!book || !Array.isArray(book.jobs)) book = { jobs: [] as any[] }; }
+function saveBook() { ledger.save(bookFile(), JSON.stringify(book, null, 1), { mode: 0o600, undo: loadBook }); }
 function appendLog(o: Dict) { try { fs.appendFileSync(path.join(ctx.DATA, 'email-log.jsonl'), JSON.stringify(Object.assign({ at: new Date().toISOString() }, o)) + '\n', { mode: 0o600 }); } catch (e) { /* best effort */ } }
 
 // ── SMTP ─────────────────────────────────────────────────────────────────────────────────────────

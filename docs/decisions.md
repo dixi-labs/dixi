@@ -5,7 +5,7 @@ decision, open an issue first.
 
 ## One process, files instead of a database
 
-Dixi is one Node.js process. Its state is JSON files in one data folder, written through `lib/atomic.ts`.
+Dixi is one Node.js process. Its state is JSON files in one data folder, written through `lib/ledger.ts`.
 
 - **Why:** an installation is one container, a backup is one folder, and nobody has to run a database, a cache and a queue.
 - **Cost:** two copies cannot share a data folder, and growth means a faster server, not more servers.

@@ -36,7 +36,7 @@ import { pathToFileURL } from 'node:url';
 
 import TZ = require('../lib/tz.js');
 import scopes = require('./scopes.js');   // the table of who sees which rows: rows of one report + rows every report shares
-import { readBody, jsonTo, mail } from '../lib/http-util.js';
+import { readBody, jsonTo, mail, failed } from '../lib/http-util.js';
 import { same, sameAll } from '../lib/samevalue.js';
 
 let ctx: any = null;   // { DATA, ROOT, REPORTS, cockpit, isAdmin, childEnv, heapOf, postProcess }
@@ -677,7 +677,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       if (ctx.note) ctx.note(id, `${user.email} changed row-level security rules (${rules.length} rule${rules.length === 1 ? '' : 's'})`);
       json(200, { ok: true, rules, without: without(id).list });
     } catch (e) { json(422, { error: e.message }); }
-  });
+  }).catch(failed(json));
   return true;
 }
 

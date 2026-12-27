@@ -17,8 +17,8 @@
 
 import type { Dict, Req, Res, User } from '../types/core.js';
 import crypto = require('node:crypto');
-import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 
 const ACCESS_TTL = 3600e3;                 // 1 hour
 const CODE_TTL = 5 * 60e3;                 // authorization codes live 5 minutes, single use
@@ -38,14 +38,9 @@ const esc = (s: any) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
 // ── client book ───────────────────────────────────────────────────────────────
 const clientsFile = () => path.join(ctx.DATA, 'oauth-clients.json');
 function loadClients() {
-  try { clients = JSON.parse(fs.readFileSync(clientsFile(), 'utf8')); if (!Array.isArray(clients.items)) clients = { items: [] as any[] }; }
-  catch (e) { clients = { items: [] as any[] }; }
+  clients = ledger.load(clientsFile()); if (!clients || !Array.isArray(clients.items)) clients = { items: [] as any[] };
 }
-function saveClients() {
-  const tmp = clientsFile() + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(clients, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, clientsFile());
-}
+function saveClients() { ledger.save(clientsFile(), JSON.stringify(clients, null, 1), { mode: 0o600, undo: loadClients }); }
 const findClient = (id: string) => clients.items.find((c) => c.client_id === id) || null;
 
 function init(c: any) { ctx = c; loadClients(); }

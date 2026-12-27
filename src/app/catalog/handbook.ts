@@ -17,7 +17,7 @@
 import type { Dict, Fn, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
-import atomic = require('../lib/atomic.js');
+import ledger = require('../lib/ledger.js');
 import { jsonTo, mail } from '../lib/http-util.js';
 import L = require('../query/lineage.js');
 const { tableKey } = L;
@@ -39,19 +39,12 @@ const fail = (m: string | undefined) => { const e = new Error(m); (e as any).use
 
 function init(c: any) {
   ctx = c; book = empty();
-  let text = '';
-  try { text = fs.readFileSync(bookFile(), 'utf8'); } catch { return; }           // no handbook yet
-  try { const x = JSON.parse(text); book = { rev: x.rev || 0, next: x.next || 1, items: x.items || {} }; }
-  catch {                                                                          // keep the damaged file: the next save would replace it
-    const aside = `${bookFile()}.damaged-${Date.now()}`;
-    try { fs.renameSync(bookFile(), aside); } catch { /* it stays where it is */ }
-    console.log(`[handbook] handbook.json could not be read; it was moved to ${path.basename(aside)}`);
-  }
+  const x = ledger.load(bookFile()); if (x) book = { rev: x.rev || 0, next: x.next || 1, items: x.items || {} };
 }
 /** Change a copy, write it, then use it: what is in memory is always what is on disk. */
 function change(fn: Fn) {
   const next = structuredClone(book), r = fn(next);
-  atomic.writeFile(bookFile(), JSON.stringify(next), { mode: 0o600 });
+  ledger.save(bookFile(), JSON.stringify(next), { mode: 0o600 });
   book = next;
   return r;
 }

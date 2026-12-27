@@ -26,7 +26,7 @@ import Q = require('../query/sql.js');
 import E = require('../query/engine.js');
 import FX = require('../query/facts.js');
 import LOOK = require('../query/look.js');
-import atomic = require('../lib/atomic.js');
+import ledger = require('../lib/ledger.js');
 import { jsonTo, mail } from '../lib/http-util.js';
 
 const PER_METRIC = 12, ALL_MAX = 500, NIGHTS = 60, ENDED_KEPT = 2000, PER_QUERY = 30;
@@ -44,21 +44,14 @@ const hash = (s: any) => crypto.createHash('sha256').update(String(s)).digest('h
 
 function init(c: any) {
   ctx = c; book = empty();
-  let text = '';
-  try { text = fs.readFileSync(bookFile(), 'utf8'); } catch { /* no figures yet */ }
-  if (text) try { book = Object.assign(empty(), JSON.parse(text)); }
-  catch {                                                                          // keep the damaged file: the next save would replace it
-    const aside = `${bookFile()}.damaged-${Date.now()}`;
-    try { fs.renameSync(bookFile(), aside); } catch { /* it stays where it is */ }
-    console.log(`[references] references.json could not be read; it was moved to ${path.basename(aside)}`);
-  }
+  book = Object.assign(empty(), ledger.load(bookFile()));
   if (ctx.timers === false) return;
   setTimeout(() => { tick(); setInterval(tick, 30000).unref(); }, 60000).unref();
 }
 /** Change a copy, write it, then use it: what is in memory is always what is on disk. */
 function change(fn: Fn) {
   const next = structuredClone(book), r = fn(next);
-  atomic.writeFile(bookFile(), JSON.stringify(next), { mode: 0o600 });
+  ledger.save(bookFile(), JSON.stringify(next), { mode: 0o600 });
   book = next;
   return r;
 }

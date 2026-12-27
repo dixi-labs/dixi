@@ -12,10 +12,11 @@
 import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import TZ = require('../lib/tz.js');
 import RT = require('../reports/runtimes.js');
 import { CSS as FRAME_CSS, TIP_JS } from './dixi-ui.js';
-import { readBody, jsonTo } from '../lib/http-util.js';
+import { readBody, jsonTo, failed } from '../lib/http-util.js';
 import { connectionHint } from '../datasources/connection-hint.js';
 
 let ctx: any = null;   // { DATA, isAdmin, cockpit, reports(), state, telegram, connectors, publicUrl }
@@ -25,16 +26,11 @@ const DAY_MS = 86400000;
 const CHAT_RE = /^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
 
 function loadBook() {
-  try {
-    const d = JSON.parse(fs.readFileSync(bookFile(), 'utf8'));
-    book = { alert: Object.assign({ enabled: false, bot: '', chatId: '', topicId: '' }, d.alert || {}), sent: d.sent && typeof d.sent === 'object' ? d.sent : {} };
-  } catch { /* first run */ }
+  const d = ledger.load(bookFile()) || {};
+  book = { alert: Object.assign({ enabled: false, bot: '', chatId: '', topicId: '' }, d.alert || {}), sent: d.sent && typeof d.sent === 'object' ? d.sent : {} };
 }
-function saveBook() {
-  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
-  fs.writeFileSync(bookFile() + '.tmp', JSON.stringify(book, null, 1));
-  fs.renameSync(bookFile() + '.tmp', bookFile());
-}
+/** Without `undo`, the memory keeps what was sent: on a full disk the same alert would otherwise go out every time. */
+function saveBook(undo?: () => void) { ledger.save(bookFile(), JSON.stringify(book, null, 1), { undo }); }
 
 /* ── the board ─────────────────────────────────────────────────────────── */
 const ageInDays = (period: any, today: string) => (/^\d{4}-\d{2}-\d{2}(T\d{4})?$/.test(String(period || '')) ? Math.max(0, Math.round((Date.parse(today) - Date.parse(String(period).slice(0, 10))) / DAY_MS)) : null);
@@ -177,6 +173,8 @@ function board() {
   // Storage: the disk (or, on Dixi Managed, the storage of the plan) is filling up.
   try { const x = storageIssue(fs.statfsSync(ctx.DATA), process.env.DIXI_STORAGE_HELP); if (x) issues.push(x); } catch (e) { /* not readable here */ }
 
+  issues.push(...ledger.issues());          // a ledger that was damaged, or that cannot be written
+
   let monitor = null;
   try { monitor = JSON.parse(fs.readFileSync(path.join(ctx.DATA, 'monitor.json'), 'utf8')); } catch (e) { monitor = e.code === 'ENOENT' ? null : { issues: [] as any[] }; }
   issues.push(...monitorIssues(monitor, Date.now()));
@@ -277,7 +275,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
         const turnedOn = enabled && !book.alert.enabled;
         book.alert = { enabled, bot, chatId, topicId };
         if (turnedOn) book.sent = {};           // turned on: report what is wrong right now, once
-        saveBook();
+        saveBook(loadBook);
         if (enabled) setTimeout(checkAlerts, 2000);
         return json(200, { ok: true, message: enabled ? 'Alerts are on. Current problems will be sent once.' : 'Alerts are off.' });
       }
@@ -286,7 +284,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
         await sendTelegram('<b>Dixi test alert</b>\nDixi alerts will be sent to this chat.');
         json(200, { ok: true, message: 'Test message sent.' });
       } catch (e) { json(502, { error: e.message }); }
-    });
+    }).catch(failed(json));
     return true;
   }
   json(404, { error: 'not found' });

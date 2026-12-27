@@ -190,7 +190,7 @@ function setGrants(id: string, ds: Grant[], by: string) {
     public: out.some((g) => g.kieu === 'all'),
     viewers: out.filter((g) => g.kieu === 'nguoi').map((g) => g.id),
   };
-  writeJson(aclFile(), books.acl);
+  try { writeJson(aclFile(), books.acl); } catch { /* only a copy for older builds: the access itself is saved */ }
   return books.grantBook[id];
 }
 /** Signature of a report's access ledger. The browser sends it back on save; a mismatch means

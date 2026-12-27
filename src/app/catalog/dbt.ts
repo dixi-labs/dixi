@@ -17,7 +17,7 @@ import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import crypto = require('node:crypto');
-import atomic = require('../lib/atomic.js');
+import ledger = require('../lib/ledger.js');
 import R = require('../query/dbt.js');
 import L = require('../query/lineage.js');
 import E = require('../query/engine.js');
@@ -35,8 +35,7 @@ const sha = (x: any[]) => crypto.createHash('sha1').update(JSON.stringify(x)).di
 
 function init(c: any) {
   ctx = c; book = { projects: [] as any[] }; index = null;
-  let text = ''; try { text = fs.readFileSync(bookFile(), 'utf8'); } catch { return; }          // nothing imported yet
-  try { const x = JSON.parse(text); if (Array.isArray(x.projects)) book = x; } catch { console.log('[dbt] dbt.json could not be read; import the project again'); }
+  const x = ledger.load(bookFile()); if (x && Array.isArray(x.projects)) book = x;
 }
 const mayImport = (u: any) => !(!u || !u.email || (ctx.isGuest && ctx.isGuest(u))) && ctx.isAdmin(u);
 
@@ -176,7 +175,7 @@ function shape(x: Dict, was: any, T: Dict, M: Dict, dept: any, seen: string) {
     metrics: M.metrics.map((m: Dict) => ({ name: m.name, label: m.label, type: m.type, state: m.state, ref: m.ref || '', text: m.text || '', ask: !!m.ask, take: !!m.take, dbt: m.dbt, now: m.now || null, words: m.words || null, dixi: !!m.dixi, plain: !!m.plain })), metricsGone: M.gone };
 }
 function save(user: User, b: any) {
-  const write = (projects: any[]) => atomic.writeFile(bookFile(), JSON.stringify({ projects }), { mode: 0o600 });
+  const write = (projects: any[]) => ledger.save(bookFile(), JSON.stringify({ projects }), { mode: 0o600 });
   let next: any = null;
   try {
     const answer = plan(user, b, (project: Dict) => { const projects = [project].concat(book.projects.filter((x) => x.name !== project.name)); write(projects); next = projects; });

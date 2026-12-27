@@ -26,6 +26,7 @@ import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import brandmark = require('../system/brandmark.js');   // «Powered by Dixi» after the report's bytes
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import P = require('../reports/period.js');
 import TZ = require('../lib/tz.js');
 import crypto = require('node:crypto');
@@ -67,15 +68,9 @@ let book = { items: [] as any[] };
 // ── book ──────────────────────────────────────────────────────────────────────
 const bookFile = () => path.join(ctx.DATA, 'sharelinks.json');
 function loadBook() {
-  try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); if (!Array.isArray(book.items)) book = { items: [] as any[] }; }
-  catch (e) { book = { items: [] as any[] }; }
+  book = ledger.load(bookFile()); if (!book || !Array.isArray(book.items)) book = { items: [] as any[] };
 }
-function saveBook() {
-  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
-  const tmpFile = bookFile() + '.tmp';
-  fs.writeFileSync(tmpFile, JSON.stringify(book, null, 1), { mode: 0o600 });
-  fs.renameSync(tmpFile, bookFile());
-}
+function saveBook() { ledger.save(bookFile(), JSON.stringify(book, null, 1), { mode: 0o600, undo: loadBook }); }
 // Opens are just a counter — writes are batched, not written to disk on every open.
 let saveTimer: any = null;
 function saveLater() { if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; try { saveBook(); } catch (e) { /* next time */ } }, 5000); }

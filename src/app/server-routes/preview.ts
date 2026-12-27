@@ -37,9 +37,9 @@ export = (server: Dict) => {
       const pid = previewId(rawId);
       if (state[pid] && ['dang-dung', 'cho-dung'].includes(state[pid].phase)) return send(409, 'application/json', JSON.stringify({ error: 'The preview is still running. Upload again when it finishes.' }));
       // Same fence, same bookkeeping as the browser path.
-      const result = cockpit.receivePackage(rawId, body.files, {
-        by: user.email, title: base ? base.title : '', note: String(body.note || 'uploaded via API'),
-      });
+      let result: Dict;
+      try { result = cockpit.receivePackage(rawId, body.files, { by: user.email, title: base ? base.title : '', note: String(body.note || 'uploaded via API') }); }
+      catch (e) { return send(e.status || 500, 'application/json', JSON.stringify({ error: e.message })); }
       if (result.error) return send(422, 'application/json', JSON.stringify({ error: result.error }));
       return send(200, 'application/json', JSON.stringify({
         ok: true, id: rawId, report: result.preview, preview: result.preview, version: result.version,
@@ -59,8 +59,8 @@ export = (server: Dict) => {
     const i = REPORTS.findIndex((r: Dict) => r.id === pid && r.preview);
     if (i < 0) return send(404, 'application/json', JSON.stringify({ error: 'This report has no preview.' }));
     if (['dang-dung', 'cho-dung'].includes(state[pid].phase)) return send(409, 'application/json', JSON.stringify({ error: 'The preview is still running. Discard it when it finishes.' }));
+    try { cockpit.dropPending(baseId); } catch (e) { return send(e.status || 500, 'application/json', JSON.stringify({ error: e.message })); }
     REPORTS.splice(i, 1); delete state[pid];
-    cockpit.dropPending(baseId);
     fs.rmSync(path.join(WORK, pid), { recursive: true, force: true });
     console.log(`[${pid}] ${user.email} discarded the preview`);
     return send(200, 'application/json', JSON.stringify({ ok: true, discarded: pid }));

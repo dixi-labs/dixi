@@ -3,7 +3,7 @@
 const extensions = require('../extensions.js');
 import type { Grant } from '../types/access.js';
 import type { Dict, User } from '../types/core.js';
-import { mail, readBody } from '../lib/http-util.js';
+import { mail, readBody, failed } from '../lib/http-util.js';
 import { books, ctx, EMAIL_RE } from '../cockpit-core/books.js';
 import {
   ORG_, DOMAIN_TEN, grantsOf, isExpired, accessOf, canOwn, ownersOf, setGrants, grantsMarkOf, setAcl, hasVisited, DOMAIN_OK_RE,
@@ -143,7 +143,7 @@ export = () => {
         const next = setAcl(id, { public: b.public, viewers: newViewers }, user.email);
         ctx.note(id, `${user.email} changed view access: ${next.public ? 'public inside ' + ORG_() : `${next.viewers.length} people`}`);
         json(200, Object.assign({ ok: true }, next, { ephemeral: books.EPHEMERAL }));
-      });
+      }).catch(failed(json));
       return true;
     }
 

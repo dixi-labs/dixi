@@ -10,6 +10,7 @@ import fs = require('node:fs');
 import path = require('node:path');
 import runtimes = require('../reports/runtimes.js');
 import atomic = require('../lib/atomic.js');
+import ledger = require('../lib/ledger.js');
 import PERIOD = require('../reports/period.js');
 
 /** What server.js hands over at startup: its paths, its list of reports, its hooks. The object is the same for everyone and reads
@@ -67,10 +68,13 @@ const readJson = (f: any, fallback: any) => { try { return JSON.parse(fs.readFil
 // Writing to DISK still happens immediately; only the store push is deferred.
 let booksReady = false;
 const toPush = new Set<any>();
-/** Write a ledger to disk; `mirror` = also send it to the external store (volume) if a store hook exists. */
+/** Save a ledger, or throw an error whose text people may read; then the memory holds again what the disk holds, so nothing works
+ *  until the next restart that was never saved. `mirror` = also send it to the external store (volume) if a store hook exists.
+ *  A log (`log` in LEDGERS) and the notes next to a period never stop what people are doing: Health says when they fail. */
 const writeJson = (f: string, v: Dict, mirror?: any) => {
-  try { atomic.writeFile(f, JSON.stringify(v, null, 1)); }
-  catch (e) { console.log(`[cockpit] could not write ${f}: ${e.message}`); }
+  const l = LEDGERS.find((x) => f === path.join(books.DATA, x.file)), text = JSON.stringify(v, null, 1);
+  if (l && !l.log) ledger.save(f, text, { undo: () => putBack(l) });
+  else try { ledger.save(f, text, { log: true }); } catch { /* reported by ledger.ts */ }
   if (mirror === false) return;
   if (!booksReady) { toPush.add(path.basename(f)); return; }
   if (ctx && ctx.store && ctx.store.putBook) ctx.store.putBook(path.basename(f), v);
@@ -217,8 +221,9 @@ function kindsToItems() {
       if (fs.existsSync(f) && !fs.existsSync(copy)) atomic.writeFile(copy, fs.readFileSync(f, 'utf8'));
     }
   } catch (e) { console.log(`[cockpit] the kinds were not turned into types and topics, no copy could be made: ${e.message}`); return; }
-  books.items = Object.assign({}, books.items, add);
-  writeJson(itemsFile(), books.items);
+  const items = Object.assign({}, books.items, add);
+  try { writeJson(itemsFile(), items); } catch { /* the next start turns them again */ }
+  books.items = items;
   console.log(`[cockpit] kinds → types and topics: ${n} item(s)`);
 }
 
@@ -244,8 +249,10 @@ function normalizeModels(v: any) {
  *    join   how the store's copy meets the one in memory: 'replace' · 'merge' = entry by entry, the store wins ·
  *           'blank' = only while the one in memory is empty. applyBooks also runs when someone presses Sync midway; replacing a log
  *           then would erase what this session just recorded
- *    shape  a file from disk or the store is outside data: put into the right shape before use */
-const LEDGERS = [
+ *    shape  a file from disk or the store is outside data: put into the right shape before use
+ *    log    a record of what happened: a failed write is no reason to refuse what people are doing
+ *    lost   what stands in for a damaged file without a copy, where an empty ledger would open something */
+const LEDGERS: Dict[] = [
   { file: 'acl.json', name: 'acl', empty: {} as Dict, join: 'merge', base: true },
   { file: 'schedule.json', name: 'sched', empty: {} as Dict, join: 'merge', base: true },
   { file: 'versions.json', name: 'versions', empty: {} as Dict, join: 'merge' },
@@ -257,23 +264,35 @@ const LEDGERS = [
   { file: 'codes.json', name: 'codes', empty: {} as Dict, join: 'merge' },
   { file: 'groups.json', name: 'groupBook', empty: {} as Dict, join: 'replace' },
   { file: 'sets.json', name: 'bos', empty: {} as Dict, join: 'replace' },
-  { file: 'grants.json', name: 'grantBook', empty: {} as Dict, join: 'replace' },
-  { file: 'seen.json', name: 'visits', empty: {} as Dict, join: 'merge' },
+  { file: 'grants.json', name: 'grantBook', empty: {} as Dict, join: 'replace', lost: closedGrants },
+  { file: 'seen.json', name: 'visits', empty: {} as Dict, join: 'merge', log: true },
   { file: 'admins.json', name: 'addedAdmins', empty: [] as any[], join: 'replace' },
-  { file: 'usage.json', name: 'opens', empty: null, join: 'blank', shape: normalizeOpens, isBlank: (v: Dict) => !v.tong && !v.dong.length },
-  { file: 'builds.json', name: 'buildBook', empty: null, join: 'blank', shape: normalizeBuilds, isBlank: (v: Dict) => !v.dong.length },
-  { file: 'models.json', name: 'modelBook', empty: {} as Dict, join: 'blank', shape: normalizeModels, isBlank: (v: Dict) => !Object.keys(v).length },
-  { file: 'boots.json', name: 'bootBook', empty: null, join: 'blank', shape: normalizeBoots, isBlank: (v: Dict) => !v.dong.length },
+  { file: 'usage.json', name: 'opens', empty: null, join: 'blank', log: true, shape: normalizeOpens, isBlank: (v: Dict) => !v.tong && !v.dong.length },
+  { file: 'builds.json', name: 'buildBook', empty: null, join: 'blank', log: true, shape: normalizeBuilds, isBlank: (v: Dict) => !v.dong.length },
+  { file: 'models.json', name: 'modelBook', empty: {} as Dict, join: 'blank', log: true, shape: normalizeModels, isBlank: (v: Dict) => !Object.keys(v).length },
+  { file: 'boots.json', name: 'bootBook', empty: null, join: 'blank', log: true, shape: normalizeBoots, isBlank: (v: Dict) => !v.dong.length },
   { file: 'kinds.json', name: 'kindBook', empty: {} as Dict, join: 'replace', shape: (v: any) => Object.assign({}, DEFAULT_KINDS, normalizeKinds(v)) },
   { file: 'tags.json', name: 'kindOfBook', empty: {} as Dict, join: 'replace', shape: normalizeKindOf },
   { file: 'items.json', name: 'items', empty: {} as Dict, join: 'replace', shape: normalizeItems },
   { file: 'heaps.json', name: 'heaps', empty: {} as Dict, join: 'merge' },
   { file: 'snapshots.json', name: 'snaps', empty: {} as Dict, join: 'merge' },
-  { file: 'approvals.json', name: 'approvals', empty: { on: false, log: [] as any[] }, join: 'replace' },
+  { file: 'approvals.json', name: 'approvals', empty: { on: false, log: [] as any[] }, join: 'replace', lost: () => ({ on: true, log: [] as any[] }) },
   { file: 'profiles.json', name: 'profiles', empty: {} as Dict, join: 'merge' },
   { file: 'access-requests.json', name: 'asks', empty: {} as Dict, join: 'replace' },
 ];
 const BOOKS = LEDGERS.map((l) => l.file);
+
+/** grants.json is gone and has no copy. The old acl.json knows who could open a report, not until when nor by which group, so it is not
+ *  used: every report it names is closed to all but the admins until grants.json is restored or access is given again. */
+function closedGrants() { return Object.fromEntries(Object.keys(books.acl).map((id) => [id, [] as any[]])); }
+
+/** What a ledger looks like in memory, from what its file holds (undefined = no file). */
+function inMemory(l: Dict, own: any) {
+  const empty = structuredClone(l.empty), base = l.base ? readJson(path.join(ctx.ROOT, l.file), empty) : empty;
+  const v = own === undefined ? base : l.base && l.join === 'merge' ? Object.assign({}, base, own) : own;
+  return l.shape ? l.shape(v) : v;
+}
+function putBack(l: Dict) { books[l.name] = inMemory(l, ledger.onDisk(path.join(books.DATA, l.file))); }
 
 /** At startup: every ledger from disk, over the copy in the app source when there is one. */
 function loadBooks() {
@@ -281,11 +300,13 @@ function loadBooks() {
   books.EPHEMERAL = !process.env.DATA_DIR;
   fs.mkdirSync(books.DATA, { recursive: true });
   for (const l of LEDGERS) {
-    const empty = structuredClone(l.empty), base = l.base ? readJson(path.join(ctx.ROOT, l.file), empty) : empty;
-    const own = readJson(path.join(books.DATA, l.file), l.join === 'merge' ? structuredClone(l.empty) : base);
-    const v = l.base && l.join === 'merge' ? Object.assign({}, base, own) : own;
-    books[l.name] = l.shape ? l.shape(v) : v;
+    const file = path.join(books.DATA, l.file), got = ledger.read(file);
+    books[l.name] = inMemory(l, got.value);
+    if (got.from !== 'lost' || !l.lost) continue;
+    const stand = books[l.name] = l.lost();
+    try { ledger.save(file, JSON.stringify(stand, null, 1)); } catch { /* it stays in force until the restart, and Health says so */ }
   }
+  ledger.look(books.DATA);
   kindsToItems();
 }
 
@@ -296,7 +317,7 @@ function applyBooks(stored: Dict) {
     const v = stored[l.file];
     if (!v || (l.join === 'blank' && !l.isBlank!(books[l.name]))) continue;
     books[l.name] = l.shape ? l.shape(v) : l.join === 'merge' ? Object.assign({}, books[l.name], v) : v;
-    writeJson(path.join(books.DATA, l.file), books[l.name], false);
+    try { ledger.save(path.join(books.DATA, l.file), JSON.stringify(books[l.name], null, 1), { log: l.log }); } catch { /* the store has it */ }
   }
   kindsToItems();
 }

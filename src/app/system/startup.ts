@@ -65,7 +65,7 @@ export = async (server: Dict) => {
     const pid = previewId(e.id);
     if (state[pid]) continue;
     if (!(await cockpit.restorePkg(e.id, e.v))) {
-      cockpit.dropPending(e.id);
+      try { cockpit.dropPending(e.id); } catch (x) { console.log(`[app] draft of ${e.id}: ${x.message}`); }
       console.log(`[app] dropped preview ${pid}: package ${e.v} is no longer in the store`);
       continue;
     }

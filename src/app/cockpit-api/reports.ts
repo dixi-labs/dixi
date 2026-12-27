@@ -5,7 +5,7 @@ import type { Dict } from '../types/core.js';
 import crypto = require('node:crypto');
 import fs = require('node:fs');
 import path = require('node:path');
-import { mail, readBody } from '../lib/http-util.js';
+import { mail, readBody, failed } from '../lib/http-util.js';
 import { books, ctx, storeBook, cleanTopic } from '../cockpit-core/books.js';
 import {
   setExternal, dropFromExternalBook, dropFromReportsBook, editExternalBook, addToReportsBook, TRASH_DAYS, trashDir, setTrash, inTrash, HEAP_SAN,
@@ -184,20 +184,22 @@ export = () => {
             by: mail(user.email), at: Date.now(), chu: ownersOf(id).filter((g) => g.kieu === 'nguoi').map((g) => g.id),
             activePeriod: (ctx.state[id] || {} as Dict).activePeriod || '',
           };
-          // Move the periods (and their row-level security data) aside BEFORE dropping the report, so nothing is lost.
+          // The entry in Trash first: when it cannot be saved, nothing has moved yet. Then the periods (and their row-level security
+          // data), and only then the report is dropped, so nothing is lost.
+          const others = books.trash.filter((x: Dict) => x.id !== id);
+          setTrash(others.concat([entry]));
           const source = path.join(ctx.WORK, id), target = trashDir(id);
           try {
-            fs.rmSync(target, { recursive: true, force: true });
             fs.mkdirSync(path.dirname(target), { recursive: true });
-            if (fs.existsSync(source)) {
+            if (fs.existsSync(source)) {                                 // not there = a delete that stopped half-way: what is in Trash stays
+              fs.rmSync(target, { recursive: true, force: true });
               try { fs.renameSync(source, target); } catch (e) { fs.cpSync(source, target, { recursive: true }); fs.rmSync(source, { recursive: true, force: true }); }
             }
-          } catch (e) { return json(500, { error: `Could not move the report to Trash: ${e.message}` }); }
+          } catch (e) { try { setTrash(others); } catch { /* it stays listed in Trash */ } return json(500, { error: `Could not move the report to Trash: ${e.message}` }); }
           if (isFromStore) await dropFromReportsBook(id);
           if (isExternal) await dropFromExternalBook(id);
           if (isFromStore && ctx.removeReportFromStore) ctx.removeReportFromStore(id);
           else if (ctx.removeExternal) ctx.removeExternal(id);
-          setTrash(books.trash.filter((x: Dict) => x.id !== id).concat([entry]));
           console.log(`[cockpit] ${user.email} moved ${id} to Trash (${periodCount} period(s) kept for ${TRASH_DAYS} days)`);
           return json(200, {
             ok: true, removed: id, trashed: true,
@@ -223,7 +225,7 @@ export = () => {
         if (ctx.addExternal) ctx.addExternal(id, String(b.title || id));
         setOwnerIfNone(id, b.chu || user.email);   // no report is ever born without an owner
         json(200, { ok: true, id, message: `Added ${id}. Upload a file from Manage.` });
-      });
+      }).catch(failed(json));
       return true;
     }
 

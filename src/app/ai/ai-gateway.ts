@@ -12,10 +12,9 @@
 import type { Dict } from '../types/core.js';
 import dnsModule = require('node:dns');
 const dns = dnsModule.promises;
-import fs = require('node:fs');
 import net = require('node:net');
 import path = require('node:path');
-import atomic = require('../lib/atomic.js');
+import ledger = require('../lib/ledger.js');
 import { encrypt, decrypt } from '../datasources/connectors.js';
 import { mail } from '../lib/http-util.js';
 
@@ -28,9 +27,8 @@ const MAX_OUT = 8000, CALL_MS = 45000;
 let ctx: any = null, book: Dict = {}, use: Dict = {}, lastFault: any = null;
 
 const bookFile = () => path.join(ctx.DATA, 'ai.json'), useFile = () => path.join(ctx.DATA, 'ai-usage.json');
-const load = (f: any) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') console.log(`[ai] ${path.basename(f)} cannot be read: ${e.message}`); return {}; } };
-function change(o: any) { const n = Object.assign({}, book, o); Object.keys(n).forEach((k) => n[k] === undefined && delete n[k]); atomic.writeFile(bookFile(), JSON.stringify(n, null, 1), { mode: 0o600 }); book = n; }
-function init(c: Dict) { ctx = c; book = load(bookFile()); use = load(useFile()); }
+function change(o: any) { const n = Object.assign({}, book, o); Object.keys(n).forEach((k) => n[k] === undefined && delete n[k]); ledger.save(bookFile(), JSON.stringify(n, null, 1), { mode: 0o600 }); book = n; }
+function init(c: Dict) { ctx = c; book = ledger.load(bookFile()) || {}; use = ledger.load(useFile()) || {}; }
 
 /** Words for an admin (`message`) and what kind of trouble it is; viewers only read that the assistant is not available. */
 const trouble = (kind: string, message: string | undefined) => Object.assign(new Error(message), { trouble: kind });
@@ -155,7 +153,7 @@ function today() {
   if (use.day !== d) Object.assign(use, { day: d, people: {} as Dict });
   return use;
 }
-function saveUse() { try { atomic.writeFile(useFile(), JSON.stringify(use), { mode: 0o600 }); } catch (e) { console.log(`[ai] usage could not be saved: ${e.message}`); } }
+function saveUse() { try { ledger.save(useFile(), JSON.stringify(use), { mode: 0o600 }); } catch (e) { console.log(`[ai] usage could not be saved: ${e.message}`); } }
 function spend(a: Dict, input: number, output: number, cached: number, meter: Dict) {
   const u = today(), p = priceOf(a), usd = p ? (input * p.in + cached * p.in * 0.1 + output * p.out) / 1e6 : 0, all = Math.round(input + cached);
   u.in += all; u.out += output; u.usd += usd; saveUse();

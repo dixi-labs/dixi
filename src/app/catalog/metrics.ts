@@ -19,6 +19,7 @@
 import type { Dict, Fn, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import E = require('../query/engine.js');
 import LOOK = require('../query/look.js');
 import M = require('../query/metric.js');
@@ -34,13 +35,13 @@ const NAME = /^[a-z][a-z0-9_]{0,39}$/, DEPT = /^[a-z][a-z0-9_]{0,29}$/;
 const MAX_ITEMS = 1000, MAX_VERSIONS = 50;
 
 function init(c: any) {
-  ctx = c;
-  try { const x = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); book = { depts: x.depts || {}, items: x.items || {}, log: x.log || [] }; } catch { book = { depts: {} as Dict, items: {} as Dict, log: [] as any[] }; }
+  ctx = c; loadBook();
 }
+function loadBook() { const x = ledger.load(bookFile()) || {}; book = { depts: x.depts || {}, items: x.items || {}, log: x.log || [] }; }
 let held = false;           // batch() works on a copy: nothing is written until it is done
 /** The reference figures (references.js) follow what happens to a metric. */
 const tell = (what: string, ...a: string[]) => { if (ctx.checks) try { ctx.checks[what](...a); } catch (e) { console.log(`[metrics] reference figures: ${e.message}`); } };
-function saveBook() { if (held) return; const t = bookFile() + '.tmp-' + process.pid; fs.writeFileSync(t, JSON.stringify(book), { mode: 0o600 }); fs.renameSync(t, bookFile()); }
+function saveBook() { if (!held) ledger.save(bookFile(), JSON.stringify(book), { mode: 0o600, undo: loadBook }); }
 /** A name from a request or a file may be «constructor»: only what the book itself holds counts. */
 const itemOf = (ref: any) => (Object.hasOwn(book.items, ref) ? book.items[ref] : undefined);
 const deptOf = (id: string) => (Object.hasOwn(book.depts, id) ? book.depts[id] : undefined);

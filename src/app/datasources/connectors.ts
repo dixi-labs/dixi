@@ -16,8 +16,8 @@
 
 import type { Dict, Req, Res, User } from '../types/core.js';
 import urlModule = require('node:url');
-import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import crypto = require('node:crypto');
 import { spawn } from 'node:child_process';
 import folder = require('./connect-folder.js');  // Excel 365: all files of a folder as one table
@@ -77,15 +77,9 @@ function decrypt(s: Dict) {
 // ── ledger ─────────────────────────────────────────────────────────────────────
 const bookFile = () => path.join(ctx.DATA, 'connections.json');
 function loadBook() {
-  try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')); if (!Array.isArray(book.items)) book = { items: [] as any[] }; }
-  catch (e) { book = { items: [] as any[] }; }
+  book = ledger.load(bookFile()); if (!book || !Array.isArray(book.items)) book = { items: [] as any[] };
 }
-function saveBook() {
-  fs.mkdirSync(path.dirname(bookFile()), { recursive: true });
-  const tmpFile = bookFile() + '.tmp';
-  fs.writeFileSync(tmpFile, JSON.stringify(book, null, 1), { mode: 0o600 });
-  fs.renameSync(tmpFile, bookFile());
-}
+function saveBook() { ledger.save(bookFile(), JSON.stringify(book, null, 1), { mode: 0o600, undo: loadBook }); }
 const find = (id: string) => book.items.find((x) => x.id === id);
 
 // ── who may use a connection (15.12.2026) ─────────────────────────────────────────────────────────

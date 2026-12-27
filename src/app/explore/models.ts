@@ -14,6 +14,7 @@ import type { Values } from '../types/access.js';
 import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import ledger = require('../lib/ledger.js');
 import crypto = require('node:crypto');
 import Q = require('../query/sql.js');
 import hide = require('../query/scopevalues.js');
@@ -38,18 +39,13 @@ const MAX_MODELS = 300, MAX_COLS = 300, MAX_CALCS = 200, TRASH_DAYS = 30;
 const PII = /(phone|mobile|email|e_mail|address|salary|wage|passport|id_card|idcard|national_id|cccd|cmnd|ssn|tax_?code|birth|dob|bank|account_no|iban|password|secret|token)/i;
 
 function init(c: any) {
-  ctx = c;
-  try { book = JSON.parse(fs.readFileSync(bookFile(), 'utf8')) || { items: [] as any[] }; } catch { book = { items: [] as any[] }; }
-  if (!Array.isArray(book.items)) book.items = [];
+  ctx = c; loadBook();
   const cutoff = Date.now() - TRASH_DAYS * 86400e3, countBefore = book.items.length;
   book.items = book.items.filter((m) => !m.deletedAt || m.deletedAt > cutoff);
-  if (book.items.length !== countBefore) saveBook();
+  if (book.items.length !== countBefore) try { saveBook(); } catch { /* the next start tries again; Health says why */ }
 }
-function saveBook() {
-  const t = bookFile() + '.tmp-' + process.pid;
-  fs.writeFileSync(t, JSON.stringify(book, null, 1), { mode: 0o600 });
-  fs.renameSync(t, bookFile());
-}
+function loadBook() { book = ledger.load(bookFile()) || {}; if (!Array.isArray(book.items)) book.items = []; }
+function saveBook() { ledger.save(bookFile(), JSON.stringify(book, null, 1), { mode: 0o600, undo: loadBook }); }
 const find = (id: string | null) => book.items.find((m) => m.id === String(id || '') && !m.deletedAt);
 
 // ── who may do what ─────────────────────────────────────────────────────────────────────────────
