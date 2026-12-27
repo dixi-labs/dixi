@@ -2,10 +2,12 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
-## Next version (in progress, not released)
+## 1.4.0 — December 2026
 
 **Before you upgrade:** take a backup. Report kinds become types and topics at the first start, and names with accents in the table of data scopes are
-rewritten in one form; an older version does not read the new list. There are no new settings. Update the Dixi plugin for Claude if you want it to build apps.
+rewritten in one form; an older version does not read the new list. There are no new settings. Update the Dixi
+plugin for Claude to 1.7.1 if you want it to build apps.
+Coming from 1.2.1 or earlier? Read the notes of 1.3.0 too.
 
 **New**
 - **Reports and apps, with topics.** Every item is now a **Report** or an **App**, and may have a **Topic**. This replaces the report kinds. An uploaded app,
@@ -28,6 +30,11 @@ rewritten in one form; an older version does not read the new list. There are no
   changes for the people who read the report.
 
 **Fixed**
+- **A change that cannot be saved is no longer reported as saved.** With a full disk, Dixi used to say that access, a schedule or a name was
+  saved, and it was gone after the next restart. Now the page shows an error, the earlier setting stays in force, and **Health** names the file.
+- **A damaged settings file no longer wipes the settings.** Dixi keeps a second copy of each settings file and uses it when the first cannot be
+  read. The damaged file is kept. If there is no copy, **Health** says which file to restore; without the access file, only admins can open
+  reports. See `install.md`, sections 9 and 11.
 - **Names with accents in row-level security.** A value such as “Café” or “Miền Bắc” can be stored in two ways that look the same; Excel files, Macs
   and some databases differ here. A person whose row used one way saw no data of a report that used the other. Both are now the same value in
   reports, Explore, share links and the list of levels. Existing rows are updated at the first start, and reports need no refresh. If your data holds
@@ -90,11 +97,6 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
   while that month is not over.
 
 **Fixed**
-- **A change that cannot be saved is no longer reported as saved.** With a full disk, Dixi used to say that access, a schedule or a name was
-  saved, and it was gone after the next restart. Now the page shows an error, the earlier setting stays in force, and **Health** names the file.
-- **A damaged settings file no longer wipes the settings.** Dixi keeps a second copy of each settings file and uses it when the first cannot be
-  read. The damaged file is kept. If there is no copy, **Health** says which file to restore; without the access file, only admins can open
-  reports. See `install.md`, sections 9 and 11.
 - **Tablets and phones.** In Explore, a tap on a field opens its menu on a tablet too; before, that needed a double-click or a right-click. On a phone,
   Safari no longer zooms in when you select a field to type in, the **Tables** tab fits the screen, the open tab of a report stays in view, and
   dialogs keep their buttons above the browser bar. The grey shadow along the edges of the page is gone.
