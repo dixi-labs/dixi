@@ -263,9 +263,11 @@ for (const r of REPORTS) state[r.id] = newState();
 const htmlPath = (id: string) => cockpit.activePath(id);
 const findReport = (id: string) => REPORTS.find((r: Dict) => r.id === id);
 function note(id: string, line: string) {
-  const s = state[id];
-  s.log.push(`[${vnStamp(Date.now()).slice(11)}] ${line}`);
-  if (s.log.length > 60) s.log.splice(0, s.log.length - 60);
+  const s = state[id];                             // gone when a draft was published, or a report deleted, while something still worked on it
+  if (s) {
+    s.log.push(`[${vnStamp(Date.now()).slice(11)}] ${line}`);
+    if (s.log.length > 60) s.log.splice(0, s.log.length - 60);
+  }
   console.log(`[${id}] ${line}`);
 }
 

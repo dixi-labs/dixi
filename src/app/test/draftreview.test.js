@@ -51,7 +51,7 @@ test.before(async () => {
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-review-')); PORT = await freePort();
   child = spawn(process.execPath, ['-r', './dixi-auth.js', 'server.js'], { cwd: APP, stdio: ['ignore', 'pipe', 'pipe'],
     env: Object.assign({}, process.env, { PORT: String(PORT), DIXI_BIND: '127.0.0.1', WORK_DIR: work, DATA_DIR: path.join(work, '_data'), DIXI_PROXY_SECRET: SECRET, ADMIN_EMAILS: `${ADMIN},${OTHER}`,
-      DIXI_SECRET_KEY: 'k'.repeat(44), NODE_ENV: 'test' }) });
+      DIXI_SECRET_KEY: 'k'.repeat(44), NODE_ENV: 'test', DIXI_WORK_MEM_MB: '700' }) });      // the room of a server with 1 GB
   child.stdout.on('data', (b) => { logs += b; }); child.stderr.on('data', (b) => { logs += b; });
   for (let i = 0; ; i++) { try { if ((await call('/_cockpit')).status === 200) break; } catch { /* not up yet */ } if (i > 600) throw new Error('Dixi did not start:\n' + logs.slice(-3000)); await sleep(100); }
   ok(await post('/_datasets/save', { isNew: true, code: 'sales', name: 'sales', mode: 'replace', columns: [{ name: 'month', type: 'DATE' }, { name: 'region', type: 'TEXT' }, { name: 'amount', type: 'NUMBER' }, { name: 'cost', type: 'NUMBER' }] }));
@@ -134,6 +134,15 @@ test('changes requested: blocked until a new version, and the reason reaches the
   st = JSON.parse((await tool('get_build_status', { report: 'sales' })).text).draft_review; assert.deepEqual([st.approval.state, st.approval.reason], ['changes requested', 'Keep the double amounts for October.']);
   const no = await publish(OTHER); assert.equal(no.status, 409); assert.match(no.json.error, /requested changes: Keep the double/);
   await draft(); ok(await publish(OTHER)); await phase('sales');
+});
+
+// 27.12.2026: the comparison then had no draft to write about, and the room it had taken (lib/children.ts) never came back: no refresh started any more.
+test('published while its numbers are still being compared: nothing breaks, and the next draft is built', async () => {
+  await approvals(false);
+  for (let i = 0; i < 4; i++) { await draft((s) => { s.title = `Sales ${i}`; TITLE(s); }); ok(await post('/_pkg_activate', { id: 'sales', periodOk: true, joinsOk: true })); await phase('sales'); }
+  await draft(); ok(await publish(ADMIN)); await phase('sales');                  // back to what the other tests expect
+  let w; for (let i = 0; i < 100; i++) { w = (await call('/_health')).json.work; if (!w.usedMb) break; await sleep(100); }
+  assert.deepEqual([w.usedMb, w.running, w.waiting], [0, 0, 0], 'all room is given back'); assert.doesNotMatch(logs, /uncaughtException|unhandledRejection/);
 });
 
 test('limited rows: the list of changes, never a figure', async () => {
