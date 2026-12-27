@@ -94,10 +94,10 @@ var DixiPage = (function () {
     var f = window.DixiLayout.fit(P.blocks, grid.clientWidth);
     grid.style.gridTemplateColumns = 'repeat(' + f.cols + ',minmax(0,1fr))';
     P.blocks.forEach(function (b: any, i: any) {
-      var s = grid.children[i].style, free = b.chart === 'note' || ((TALL[b.chart] || b.facet) && f.cols === 2), grow = !free && b.chart === 'table' && f.blocks[i].span === f.cols;
+      var s = grid.children[i].style, free = b.chart === 'note' || ((TALL[b.chart] || b.facet) && f.cols === 2), grow = !free && !b.facet && (b.chart === 'table' || b.chart === 'heatmap') && f.blocks[i].span === f.cols;
       s.gridColumn = 'span ' + f.blocks[i].span; s.height = free || grow ? 'auto' : f.blocks[i].h + 'px'; s.maxHeight = free ? 'none' : grow ? f.blocks[i].h + 'px' : '';
       heights[i] = b.facet && !free && f.blocks[i].span === f.cols ? f.blocks[i].h : 0;
-      grid.children[i].classList.toggle('grow', grow);                         // a table with a row of its own is as high as its rows, up to h
+      grid.children[i].classList.toggle('grow', grow);                         // a table or a heatmap with a row of its own is as high as its rows, up to h
     });
   }
   grid.addEventListener('click', function (e: any) {

@@ -7,6 +7,11 @@ administrator: English, no internal names, example addresses only (`dixi.example
 | Document | When the customer needs it |
 |---|---|
 | [`what-dixi-does.md`](what-dixi-does.md) | First, to see what Dixi covers and what it does not: one page with a link to the guide for each part |
+| [`where-to-start.md`](where-to-start.md) | For somebody who has never made a report: from a question to three to five numbers, what one row is, one number by hand, and only then the AI. Leads to the four examples |
+| [`case-raw-file.md`](case-raw-file.md) | Example 1: a file with raw data (an export, a data set) becomes a report |
+| [`case-first-metrics.md`](case-first-metrics.md) | Example 2: the data is in a database and nobody knows which numbers to show: an interview, five metrics in the Catalog, a report on top |
+| [`case-weekly-excel.md`](case-weekly-excel.md) | Example 3: the Excel report that is rebuilt every week |
+| [`case-no-data.md`](case-no-data.md) | Example 4: a question but no data: a form on the phone, then a report |
 | [`first-report.md`](first-report.md) | Right after installing: an AI writes a report from the sample data, you publish it, and two people open the same link and see different numbers. No database needed |
 | [`read-reports.md`](read-reports.md) | For everyone who opens reports: the list, periods, print, Excel, what to do when a number looks wrong. One page to forward |
 | [`build-reports.md`](build-reports.md) | For people who build reports: describe, preview, check, publish, share, change |

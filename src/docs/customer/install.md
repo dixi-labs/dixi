@@ -222,6 +222,9 @@ git pull
 ./install.sh
 ```
 
+If you installed one version (`git clone --branch v…`), `git pull` has nothing to follow. Use `git fetch --tags` and
+`git checkout v<new version>` instead, then `./install.sh`.
+
 The installer rebuilds the image and restarts the **same** installation. Your settings (`.env`), sign-in list
 (`deploy/users.caddy`) and data volume are not touched, so reports, history and the address stay the same.
 If the Docker Compose project name was not pinned (`COMPOSE_PROJECT_NAME` in `.env`), the installer pins it to `dixi`;

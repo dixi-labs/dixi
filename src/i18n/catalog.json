@@ -3998,6 +3998,7 @@
  "Code {} is already used by a draft that waits for an admin. Pick another code.",
  "Code {} was used by another report before. Pick another code.",
  "Step-by-step guide",
+ "Never made a report before?",
  "Cleaning steps",
  "For files that need tidying first: title rows, totals, one column per month. The steps run on every upload.",
  "Set up steps",

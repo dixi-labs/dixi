@@ -2,23 +2,11 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
-## Next version (in progress, not released)
+## 1.3.0 — December 2026
 
-**Changed**
-- **A guide behind every page.** The **?** in the top bar opens the guide to the page you are on. The user guide has new parts on workspaces, groups,
-  Health and Settings, and every part of it now has its own address.
-- **Easier to read.** Gray, green and orange text is darker on a light background, and small buttons are larger to tap.
-- **Failed connections say what to do.** The list shows the reason under “Error”, and Health uses the same words instead of a technical message.
-- **Channels shows times on the clock of Dixi**, like the schedules beside them. It used the clock of your computer before.
-- **Ask in Explore: “vs last year” compares this year so far**, not only this month. “Compared with the year before” is understood too.
-- **Sharing says at once when somebody will see no data**, and no longer warns about a group whose people all have rows of their own.
-- **Easier to find:** admins delete a report in the **⋯** menu of its row, and Channels says where alerts are set. An alert on the latest month warns
-  while that month is not over.
-
-**Fixed**
-- **Tablets and phones.** In Explore, a tap on a field opens its menu on a tablet too; before, that needed a double-click or a right-click. On a phone,
-  Safari no longer zooms in when you select a field to type in, the **Tables** tab fits the screen, the open tab of a report stays in view, and
-  dialogs keep their buttons above the browser bar. The grey shadow along the edges of the page is gone.
+**Before you upgrade:** there are no new settings, and your stored data stays as it is. Take a backup anyway: an older version cannot show the
+new forecasts, cohorts and parameters. If a script or an AI of yours calls the MCP tool `chart_library`, change it to `search_charts`, and update the
+Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of 1.2.0 too.
 
 **New**
 - **Forecast.** Under **Analytics** in Explore: the next periods of a line or of columns by date, with an 80% or 95% range, their total, and how far off the method was when it
@@ -47,6 +35,26 @@ Read this before every upgrade: what changed, and whether a backup is required f
 - **Average, trend, moving average, target range and events over a chart** (`"layers"`). Dixi calculates the averages and trends.
 - **Work with a chart in a report:** click a name in the legend to hide it, double-click to see only that one, drag over dates or points to zoom, and open
   any chart as large as the window. These work offline too, in a report sent as a file. Reports get them at their next refresh. See `read-reports.md`.
+- **Four worked examples for people who have never made a report**, with files to download: from raw data, from a database without metrics, from a
+  weekly Excel file, and from no data at all. Begin with `where-to-start.md`; it is also linked from **Get started** on the Reports page.
+
+**Changed**
+- **A guide behind every page.** The **?** in the top bar opens the guide to the page you are on. The user guide has new parts on workspaces, groups,
+  Health and Settings, and every part of it now has its own address.
+- **Easier to read.** Gray, green and orange text is darker on a light background, and small buttons are larger to tap.
+- **Failed connections say what to do.** The list shows the reason under “Error”, and Health uses the same words instead of a technical message.
+- **Channels shows times on the clock of Dixi**, like the schedules beside them. It used the clock of your computer before.
+- **Ask in Explore: “vs last year” compares this year so far**, not only this month. “Compared with the year before” is understood too.
+- **Sharing says at once when somebody will see no data**, and no longer warns about a group whose people all have rows of their own.
+- **Easier to find:** admins delete a report in the **⋯** menu of its row, and Channels says where alerts are set. An alert on the latest month warns
+  while that month is not over.
+
+**Fixed**
+- **Tablets and phones.** In Explore, a tap on a field opens its menu on a tablet too; before, that needed a double-click or a right-click. On a phone,
+  Safari no longer zooms in when you select a field to type in, the **Tables** tab fits the screen, the open tab of a report stays in view, and
+  dialogs keep their buttons above the browser bar. The grey shadow along the edges of the page is gone.
+- Cleaning steps: **Read dates** is no longer suggested for dates that are read already.
+- One heatmap per store or product shows its last row again, and a heatmap with a row of its own is as high as its rows.
 
 ## 1.2.1 — December 2026
 

@@ -14,6 +14,8 @@ In this guide an AI writes the report, you check and publish it, and Ana and Ben
 Dixi removes the other rows on the server, before it sends the page. Ana cannot find Ben's numbers in the source of the page,
 because they are not there.
 
+You have never made a report at all? Read [where-to-start.md](where-to-start.md) first: it begins with the question, not with the page.
+
 **You need:** Dixi running, with you signed in as an admin (see [try-locally.md](try-locally.md) or [install.md](install.md)),
 and any AI chat, such as ChatGPT, Gemini or Claude. A free one is enough. You do not need a database.
 

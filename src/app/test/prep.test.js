@@ -83,6 +83,11 @@ test('an Excel file: dates by their format, merged cells, empty rows keep the ri
   assert.deepEqual(openFile(file('<workbookPr date1904="1"/>'), 'x.xlsx').read(1).rows[2].v[1], '2030-01-02');
 });
 
+test('one column per day: the steps are found once, and dates that are read already are not suggested again', () => {
+  const days = csv('Store,2026-11-16,2026-11-17,2026-11-18\nS1,1,2,3\nS2,4,5,6\n'), found = prep.suggest(days, []);
+  assert.deepEqual(found.map((s) => s.do), ['unpivot']);
+  assert.deepEqual(prep.suggest(days, found), []);
+});
 test('every other step', () => {
   assert.deepEqual(cells(go('A,B\n1,2\n,\n3,4\n', { do: 'dropEmpty' })), [['1', '2'], ['3', '4']]);
   const T = 'A,B\nTotal,1\nGrand total,2\nTotally,3\n,4\nx,5\n';
