@@ -1,5 +1,5 @@
 /* page-kit/draw.ts — drawings of the one set of charts of Dixi that are made of numbers alone: DRAW[chart](v, w, h) → { html, hover, … }.
- * charts.ts puts them into the page next to the charts it draws itself, the Dashboard Builder and the Chart library show
+ * charts.ts puts them into the page next to the charts it draws itself, the Dashboard Builder and the Chart gallery show
  * them with sample rows, so a chart looks the same in all three.
  *
  *   v = what DixiRows.build returned, with v.X = { format, axis, metrics, block, title } · w, h = the real size in px

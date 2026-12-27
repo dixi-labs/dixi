@@ -968,7 +968,7 @@
           var block = { chart: chart, title: title, w: chart === 'kpi' ? 3 : 6, h: chart === 'kpi' ? 160 : 320, meta: { metric: m.join(', '), by: d.join(', '), filter: V.bare(C.S.sh.filters.map(filterName).join('; ')), note: 'From Explore · model ' + C.model.name }, view: specOut() };
           var p = id ? get('_dash/get?id=' + encodeURIComponent(id)).then(function (x: any) { var sp = x.spec; sp.blocks.push(block); return post('_dash/save', { id: id, spec: sp, note: 'Added "' + title + '" from Explore' }); })
             : post('_dash/save', { id: '', spec: { format: 'dixi-dashboard', version: 1, name: $('#xddname', ov).value.trim() || 'Explore', blocks: [block] }, note: 'Created from Explore' });
-          return p.then(function (r: any) { toast('Added to ' + (r.code ? own(r.code) : part('the dashboard')) + ' (version ' + own(r.n) + '). Open it from Reports → Dashboard builder.'); return true; }).catch(function (e: any) { toast(e.message); return false; });
+          return p.then(function (r: any) { toast('Added to ' + (r.code ? own(r.code) : part('the dashboard')) + ' (version ' + own(r.n) + '). Open it from Content → Dashboard builder.'); return true; }).catch(function (e: any) { toast(e.message); return false; });
         } }], function (ov: any) { var s = $('#xdd', ov); s.addEventListener('change', function () { $('#xddn', ov).style.display = s.value ? 'none' : ''; }); });
     }).catch(function (e: any) { toast(e.message); });
   }

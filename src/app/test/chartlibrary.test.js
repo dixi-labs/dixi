@@ -1,4 +1,4 @@
-// The Chart library: every entry is complete, its block is a block a report may declare, and it draws, small and large, with the code
+// The Chart gallery: every entry is complete, its block is a block a report may declare, and it draws, small and large, with the code
 // that draws reports. What an AI gets from search_charts comes from the same entries.
 'use strict';
 const test = require('node:test');

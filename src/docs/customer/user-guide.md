@@ -255,9 +255,9 @@ history. **Explain…** also shows which fields moved.
 
 ### Which chart to use
 
-Open **Reports → Chart library**. It shows the charts that reports and the Dashboard Builder draw, in groups by the question they answer.
+Open **Content → Chart gallery**. It shows the charts that reports and the Dashboard Builder draw, in groups by the question they answer.
 
-![Chart library: groups on the left, one card for each chart](img/chart-library.png)
+![Chart gallery: groups on the left, one card for each chart](img/chart-library.png)
 
 - Select a group, or enter what you want to show, e.g. *share by region* or *reasons of complaints*.
 - Click a chart to see it large, with an example. The page says when to use it, when to choose another, how to read it, and the data it needs.
@@ -318,7 +318,28 @@ report: try it, then an admin publishes it. To change it later, use **Build with
 
 To replace the file later: **⋯ → Upload new version**.
 
-Both kinds run in the same protected frame as a report. An app cannot save what people enter: after a reload it starts again.
+**What an app may be.** Choose the first line that fits:
+
+| The app needs | How to add it |
+|---|---|
+| Nothing from outside: a calculator, a checklist, a game | One `.html` file with its scripts, styles and pictures inside. An app written with React or Vue works when it is built into one file |
+| Your data, refreshed and with row-level security | A package: `spec.json`, the SQL and one page. At most 30 files, 5 MB per file and 25 MB in total. Ask a connected AI to build it |
+| Its own sign-in, its own server, or several people changing the same records | Run it somewhere else. In Dixi, add a small app with a button that opens it |
+
+**An app does not save what people enter.** After a reload it starts again. To keep entries, let the app open a form of **Data entry**. Dixi stores the
+answers in a table, and an app or a report can read that table with a query.
+
+**An app cannot contact other addresses.** Dixi blocks scripts, fonts, pictures and requests from elsewhere, so what people type into an app is not sent
+away unnoticed. If a page needs another address, Dixi says so after the upload and in **Publish**. The best answer is to put everything into the file.
+When that is not possible, an admin enters the address under **⋯ → Manage → ✎ → Allowed addresses**, for example `https://api.example.com`.
+Allow only addresses you trust: the app can send there what people type. A link or a button in the app can still open another page.
+
+**Before you share an app**, check that:
+
+- no real figures are typed into the page: use a query, or a box people fill in;
+- no password, key or token is in the file: everyone who opens the app can read it;
+- it works on a phone and with the keyboard;
+- one person is its **Owner** in **Sharing** and answers questions about it.
 
 **Figures in an app.** When an app declares no data source, **Publish** says so: Dixi does not refresh or check a figure that is written in the page. If
 an app needs real figures, ask a connected AI to build it with a query. It then has a schedule and shows how old its data is, like a report.

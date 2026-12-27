@@ -107,7 +107,7 @@ function page(user: User) {
     </section>
 
     <section class="view" data-view="charts">
-      <div class="toolbar"><h1>Chart library</h1><span class="sub">Find the chart that fits your question</span><span class="spacer"></span></div>
+      <div class="toolbar"><h1>Chart gallery</h1><span class="sub">Find the chart that fits your question</span><span class="spacer"></span></div>
       <div id="clWrap"></div>
     </section>
 

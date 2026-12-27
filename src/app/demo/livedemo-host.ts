@@ -93,7 +93,7 @@ async function publicList() {
   return { reports: (d.reports || []).filter((x: Dict) => !x.isPreview && x.ready), sets: (d.bos || []) as Dict[] };
 }
 /** Changes when a public report (its name, code, type, topic or icon too), one of its periods or a public workspace does. */
-const markOf = (l: Dict | null) => (l ? crypto.createHash('sha256').update(JSON.stringify([l.reports.map((r: Dict) => [r.id, r.title, r.ma, r.type, r.topic, r.icon, r.color, r.builtAt, r.activePeriod, (r.periods || []).length]), l.sets])).digest('hex') : '');
+const markOf = (l: Dict | null) => (l ? crypto.createHash('sha256').update(JSON.stringify([l.reports.map((r: Dict) => [r.id, r.title, r.ma, r.type, r.topic, r.icon, r.color, r.hosts, r.builtAt, r.activePeriod, (r.periods || []).length]), l.sets])).digest('hex') : '');
 /** The page as it was made: without what Dixi adds behind every report it serves. */
 function bare(html: Buffer) {
   for (const t of brandmark.TAILS_ALL) if (html.length > t.length && html.subarray(html.length - t.length).equals(t)) return html.subarray(0, html.length - t.length);

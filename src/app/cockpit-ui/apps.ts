@@ -33,6 +33,17 @@
       // A report has no color yet: when it becomes an app without a choice here, the color follows from its code.
       + Object.keys(cfg.appColors).map(function (k) { return one('exColor', k, name(k), r.color === k, '<span style="background:' + cfg.appColors[k] + '"></span>'); }).join('') + '</div></div></div></div>';
   }
+  /** Where the page of an app may send requests. What it uses and may not is asked when the dialog opens. */
+  function netField(r: any) {
+    return '<div class="field" id="exNet"' + (isApp(r) ? '' : ' hidden') + '><label for="exHosts">Allowed addresses</label><input id="exHosts" autocomplete="off" spellcheck="false" placeholder="https://api.example.com" value="' + esc((r.hosts || []).join(', ')) + '"' + (S.data.me.isAdmin ? '' : ' disabled') + '>'
+      + '<span class="note">' + (S.data.me.isAdmin ? 'Dixi stops an app from contacting other addresses. Enter the ones this app needs, separated by commas. What people type into the app can be sent there.' : 'Only an admin can allow an address.') + '</span>'
+      + '<span class="note" id="exBlocked" role="status" style="display:block;overflow-wrap:anywhere"></span></div>';
+  }
+  function askBlocked(id: string) { return fetch('_item/blocked?id=' + encodeURIComponent(id)).then(function (r) { return r.ok ? r.json() : { blocked: [] }; }).then(function (j: any) { return j.blocked || []; }, function () { return []; }); }
+  /** After an upload: a page that loads its styles from elsewhere looks broken, and nobody would know why. */
+  function tellBlocked(id: string) {
+    return askBlocked(id).then(function (list: any[]) { if (list.length) toast('Dixi blocks addresses this app uses: ' + list.join(', ') + '. See ✎ in Manage.', true); });
+  }
   function chosenLook() {
     var on = function (group: string) { var x = $('#mBox [name=' + group + ']:checked'); return x ? x.value : ''; };
     return { icon: on('exIcon'), color: on('exColor') };
@@ -40,6 +51,6 @@
   /** The picker belongs to an app: shown and hidden with the type, and the tile follows the name, the icon and the color. */
   function paintLook() {
     var box = $('#exLook'), c; if (!box) return;
-    box.hidden = $('#exType').value !== 'app'; c = chosenLook();
+    box.hidden = $('#exNet').hidden = $('#exType').value !== 'app'; c = chosenLook();
     $('#exTile').innerHTML = appTile($('#exTitle2').value, c.icon, c.color);
   }

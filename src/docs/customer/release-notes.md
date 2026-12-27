@@ -17,9 +17,13 @@ rewritten in one form; an older version does not read the new list. There are no
   failed refresh, then figures to check, then late data. An app is a card with an icon and a color, chosen with **✎**; click the card to open it. Admins
   add one with **Library → Apps → + Add app**. Links and bookmarks still work: `#reports` opens the tab Reports, and `#tools` opens the tab Apps. The page
   *Tools* is gone; **Dashboard builder** and **Data entry** are in the menu. A start page set to *Tools* now opens Apps.
+  The menu section *Reports* is now called **Content**, and *Chart library* is now **Chart gallery**.
 - **An AI can build apps.** **Build with AI** has a third choice, **New app**, and a connected AI or git can send one too. In `spec.json` an app says
   `"type": "app"`, may have an `"icon"` and a `"color"`, and may have no queries (`"queries": []`). It is a draft until a person publishes it, and
   **Publish** warns when an app declares no data source. A report still needs 1 to 10 queries. See `user-guide.md`, *Add an app*.
+- **An app cannot contact other addresses.** Dixi blocks scripts, fonts, pictures and requests from elsewhere in every item of the type App, also in share
+  links. Reports are as before. **After the upgrade, open your apps once.** If one loads something from another address, put it into the file, or let an
+  admin allow the address under **✎ → Allowed addresses**. See `user-guide.md`, *Add an app*.
 - **New guide: add row-level security to a report in use** (`add-row-security.md`), with a table for your database, a file to practice with, and what
   changes for the people who read the report.
 

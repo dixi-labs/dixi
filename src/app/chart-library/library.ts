@@ -1,5 +1,5 @@
 /* chart-library/library.ts — the charts of Dixi, one entry each: when to use it, when not, how people read it, the data it needs, and the
- * block that draws it. The one place these things are written: the Chart library page shows them, the Dashboard Builder takes
+ * block that draws it. The one place these things are written: the Chart gallery page shows them, the Dashboard Builder takes
  * its texts from here, and AI assistants look them up (MCP search_charts) before they declare a page.
  *
  *   ENTRIES           [{ id, name, group, use, avoid, read, data, tips, also, explore, block }]

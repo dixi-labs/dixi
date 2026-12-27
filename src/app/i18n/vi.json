@@ -3411,7 +3411,7 @@
  "Title of the chart": "Tiêu đề biểu đồ",
  "The block stores this view (model, fields, filters) and shows live data in the Dashboard Builder. The dashboard is saved as a new version. To create a report from it, use \"Make report draft\" in its versions.": "Khối này lưu view (mô hình, trường, bộ lọc) và hiện dữ liệu trực tiếp trong mục Dựng dashboard. Dashboard được lưu thành phiên bản mới. Muốn tạo báo cáo từ đó, dùng \"Make report draft\" trong mục phiên bản.",
  "the dashboard": "dashboard",
- "Added to {*} (version {*}). Open it from Reports → Dashboard builder.": "Đã thêm vào {} (phiên bản {}). Mở ở mục Dựng dashboard.",
+ "Added to {*} (version {*}). Open it from Content → Dashboard builder.": "Đã thêm vào {} (phiên bản {}). Mở ở mục Dựng dashboard.",
  "Add a dimension to sort.": "Hãy thêm một chiều để sắp xếp.",
  "Cancelled. Change the view to run again.": "Đã huỷ. Thay đổi view để chạy lại.",
  "Close {*}?": "Đóng {}?",

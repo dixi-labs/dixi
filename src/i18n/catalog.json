@@ -4766,7 +4766,7 @@
  "Name of the new dashboard",
  "Title of the chart",
  "the dashboard",
- "Added to {*} (version {*}). Open it from Reports → Dashboard builder.",
+ "Added to {*} (version {*}). Open it from Content → Dashboard builder.",
  "Add a dimension to sort.",
  "Cancelled. Change the view to run again.",
  "Close {*}?",
@@ -5704,5 +5704,18 @@
  "Upload a new package to change the app. Review the preview, then click Publish.",
  "Building the page…",
  "The page is being built.",
- "The preview becomes the published app."
+ "The preview becomes the published app.",
+ "Content",
+ "Chart gallery",
+ "Allowed addresses",
+ "Dixi stops an app from contacting other addresses. Enter the ones this app needs, separated by commas. What people type into the app can be sent there.",
+ "Only an admin can allow an address.",
+ "Blocked now:",
+ "Dixi blocks addresses this app uses: {*}. See ✎ in Manage.",
+ "This app uses other addresses, and Dixi blocks them.",
+ "Try the draft: parts of it may not work. Ask the sender to put everything into the page, or let an admin allow an address with ✎ after publishing.",
+ "Only admins can allow an address.",
+ "Only an app has allowed addresses.",
+ "Not an address an app may use: {*}. Enter it like https://api.example.com.",
+ "At most {*} addresses for one app."
 ]

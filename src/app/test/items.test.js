@@ -118,6 +118,40 @@ test('an app has an icon and a color from the list: chosen by editors, the same 
   const page = (await call('/', { as: READER })).text; assert.ok(page.includes(JSON.stringify(ICONS.dice).replace(/</g, '\\u003c')), 'the page gets the same list');
 });
 
+test('the page of an app may not talk to other addresses; an admin allows one, a report is as before', async () => {
+  const net = require('../lib/appnet.js'), csp = async (p, as) => (await fetch(`http://127.0.0.1:${PORT}${p}`, { headers: { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': as || READER } })).headers;
+  assert.deepEqual(net.clean('api.example.com, https://API.example.com/v1/x https://maps.example.org:8443').hosts, ['https://api.example.com', 'https://maps.example.org:8443'], 'the address without its path, once');
+  for (const bad of ['http://api.example.com', '*', 'https://*.example.com', "https://a.example.com'; script-src *", 'https://localhost', 'https://10.0.0.1', 'javascript:alert(1)', 'https://u:p@a.example.com'])
+    { const r = net.clean([bad]); assert.ok(r.error, bad); assert.deepEqual(r.hosts, []); }
+  assert.ok(net.clean(Array.from({ length: 11 }, (_, i) => `a${i}.example.com`)).error);
+
+  const report = (await csp('/r/plan')).get('content-security-policy'); assert.doesNotMatch(report, /default-src|connect-src/); assert.match(report, /sandbox allow-scripts/);
+  const before = await csp('/r/dice'), shut = before.get('content-security-policy');
+  assert.match(shut, /default-src 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src data: blob:; frame-src 'none'; form-action 'none'; sandbox allow-scripts/); assert.doesNotMatch(shut, /https:|\*|'self';? *connect/);
+
+  const html = '<!doctype html><html><head><link rel="stylesheet" href="https://fonts.example.net/a.css"><script src="//cdn.example.com/x.js"></script></head><body><svg xmlns="http://www.w3.org/2000/svg"></svg><a href="https://help.example.com">help</a>'
+    + '<script>fetch("https://api.example.com/v1");var x=new XMLHttpRequest();x.open("POST","https://collect.example.org/p")</script></body></html>';
+  assert.deepEqual(net.uses(html), ['api.example.com', 'cdn.example.com', 'collect.example.org', 'fonts.example.net'], 'not the link, not the namespace');
+  const up = await call(`/_upload_period?id=dice&period=${OLD}&seq=1&total=1&overwrite=1`, { bytes: zlib.gzipSync(html) }); assert.equal(up.status, 200, up.text);
+  assert.equal((await post('/_item', { id: 'dice', hosts: 'api.example.com' }, EDITOR)).status, 403, 'an editor cannot'); assert.equal((await post('/_item', { id: 'dice', hosts: 'http://x' })).status, 422);
+  assert.equal((await post('/_item', { id: 'plan', hosts: 'api.example.com' })).status, 422, 'not for a report');
+  assert.deepEqual((await ok('/_item', { id: 'dice', hosts: 'api.example.com' })).hosts, ['https://api.example.com']);
+  const after = await csp('/r/dice'), open = after.get('content-security-policy');
+  assert.match(open, /connect-src data: blob: https:\/\/api\.example\.com wss:\/\/api\.example\.com;/); assert.doesNotMatch(open, /cdn\.example/);
+  assert.deepEqual((await call('/_item/blocked?id=dice', { as: EDITOR })).json.blocked, ['cdn.example.com', 'collect.example.org', 'fonts.example.net']);
+  assert.equal((await call('/_item/blocked?id=dice', { as: READER })).status, 404);
+
+  // A copy the browser kept is asked for again when what the app may reach has changed.
+  const tag = after.get('etag'); await ok('/_item', { id: 'dice', hosts: [] });
+  const again = await fetch(`http://127.0.0.1:${PORT}/r/dice`, { headers: { 'x-dixi-proxy-secret': SECRET, 'x-remote-user': READER, 'if-none-match': tag } });
+  assert.equal(again.status, 200); assert.doesNotMatch(again.headers.get('content-security-policy'), /api\.example/);
+  assert.equal((await rep('dice')).hosts, undefined, 'nothing written down when nothing is allowed');
+
+  // The same for somebody who opens a share link.
+  const s = await ok('/_shares', { report: 'dice', days: 7, note: 'x' }); assert.match(s.path, /^s\//);
+  assert.match((await csp('/' + s.path)).get('content-security-policy') || '', /connect-src data: blob:;/);
+});
+
 test('a start page «tools» of before opens the apps', async () => {
   await ok('/_profile', { name: '', start: 'apps' }, READER); assert.equal((await call('/_cockpit', { as: READER })).json.me.profile.start, 'apps');
   const f = path.join(APP, 'cockpit-core', 'access.js'); assert.match(fs.readFileSync(f, 'utf8'), /s === 'tools' \? 'apps'/);
