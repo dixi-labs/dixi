@@ -1,4 +1,4 @@
-# Example 1: you have a file and do not know what to do with it
+# Example 1: a file with raw data
 
 Mia runs three coffee corners at Harbor Lane Market. The till gives her an export: 9,034 rows. Every Sunday she plans the shifts of next week by
 feeling. In this example you turn the file into a page that tells her when she needs a second person behind the counter.
@@ -156,7 +156,7 @@ Next month, upload the new export under **Data entry → Coffee orders** and cli
 
 If you cannot answer the third one, talk to the person before you open the AI.
 
-## When something goes wrong
+## Common problems
 
 | What you see | What to do |
 |---|---|

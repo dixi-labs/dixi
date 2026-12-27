@@ -1,4 +1,4 @@
-# Example 2: you have a database and do not know which numbers to show
+# Example 2: a database and no metrics
 
 Lena is new. She is responsible for home delivery at Harbor Lane Market. The data is there, in a table called `deliveries`, and her manager says: “Make a
 dashboard with the KPIs.” Which ones? Nobody can tell her.
@@ -153,7 +153,7 @@ a number: **the average hides the place where the problem is.**
 - **Refresh a number you trust**: a closed month can be saved as a **reference figure** of the metric. Dixi recalculates it every night. See
   [metrics-catalog.md](metrics-catalog.md).
 
-## When something goes wrong
+## Common problems
 
 | What you see | What to do |
 |---|---|

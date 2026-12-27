@@ -1,7 +1,9 @@
-# Installing Dixi
+# Install Dixi on a server
 
-This guide is for the administrator who installs Dixi on your organization's server. Allow about
-**30 minutes**. Basic Linux and Docker skills are required; programming is not.
+Run Dixi for your organization, with its own address, HTTPS and sign-in.
+
+**For** the administrator of the server. **You need** basic Linux and Docker skills, a domain name, and about **30 minutes**. Only trying it out? Use
+[quick-start.md](quick-start.md).
 
 ## 1. What is in the folder
 
@@ -24,7 +26,7 @@ Dixi keeps **all data on your server**. It never sends your data or user informa
 
 | | Minimum | Notes |
 |---|---|---|
-| Server | Linux x86-64, 1 vCPU, **2 GB RAM**, 20 GB disk (to evaluate on a Mac or Windows PC, see `try-locally.md`) | Ubuntu 22.04/24.04, Debian 12, RHEL 9 or similar. Large reports need more RAM during a refresh. |
+| Server | Linux x86-64, 1 vCPU, **2 GB RAM**, 20 GB disk (to try it on a Mac or Windows PC, see [quick-start.md](quick-start.md)) | Ubuntu 22.04/24.04, Debian 12, RHEL 9 or similar. Large reports need more RAM during a refresh. |
 | Software | **Docker Engine 24+** with the **Compose v2** plugin | Check: `docker compose version` |
 | Address | A domain name pointing to the server (DNS A/AAAA record), e.g. `dixi.example.com` | |
 | Network in | Ports **80** and **443** open to your users | Port 80 is used once to obtain the HTTPS certificate (Let's Encrypt), then to redirect to https |
@@ -88,6 +90,8 @@ Rarely needed, all optional:
 | `DIXI_EXPLORE_PER_MIN` | `30` | Queries one person may start in Explore per minute |
 | `DIXI_KEEP_REPLACED_DAYS` | `30` | How long a replaced version of a past period can be put back |
 | `DIXI_COMPARE_MAX_MB` | `80` | Reports larger than this are published without the comparison of old and new numbers |
+
+Every setting, with its default: [settings.md](settings.md).
 
 **Store a copy of `DIXI_SECRET_KEY` in a secure location.** Without it, every saved connection must be entered again.
 
@@ -163,8 +167,8 @@ added in **People → Admins**.
 ## 5. First steps in Dixi
 
 1. **Connections**: add a data source (PostgreSQL, MySQL, SQL Server, Oracle, ClickHouse, BigQuery, Snowflake,
-   Databricks, Redshift, Athena, Trino, files on S3 / Google Cloud Storage, Google Sheets, Excel 365, CSV/JSON link), then click **Test connection**. Setup for each type:
-   `docs/connect-your-data.md`. For “Sign in with Microsoft / Google / Databricks”, first follow `docs/sign-in-connections.md`.
+   Databricks, Redshift, Athena, Trino, files on S3 / Google Cloud Storage, Google Sheets, Excel 365, CSV/JSON link), then click **Test & save**. Setup for each type:
+   [connect-your-data.md](connect-your-data.md). For “Sign in with Microsoft / Google / Databricks”, first follow [sign-in-connections.md](sign-in-connections.md).
 2. **Library → + Add → Report**: upload a finished HTML report, or a report package that refreshes on a schedule.
 3. **Access**: give people or groups access to each report. **Workspaces** group reports for a team.
 4. Optional: **Share links** for people without an account, **Telegram delivery**, **Data entry** (file uploads and forms).
@@ -336,6 +340,12 @@ docker image rm dixi:<version> caddy:2.11.9-alpine quay.io/oauth2-proxy/oauth2-p
 ```
 
 Then delete the installation folder: it holds `.env` (with the secret key) and the sign-in list.
+
+## Next
+
+- See that everything works, and get a message when it does not: [maintain-dixi.md](maintain-dixi.md)
+- Connect your data: [connect-your-data.md](connect-your-data.md)
+- Give people their roles: [who-can-do-what.md](who-can-do-what.md)
 
 ## Support
 

@@ -105,10 +105,15 @@ test('guest: the page offers an admin copy where this install has trial copies',
 test('guest: the setup guides open inside Dixi (help/<name>), the lock cards link to them', async () => {
   const g = await call('/help/connect-your-data', { as: GUEST });
   assert.equal(g.status, 200, g.text);
-  assert.match(g.text, /<h1 id="connecting-your-data">Connecting your data<\/h1>/);
-  assert.match(g.text, /<h2 id="data-entry-upload-a-file-or-fill-in-a-form">/, 'the anchor the Data entry card links to');
+  assert.match(g.text, /<h1 id="connect-your-data">Connect your data<\/h1>/);
   assert.match(g.text, /<a href="sign-in-connections">[A-Z“][^<]*<\/a>/, 'links between the guides stay inside help/, and show the title of the guide');
-  assert.match(g.text, /<table>/); assert.match(g.text, /<pre><code>CREATE ROLE dixi_reader/);
+  assert.match(g.text, /<table>/);
+  const pg = await call('/help/connect-postgresql', { as: GUEST });
+  assert.match(pg.text, /<pre><code>CREATE ROLE dixi_reader/);
+  for (const [old, now] of [['user-guide', 'explore-data'], ['try-locally', 'quick-start']]) {
+    const r = await call('/help/' + old, { as: GUEST });
+    assert.equal(r.status, 301, old); assert.equal((await call('/help/' + now, { as: GUEST })).status, 200, 'an old address leads to a guide that exists');
+  }
   const i = await call('/help/', { as: GUEST });
   assert.equal(i.status, 200); assert.match(i.text, /href="connect-your-data"/); assert.match(i.text, /href="install"/);
   assert.doesNotMatch(i.text, /href="README"|Release checklist/i, 'our own checklist is not a guide');

@@ -1,6 +1,8 @@
-# Add row-level security to a report in use
+# Add row-level security to a report
 
-A report is in use, and everyone who opens it sees everything. From now on each regional manager should see only their own region. The link
+Turn on row-level security (RLS) for a report that is already in use, so that each person sees only their own rows.
+
+Today everyone who opens the report sees everything. From now on each regional manager should see only their own region. The link
 stays the same, and nobody needs a second report.
 
 **You learn:** which table says who sees which rows and how to fill it in, how to keep it in your database, how to change the report, and what to check before and
@@ -134,7 +136,7 @@ CREATE USER dixi_reader WITH PASSWORD '…';
 GRANT SELECT ON row_access TO dixi_reader;
 ```
 
-Add the database under **Data → Connections** with this account ([connect-your-data.md](connect-your-data.md)).
+Add the database under **Data → Connections** with this account: see [connect-your-data.md](connect-your-data.md).
 
 **Whoever can change this table decides who sees what.** Give the right to change it to one or two people, not to everybody who works with the database.
 
@@ -276,7 +278,7 @@ Tell them before you publish. Otherwise the first question is why the numbers ar
 | **Scheduled emails** | Contain the link, no longer a file |
 | **Files** somebody saved earlier | Still contain all numbers. Dixi cannot take them back |
 
-## When something goes wrong
+## Common problems
 
 | What you see | Why, and what to do |
 |---|---|

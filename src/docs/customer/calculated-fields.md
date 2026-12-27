@@ -1,7 +1,8 @@
-# Calculated fields
+# Create calculated fields
 
-New fields made from the fields of a model, in **Explore → Create calculated field**. For people who build views, and for
-model owners, who can add them to the model for everyone.
+Make a new field from the fields of a model: a group, a range, a ratio, a comparison with last year.
+
+**For** people who build views in Explore, and for model owners, who can add a field for everyone. **Where:** **Explore → Create calculated field**.
 
 ## 1. Two kinds, one box
 
@@ -173,3 +174,8 @@ Certified metrics (**Data → Catalog**) and the numbers a report declares accep
 | A field you know is not in the list | It is hidden in the model. Ask the model owner to show it, or to share a field made from it |
 | `=` finds fewer rows than you expect | The text differs in capitals or spaces, and your database minds. Compare `LOWER(TRIM([Channel])) = "online"` |
 | The model still asks for a date filter | Filter the date field itself, not a field calculated from it |
+
+## Next
+
+- Build the chart: [explore-data.md](explore-data.md)
+- Forecasts, clusters and tests: [find-trends.md](find-trends.md)

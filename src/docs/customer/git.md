@@ -1,6 +1,8 @@
-# Reports in git
+# Keep reports in git
 
-For teams that keep their reports in git. The files of a report are text: the queries, the numbers and the page. With one small
+Send reports to Dixi from a git repository, by hand or from CI.
+
+**For** teams that keep their reports in git. The files of a report are text: the queries, the numbers and the page. With one small
 command you send them to Dixi, by hand or from CI (GitHub Actions, GitLab CI).
 
 **A push makes a draft.** Readers see nothing until a person publishes it in Dixi. Before that, Dixi shows what changes, the
@@ -211,17 +213,22 @@ The easiest way to a first package is **Library → Build with AI**. Publish the
 - Two copies of a report are not merged. The files you push replace the whole package.
 - With `DIXI_MCP=0`, AI access and this command are both off.
 
-## When it does not work
+## Common problems
 
 | Message | What to do |
 |---|---|
 | Dixi refused the token | It is wrong, expired or revoked. Create a new one under **Account → AI access** |
 | This token is read-only | Create a token with the scope **Read and propose changes** |
 | You need Editor access | Ask the report owner. A token never gives more than its owner has |
-| leads to another address, probably a sign-in page | The proxy in front of Dixi must let `/mcp` through without its own sign-in. See `install.md` |
+| leads to another address, probably a sign-in page | The proxy in front of Dixi must let `/mcp` through without its own sign-in. See [install.md](install.md#6-public-addresses) |
 | cannot be reached: self-signed certificate | Set `NODE_EXTRA_CA_CERTS` to the file with your company's certificate |
 | DIXI_URL must start with https:// | Without https the token can be read on the way. In a closed network you can accept that with `DIXI_ALLOW_HTTP=1` |
 | The git command needs a personal token | The token belongs to an app that signed in. Create one under **Account → AI access → Tokens** |
 | The answer of Dixi is not complete | Nothing was changed on your computer. Try again; if it stays, check `DIXI_URL` and the proxy in front of Dixi |
 | no commit holds this report yet | Commit the files, or add `--note "why"`. In a container, git may refuse a folder of another user: `git config --global --add safe.directory "$PWD"` |
 | The preview is still building | Wait until the previous draft is built, then push again, or use `--wait` |
+
+## Next
+
+- What is inside a report: [the files](https://usedixi.com/docs/report-structure)
+- How a draft is published: [publish-a-report.md](publish-a-report.md)

@@ -1,6 +1,8 @@
-# AI assistant: questions beside a report
+# Turn on the AI assistant
 
-For admins and report owners. The assistant is **off** until an admin connects an AI provider.
+Let people ask questions beside a report and get answers that Dixi calculates.
+
+**For** admins and report owners. The assistant is **off** until an admin connects an AI provider.
 
 People who can open a report see an **Ask** button at the top. They ask in their own language; the answer is one to four sentences,
 the table behind it, and **How this was calculated**. Dixi calculates every number from the data of the report. The AI selects what
@@ -10,7 +12,7 @@ to calculate and writes the sentences; a number that the AI types itself is refu
 
 ## What you need
 
-1. `DIXI_SECRET_KEY` in `.env` (install.md). Dixi encrypts the API key with it.
+1. `DIXI_SECRET_KEY` in `.env` (see [settings.md](settings.md#secrets)). Dixi encrypts the API key with it.
 2. An account with an AI provider **in your company's name**, with billing. Dixi does not include AI usage; the provider bills you.
 3. The server must reach the provider over HTTPS (port 443): `api.anthropic.com` or `api.openai.com`.
 
@@ -77,7 +79,7 @@ contract with the provider; read it before you turn the assistant on. Some model
 when the price of the model is not known) and 30 questions per person per day. At the monthly limit the assistant stops until the next month; the
 reports are not affected. The estimate uses list prices; the provider's invoice is what counts.
 
-## When something does not work
+## Common problems
 
 | What you see | What to do |
 |---|---|
@@ -90,3 +92,8 @@ reports are not affected. The estimate uses list prices; the provider's invoice 
 | Answers are not available | Admins see the cause in **Settings → AI assistant** and on **Health** |
 
 To stop at once: **Turn off all AI**. The key is kept. **Disconnect** deletes it.
+
+## Next
+
+- Let AI apps read and build reports: [Connect an AI client](https://usedixi.com/docs/mcp)
+- Explain the numbers, so that answers use your rules: [handbook.md](handbook.md)

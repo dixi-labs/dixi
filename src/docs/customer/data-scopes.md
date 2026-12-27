@@ -1,6 +1,8 @@
-# Data scopes: one table of row access for every report
+# Decide who sees which rows
 
-For the administrator. A report with row-level security shows each person only their own rows: a store manager sees one
+Set up row-level security (RLS) once, in one table, for every report.
+
+**For** admins. A report with row-level security shows each person only their own rows: a store manager sees one
 store, a regional manager sees one region. **People → Data scopes** is a single table that defines row access for every
 report and every model that uses the same dimension. Rows are added manually, from an Excel file, from your own
 database, or from all three.
@@ -153,3 +155,8 @@ Dashboard Builder. Only admins can open the page.
 | Somebody sees more than you allowed | Rows add up. Another row, a group or `*` gives the rest: **Check a person** shows each source. Admins and report owners see every row |
 | You removed a row and it came back | It comes from your database. Remove it there, or change the query of the sync |
 | Dixi asks for an end date | The person is outside your organization. Set **Until**, one year at most |
+
+## Next
+
+- A report in use, step by step: [add-row-security.md](add-row-security.md)
+- Who may open a report at all: [share-a-report.md](share-a-report.md)

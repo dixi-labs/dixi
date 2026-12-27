@@ -1,6 +1,8 @@
-# Who can do what
+# Understand roles and permissions
 
-The roles in Dixi, whom Dixi trusts with what, and what stays the job of the person who runs the server. Read it before you give somebody a role.
+See what a viewer, an editor, an owner and an admin may do, before you give somebody a role.
+
+**For** admins and report owners. The page also says what Dixi protects, and what stays the job of the person who runs the server.
 
 ## Roles on a report
 
@@ -18,6 +20,8 @@ A person gets a role by name, through a group, or through **General access** for
 The draft of a **new** report is seen only by its sender and the admins, until it is published.
 
 Data scopes work beside the role: they limit the **rows**, also for editors. See [data-scopes.md](data-scopes.md).
+
+![The Sharing tab: the owner, two groups as viewers and one as editor](img/panel-sharing.png)
 
 ## Only admins
 
@@ -63,3 +67,9 @@ Found a hole in the left column? Write to **security@usedixi.com** instead of op
 | You can open a report but not share it | You are a viewer or an editor. The report owner and the admins share |
 | Your draft does not go live | An admin publishes. If approvals are on, a second person has to agree first |
 | A colleague sees other numbers than you | You may see different rows. The small label “Your data: …” in the report says which |
+
+## Next
+
+- Give access to a report or a workspace: [share-a-report.md](share-a-report.md)
+- Limit the rows: [data-scopes.md](data-scopes.md)
+- Ask for a second person before something is published: [publish-a-report.md](publish-a-report.md#ask-for-a-second-person-approvals)

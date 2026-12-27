@@ -1,6 +1,8 @@
 # Read reports
 
-For everyone who **opens** reports. There is nothing to install: you need the address of your company's Dixi and the account your
+Find a report, change its period and filters, print it and pass it on.
+
+**For** everyone who opens reports. There is nothing to install: you need the address of your company's Dixi and the account your
 administrator gave you.
 
 ## The Library
@@ -72,4 +74,8 @@ an Excel file. The link requires you to sign in as usual.
 | The report says **No data access** or shows an error | Tell the report owner: the data source needs attention. |
 | A number differs from another report | Compare the dates, the filters and the ⓘ definition first, then ask the report owner. |
 
-To explore the data yourself or to manage reports, see [user-guide.md](user-guide.md).
+## Next
+
+- Make a chart of your own from the same data: [explore-data.md](explore-data.md)
+- Share a report or a link: [share-a-report.md](share-a-report.md)
+- Get a report by email or in a channel: [schedule-a-report.md](schedule-a-report.md)

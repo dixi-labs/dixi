@@ -1,4 +1,6 @@
-# Your first report: one link, two sets of numbers
+# Build your first report
+
+Let an AI write a report from sample data, publish it, and see that one link shows two people different numbers.
 
 You run the sales of Harbor Lane Market, a fictional retailer. Ana manages the North and Ben manages the South. Both need the same
 report, and each may see only their own region.
@@ -16,7 +18,7 @@ because they are not there.
 
 You have never made a report at all? Read [where-to-start.md](where-to-start.md) first: it begins with the question, not with the page.
 
-**You need:** Dixi running, with you signed in as an admin (see [try-locally.md](try-locally.md) or [install.md](install.md)),
+**You need:** Dixi running, with you signed in as an admin (see [quick-start.md](quick-start.md) or [install.md](install.md)),
 and any AI chat, such as ChatGPT, Gemini or Claude. A free one is enough. You do not need a database.
 
 ---
@@ -99,7 +101,7 @@ The list may mark the report as behind. It compares the last date in the data wi
 In the message that follows **Publish**, click **Share**. Later, choose **⋯ → Manage** on the report's row, then **Sharing**.
 
 > Look for the **Row-level security** card first. If it is missing, the AI left out the `rls` block, and everyone you add would see all
-> rows. Do not share the report yet: see [If something does not work](#if-something-does-not-work).
+> rows. Do not share the report yet: see [Common problems](#common-problems).
 
 1. Under **Report access**, add `ana@example.com` as **Viewer**, then `ben@example.com`. If your people sign in under another address
    (`DIXI_BASIC_DOMAIN` in `.env`), use that one.
@@ -149,7 +151,7 @@ If you build reports often, connect the AI once: **Build with AI → How to conn
 to Dixi, without copying and pasting. An AI that runs in the cloud must be able to reach your Dixi address, so this does not work with
 `localhost`.
 
-## If something does not work
+## Common problems
 
 | What you see | What to do |
 |---|---|

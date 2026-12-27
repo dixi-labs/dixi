@@ -1,6 +1,8 @@
 # Move a report from another tool
 
-For the person who rebuilds a report from Power BI, Tableau, Looker or Excel in Dixi. Keep the old report running: Dixi compares
+Rebuild a report from Power BI, Tableau, Looker or Excel, and prove that the numbers are the same.
+
+**For** the person who rebuilds the report. Keep the old report running: Dixi compares
 its numbers with the new report one by one, and publishes the new one only when every difference is corrected, or accepted by the
 report owner with a reason.
 
@@ -78,7 +80,7 @@ Open it from **Compare with the old report**. Later packages are not compared wi
 
 Run both reports side by side for one or two periods before you switch the old one off.
 
-## If something does not work
+## Common problems
 
 | What you see | What to do |
 |---|---|
@@ -87,3 +89,8 @@ Run both reports side by side for one or two periods before you switch the old o
 | Dates are read as day/month instead of month/day | Export dates as `2026-11-03`, or with the name of the month |
 | 1.234 is read as one thousand, not 1.234 | **Change matching → decimal sign** |
 | “no longer has the dataset” | The new package renamed its data. **Change matching**, then select the new name |
+
+## Next
+
+- Give people access and switch off the old one: [share-a-report.md](share-a-report.md)
+- Set when the numbers are refreshed: [schedule-a-report.md](schedule-a-report.md)

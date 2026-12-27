@@ -1,6 +1,8 @@
-# Metrics catalog: one definition per metric
+# Define metrics for everyone
 
-For admins, department owners and report editors. Dixi does not call any AI for these functions: they rely only on
+Agree on one definition of revenue, cost or margin, and use it in every report.
+
+**For** admins, department owners and report editors. Dixi does not call any AI for these functions: they rely only on
 your definitions, the SQL of your reports, and row counts.
 
 ## 1. Company metrics and department metrics
@@ -172,3 +174,9 @@ from a build pipeline is not available.
 | A certified metric cannot be changed | Certified versions stay as they are. Edit it to make a new version, then certify that |
 | A report still uses the old definition | Reports keep the version they were built with. Send a new draft of the report |
 | **Check figures** although the numbers are right | A finished month really was corrected, or the business changed. The report owner clicks **Accept** and says why |
+
+## Next
+
+- Compare each refresh with a total you know: [reference-figures.md](reference-figures.md)
+- Write down the rules behind the numbers: [handbook.md](handbook.md)
+- Offer the fields in Explore: [create-a-model.md](create-a-model.md)

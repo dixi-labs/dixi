@@ -1,4 +1,6 @@
-# MCP server: connect an AI client
+# Connect an AI client (MCP)
+
+Let Claude, ChatGPT or another AI app read your metrics, build reports and send drafts, with the rights of the person who signed in.
 
 Dixi has an MCP server at `https://<your-dixi>/mcp` (Streamable HTTP). An AI client reads metrics and models through it, checks numbers and sends
 report drafts. It acts as the person who signed in, with the same rights and the same rows.

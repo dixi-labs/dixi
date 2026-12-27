@@ -1,4 +1,4 @@
-# Example 3: you rebuild the same Excel report every week
+# Example 3: a weekly Excel report
 
 Every Monday, Tom gets an Excel file with the food that the four stores of Harbor Lane Market threw away. He copies it into another file, removes the totals, repairs the
 pivot table and sends a picture of it by email. One hour, every week.
@@ -110,7 +110,7 @@ Now do what Tom does from now on:
    at 07:00.
 
 The report now shows three weeks, and the first number is $2.58K. The link is the same, so nobody has to be sent anything. If Tom wants to remind
-people, he can schedule an email or a message to a channel, see [user-guide.md](user-guide.md).
+people, he can schedule an email or a message to a channel, see [schedule-a-report.md](schedule-a-report.md).
 
 The store managers can also upload the file themselves: add them under **Settings → Who can upload**. Then Monday is not Tom's work at all.
 
@@ -135,7 +135,7 @@ The store managers can also upload the file themselves: add them under **Setting
 | Numbers such as `1.234,56` or dates such as `12/31/2026` | **Read numbers**, **Read dates** |
 
 If next week's file looks different, for example because someone inserted a row above the table, Dixi stops and says which step did not fit. It does not guess. All steps are explained in
-[connect-your-data.md](connect-your-data.md#cleaning-steps-for-messy-files).
+[data-entry.md](data-entry.md#cleaning-steps-for-messy-files).
 
 ## An answer you can paste
 
