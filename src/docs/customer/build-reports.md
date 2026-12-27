@@ -104,6 +104,24 @@ Open **Build with AI → Change a report**. The change is a draft too: readers k
 
 To go back, open the **History** tab and click **Use this version**.
 
+## Start from charts you made yourself
+
+You do not have to begin with a sentence. Make the charts first, then let an AI finish the report:
+
+1. In **Explore**, make a chart and click **Add to dashboard**. Repeat for each chart. This needs a model of your data, see [user-guide.md](user-guide.md).
+2. Open **Dashboard builder**. Move and resize the charts. Click **ⓘ** on a chart and write in
+   its note what should still change, e.g. *compare with last year*.
+3. Click **Versions → Make report draft**. Dixi writes the queries, makes the page and shows a preview with real numbers. No AI is needed for this.
+4. Click **Continue with AI** in the message, or later on the page of the draft in **Library → Drafts**. Write what should change.
+
+![Build with AI: Change a report, with the draft Regional sales selected and a request for the AI](img/draft-continue.png)
+
+The AI reads your charts, their notes and the queries, and sends the next version of the same draft. Repeat until it is right. Nobody but you
+and the admins sees it until it is published. If row-level security limits the draft, the AI cannot remove the limit.
+
+If you are happy with the draft as it is, publish it without an AI. When you click **Make report draft** again, the draft is made from the
+dashboard again, and the changes of the AI are no longer in it. They stay in the **History** tab.
+
 ## Common problems
 
 | Problem | What to do |

@@ -115,7 +115,7 @@ Three ways to start, and all of them end in a draft that a person publishes:
 - **Design it first.** In the **Dashboard Builder**, place the charts and note on each one which metric it shows. **Build with AI** hands the layout and the notes to
   your AI, which asks about what is missing and writes the report.
 - **Explore first.** Build charts from your data in **Explore** and add them to a dashboard. **Make report draft** turns it into a report with real numbers, without AI.
-  Once it is published, an AI can take it further, like any other report.
+  An AI can take it further once it is published. From the next version on it can also continue the draft: it reads your charts and the notes you wrote on them.
 
 What is behind it:
 

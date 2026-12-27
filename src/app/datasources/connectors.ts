@@ -16,6 +16,7 @@
 
 import type { Dict, Req, Res, User } from '../types/core.js';
 import urlModule = require('node:url');
+import fs = require('node:fs');
 import path = require('node:path');
 import ledger = require('../lib/ledger.js');
 import crypto = require('node:crypto');
@@ -46,7 +47,23 @@ const TYPES: Dict = {
   sqlserver: { name: 'SQL Server / Azure SQL', config: ['host', 'port', 'instance', 'database', 'user', 'sslMode'], secret: ['password'] },
   snowflake: { name: 'Snowflake', config: ['account', 'host', 'user', 'warehouse', 'database', 'schema', 'role'],
     secret: ['privateKey', 'privateKeyPassphrase', 'token'] },
+  // 27.12.2026: the drivers are in connect-more.mts and connect-files.mts.
+  clickhouse: { name: 'ClickHouse', config: ['host', 'port', 'database', 'user', 'sslMode'], secret: ['password'] },
+  redshift: { name: 'Amazon Redshift', config: ['host', 'port', 'database', 'user', 'sslMode'], secret: ['password'] },
+  oracle: { name: 'Oracle Database', config: ['host', 'port', 'database', 'user', 'sslMode'], secret: ['password'] },      // database = the service name
+  trino: { name: 'Trino / Starburst', config: ['host', 'port', 'catalog', 'schema', 'user', 'sslMode', 'authMode'], secret: ['password', 'token'] },
+  athena: { name: 'Amazon Athena', config: ['region', 'workgroup', 'catalog', 'schema', 'outputLocation', 'accessKeyId'], secret: ['secretAccessKey'] },
+  // authMode: s3 · s3c (another service that speaks the S3 language: endpoint) · gcs.
+  files: { name: 'Files on S3 / Google Cloud Storage', config: ['authMode', 'region', 'endpoint', 'bucket', 'prefix', 'accessKeyId'], secret: ['secretAccessKey', 'serviceAccountJson'] },
 };
+/** The connections one can ask with SQL, and the SQL each of them reads (query/sql.ts has one set of rules per dialect). */
+const DIALECT: Dict<string> = { databricks: 'databricks', bigquery: 'bigquery', postgres: 'postgres', mysql: 'mysql', sqlserver: 'sqlserver', snowflake: 'snowflake', clickhouse: 'clickhouse', redshift: 'redshift', oracle: 'oracle',
+  trino: 'trino', athena: 'trino', files: 'duckdb' };
+/** The query of «Test»: the smallest one that proves the connection. For files, the tables found. */
+const testSql = (type: string) => (type === 'oracle' ? 'SELECT 1 AS ok FROM dual' : type === 'files' ? 'SELECT name, kind, files, bytes FROM dixi_files ORDER BY name' : 'SELECT 1 AS ok');
+/** Local copies of the files a query read (connect-files.mts), one folder per connection. Not in DATA: they are not worth a backup. */
+const filesDir = (id: string) => path.join(process.env.DIXI_FILES_DIR || path.join(path.dirname(ctx.DATA), '_files'), id);
+const dropFiles = (id: string) => { try { fs.rmSync(filesDir(id), { recursive: true, force: true }); } catch (e) { /* read at this moment: the next change removes them */ } };
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
 import { CSS as FRAME_CSS, TIP_JS } from '../system/dixi-ui.js';   // shared CSS for pages running inside the cockpit frame
 const esc = (v: any) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Dict<string>)[c]);
@@ -122,7 +139,7 @@ function listFor(user: User) {
 }
 /** The kinds of database SQL can run on here; the tables of Dixi count once there are any. */
 function kinds() {
-  const out = new Set(book.items.map((it) => it.type).filter((t) => ['databricks', 'bigquery', 'postgres', 'mysql', 'sqlserver', 'snowflake'].includes(t)));
+  const out = new Set(book.items.map((it) => DIALECT[it.type]).filter(Boolean));
   if (!out.size || (ctx.ownTables && ctx.ownTables())) out.add('dixi');
   return [...out];
 }
@@ -170,6 +187,7 @@ async function effectiveConfig(c: Dict, it: any) {
   const o = s.oauth; delete s.oauth;
   const out = { id: c.id, type: c.type, config: Object.assign({}, c.config || {}), secret: s };
   if (out.type === 'excel365') Object.assign(out.config, folder.limits(), { _graph: oauth.graphUrl(), _authority: oauth.msAuthority() });
+  if (out.type === 'files') Object.assign(out.config, { provider: out.config.authMode === 'gcs' ? 'gcs' : 's3', _cache: filesDir(c.id) });
   if ((c.config || {} as Dict).authMode !== 'oauth') return out;
   const ai = oauth.PROVIDER_NAME[oauth.PROVIDER_OF[c.type]] || 'OAuth';
   if (!o || !o.refreshToken) throw new Error(`Connection "${c.id}" is not signed in. The owner or an admin must sign in with ${ai} in Connections.`);
@@ -366,7 +384,7 @@ function prepare(b: Dict) {
   // Changing the DESTINATION (host / url / account / header name) while keeping the old secret = sending the saved
   // token to a newly typed server. Blocked: changing the destination requires typing the secret again (the browser never has the old secret).
   if (existing) {
-    const TARGET_FIELDS = ['host', 'url', 'account', 'headerName', 'instance', 'port'];
+    const TARGET_FIELDS = ['host', 'url', 'account', 'headerName', 'instance', 'port', 'endpoint'];
     const changed = TARGET_FIELDS.filter((k) => TYPES[type].config.includes(k) && (config[k] || '') !== String((existing.config || {} as Dict)[k] || ''));
     const retyped = TYPES[type].secret.some((k: string | number) => String((b.secret || {} as Dict)[k] ?? '').trim());
     if ((changed.length || existing.type !== type) && !retyped && Object.keys(secret).filter((k) => k !== 'oauth').length) {
@@ -420,7 +438,42 @@ function prepare(b: Dict) {
       } catch (e) { return 'Snowflake: cannot read the private key (PEM, PKCS#8). Check the passphrase.'; }
     }
   }
-  if (type === 'sqlserver' || type === 'postgres' || type === 'mysql') {
+  if (type === 'clickhouse' && (!config.host || !config.user)) return 'ClickHouse: host and user are required.';
+  if (type === 'trino') {
+    if (!config.host || !config.catalog || !config.user) return 'Trino: host, catalog and user are required.';
+    if (config.sslMode === 'disable' && (secret.password || secret.token)) return 'Trino: a password or a token is sent over https only. Choose another SSL mode.';
+  }
+  if (type === 'athena') {
+    if (!/^[a-z]{2}(-[a-z]+)+-\d$/.test(config.region || '')) return 'Athena: select the AWS region, e.g. ap-southeast-1.';
+    if (!config.accessKeyId || !secret.secretAccessKey) return 'Athena: access key ID and secret access key are required.';
+    if (config.outputLocation && !/^s3:\/\/[^/]+\/?/.test(config.outputLocation)) return 'Athena: the result location must start with s3://';
+  }
+  if (type === 'files') {
+    const gcs = config.authMode === 'gcs', own = config.authMode === 's3c';
+    if (!gcs && !own) { config.authMode = 's3'; delete config.endpoint; }
+    config.bucket = String(config.bucket || '').replace(/^(s3|gs):\/\//i, '');
+    const slash = config.bucket.indexOf('/');                    // s3://bucket/folder, pasted as it is
+    if (slash > 0) { config.prefix = config.prefix || config.bucket.slice(slash + 1); config.bucket = config.bucket.slice(0, slash); }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,221}$/.test(config.bucket)) return 'Files: enter the name of the bucket, or its address (s3://bucket/folder).';
+    if (config.prefix) config.prefix = config.prefix.replace(/^\/+|\/+$/g, '');
+    if (!config.prefix) delete config.prefix;
+    if (own && !config.endpoint) return 'Files: enter the endpoint of the service, e.g. https://minio.example.com.';
+    if (gcs) {
+      delete secret.secretAccessKey; delete config.accessKeyId; delete config.region; delete config.endpoint;
+      let sa: Dict = {}; if (secret.serviceAccountJson) { try { sa = JSON.parse(secret.serviceAccountJson); } catch (e) { return 'Service account key is not valid JSON.'; } if (!sa.client_email || !sa.private_key) return 'Service account key is missing client_email / private_key.'; }
+      if (sa.client_email) config.clientEmail = sa.client_email;
+    } else {
+      delete secret.serviceAccountJson;
+      if (!!config.accessKeyId !== !!secret.secretAccessKey) return 'Files: enter both the access key ID and the secret access key, or neither for a public bucket.';
+      if (!own && !/^[a-z]{2}(-[a-z]+)+-\d$/.test(config.region || '')) return 'Files: select the AWS region of the bucket, e.g. ap-southeast-1.';
+    }
+  }
+  if (['clickhouse', 'redshift', 'oracle', 'trino'].includes(type)) {
+    if (config.port && !/^\d{1,5}$/.test(config.port)) return 'Port must be a number.';
+    if (config.sslMode && !['disable', 'require', 'verify-full'].includes(config.sslMode)) return 'SSL mode: disable, require or verify-full.';
+  }
+  if (type === 'oracle' && !config.database) return 'Oracle: the service name is required, e.g. ORCLPDB1.';
+  if (type === 'sqlserver' || type === 'postgres' || type === 'mysql' || type === 'redshift' || type === 'oracle') {
     if (!config.host || !config.database || !config.user) return 'Host, database and user are required.';
     if (config.port && !/^\d{1,5}$/.test(config.port)) return 'Port must be a number.';
     if (config.sslMode && !['disable', 'require', 'verify-full'].includes(config.sslMode)) return 'SSL mode: disable, require or verify-full.';
@@ -459,6 +512,7 @@ function saveConnection(b: Dict, user: User) {
   const changed = !existing || !isDeepStrictEqual(existing.config || {}, config) || !isDeepStrictEqual(decrypt(existing.secret), secret);   // the order of the fields does not matter
   if (tested && Date.now() - tested.at < 600000) it.lastTest = tested;
   else if (changed) delete it.lastTest;
+  if (type === 'files' && changed) dropFiles(id);
   Object.assign(it, { name, config, secret: encrypt(secret) });
   if (!secret.oauth) { delete it.oauthState; oauth.forget(id); }
   if (existing) Object.assign(it, { updatedBy: user.email, updatedAt: Date.now() });
@@ -564,6 +618,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const usedBy = ctx.usedBy ? ctx.usedBy(it.id) : [];
       if (usedBy.length && !b.force) return json(409, { error: `Used by: ${usedBy.join(', ')}. Their next refresh will fail.`, usedBy: usedBy });
       oauth.forget(it.id);
+      if (it.type === 'files') dropFiles(it.id);
       book.items = book.items.filter((x) => x !== it);
       saveBook();
       return json(200, { ok: true });
@@ -574,7 +629,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       if (typeof r === 'string') return json(400, { error: r });
       if (r.cu && !canChange(user, r.cu)) return json(403, { error: 'Only the owner of this connection or an admin can test it.' });
       const q: Dict = {};
-      if (['databricks', 'bigquery', 'postgres', 'mysql', 'sqlserver', 'snowflake'].includes(r.type)) q.sql = 'SELECT 1 AS ok';
+      if (DIALECT[r.type]) q.sql = testSql(r.type);
       if (r.type === 'gsheet') { if (!r.config.spreadsheetId) return json(200, { ok: true, note: 'Key is valid. Add a default spreadsheet ID to test reading a sheet.' }); q.range = r.config.range || 'A1:Z20'; }
       if (r.type === 'excel365' && r.config.range) q.range = r.config.range;
       let conn, result;
@@ -590,7 +645,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const it = find(conn.id);
       if (!canChange(user, it)) return json(403, { error: 'Only the owner of this connection or an admin can test it.' });
       // A custom query that fails says nothing about the connection itself: only the default test, or a success, counts.
-      const isDefaultSql = !b.range && !b.path && (!b.sql || /^\s*select\s+1\s+as\s+ok\s*;?\s*$/i.test(String(b.sql)));
+      const isDefaultSql = !b.range && !b.path && (!b.sql || String(b.sql).trim().replace(/\s*;$/, '') === testSql(conn.type) || /^\s*select\s+1\s+as\s+ok\s*;?\s*$/i.test(String(b.sql)));
       try { conn = await effectiveConfig(conn, it); } catch (e) { const result = { ok: false, error: e.message }; if (it) saveTest(it, result); return json(200, result); }
       const q: Dict = {};
       if (b.sql) q.sql = String(b.sql).slice(0, 100000);
@@ -598,7 +653,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       if (b.path) q.path = String(b.path).slice(0, 500);
       if (b.spreadsheetId) q.spreadsheetId = String(b.spreadsheetId).trim().slice(0, 200);
       if (!q.sql && !q.range && !q.path) {
-        if (['databricks', 'bigquery', 'postgres', 'mysql', 'sqlserver', 'snowflake'].includes(conn.type)) q.sql = 'SELECT 1 AS ok';
+        if (DIALECT[conn.type]) q.sql = testSql(conn.type);
         if (conn.type === 'gsheet' && !conn.config.spreadsheetId) {
           return json(200, { ok: false, error: 'No default spreadsheet. Add its link in Edit, or test with "<ID>|Sheet1!A1:Z50".' });
         }
@@ -706,6 +761,7 @@ ${folder.PAGE_JS}
 // [key, label, hint, options]. A key starting with '*' = secret. Options: req (required), auth (shown only when that auth method is chosen),
 // file (allow choosing / dropping a file), opts (select box: values, or [value, text]), hint (a line under the field), when (connect-folder.js).
 var SSL = ['require','verify-full','disable'];
+var AWS = ['ap-southeast-1','ap-southeast-2','ap-southeast-3','ap-northeast-1','ap-northeast-2','ap-south-1','ap-east-1','eu-west-1','eu-west-2','eu-central-1','us-east-1','us-east-2','us-west-2','ca-central-1','sa-east-1'];
 var FIELDS = {
   databricks: [['host','Workspace host','adb-xxxx.azuredatabricks.net',{req:1}],['warehouseId','SQL warehouse ID','',{req:1}],['catalog','Default catalog','optional'],['schema','Default schema','optional'],
     ['*token','Personal access token','dapi…',{req:1,auth:'token'}],
@@ -731,7 +787,20 @@ var FIELDS = {
   snowflake: [['account','Account identifier','myorg-myaccount (or xy12345.ap-southeast-1)',{req:1}],['host','Host override','Only for PrivateLink'],
     ['user','User','Service user',{req:1,auth:'key'}],['warehouse','Warehouse',''],['database','Database','optional'],['schema','Schema','optional'],['role','Role','A read-only role'],
     ['*privateKey','Private key (PEM)','-----BEGIN PRIVATE KEY----- … or choose / drop the .p8 file',{req:1,auth:'key',file:'.p8,.pem,.key'}],['*privateKeyPassphrase','Key passphrase','only if the key is encrypted',{auth:'key'}],
-    ['*token','Programmatic access token','',{req:1,auth:'pat'}]]
+    ['*token','Programmatic access token','',{req:1,auth:'pat'}]],
+  clickhouse: [['host','Host','abc123.eu-west-1.aws.clickhouse.cloud or IP',{req:1}],['port','Port','8443 with TLS, 8123 without (HTTP interface)'],['database','Database','default'],['user','User','A read-only user',{req:1}],
+    ['sslMode','SSL mode','',{opts:['verify-full','require','disable']}],['*password','Password','']],
+  redshift: [['host','Host','my-cluster.abc123.ap-southeast-1.redshift.amazonaws.com',{req:1}],['port','Port','5439'],['database','Database','dev',{req:1}],['user','User','A read-only user',{req:1}],
+    ['sslMode','SSL mode','',{opts:SSL}],['*password','Password','',{req:1}]],
+  oracle: [['host','Host','db.example.com or IP',{req:1}],['port','Port','1521, or 2484 with TLS'],['database','Service name','e.g. ORCLPDB1',{req:1}],['user','User','A read-only user',{req:1}],
+    ['sslMode','Encryption','',{opts:[['disable','None'],['require','TLS'],['verify-full','TLS, and check the server name']]}],['*password','Password','',{req:1}]],
+  trino: [['host','Host','trino.example.com',{req:1}],['port','Port','443 with TLS, 8080 without'],['catalog','Catalog','e.g. hive or iceberg',{req:1}],['schema','Default schema','optional'],['user','User','',{req:1}],
+    ['sslMode','SSL mode','',{opts:['verify-full','require','disable']}],['*password','Password','',{req:1,auth:'password'}],['*token','JWT','',{req:1,auth:'token'}]],
+  athena: [['region','AWS region','e.g. ap-southeast-1',{req:1,list:AWS}],['schema','Default database','optional'],['workgroup','Workgroup','primary'],['outputLocation','Query result location','s3://bucket/athena/ (only if the workgroup has none)'],
+    ['catalog','Data catalog','AwsDataCatalog'],['accessKeyId','Access key ID','AKIA…',{req:1}],['*secretAccessKey','Secret access key','',{req:1}]],
+  files: [['endpoint','Endpoint','https://minio.example.com or https://<account>.r2.cloudflarestorage.com',{req:1,auth:'s3c'}],['bucket','Bucket','Name, or s3://bucket/folder',{req:1}],['prefix','Folder','optional: read only what is below it'],
+    ['region','AWS region','e.g. ap-southeast-1',{req:1,auth:'s3',list:AWS}],['accessKeyId','Access key ID','Empty for a public bucket',{auth:'s3 s3c'}],['*secretAccessKey','Secret access key','',{auth:'s3 s3c'}],
+    ['*serviceAccountJson','Service account key','Paste the .json key, or choose / drop the file. Empty for a public bucket',{file:'.json',auth:'gcs'}]]
 };
 // Types with several auth methods: only show the fields of the chosen method. Sign-in comes first: it is the easy way for
 // most people. When this server has no OAuth app for the provider, a new connection starts on the next method instead.
@@ -746,7 +815,11 @@ var AUTH = {
   excel365: { label: 'Authentication', opts: [['oauth','Sign in with Microsoft'],['app','App registration (advanced, best for scheduled reports)']],
     detect: function(it){ return it && (it.config.authMode === 'app' || (it.config.authMode !== 'oauth' && it.config.clientId)) ? 'app' : 'oauth'; } },
   snowflake: { label: 'Authentication', opts: [['key','Key pair (recommended)'],['pat','Programmatic access token']],
-    detect: function(it){ return it && it.secret.token && !it.secret.privateKey ? 'pat' : 'key'; } }
+    detect: function(it){ return it && it.secret.token && !it.secret.privateKey ? 'pat' : 'key'; } },
+  trino: { label: 'Authentication', opts: [['password','User and password'],['token','JWT'],['none','No password']],
+    detect: function(it){ return it && it.secret.token ? 'token' : it && !it.secret.password ? 'none' : 'password'; } },
+  files: { label: 'Storage', opts: [['s3','Amazon S3'],['gcs','Google Cloud Storage'],['s3c','Other S3-compatible storage (MinIO, Cloudflare R2…)']],
+    detect: function(it){ return it && it.config.authMode || 's3'; } }
 };
 /** Method for a NEW connection: sign-in when this server has it set up, otherwise the next method. */
 function defaultAuth(t){
@@ -765,15 +838,18 @@ var AUTH_NOTE = {
     sa: 'Independent of individual accounts. The service account requires BigQuery Job User (billing project) and BigQuery Data Viewer (dataset).' },
   databricks: { oauth: 'Signs in to one workspace with your Databricks account.', token: 'A personal access token from User settings → Developer.',
     sp: 'A read-only service principal. Refreshes are independent of individual accounts.' },
-  excel365: { oauth: 'Uses your access to the file. Refreshes depend on this account.', app: 'Entra app with Microsoft Graph application permission Files.Read.All or Sites.Read.All and admin consent.' }
+  excel365: { oauth: 'Uses your access to the file. Refreshes depend on this account.', app: 'Entra app with Microsoft Graph application permission Files.Read.All or Sites.Read.All and admin consent.' },
+  files: { gcs: 'The service account requires Storage Object Viewer on the bucket.', s3: 'The key requires s3:ListBucket on the bucket and s3:GetObject on its files.', s3c: 'Any storage with the S3 API: endpoint, access key and secret key.' }
 };
-var AUTH_LINK = { gsheet: { sa: SA_DOC }, bigquery: { sa: SA_DOC } };
+var AUTH_LINK = { gsheet: { sa: SA_DOC }, bigquery: { sa: SA_DOC }, files: { gcs: SA_DOC } };
 // What each type is for — shown on the type cards of «Add connection».
 var DESC = { gsheet: 'A Google Sheet: public link, Google sign-in or service account. For reports, not Explore', bigquery: 'Google BigQuery datasets',
   excel365: 'Excel or CSV files in OneDrive / SharePoint: one file, or a folder of files. For reports, not Explore', sqlserver: 'SQL Server and Azure SQL', postgres: 'PostgreSQL databases',
   mysql: 'MySQL and MariaDB databases', databricks: 'Databricks SQL warehouse', snowflake: 'Snowflake data warehouse',
+  clickhouse: 'ClickHouse server or ClickHouse Cloud', redshift: 'Amazon Redshift cluster or serverless', oracle: 'Oracle Database 12.1 and later', trino: 'Trino or Starburst: one catalog', athena: 'Amazon Athena over a data lake',
+  files: 'CSV, Parquet and JSON files in a bucket: each folder is a table. For reports and Explore',
   http: 'Any CSV or JSON file at an https address. For reports, not Explore' };
-var TYPE_ORDER = ['gsheet','bigquery','excel365','sqlserver','postgres','mysql','databricks','snowflake','http'];
+var TYPE_ORDER = ['gsheet','excel365','bigquery','snowflake','databricks','redshift','postgres','mysql','sqlserver','oracle','clickhouse','trino','athena','files','http'];
 var HELP = {
   databricks: 'Requires CAN USE on the SQL warehouse and SELECT on the tables. For scheduled refreshes, a read-only service principal is recommended over a personal token or sign-in.',
   bigquery: '',
@@ -782,13 +858,20 @@ var HELP = {
   postgres: 'Use a SELECT-only user and allow the Dixi server IP (pg_hba.conf, firewall). Set SSL to disable only if the server has no SSL.',
   mysql: 'Use a SELECT-only user allowed from the Dixi server IP. Set SSL to disable only if the server has no SSL.',
   sqlserver: 'Use a SQL login with db_datareader only. Windows and Entra sign-in are not supported.',
+  clickhouse: 'Dixi uses the HTTP interface. Use a user with SELECT rights only and a normal or readonly = 2 profile (readonly = 1 refuses the settings Dixi needs).',
+  redshift: 'Use a SELECT-only user and allow the Dixi server IP in the security group. The cluster must be publicly accessible, or reachable through a VPN.',
+  oracle: 'Use a user with CREATE SESSION and SELECT rights only. No Oracle client is required.',
+  trino: 'One connection reads one catalog. Percentiles and dates follow the rules of Dixi, whatever the connector behind the catalog.',
+  athena: 'The key requires athena:StartQueryExecution, GetQueryExecution and GetQueryResults, read access to Glue and to the data, and write access to the query result location. AWS charges for the data each query reads.',
+  files: 'A folder is a table with all files below it; a file outside a folder is a table of its own. Column names come from the files. Dixi loads the files of the tables a query uses, up to 2 GB, and keeps a copy for the next query.',
   excel365: 'Reads an Excel workbook (.xlsx) or a CSV file stored in OneDrive or SharePoint, or all files of a folder as one table. For scheduled reports, an app registration is recommended because it is independent of individual accounts.',
   snowflake: 'Create a service user with a read-only role and set its public key: ALTER USER … SET RSA_PUBLIC_KEY=\\'…\\'. Then paste the PKCS#8 private key here.'
 };
 // Icon per type: abbreviation on the source's brand color.
 var ICON = { databricks:['DB','#D42A17'], bigquery:['BQ','#4285F4'], gsheet:['GS','#0F9D58'], http:['URL','#64748b'],
-  postgres:['PG','#336791'], excel365:['XL','#217346'], mysql:['MY','#00758F'], sqlserver:['SQL','#CC2927'], snowflake:['SF','#29B5E8'], dixi:['DX','#344fa2'] };
-var SQL_TYPES = ['databricks','bigquery','postgres','mysql','sqlserver','snowflake'];
+  postgres:['PG','#336791'], excel365:['XL','#217346'], mysql:['MY','#00758F'], sqlserver:['SQL','#CC2927'], snowflake:['SF','#29B5E8'],
+  clickhouse:['CH','#B58900'], redshift:['RS','#205B99'], oracle:['OR','#C74634'], trino:['TR','#C2188B'], athena:['AT','#7B42BC'], files:['S3','#2E7D32'], dixi:['DX','#344fa2'] };
+var SQL_TYPES = ['databricks','bigquery','postgres','mysql','sqlserver','snowflake','clickhouse','redshift','oracle','trino','athena','files'];
 var S = { items: [], types: {}, edit: null, oauth: {} };
 var PROV = { excel365: ['microsoft','Microsoft'], gsheet: ['google','Google'], bigquery: ['google','Google'], databricks: ['databricks','Databricks'] };
 var ENV = { microsoft: 'DIXI_MS_CLIENT_ID and DIXI_MS_CLIENT_SECRET', google: 'DIXI_GOOGLE_CLIENT_ID and DIXI_GOOGLE_CLIENT_SECRET', databricks: 'DIXI_DBX_OAUTH_CLIENT_ID' };
@@ -813,6 +896,9 @@ function subText(it){
   if (it.type === 'excel365') return sheetLink(c.fileUrl);
   if (it.type === 'http') return /docs\\.google\\.com\\/spreadsheets/.test(c.url || '') ? oLink(c.url, 'Open sheet') : sheetLink(c.url);
   if (it.type === 'snowflake') return esc(c.account);
+  if (it.type === 'files') return esc(c.bucket + (c.prefix ? '/' + c.prefix : ''));
+  if (it.type === 'athena') return esc(c.region + (c.schema ? ' / ' + c.schema : ''));
+  if (it.type === 'trino') return esc(c.host + ' / ' + c.catalog);
   return c.host ? esc(c.host + (c.database ? '/' + c.database : '')) : '';
 }
 /** «Signed in as …» line for a signed-in connection, in the table and in the form. */
@@ -843,7 +929,10 @@ function details(it){
   if (it.type === 'http') out.push(sheetLink(c.url), c.format ? esc(c.format.toUpperCase()) : '');
   if (it.type === 'snowflake') out.push('<code>'+esc(c.account)+'</code>', esc(c.user || ''), c.warehouse ? 'warehouse '+esc(c.warehouse) : '', s.token ? 'token '+esc(s.token) : (c.publicKeyFp ? 'key '+esc(c.publicKeyFp.slice(0, 18))+'…' : ''));
   if (it.type === 'sqlserver') out.push('<code>'+esc(c.user)+'@'+esc(c.host)+(c.instance ? '\\\\'+esc(c.instance) : ':'+esc(c.port || 1433))+'/'+esc(c.database)+'</code>', 'encrypt '+esc(c.sslMode || 'require'));
-  if (it.type === 'postgres' || it.type === 'mysql') out.push('<code>'+esc(c.user)+'@'+esc(c.host)+':'+esc(c.port || (it.type === 'mysql' ? 3306 : 5432))+'/'+esc(c.database)+'</code>', 'SSL '+esc(c.sslMode || 'require'));
+  if (it.type === 'postgres' || it.type === 'mysql' || it.type === 'redshift') out.push('<code>'+esc(c.user)+'@'+esc(c.host)+':'+esc(c.port || ({ mysql: 3306, redshift: 5439 })[it.type] || 5432)+'/'+esc(c.database)+'</code>', 'SSL '+esc(c.sslMode || 'require'));
+  if (it.type === 'clickhouse' || it.type === 'trino' || it.type === 'oracle') out.push('<code>'+esc(c.user)+'@'+esc(c.host)+(c.port ? ':'+esc(c.port) : '')+'/'+esc(c.database || c.catalog || 'default')+'</code>', it.type === 'oracle' ? 'encryption '+esc(c.sslMode || 'disable') : 'SSL '+esc(c.sslMode || 'verify-full'));
+  if (it.type === 'athena') out.push(esc(c.region), 'workgroup <code>'+esc(c.workgroup || 'primary')+'</code>', 'key '+esc(shorten(c.accessKeyId, 4, 4)));
+  if (it.type === 'files') out.push('<code>'+esc((c.authMode === 'gcs' ? 'gs://' : 's3://')+c.bucket+'/'+(c.prefix || ''))+'</code>', c.endpoint ? esc(c.endpoint) : esc(c.region || ''), c.clientEmail ? '<span title="'+esc(c.clientEmail)+'">'+esc(String(c.clientEmail).split('@')[0])+'@…</span>' : c.accessKeyId ? 'key '+esc(shorten(c.accessKeyId, 4, 4)) : 'public bucket');
   // Each piece in its own element: plain words («public link», «signed in») get translated on their own.
   // One per line, cut with «…» when too long (the full text stays in the title).
   return out.filter(Boolean).map(function(x){ var t = String(x).replace(/<[^>]*>/g, ''); return '<div title="'+esc(t)+'">'+(x.charAt(0) === '<' ? x : '<span>'+x+'</span>')+'</div>'; }).join('');
@@ -1203,7 +1292,7 @@ function openTest(id){
     : it.type === 'gsheet' ? 'Range, e.g. Sheet1!A1:Z50. For another spreadsheet, enter <ID>|<range>.'
     : it.type === 'excel365' ? 'Sheet or range, e.g. Sheet1 or Sheet1!A1:F50. Empty = the first sheet.'
     : 'Optional path added to the base URL.';
-  $('#tIn').value = sql ? 'SELECT 1 AS ok' : it.type === 'gsheet' ? (it.config.range || 'Sheet1!A1:Z50') : it.type === 'excel365' ? (it.config.range || '') : '';
+  $('#tIn').value = it.type === 'files' ? 'SELECT name, kind, files, bytes FROM dixi_files ORDER BY name' : it.type === 'oracle' ? 'SELECT 1 AS ok FROM dual' : sql ? 'SELECT 1 AS ok' : it.type === 'gsheet' ? (it.config.range || 'Sheet1!A1:Z50') : it.type === 'excel365' ? (it.config.range || '') : '';
   $('#tForm').showModal(); $('#tIn').focus();
 }
 function runTest(){
@@ -1283,6 +1372,7 @@ load();
 }
 
 // statusList: the Health page (health.js) — public view of every connection, no secrets.
-export = { init, api, encrypt, decrypt, envFor, TYPES, canUse, listFor, canCreate, kinds, isSql: (id: string) => id === 'dixi' || !!(find(id) && ['databricks', 'bigquery', 'postgres', 'mysql', 'sqlserver', 'snowflake'].includes(find(id).type)),
-  typeOf: (id: string) => (id === 'dixi' ? 'dixi' : (find(id) || {} as Dict).type || ''), configOf: (id: string) => Object.assign({}, (find(id) || {} as Dict).config || {}), has: (id: string) => id === 'dixi' || !!find(id), sheetConnections, sheetAppend, markUsed: wasUsed,
+export = { init, api, encrypt, decrypt, envFor, TYPES, canUse, listFor, canCreate, kinds, isSql: (id: string) => id === 'dixi' || !!(find(id) && DIALECT[find(id).type]),
+  /** The kind of source for everything that writes or reads SQL: Athena speaks the SQL of Trino, files that of DuckDB. */
+  typeOf: (id: string) => { if (id === 'dixi') return 'dixi'; const t = (find(id) || {} as Dict).type || ''; return DIALECT[t] || t; }, typeNameOf: (id: string) => { const it = find(id); return it ? TYPES[it.type].name : ''; }, configOf: (id: string) => Object.assign({}, (find(id) || {} as Dict).config || {}), has: (id: string) => id === 'dixi' || !!find(id), sheetConnections, sheetAppend, markUsed: wasUsed,
   statusList: () => book.items.map((it) => { const c = publicView(it); return { id: c.id, name: c.name, type: c.type, typeName: c.typeName, lastTest: c.lastTest, lastUse: c.lastUse, oauth: c.oauth, usedBy: c.usedBy, reports: c.reports }; }) };

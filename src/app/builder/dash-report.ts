@@ -28,6 +28,7 @@ import M = require('../query/metric.js');
 import RM = require('../reports/reportmodel.js');
 import LOOK = require('../query/look.js');
 import MARKS = require('../viz/marks.js');
+import { plan, filterText } from './draft-page.js';
 
 let ctx: any = null;   // { models, maps, connectors, explore (runtime), receivePackage, refused, codeInUse, rls, isAdmin, owns }
 const MAX_ROWS = 100000;
@@ -42,21 +43,6 @@ function pubOf(m: Dict) {
     fields: m.columns.filter((c: Dict) => !c.hidden).map((c: Dict) => ({ name: c.name, label: c.label, type: c.type, role: c.role, agg: c.agg, format: c.format, drill: c.drill })),
     calcs: (m.calcs || []).filter((c: Dict) => c.status === 'approved' || c.status === 'proposed').map((c: Dict) => ({ name: c.name, expr: c.expr, def: c.def, format: c.format, status: c.status })) };
 }
-/** What the page and the server both work out from the blocks of one model: their specs and the extra grain columns. */
-function plan(pub: Dict, blocks: any[], rlsCol: string) {
-  const specs: any[] = [], extra: any[] = [], errors: any[] = [];
-  for (const b of blocks) {
-    try {
-      const S = W.norm(b.view.state), F = W.fields(pub, S), P = W.plans(F, S);
-      if (!P) { errors.push(`"${b.title || 'Untitled'}" is an empty view.`); continue; }
-      specs.push(P.plan.spec); if (P.plan2) specs.push(P.plan2.spec);
-      W.DRAW.forEach((s) => S.sh[s].forEach((p: Dict) => { const f = (F as Dict)[p.f]; if (f && f.role === 'd' && f.drill && (F as Dict)[f.drill]) extra.push({ col: (F as Dict)[f.drill].col }); }));
-    } catch (e) { errors.push(`"${b.title || 'Untitled'}": ${e.message}`); }
-  }
-  if (rlsCol) extra.push({ col: rlsCol });
-  return { specs, extra, errors };
-}
-
 /** The numbers of one model's charts for spec.json «model»: the page already calculates with these very formulas (grain.js). */
 function figures(pub: Dict, g: Dict, blocks: any, label: string, scopeOut: Dict) {
   const lab = (n: any) => (pub.fields.find((f: Dict) => f.name === n) || {} as Dict).label || n;
@@ -64,9 +50,7 @@ function figures(pub: Dict, g: Dict, blocks: any, label: string, scopeOut: Dict)
   g.measures.forEach((m: Dict) => { scopeOut.columns[m.name] = { label: m.col ? `${m.label || (m.row ? 'Calculated value' : lab(m.col))} (${({ sum: 'sum', cnt: 'count', min: 'lowest', max: 'highest' } as Dict)[m.fn] || m.fn})` : 'Number of rows' }; });
   // filters every chart of this model shares are applied at the source: readers should know which rows are left out
   (g.pushed || []).forEach((f: Dict) => {
-    const v = (f.values || []).map((x: any) => (f.level ? E.levelLabel(x, f.level) : x === null ? '(empty)' : x)).join(', ');
-    const t = ({ in: `is ${v}`, notin: `is not ${v}`, gte: `at least ${f.value}`, lte: `at most ${f.value}`, contains: `contains ${f.value}`, isnull: 'is empty', notnull: 'is not empty', rel: String((E.RELATIVE as Dict)[f.rel] || f.rel || '').toLowerCase() } as Dict)[f.op];
-    const x = t && `${lab(f.col)} ${t}`.slice(0, 200); if (x && !scopeOut.scope.includes(x) && scopeOut.scope.length < 10) scopeOut.scope.push(x);
+    const x = filterText(f, lab); if (x && !scopeOut.scope.includes(x) && scopeOut.scope.length < 10) scopeOut.scope.push(x);
   });
   for (const b of blocks) {
     const S = W.norm(b.view.state), F = W.fields(pub, S), P = W.plans(F, S); if (!P) continue;

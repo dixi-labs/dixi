@@ -125,6 +125,8 @@
         + (d.env.mayPackage ? '<button class="btn primary" id="kichHoatPkg">Publish</button>' : '<p class="note" style="margin:0">An admin publishes it.</p>') + '</div>'
         + (r.canManage ? '<div class="card" id="rvBox"><h3>What this draft changes</h3><p class="note">Loading…</p></div>' : '')
       : '';
+    // A new report: an AI goes on from this draft. A draft of a published report is changed from the published version.
+    if (r.choKichHoat && r.canManage && !rep(r.id.replace(/-preview$/, ''))) activateBox += '<div class="card"><h3>Continue with AI</h3><p class="note" style="margin-top:0">An AI reads this draft, changes what you ask for and sends the next version of the draft.</p><button class="btn" id="aiDraft">Continue with AI</button></div>';
     // The way to discard a test build. Drawn for EVERY test build, NOT tucked into activateBox:
     // that box only shows while a package awaits publishing, and a broken 0-byte build — the one most
     // worth discarding — often has no pending package. Before 27.11.2026 no button called the

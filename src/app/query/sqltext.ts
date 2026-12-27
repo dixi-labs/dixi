@@ -21,20 +21,27 @@ interface Reading {
 
 function set(s: string) { var o = Object.create(null); s.split(/\s+/).forEach(function (w) { o[w] = 1; }); return o; }
 // ── dialects ──
-var HASH = set('bigquery mysql'), DQ_TEXT = set('bigquery mysql databricks'), BACKSLASH = set('bigquery mysql databricks snowflake'), NESTED = set('postgres sqlserver');
+var HASH = set('bigquery mysql clickhouse'), DQ_TEXT = set('bigquery mysql databricks'), BACKSLASH = set('bigquery mysql databricks snowflake clickhouse redshift'), NESTED = set('postgres sqlserver duckdb'), FLAT = set('databricks snowflake clickhouse redshift trino oracle');
 var WORDS = 'SELECT DISTINCT FROM WHERE GROUP BY HAVING ORDER ASC DESC LIMIT OFFSET JOIN LEFT RIGHT FULL INNER OUTER CROSS ON USING AS AND OR NOT NULL IS IN EXISTS BETWEEN LIKE CASE WHEN THEN ELSE END '
   + 'UNION ALL INTERSECT EXCEPT WITH OVER PARTITION ROWS RANGE UNBOUNDED PRECEDING FOLLOWING CURRENT ROW CAST TRUE FALSE';
 var MORE: Dict<string> = {
   postgres: 'ILIKE FILTER LATERAL INTERVAL FETCH FIRST NEXT ONLY NULLS LAST RECURSIVE MATERIALIZED WINDOW SIMILAR TO', mysql: 'INTERVAL DIV REGEXP RECURSIVE WINDOW SEPARATOR STRAIGHT_JOIN',
   sqlserver: 'TOP APPLY PIVOT UNPIVOT FETCH NEXT ONLY PERCENT TIES', snowflake: 'ILIKE QUALIFY LATERAL INTERVAL NULLS FIRST LAST PIVOT UNPIVOT RECURSIVE SAMPLE MINUS',
-  databricks: 'ILIKE RLIKE QUALIFY LATERAL VIEW INTERVAL NULLS FIRST LAST PIVOT UNPIVOT SEMI ANTI TABLESAMPLE MINUS', bigquery: 'QUALIFY UNNEST INTERVAL NULLS FIRST LAST PIVOT UNPIVOT REPLACE STRUCT ARRAY RECURSIVE TABLESAMPLE WINDOW', dixi: 'GLOB COLLATE NULLS FIRST LAST RECURSIVE WINDOW FILTER'
+  databricks: 'ILIKE RLIKE QUALIFY LATERAL VIEW INTERVAL NULLS FIRST LAST PIVOT UNPIVOT SEMI ANTI TABLESAMPLE MINUS', bigquery: 'QUALIFY UNNEST INTERVAL NULLS FIRST LAST PIVOT UNPIVOT REPLACE STRUCT ARRAY RECURSIVE TABLESAMPLE WINDOW', dixi: 'GLOB COLLATE NULLS FIRST LAST RECURSIVE WINDOW FILTER',
+  clickhouse: 'PREWHERE FINAL SAMPLE GLOBAL ANY ALL ASOF SEMI ANTI ARRAY SETTINGS FORMAT ILIKE QUALIFY INTERVAL NULLS FIRST LAST WINDOW TOTALS ROLLUP', redshift: 'ILIKE QUALIFY INTERVAL TOP NULLS FIRST LAST PIVOT UNPIVOT RECURSIVE SIMILAR TO MINUS',
+  oracle: 'FETCH FIRST NEXT ONLY NULLS LAST CONNECT PRIOR START PIVOT UNPIVOT MINUS INTERVAL', trino: 'FETCH FIRST NEXT ONLY NULLS LAST INTERVAL UNNEST RECURSIVE WINDOW FILTER TABLESAMPLE ESCAPE',
+  duckdb: 'ILIKE QUALIFY FILTER LATERAL INTERVAL NULLS FIRST LAST PIVOT UNPIVOT SEMI ANTI ASOF RECURSIVE WINDOW EXCLUDE SAMPLE'
 };
 var CALLS = 'COUNT SUM AVG MIN MAX COALESCE NULLIF ROUND ABS LOWER UPPER TRIM REPLACE ROW_NUMBER RANK DENSE_RANK LAG LEAD';
 var MORE_CALLS: Dict<string> = {
   postgres: 'DATE_TRUNC EXTRACT TO_CHAR TO_DATE NOW CONCAT SUBSTRING LENGTH STRING_AGG FLOOR CEIL GREATEST LEAST', mysql: 'DATE_FORMAT DATE_ADD DATE_SUB YEAR MONTH DAY CONCAT SUBSTRING LENGTH GROUP_CONCAT IFNULL IF NOW CURDATE FLOOR CEIL GREATEST LEAST',
   sqlserver: 'DATEPART DATEADD DATEDIFF DATEFROMPARTS YEAR MONTH DAY CONVERT TRY_CAST ISNULL CONCAT SUBSTRING LEN STRING_AGG GETDATE FLOOR CEILING IIF', snowflake: 'DATE_TRUNC DATEADD DATEDIFF YEAR MONTH TO_CHAR TO_DATE TRY_CAST IFF NVL CONCAT SUBSTR LENGTH LISTAGG FLOOR CEIL GREATEST LEAST',
   databricks: 'DATE_TRUNC DATE_ADD DATE_FORMAT DATEDIFF YEAR MONTH TO_DATE TRY_CAST NVL CONCAT SUBSTRING LENGTH COLLECT_LIST FLOOR CEIL GREATEST LEAST IF', bigquery: 'DATE_TRUNC DATE_ADD DATE_SUB DATE_DIFF EXTRACT FORMAT_DATE PARSE_DATE SAFE_CAST SAFE_DIVIDE IFNULL IF COUNTIF CONCAT SUBSTR LENGTH STRING_AGG FLOOR CEIL GREATEST LEAST',
-  dixi: 'STRFTIME DATE SUBSTR LENGTH IFNULL IIF GROUP_CONCAT PRINTF TOTAL'
+  dixi: 'STRFTIME DATE SUBSTR LENGTH IFNULL IIF GROUP_CONCAT PRINTF TOTAL',
+  clickhouse: 'toDate toStartOfMonth toMonday toYear toMonth dateDiff addDays addMonths formatDateTime countIf sumIf uniqExact quantileExact argMax argMin if multiIf ifNull concat substring lengthUTF8 lowerUTF8 groupArray floor ceil greatest least',
+  redshift: 'DATE_TRUNC DATEADD DATEDIFF EXTRACT TO_CHAR TO_DATE GETDATE NVL CONCAT SUBSTRING LEN LISTAGG FLOOR CEIL GREATEST LEAST', oracle: 'TRUNC ADD_MONTHS EXTRACT TO_CHAR TO_DATE TO_NUMBER NVL DECODE SUBSTR INSTR LENGTH LISTAGG SYSDATE LAST_DAY FLOOR CEIL GREATEST LEAST',
+  trino: 'DATE_TRUNC DATE_ADD DATE_DIFF DATE_FORMAT DATE_PARSE YEAR MONTH DAY_OF_WEEK TRY_CAST TRY IF CONCAT SUBSTR LENGTH LISTAGG APPROX_PERCENTILE COUNT_IF FLOOR CEIL GREATEST LEAST',
+  duckdb: 'DATE_TRUNC DATE_DIFF DATE_PART STRFTIME STRPTIME YEAR MONTH TRY_CAST IFNULL CONCAT SUBSTRING LENGTH STRING_AGG MEDIAN QUANTILE_CONT ARG_MAX ARG_MIN FLOOR CEIL GREATEST LEAST'
 };
 var kept: Dict = {};
 function vocabulary(type: string) {
@@ -50,7 +57,7 @@ var MARK: Dict<string[]> = { sqlserver: ['[', ']'], mysql: ['`', '`'], databrick
 var TAKEN = set('TABLE USER KEY KEYS INDEX VALUES COLUMN CHECK DEFAULT PRIMARY REFERENCES CREATE DROP INSERT UPDATE DELETE INTO SET TO TRIGGER GRANT DATABASE SCHEMA RANK GROUPS READ WRITE CURRENT_DATE CURRENT_USER SESSION_USER');
 /** A name as it must stand in the text: quoted when the engine would read it as something else. */
 function quoteName(type: string, name: any) {
-  var s = String(name), plain = type === 'postgres' ? /^[a-z_][a-z0-9_$]*$/ : type === 'snowflake' ? /^[A-Z_][A-Z0-9_$]*$/ : /^[A-Za-z_][A-Za-z0-9_]*$/;
+  var s = String(name), plain = type === 'postgres' || type === 'redshift' ? /^[a-z_][a-z0-9_$]*$/ : type === 'oracle' ? /^[A-Z][A-Z0-9_$]*$/ : type === 'snowflake' ? /^[A-Z_][A-Z0-9_$]*$/ : /^[A-Za-z_][A-Za-z0-9_]*$/;
   if (plain.test(s) && !KNOWN[s.toUpperCase()] && !TAKEN[s.toUpperCase()]) return s;
   var m = MARK[type] || ['"', '"'];
   return m[0] + s.split(m[1]).join(m[1] + m[1]) + m[1];
@@ -60,8 +67,8 @@ function quoteName(type: string, name: any) {
 var SPACE = /\s+/y, BLANKS = /[ \t-\r]+/y, WORD = /[\p{L}_@#$][\p{L}\p{N}_@#$]*/uy, NUM = /(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y;
 // Where the reading of an engine decides what is text and what is SQL, its own rule: to Postgres everything above ASCII is a letter, even a
 // no-break space, and # is a sign; to MySQL and BigQuery # starts a comment, also right behind a name; Snowflake has $$ without a tag.
-var LETTERS: Dict<RegExp> = { postgres: /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y, snowflake: /\$\d+|[\p{L}_$][\p{L}\p{N}_$]*/uy, mysql: /[\p{L}_@$][\p{L}\p{N}_@$]*/uy }; LETTERS.bigquery = LETTERS.mysql;
-var DOLLAR: Dict<RegExp> = { postgres: /\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/y, snowflake: /\$\$/y };
+var LETTERS: Dict<RegExp> = { postgres: /[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*/y, snowflake: /\$\d+|[\p{L}_$][\p{L}\p{N}_$]*/uy, mysql: /[\p{L}_@$][\p{L}\p{N}_@$]*/uy }; LETTERS.bigquery = LETTERS.mysql; LETTERS.clickhouse = /[\p{L}_$][\p{L}\p{N}_$]*/uy;
+var DOLLAR: Dict<RegExp> = { duckdb: /\$(?:[A-Za-z_]\w*)?\$/y, clickhouse: /\$(?:[A-Za-z_]\w*)?\$/y, postgres: /\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/y, snowflake: /\$\$/y };
 function at(re: RegExp, s: string, i: number) { re.lastIndex = i; var m = re.exec(s); return m ? m[0] : ''; }
 var last: { sql: string | null; type: string | null; T: Token[] } = { sql: null, type: null, T: null! };
 /** → [{ k, v, a, b, open? }]: k = 'k' keyword · 'w' word · 'q' quoted name · 's' text · 'c' comment · 'n' number · 'p' {{placeholder}} · 'o' sign.
@@ -101,7 +108,7 @@ function tokens(sql: any, type: string): Token[] {
       var before = T[T.length - 1], prefix = before && before.b === i && /^[wk]$/.test(before.k) ? before.v.toUpperCase() : '';
       // Postgres joins texts that follow each other on new lines and reads the later ones like the first: E'a' ⏎ '\''.
       for (e = T.length - 1; e >= 0 && T[e].k === 'c';) e--;
-      var raw = type === 'databricks' && prefix === 'R', esc = type === 'postgres' ? prefix === 'E' || (e >= 0 && !!T[e].esc) : !!BACKSLASH[type] && !raw;
+      var raw = type === 'databricks' && prefix === 'R', esc = type === 'postgres' ? prefix === 'E' || (e >= 0 && !!T[e].esc) : type === 'duckdb' ? prefix === 'E' : !!BACKSLASH[type] && !raw;
       i = until(c, esc, raw || type === 'bigquery'); add('s'); if (esc && type === 'postgres') T[T.length - 1].esc = true; continue;
     }
     if (c === '$' && DOLLAR[type] && (s = at(DOLLAR[type], sql, i))) { i = find(s, i + s.length); add('s'); continue; }
@@ -118,7 +125,7 @@ function is(t: Token | null | undefined, w: string) { return !!t && t.k !== 'q' 
 function sign(t: Token | null | undefined, v: string) { return !!t && t.k === 'o' && t.v === v; }
 function isName(t: Token | null | undefined) { return !!t && (t.k === 'w' || t.k === 'q'); }
 /** The name the engine keeps: «AS Total» is total in Postgres and TOTAL in Snowflake, so "Total" would not find it. */
-function stored(t: any, type: string) { return t.k === 'q' ? t.v : type === 'postgres' ? t.v.toLowerCase() : type === 'snowflake' ? t.v.toUpperCase() : t.v; }
+function stored(t: any, type: string) { return t.k === 'q' ? t.v : type === 'postgres' || type === 'redshift' || type === 'trino' ? t.v.toLowerCase() : type === 'snowflake' || type === 'oracle' ? t.v.toUpperCase() : t.v; }
 
 // ── brackets ──
 var PAIR: Dict<string> = { ')': '(', ']': '[', '}': '{' };
@@ -155,12 +162,16 @@ function body(sql: any, type: string) {
 var REFUSED: Dict<RegExp> = {
   postgres: /^(pg_(read_file|read_binary_file|ls_\w+|stat_file|sleep\w*|(terminate|cancel)_backend|reload_conf|rotate_logfile)|dblink\w*|lo_(import|export)|set_config|(query|cursor|table|schema|database)_to_xml\w*)$/i,
   mysql: /^(load_file|sleep|benchmark|get_lock|sys_(exec|eval))$/i, sqlserver: /^(openrowset|openquery|opendatasource|xp_\w+|fn_(get_audit_file|trace_gettable|xe_file_target_read_file))$/i,
-  dixi: /^(load_extension|readfile|writefile|fsdir)$/i
+  dixi: /^(load_extension|readfile|writefile|fsdir)$/i,
+  clickhouse: /^(file\w*|url\w*|s3\w*|gcs|azureBlobStorage\w*|hdfs\w*|remote\w*|cluster\w*|mysql|postgresql|mongodb|redis|sqlite|odbc|jdbc|executable\w*|python|deltaLake\w*|iceberg\w*|hudi\w*|paimon\w*|input|merge\w*|dictionary|sleep\w*|catboostEvaluate|reloadConfig\w*|addressTo\w+)$/i,
+  redshift: /^(pg_(read_file|ls_\w+|sleep\w*|(terminate|cancel)_backend)|set_config|lo_(import|export)|dblink\w*)$/i,
+  oracle: /^(httpuritype|bfilename|ftpuritype|dburitype|sys_exec|request|get_response|run_job)$/i, trino: /^(query|raw_query|procedure)$/i,
+  duckdb: /^(read_\w+|parquet_\w+|glob|sniff_csv|getenv|query|query_table|sqlite_\w+|postgres_\w+|mysql_\w+|iceberg_\w+|delta_\w+|\w+_scan|duckdb_secrets)$/i
 };
 /** A comment two readers end in two places: an inner one, a lone carriage return, a quotation mark in a hint (that is no comment to the engine). */
 function unclear(t: Token, type: string) {
   if (t.line) return /\r(?!$)/.test(t.v);
-  return ((type === 'databricks' || type === 'snowflake') && t.v.indexOf('/*', 2) > 0) || ((type === 'databricks' || type === 'mysql') && /^\/\*\+[\s\S]*['"`]/.test(t.v));
+  return (!!FLAT[type] && t.v.indexOf('/*', 2) > 0) || ((type === 'databricks' || type === 'mysql') && /^\/\*\+[\s\S]*['"`]/.test(t.v));
 }
 /** What must never run, read the way the engine reads it (a \' ends no text in MySQL): { message, at } or null. words = the forbidden ones. */
 function guard(sql: string, type: string, words?: RegExp | null) {
@@ -172,6 +183,8 @@ function guard(sql: string, type: string, words?: RegExp | null) {
     if (sign(t, ';')) done = true;
     if (sign(t, ')') && M[i] < 0) return { message: 'This closing bracket has no opening bracket.', at: t.a };
     if ((t.k === 'w' || t.k === 'k') && words && words.test(t.v)) return { message: '"' + t.v.toUpperCase() + '" is not allowed. Models are read-only.', at: t.a };
+    // The packages of Oracle that reach files, other machines or the jobs of the database: utl_http.request(…), dbms_scheduler…
+    if (type === 'oracle' && /[wq]/.test(t.k) && /^(utl_|dbms_(?!lob$|random$))/i.test(t.v)) return { message: 'The package "' + t.v + '" is not allowed: it can reach files or other systems.', at: t.a };
     if (REFUSED[type] && /[wkq]/.test(t.k)) {
       var o = i + 1; while (T[o] && T[o].k === 'c') o++;
       // U&"…" can spell any name with numbers, so it is not looked up.

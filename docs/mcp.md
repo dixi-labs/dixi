@@ -37,6 +37,10 @@ The administrator can turn the server off, see [Installing Dixi](https://usedixi
 | Dashboards | `list_dashboards`, `get_version` | Read |
 | Change a dashboard | `save_version`, `set_dashboard_status` | Edit |
 
+`get_package` also reads a new report that was never published, for its sender and the admins, and `draft: true` reads the draft that waits on a published
+report. A page that Dixi made from a dashboard is left out of `files`, because it holds about 400 KB of shared scripts. The answer has `page` instead:
+what each chart shows, what people wrote on it, and a `page` block to start from. `propose_change` puts the page back when the answer keeps it.
+
 ## What it never does
 
 - Publish. A report arrives as a draft and a person publishes it.

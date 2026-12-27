@@ -160,8 +160,8 @@ function limitsOf(c: Dict, k: string) {
 /** What a package in `dir` would open to everybody compared with the published report. null = nothing.
  *  → { off: true } no «rls» block although the report limits rows today · { opened: ['sales'] } datasets limited today, public in it
  *  · { dropped: ['category'] } a dimension that limits rows today and no longer does, for the report or for one dataset. */
-function weakens(id: string, dir: any, spec?: any) {                    // spec: of a package that is not stored (a dry run)
-  const base = baseIdOf(id), current = cfgOf(base), rules = scopes.ownCount(base);
+function weakens(id: string, dir: any, spec?: any, was?: any) {         // spec: of a package that is not stored (a dry run) · was: of the draft it follows, when nothing is published
+  const base = baseIdOf(id), current = cfgOf(base) || (was ? cfgFromSpec(was) : null), rules = scopes.ownCount(base);
   if (!current && !rules) return null;
   const next = spec ? cfgFromSpec(spec) : cfgFromDir(dir);
   if (!next) return { off: true, opened: [] as any[], dropped: [] as any[], rules };

@@ -155,8 +155,8 @@ added in **People → Admins**.
 
 ## 5. First steps in Dixi
 
-1. **Connections**: add a data source (Databricks, BigQuery, Snowflake, SQL Server, PostgreSQL, MySQL,
-   Google Sheets, Excel 365, CSV/JSON link), then click **Test connection**. Setup for each type:
+1. **Connections**: add a data source (PostgreSQL, MySQL, SQL Server, Oracle, ClickHouse, BigQuery, Snowflake,
+   Databricks, Redshift, Athena, Trino, files on S3 / Google Cloud Storage, Google Sheets, Excel 365, CSV/JSON link), then click **Test connection**. Setup for each type:
    `docs/connect-your-data.md`. For “Sign in with Microsoft / Google / Databricks”, first follow `docs/sign-in-connections.md`.
 2. **Library → + Add report**: upload a finished HTML report, or a report package that refreshes on a schedule.
 3. **Access**: give people or groups access to each report. **Workspaces** group reports for a team.

@@ -53,8 +53,8 @@ async function main() {
     return;
   }
   if (TEST && conn.type === 'sqlserver') req.limit = 20;
-  else if (TEST && req.sql && conn.type !== 'gsheet' && conn.type !== 'http' && !/\blimit\s+\d+\s*;?\s*$/i.test(req.sql)) {
-    req.sql = `SELECT * FROM (${req.sql.replace(/;\s*$/, '')}) dixi_test LIMIT 20`;
+  else if (TEST && req.sql && conn.type !== 'gsheet' && conn.type !== 'http' && !/\b(limit\s+\d+|fetch\s+first\s+\d+\s+rows?\s+only)\s*;?\s*$/i.test(req.sql)) {
+    req.sql = `SELECT * FROM (${req.sql.replace(/;\s*$/, '')}) dixi_test${conn.type === 'oracle' ? ' FETCH FIRST 20 ROWS ONLY' : ' LIMIT 20'}`;
   }
   // A folder of many files: the test stops starting files after 80 s and says so (connectors.js ends it at 120 s). A load reads them all.
   const result = await runQuery(conn, req, TEST ? { testMs: 80_000 } : undefined), many = result.folder;

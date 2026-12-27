@@ -126,9 +126,9 @@ function push(call: Dict, a: Dict) {
 }
 
 function pull(call: any, a: any) {
-  const p = ctx.lib.package(call, { report: idOf(a) }), old = waiting(p.report);
+  const p = ctx.lib.package(call, { report: idOf(a), whole: true }), old = p.draft ? null : waiting(p.report);
   if (!p.editable_through_mcp) throw refuse(`${p.report} holds files that only an admin may send, in Dixi (code that runs on the server). It cannot be kept in git with this command.`);
-  return { report: p.report, version: p.version, files: p.files, waiting: old ? { version: old.v, by: old.by } : undefined };
+  return { report: p.report, version: p.version, files: p.files, draft: p.draft ? true : undefined, waiting: old ? { version: old.v, by: old.by } : undefined };
 }
 
 async function one(call: Dict, id: string, detail: boolean) {

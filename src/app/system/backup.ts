@@ -73,7 +73,7 @@ function entryHeader(name: any, size: number, mtime: number, type: string) {
   return long ? Buffer.concat([paxFor(name), header(name.slice(0, 100), size, mtime, type)]) : header(name, size, mtime, type);
 }
 
-/** Every file under the data folder, except the backups themselves and temporary files. */
+/** Every file under the data folder, except the backups themselves, the copies of files on S3 / Google Cloud Storage (_files) and temporary files. */
 function listFiles(root: string) {
   const out: any[] = [];
   (function walk(rel) {
@@ -81,7 +81,7 @@ function listFiles(root: string) {
     try { ds = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (e) { return; }
     for (const d of ds) {
       const r = rel ? rel + '/' + d.name : d.name;
-      if (!rel && (d.name === '_backups' || d.name === 'tmp' || d.name === '.tmp')) continue;
+      if (!rel && (d.name === '_backups' || d.name === '_files' || d.name === 'tmp' || d.name === '.tmp')) continue;
       if (d.isDirectory()) { out.push({ r, dir: true }); walk(r); }
       else if ((!rel || rel === '_data') && d.name.endsWith('.json.bak')) continue;       // the second copy of a ledger (lib/ledger.ts)
       else if (d.isFile() && !/\.(tmp|partial)$/.test(d.name)) out.push({ r, dir: false });

@@ -28,13 +28,20 @@ function init(c: any) { ctx = c; }
 
 // ── dialects: query/sql.js (shared with Models) ──────────────────────────────────────────────────────
 import Q = require('../query/sql.js');
-const { qId, qStr, bucket, limit, split, tableRef, colType, condition } = Q;
+const { qId, qStr, bucket, limit, aggSql, DOUBLE, split, tableRef, colType, condition } = Q;
 
 // Schema names: «catalog.schema» for Databricks (Unity Catalog), dataset for BigQuery, «main» for Data entry tables.
 function sqlSchemas(t: string, k: Dict) {
   if (t === 'dixi') return "SELECT 'main' AS name";
   if (t === 'databricks') return `SELECT DISTINCT table_catalog || '.' || table_schema AS name FROM system.information_schema.tables WHERE table_schema <> 'information_schema'${k.catalog ? ` AND table_catalog = ${qStr(t, k.catalog)}` : ''} ORDER BY 1`;
   if (t === 'bigquery') return `SELECT schema_name AS name FROM \`region-${String(k.location || 'US').toLowerCase().replace(/[^a-z0-9-]/g, '')}\`.INFORMATION_SCHEMA.SCHEMATA ORDER BY 1`;
+  // The files of S3 / GCS: DuckDB shows them as views of one schema (datasources/connect-files.mts writes the list into dixi_files).
+  if (t === 'duckdb') return "SELECT 'main' AS name";
+  if (t === 'clickhouse') return `SELECT name FROM system.databases WHERE name NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema')${k.database && k.database !== 'default' ? ` AND name = ${qStr(t, k.database)}` : ''} ORDER BY 1`;
+  // Oracle: a schema is a user. Those that came with the database hold nothing of the company.
+  if (t === 'oracle') return "SELECT DISTINCT o.owner AS name FROM all_objects o JOIN all_users u ON u.username = o.owner WHERE o.object_type IN ('TABLE', 'VIEW', 'MATERIALIZED VIEW') AND u.oracle_maintained = 'N' ORDER BY 1";
+  if (t === 'trino') return "SELECT schema_name AS name FROM information_schema.schemata WHERE schema_name <> 'information_schema' ORDER BY 1";
+  if (t === 'redshift') return "SELECT DISTINCT schema_name AS name FROM svv_all_tables WHERE database_name = current_database() AND schema_name NOT IN ('pg_catalog', 'information_schema', 'pg_internal', 'pg_auto_copy', 'pg_automv', 'pg_mv', 'pg_s3') ORDER BY 1";
   if (t === 'sqlserver') return "SELECT DISTINCT TABLE_SCHEMA AS name FROM INFORMATION_SCHEMA.TABLES ORDER BY 1";
   const systemSchemas = t === 'mysql' ? "('mysql','information_schema','performance_schema','sys')" : t === 'snowflake' ? "('INFORMATION_SCHEMA')" : "('pg_catalog','information_schema')";
   return `SELECT DISTINCT table_schema AS name FROM information_schema.tables WHERE table_schema NOT IN ${systemSchemas} ORDER BY 1`;
@@ -43,6 +50,10 @@ function sqlTables(t: string, k: Dict, sch: any) {
   if (t === 'dixi') return "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' AND substr(name, 1, 5) <> '_dixi' ORDER BY 1";
   if (t === 'databricks') { const [cat, s] = split(sch); return `SELECT table_name, table_type FROM system.information_schema.tables WHERE table_catalog = ${qStr(t, cat)} AND table_schema = ${qStr(t, s)} ORDER BY 1`; }
   if (t === 'bigquery') return `SELECT table_name, table_type FROM ${qId(t, k.projectId)}.${qId(t, sch)}.INFORMATION_SCHEMA.TABLES ORDER BY 1`;
+  if (t === 'duckdb') return "SELECT name, 'table' FROM dixi_files ORDER BY 1";
+  if (t === 'clickhouse') return `SELECT name, engine FROM system.tables WHERE database = ${qStr(t, sch)} AND NOT is_temporary AND name NOT LIKE '.inner%' ORDER BY 1`;
+  if (t === 'oracle') return `SELECT DISTINCT object_name, CASE WHEN object_type = 'TABLE' THEN 'TABLE' ELSE 'VIEW' END FROM all_objects WHERE owner = ${qStr(t, sch)} AND object_type IN ('TABLE', 'VIEW') AND object_name NOT LIKE 'BIN$%' ORDER BY 1`;
+  if (t === 'redshift') return `SELECT table_name, table_type FROM svv_all_tables WHERE database_name = current_database() AND schema_name = ${qStr(t, sch)} ORDER BY 1`;
   if (t === 'sqlserver') return `SELECT TABLE_NAME, TABLE_TYPE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ${qStr(t, sch)} ORDER BY 1`;
   return `SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = ${qStr(t, sch)} ORDER BY 1`;
 }
@@ -50,6 +61,10 @@ function sqlColumns(t: string, k: Dict, sch: any, tbl: any) {
   if (t === 'dixi') return `SELECT name, type FROM pragma_table_info(${qStr(t, tbl)})`;
   if (t === 'databricks') { const [cat, s] = split(sch); return `SELECT column_name, data_type FROM system.information_schema.columns WHERE table_catalog = ${qStr(t, cat)} AND table_schema = ${qStr(t, s)} AND table_name = ${qStr(t, tbl)} ORDER BY ordinal_position`; }
   if (t === 'bigquery') return `SELECT column_name, data_type FROM ${qId(t, k.projectId)}.${qId(t, sch)}.INFORMATION_SCHEMA.COLUMNS WHERE table_name = ${qStr(t, tbl)} ORDER BY ordinal_position`;
+  if (t === 'duckdb') return `SELECT column_name, column_type FROM (DESCRIBE ${qId(t, tbl)})`;
+  if (t === 'clickhouse') return `SELECT name, type FROM system.columns WHERE database = ${qStr(t, sch)} AND table = ${qStr(t, tbl)} ORDER BY position`;
+  if (t === 'oracle') return `SELECT column_name, data_type FROM all_tab_columns WHERE owner = ${qStr(t, sch)} AND table_name = ${qStr(t, tbl)} ORDER BY column_id`;
+  if (t === 'redshift') return `SELECT column_name, data_type FROM svv_all_columns WHERE database_name = current_database() AND schema_name = ${qStr(t, sch)} AND table_name = ${qStr(t, tbl)} ORDER BY ordinal_position`;
   if (t === 'sqlserver') return `SELECT COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ${qStr(t, sch)} AND TABLE_NAME = ${qStr(t, tbl)} ORDER BY ORDINAL_POSITION`;
   return `SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = ${qStr(t, sch)} AND table_name = ${qStr(t, tbl)} ORDER BY ordinal_position`;
 }
@@ -203,7 +218,7 @@ function buildSql(t: string, k: Dict, b: Dict, cols: Dict) {
     if (fn === 'count' && !m.col) return { expr: 'COUNT(*)', alias: `m${i}` };
     const c = colOf(m.col);
     if (['sum', 'avg'].includes(fn) && c.type !== 'number') throw new Error(`"${c.name}" is not a numeric column.`);
-    return { expr: fn === 'distinct' ? `COUNT(DISTINCT ${qId(t, c.name)})` : `${AGG_SQL[fn]}(${qId(t, c.name)})`, alias: `m${i}` };
+    return { expr: fn === 'distinct' ? `COUNT(DISTINCT ${qId(t, c.name)})` : fn === 'avg' && (DOUBLE[t] || t === 'sqlserver') ? aggSql(t, fn, qId(t, c.name)) : `${AGG_SQL[fn]}(${qId(t, c.name)})`, alias: `m${i}` };
   });
   const sel = groupCols.map((g: Dict) => `${g.expr} AS ${g.alias}`).concat(measureCols.map((m: Dict) => `${m.expr} AS ${m.alias}`)).join(', ');
   const totalSql = `SELECT ${measureCols.map((m: Dict) => `${m.expr} AS ${m.alias}`).join(', ')} FROM ${from}${W}`;
@@ -240,7 +255,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
     const id = String(b.conn || '');
     if (isReport(id)) return saveAsReport(b, p, user, email, json);
     if (!ctx.connectors.canUse(user, id)) return json(403, { error: 'This connection is not shared with you.' });
-    if (!ctx.connectors.isSql(id)) return json(422, { error: 'Explore supports SQL connections (Databricks, BigQuery, Postgres, MySQL, SQL Server, Snowflake) and Dixi tables.' });
+    if (!ctx.connectors.isSql(id)) return json(422, { error: 'Explore supports databases, data warehouses, files on S3 / Google Cloud Storage and Dixi tables.' });
     const t = ctx.connectors.typeOf(id), k = ctx.connectors.configOf(id);
     const rateError = takeRun(email);
     if (rateError) return json(429, { error: rateError });

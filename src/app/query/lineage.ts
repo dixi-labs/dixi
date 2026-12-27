@@ -10,12 +10,12 @@
 //     small SELECTs (`check.right`, `check.left`) that list repeated keys; sources.js runs them at the source. They are
 //     cut from the query's own text (aliases, WITH parts and filters included), so they ask about exactly what is joined.
 //
-// Dialects: BigQuery, Databricks, Snowflake, PostgreSQL, MySQL, SQL Server, and Dixi's own tables (SQLite).
+// Dialects: BigQuery, Databricks, Snowflake, PostgreSQL, MySQL, SQL Server, ClickHouse, Redshift, Oracle, Trino / Athena, DuckDB (files), and Dixi's own tables (SQLite).
 
 import type { Dict, Fn } from '../types/core.js';
-const HASH_COMMENT = new Set<string | undefined>(['bigquery', 'mysql']);
+const HASH_COMMENT = new Set<string | undefined>(['bigquery', 'mysql', 'clickhouse']);
 const DQ_STRING = new Set<string | undefined>(['bigquery', 'mysql', 'databricks']);      // "…" is text there, a name everywhere else
-const BACKSLASH = new Set<string | undefined>(['bigquery', 'mysql', 'databricks', 'snowflake']);
+const BACKSLASH = new Set<string | undefined>(['bigquery', 'mysql', 'databricks', 'snowflake', 'clickhouse', 'redshift']);
 const MAX = 200000;
 
 class Unread extends Error {}
@@ -45,7 +45,7 @@ function tokens(sql: string, type: string): Token[] {
       i = e + 3; T.push({ k: 's', v: sql.slice(a, i), a, b: i }); continue;
     }
     if (c === "'" || (c === '"' && DQ_STRING.has(type))) { i = until(i, c, BACKSLASH.has(type)); T.push({ k: 's', v: sql.slice(a, i), a, b: i }); continue; }
-    if (c === '$' && (type === 'postgres' || type === 'snowflake')) {
+    if (c === '$' && (type === 'postgres' || type === 'snowflake' || type === 'duckdb' || type === 'clickhouse')) {
       const m = /^\$[A-Za-z_]*\$/.exec(sql.slice(i, i + 40));
       if (m) { const e = sql.indexOf(m[0], i + m[0].length); if (e < 0) bad('unclosed quotation mark'); i = e + m[0].length; T.push({ k: 's', v: sql.slice(a, i), a, b: i }); continue; }
     }
@@ -392,7 +392,7 @@ class Reader {
     const ks = refs.map((x: Dict) => x.text);
     const cond = where.map((x: any) => `(${x})`).concat(ks.map((k: any) => `${k} IS NOT NULL`)).join(' AND ');
     const pre = it.defs.length ? `WITH ${it.defs.join(',\n')}\n` : '';
-    const limitSql = this.type === 'sqlserver' ? ['TOP 5 ', ''] : ['', ' LIMIT 5'];
+    const limitSql = this.type === 'sqlserver' ? ['TOP 5 ', ''] : this.type === 'oracle' ? ['', ' FETCH FIRST 5 ROWS ONLY'] : ['', ' LIMIT 5'];
     return `${pre}SELECT ${limitSql[0]}${ks.map((k: any, n: any) => `${k} AS dixi_k${n}`).join(', ')}, COUNT(*) AS dixi_n FROM ${it.text} WHERE ${cond} GROUP BY ${ks.join(', ')} HAVING COUNT(*) > 1${limitSql[1]}`;
   }
   /** Every «alias.column» of this SELECT, so a table card can show the columns the report really uses. */
@@ -496,7 +496,7 @@ class Reader {
 // ── names of tables ─────────────────────────────────────────────────────────────────────────────
 const tableKey = (s: any) => String(s || '').toLowerCase().replace(/[`"[\]\s]/g, '');
 /** The database (project, catalog) a connection opens, '' where the kind of source has none or it is not set. */
-const databaseOf = (type: string | number, config: Dict) => tableKey({ bigquery: config.projectId, databricks: config.catalog, postgres: config.database, sqlserver: config.database, snowflake: config.database }[type]);
+const databaseOf = (type: string | number, config: Dict) => tableKey({ bigquery: config.projectId, databricks: config.catalog, postgres: config.database, sqlserver: config.database, snowflake: config.database, redshift: config.database, trino: config.catalog }[type]);
 /** A table with everything known about where it is: «main.sales» on a connection to the database shop is shop.main.sales. */
 function nameAt(type: string, config: any, name: string) {
   // the tables of Dixi itself have one schema; SQL leaves it out

@@ -6,10 +6,10 @@
 
   // ── «Build with AI»: connect Claude, ChatGPT, Gemini or another AI to this Dixi — or copy a brief into any chat and
   // paste the answer back. The dialog lives in ai.client.ts; the server side in claude-kit.js (plugin) and ai-chat.js.
-  function openAi(layout?: string) {
+  function openAi(layout?: string, report?: string) {
     confirmBox('<h3>Build with AI</h3><div id="aiHop"></div>', null, '', 'Close');
     $('#mBox').className = 'box wide';
-    window.DIXI_AI.open($('#aiHop'), { reports: S.data.reports || [], mayNew: !!S.data.env.mayDraft, mayPackage: !!S.data.env.mayPackage, layout: typeof layout === 'string' ? layout : '',
+    window.DIXI_AI.open($('#aiHop'), { reports: S.data.reports || [], mayNew: !!S.data.env.mayDraft, mayPackage: !!S.data.env.mayPackage, layout: typeof layout === 'string' ? layout : '', report: report || '',
       account: openConnections });
   }
   /** «Move from another tool» (compare.client.ts): the old report's numbers next to the new ones. No id = choose or start one. */

@@ -23,7 +23,7 @@ async function run(d: Dict, user: User, b: Dict) {
   d.lint(sql, t);
   const skip = /^\s*/.exec(sql)![0].length, text = X.body(sql, t), ordered = X.hasClause(sql, t, 'ORDER');
   // A sub-query need not keep its ORDER BY. With the limit inside, the rows are at least the first ones of that order.
-  const inside = ordered && t !== 'sqlserver' && !['LIMIT', 'OFFSET', 'FETCH', 'FOR'].some((w) => X.hasClause(sql, t, w)) ? `${text} LIMIT ${ROWS + 1}` : text;
+  const inside = ordered && t !== 'sqlserver' && !['LIMIT', 'OFFSET', 'FETCH', 'FOR'].concat(t === 'clickhouse' ? ['SETTINGS', 'FORMAT'] : []).some((w) => X.hasClause(sql, t, w)) ? Q.limit(t, text, ROWS + 1) : text;
   const full = Q.limit(t, `SELECT * FROM (${inside}) dixi_m`, ROWS + 1), r = await d.explore.run(conn, full, ROWS);
   if (!r.ok) {
     const e = X.errorAt(r, text, full.slice(0, full.indexOf('(') + 1), t);
