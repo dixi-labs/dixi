@@ -15,52 +15,74 @@ import { writings } from '../lib/samevalue.js';
 
 // ── quoting ─────────────────────────────────────────────────────────────────────────────────────────
 // Getting it wrong is either a syntax error or an injection, so it lives in ONE table.
-const BACKSLASH = new Set(['mysql', 'databricks', 'bigquery', 'snowflake']);   // string literals use backslash escapes
+const BACKSLASH = new Set(['mysql', 'databricks', 'bigquery', 'snowflake', 'clickhouse', 'redshift']);   // string literals use backslash escapes
+/** The sources that do not compare a date with a text: the constant must say that it is a date. */
+const TYPED = new Set(['trino', 'oracle']);
+/** The sources where / and AVG keep the type of whole numbers or decimals and would cut the answer off: they divide as floating point. */
+const DOUBLE: Dict<string> = { trino: 'DOUBLE', redshift: 'DOUBLE PRECISION' };
 function qId(t: string, n: any) {
   const s = String(n);
   if (t === 'sqlserver') return '[' + s.replace(/]/g, ']]') + ']';
   if (t === 'mysql' || t === 'databricks') return '`' + s.replace(/`/g, '``') + '`';
   if (t === 'bigquery') { if (/[`\\]/.test(s)) throw new Error('Unsupported name.'); return '`' + s + '`'; }
-  return '"' + s.replace(/"/g, '""') + '"';                       // postgres, snowflake, dixi (sqlite)
+  if ((t === 'clickhouse' && /["\\]/.test(s)) || (t === 'oracle' && /["\0]/.test(s))) throw new Error('Unsupported name.');      // ClickHouse reads a backslash inside a name; Oracle has no way to write a quotation mark in one
+  return '"' + s.replace(/"/g, '""') + '"';                       // postgres, snowflake, dixi (sqlite), redshift, trino, duckdb, clickhouse, oracle
 }
 function qStr(t: string, v: string) {
   let s = String(v);
-  if (BACKSLASH.has(t)) s = s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  // Redshift: a doubled quotation mark ends no text, whether the server reads the backslash as a sign of its own or not.
+  if (BACKSLASH.has(t)) s = s.replace(/\\/g, '\\\\').replace(/'/g, t === 'redshift' ? "''" : "\\'");
   else s = s.replace(/'/g, "''");
   return (t === 'sqlserver' ? "N'" : "'") + s + "'";
 }
 const isNumber = (v: any) => typeof v === 'number' ? Number.isFinite(v) : /^-?\d+(\.\d+)?$/.test(String(v).trim());
-function qVal(t: any, v: any, type: string) { return type === 'number' && isNumber(v) ? String(Number(v)) : qStr(t, v); }
+function qVal(t: any, v: any, type: string) { return type === 'number' && isNumber(v) ? String(Number(v)) : type === 'date' ? qDate(t, v) : qStr(t, v); }
+/** A day or a moment as a constant to compare a date column with. {{placeholder}} = a date filled in when the report is built. */
+function qDate(t: any, v: any) {
+  const s = String(v).trim();
+  if (!TYPED.has(t)) return qStr(t, v);
+  if (/^(\d{4}-\d{2}-\d{2}|\{\{\w+\}\})$/.test(s)) return `DATE '${s}'`;
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2}(?:\.\d{1,6})?)?Z?$/.exec(s);
+  return m ? `TIMESTAMP '${m[1]} ${m[2]}${m[3] || ':00'}'` : qStr(t, v);
+}
 /** Date truncated to a level; the result is the first day of the period (a date, or «YYYY-MM-DD» text in SQLite). */
 function bucket(t: string, col: any, b: string | number) {
   // SQLite (Data entry tables, report data) keeps dates as text, sometimes as «2026-07» without a day: complete it.
   const c = t === 'dixi' ? `(CASE WHEN length(${col}) = 7 THEN ${col} || '-01' ELSE ${col} END)` : col;
   const D: Dict = {
-    day: { postgres: `CAST(${c} AS date)`, mysql: `DATE(${c})`, sqlserver: `CAST(${c} AS date)`, snowflake: `CAST(${c} AS date)`, databricks: `to_date(${c})`, bigquery: `DATE(${c})`, dixi: `date(${c})` },
+    day: { postgres: `CAST(${c} AS date)`, mysql: `DATE(${c})`, sqlserver: `CAST(${c} AS date)`, snowflake: `CAST(${c} AS date)`, databricks: `to_date(${c})`, bigquery: `DATE(${c})`, dixi: `date(${c})`,
+      redshift: `CAST(${c} AS date)`, duckdb: `CAST(${c} AS date)`, trino: `CAST(${c} AS date)`, oracle: `TRUNC(${c})`, clickhouse: `toDate32(${c})` },
     month: { postgres: `CAST(date_trunc('month', ${c}) AS date)`, mysql: `DATE_FORMAT(${c}, '%Y-%m-01')`, sqlserver: `DATEFROMPARTS(YEAR(${c}), MONTH(${c}), 1)`,
-      snowflake: `CAST(DATE_TRUNC('MONTH', ${c}) AS date)`, databricks: `to_date(date_trunc('MONTH', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), MONTH)`, dixi: `strftime('%Y-%m-01', ${c})` },
+      snowflake: `CAST(DATE_TRUNC('MONTH', ${c}) AS date)`, databricks: `to_date(date_trunc('MONTH', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), MONTH)`, dixi: `strftime('%Y-%m-01', ${c})`,
+      redshift: `CAST(date_trunc('month', ${c}) AS date)`, duckdb: `CAST(date_trunc('month', ${c}) AS date)`, trino: `CAST(date_trunc('month', ${c}) AS date)`, oracle: `TRUNC(${c}, 'MM')`, clickhouse: `makeDate32(toYear(${c}), toMonth(${c}), 1)` },
     quarter: { postgres: `CAST(date_trunc('quarter', ${c}) AS date)`, mysql: `DATE_FORMAT(MAKEDATE(YEAR(${c}), 1) + INTERVAL QUARTER(${c}) - 1 QUARTER, '%Y-%m-01')`,
       sqlserver: `DATEFROMPARTS(YEAR(${c}), (DATEPART(quarter, ${c}) - 1) * 3 + 1, 1)`, snowflake: `CAST(DATE_TRUNC('QUARTER', ${c}) AS date)`,
       databricks: `to_date(date_trunc('QUARTER', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), QUARTER)`,
-      dixi: `(strftime('%Y-', ${c}) || printf('%02d', ((CAST(strftime('%m', ${c}) AS INTEGER) - 1) / 3) * 3 + 1) || '-01')` },
+      dixi: `(strftime('%Y-', ${c}) || printf('%02d', ((CAST(strftime('%m', ${c}) AS INTEGER) - 1) / 3) * 3 + 1) || '-01')`,
+      redshift: `CAST(date_trunc('quarter', ${c}) AS date)`, duckdb: `CAST(date_trunc('quarter', ${c}) AS date)`, trino: `CAST(date_trunc('quarter', ${c}) AS date)`, oracle: `TRUNC(${c}, 'Q')`, clickhouse: `makeDate32(toYear(${c}), toQuarter(${c}) * 3 - 2, 1)` },
     // Weeks start on Monday everywhere, whatever the source's own setting (1900-01-01 was a Monday).
     week: { postgres: `CAST(date_trunc('week', ${c}) AS date)`, mysql: `DATE_SUB(DATE(${c}), INTERVAL WEEKDAY(${c}) DAY)`, sqlserver: `DATEADD(day, -(DATEDIFF(day, '19000101', ${c}) % 7), CAST(${c} AS date))`,
-      snowflake: `DATEADD(day, 1 - DAYOFWEEKISO(${c}), CAST(${c} AS date))`, databricks: `to_date(date_trunc('WEEK', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), ISOWEEK)`, dixi: `date(${c}, '-6 days', 'weekday 1')` },
+      snowflake: `DATEADD(day, 1 - DAYOFWEEKISO(${c}), CAST(${c} AS date))`, databricks: `to_date(date_trunc('WEEK', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), ISOWEEK)`, dixi: `date(${c}, '-6 days', 'weekday 1')`,
+      redshift: `CAST(date_trunc('week', ${c}) AS date)`, duckdb: `CAST(date_trunc('week', ${c}) AS date)`, trino: `CAST(date_trunc('week', ${c}) AS date)`, oracle: `TRUNC(${c}, 'IW')`, clickhouse: `(toDate32(${c}) - (toDayOfWeek(${c}) - 1))` },
     year: { postgres: `CAST(date_trunc('year', ${c}) AS date)`, mysql: `DATE_FORMAT(${c}, '%Y-01-01')`, sqlserver: `DATEFROMPARTS(YEAR(${c}), 1, 1)`,
-      snowflake: `CAST(DATE_TRUNC('YEAR', ${c}) AS date)`, databricks: `to_date(date_trunc('YEAR', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), YEAR)`, dixi: `strftime('%Y-01-01', ${c})` },
+      snowflake: `CAST(DATE_TRUNC('YEAR', ${c}) AS date)`, databricks: `to_date(date_trunc('YEAR', ${c}))`, bigquery: `DATE_TRUNC(DATE(${c}), YEAR)`, dixi: `strftime('%Y-01-01', ${c})`,
+      redshift: `CAST(date_trunc('year', ${c}) AS date)`, duckdb: `CAST(date_trunc('year', ${c}) AS date)`, trino: `CAST(date_trunc('year', ${c}) AS date)`, oracle: `TRUNC(${c}, 'YYYY')`, clickhouse: `makeDate32(toYear(${c}), 1, 1)` },
   };
   return D[b] && D[b][t] ? D[b][t] : c;
 }
 /** A UTC time on the clock of the installation (min = minutes from UTC). */
 function shiftMinutes(t: string, c: string, min: number) {
-  if (t === 'postgres') return `(${c} + INTERVAL '${min} minutes')`;
+  if (t === 'postgres' || t === 'duckdb') return `(${c} + INTERVAL '${min} minutes')`;
+  if (t === 'trino') return `(${c} + INTERVAL '${min}' MINUTE)`;
+  if (t === 'oracle') return `(${c} + NUMTODSINTERVAL(${min}, 'MINUTE'))`;
+  if (t === 'clickhouse') return `addMinutes(${c}, ${min})`;
   if (t === 'databricks') return `(${c} + INTERVAL '${min}' MINUTE)`;
   if (t === 'mysql') return `DATE_ADD(${c}, INTERVAL ${min} MINUTE)`;
   if (t === 'bigquery') return `DATETIME_ADD(CAST(${c} AS DATETIME), INTERVAL ${min} MINUTE)`;
   if (t === 'dixi') return `datetime(${c}, '${min >= 0 ? '+' : ''}${min} minutes')`;
-  return `DATEADD(minute, ${min}, ${c})`;                        // SQL Server, Snowflake
+  return `DATEADD(minute, ${min}, ${c})`;                        // SQL Server, Snowflake, Redshift
 }
-function limit(t: string, sql: string, n: number) { return t === 'sqlserver' ? sql.replace(/^SELECT /, `SELECT TOP ${n} `) : `${sql} LIMIT ${n}`; }
+function limit(t: string, sql: string, n: number) { return t === 'sqlserver' ? sql.replace(/^SELECT /, `SELECT TOP ${n} `) : t === 'oracle' ? `${sql} FETCH FIRST ${n} ROWS ONLY` : `${sql} LIMIT ${n}`; }
 function split(sch: any) { const i = String(sch).indexOf('.'); return i < 0 ? ['', sch] : [sch.slice(0, i), sch.slice(i + 1)]; }
 /** Fully qualified table name. Databricks: «catalog.schema»; BigQuery: dataset in the connection's project; Data entry: the table. */
 function tableRef(t: string, k: Dict, sch: string, tbl: string) {
@@ -71,7 +93,8 @@ function tableRef(t: string, k: Dict, sch: string, tbl: string) {
 }
 /** Source data type → number / date / boolean / string. */
 function colType(dt: any) {
-  const s = String(dt || '').toLowerCase();
+  const s = String(dt || '').toLowerCase().replace(/^(?:(?:nullable|lowcardinality)\()+/, '');       // ClickHouse: LowCardinality(Nullable(String))
+  if (/^(array|map|row|struct|tuple|nested|enum)/.test(s)) return 'string';        // the types INSIDE them say nothing about the column
   if (/int|num|dec|float|double|real|money|bigint|smallint|tinyint/.test(s)) return 'number';
   if (/date|time/.test(s)) return 'date';
   if (/bool|bit/.test(s)) return 'boolean';
@@ -93,7 +116,7 @@ function conditionExpr(t: string, f: Dict, expr: string, type: any) {
       const esc = t === 'snowflake' ? '^' : '\\';      // LIKE of Snowflake has no escape sign of its own; ^ needs no doubling in a text
       const s = String(f.value).replace(t === 'snowflake' ? /[%_^]/g : /[%_\\]/g, (x) => esc + x);
       const lower = t === 'dixi' ? `LOWER(${expr})` : t === 'sqlserver' ? `LOWER(CAST(${expr} AS NVARCHAR(4000)))` : t === 'bigquery' ? `LOWER(CAST(${expr} AS STRING))`
-        : t === 'mysql' ? `LOWER(CAST(${expr} AS CHAR))` : `LOWER(CAST(${expr} AS VARCHAR(4000)))`;
+        : t === 'mysql' ? `LOWER(CAST(${expr} AS CHAR))` : t === 'trino' ? `LOWER(CAST(${expr} AS VARCHAR))` : t === 'clickhouse' ? `lowerUTF8(toString(${expr}))` : `LOWER(CAST(${expr} AS VARCHAR(4000)))`;
       return `${lower} LIKE ${qStr(t, '%' + s.toLowerCase() + '%')}${t === 'snowflake' ? " ESCAPE '^'" : BACKSLASH.has(t) ? '' : " ESCAPE '\\'"}`;
     }
     case 'isnull': return `${expr} IS NULL`;
@@ -111,6 +134,7 @@ function aggSql(t: string, fn: string, colExpr: any) {
   if (fn === 'count' && !colExpr) return 'COUNT(*)';
   if (fn === 'countd') return `COUNT(DISTINCT ${colExpr})`;
   if (fn === 'avg' && (t === 'sqlserver')) return `AVG(CAST(${colExpr} AS FLOAT))`;
+  if (fn === 'avg' && DOUBLE[t]) return `AVG(CAST(${colExpr} AS ${DOUBLE[t]}))`;
   if (fn === 'avg' && t === 'dixi') return `AVG(${colExpr} * 1.0)`;
   if (fn === 'stdev') return `${t === 'sqlserver' ? 'STDEV' : 'STDDEV_SAMP'}(${colExpr})`;
   if (fn === 'ss') return `(${t === 'sqlserver' ? 'VAR' : 'VAR_SAMP'}(${colExpr}) * (COUNT(${colExpr}) - 1))`;         // squared distances to the mean (query/grain.ts)
@@ -118,7 +142,9 @@ function aggSql(t: string, fn: string, colExpr: any) {
   if (p !== null) {
     if (t === 'databricks') return `PERCENTILE(${colExpr}, ${p})`;
     if (t === 'postgres') return `PERCENTILE_CONT(${p}) WITHIN GROUP (ORDER BY CAST(${colExpr} AS DOUBLE PRECISION))`;
-    if (t === 'snowflake') return `PERCENTILE_CONT(${p}) WITHIN GROUP (ORDER BY ${colExpr})`;
+    if (t === 'clickhouse') return `quantileExactInclusive(${p})(toFloat64(${colExpr}))`;
+    if (t === 'duckdb') return `PERCENTILE_CONT(${p}) WITHIN GROUP (ORDER BY CAST(${colExpr} AS DOUBLE))`;       // of decimals it would cut the digits off
+    if (t === 'snowflake' || t === 'oracle') return `PERCENTILE_CONT(${p}) WITHIN GROUP (ORDER BY ${colExpr})`;
     if (t === 'bigquery') {                                       // PERCENTILE_CONT is a window function only, APPROX_QUANTILES is not exact
       const at = `(COUNT(${colExpr}) - 1) * ${p}`, item = (f: string) => `ARRAY_AGG(CAST(${colExpr} AS FLOAT64) IGNORE NULLS ORDER BY CAST(${colExpr} AS FLOAT64))[SAFE_OFFSET(CAST(${f}(${at}) AS INT64))]`;
       return `(${item('FLOOR')} + (${item('CEIL')} - ${item('FLOOR')}) * (${at} - FLOOR(${at})))`;
@@ -127,8 +153,9 @@ function aggSql(t: string, fn: string, colExpr: any) {
   }
   return `${fn.toUpperCase()}(${colExpr})`;
 }
-/** MySQL, SQL Server and SQLite have no such aggregate: the rows are ranked in a sub-query first. */
-const byRank = (t: string, fn: string) => (engine.share(fn) !== null ? t === 'mysql' || t === 'sqlserver' || t === 'dixi' : t === 'dixi' && (fn === 'stdev' || fn === 'ss'));
+/** MySQL, SQL Server and SQLite have no such aggregate, Trino only an approximate one, and Redshift takes one per query: the rows are ranked in a sub-query first. */
+const RANKED = new Set(['mysql', 'sqlserver', 'dixi', 'trino', 'redshift']);
+const byRank = (t: string, fn: string) => (engine.share(fn) !== null ? RANKED.has(t) : t === 'dixi' && (fn === 'stdev' || fn === 'ss'));
 /** The aggregates of a query over ranked rows. by = the SQL of its dimensions → { agg(t, fn, SQL of a value), cols(): what the sub-query selects }.
  *  Rank r of n values, share p: the place is (n - 1) × p + 1; the one or two values next to it weigh 1 - distance. */
 function ranked(t: string, by: string[]) {
@@ -141,7 +168,7 @@ function ranked(t: string, by: string[]) {
       const v = col(x), p = engine.share(fn);
       if (p !== null) {
         const r = col(`ROW_NUMBER() OVER (${over(`CASE WHEN ${x} IS NULL THEN 1 ELSE 0 END`)} ORDER BY ${x})`, 'r'), n = col(`COUNT(${x}) OVER (${over()})`, 'n');
-        const far = `ABS(${r} - 1 - (${n} - 1) * ${t === 'mysql' ? p + 'e0' : t === 'sqlserver' ? `CAST(${p} AS FLOAT)` : p})`;
+        const far = `ABS(${r} - 1 - (${n} - 1) * ${t === 'mysql' || t === 'trino' ? p + 'e0' : t === 'redshift' ? `CAST(${p} AS DOUBLE PRECISION)` : t === 'sqlserver' ? `CAST(${p} AS FLOAT)` : p})`;
         return `SUM(CASE WHEN ${v} IS NOT NULL AND ${far} < 1 THEN ${v} * (1 - ${far}) END)`;
       }
       if (!byRank(t, fn)) return aggSql(t, fn, v);
@@ -253,7 +280,7 @@ function prep(t: any, k: any, model: Dict, spec: Dict, opts: Dict, agg?: Fn) {
   const used = new Set<any>(), raw = (c: Dict) => { if (c.t) used.add(c.t); return colExpr(t, model, c); };
   const ex = (c: Dict) => (c.row ? sql.field(c.row) : c.utc && opts.utcMin ? shiftMinutes(t, raw(c), opts.utcMin) : raw(c));
   const day = opts.today instanceof Date ? opts.today.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
-  const sql = writer({ t, qStr, bucket, aggSql: agg || aggSql, col: (n: any) => ex(colOf(n)), today: opts.relPh ? '{{run_date}}' : day });
+  const sql = writer({ t, double: DOUBLE[t], qStr, bucket, aggSql: agg || aggSql, col: (n: any) => ex(colOf(n)), today: opts.relPh ? '{{run_date}}' : day });
   const dimExpr = (d: Dict) => {
     const c = colOf(d.col);
     if (d.level) {
@@ -282,17 +309,17 @@ function prep(t: any, k: any, model: Dict, spec: Dict, opts: Dict, agg?: Fn) {
       const [from, to] = opts.relPh ? [`{{rel_${f.rel}_from}}`, `{{rel_${f.rel}_to}}`] : engine.relRange(f.rel, opts.today);
       // back: months read before the window (a report that compares with last year holds last year too, query/grain.js).
       const back = Math.max(0, Math.min(240, Math.round(Number(f.back)) || 0));
-      where.push(`${ex(c)} >= ${back ? sql.value({ t: 'call', fn: 'DATEADD', args: [{ t: 'str', v: 'month' }, { t: 'num', v: -back }, { t: 'date', v: from }] }) : qStr(t, from)} AND ${ex(c)} < ${qStr(t, to)}`);
+      where.push(`${ex(c)} >= ${back ? sql.value({ t: 'call', fn: 'DATEADD', args: [{ t: 'str', v: 'month' }, { t: 'num', v: -back }, { t: 'date', v: from }] }) : qDate(t, from)} AND ${ex(c)} < ${qDate(t, to)}`);
       // On the column itself too, a day wider: a source can skip partitions only when the column stands alone.
-      if (c.utc && opts.utcMin && !opts.relPh) where.push(`${raw(c)} >= ${qStr(t, engine.shiftLevel(back ? engine.addDate(from, 'month', -back) : from, 'day', -1))} AND ${raw(c)} < ${qStr(t, engine.shiftLevel(to, 'day', 1))}`);
+      if (c.utc && opts.utcMin && !opts.relPh) where.push(`${raw(c)} >= ${qDate(t, engine.shiftLevel(back ? engine.addDate(from, 'month', -back) : from, 'day', -1))} AND ${raw(c)} < ${qDate(t, engine.shiftLevel(to, 'day', 1))}`);
       continue;
     }
     if (f.op === 'span') {                                       // from ≤ x < to, either may be open (query/timecalc.js)
       const c = colOf(f.col), day = (v: any) => { const d = engine.isoDay(v); if (!d) throw new Error('Invalid date.'); return d; };
       if (c.type !== 'date') throw new Error(`"${c.label || c.name}" is not a date.`);
-      if (f.from) where.push(`${ex(c)} >= ${qStr(t, day(f.from))}`);
-      if (f.to) where.push(`${ex(c)} < ${qStr(t, day(f.to))}`);
-      if (c.utc && opts.utcMin) { if (f.from) where.push(`${raw(c)} >= ${qStr(t, engine.shiftLevel(day(f.from), 'day', -1))}`); if (f.to) where.push(`${raw(c)} < ${qStr(t, engine.shiftLevel(day(f.to), 'day', 1))}`); }
+      if (f.from) where.push(`${ex(c)} >= ${qDate(t, day(f.from))}`);
+      if (f.to) where.push(`${ex(c)} < ${qDate(t, day(f.to))}`);
+      if (c.utc && opts.utcMin) { if (f.from) where.push(`${raw(c)} >= ${qDate(t, engine.shiftLevel(day(f.from), 'day', -1))}`); if (f.to) where.push(`${raw(c)} < ${qDate(t, engine.shiftLevel(day(f.to), 'day', 1))}`); }
       continue;
     }
     const d = dimExpr(f);
@@ -399,7 +426,7 @@ function compilePer(t: any, k: any, model: Dict, spec: Dict, opts: Dict, dims: D
       if (b.t === 'col') return { col: b.col, level: type === 'date' ? 'day' : undefined };
       own.push({ name: 'dixi per ' + own.length, expr: engine.unparse(b) }); return { col: own[own.length - 1].name };
     });
-    const some = by.map((_b: any, i: number) => `${q('e' + i)} IS NOT NULL${text[i] ? ` AND ${q('e' + i)} <> ''` : ''}`).join(' AND ');           // a row without a customer belongs to nobody
+    const some = by.map((_b: any, i: number) => `${q('e' + i)} IS NOT NULL${text[i] && t !== 'oracle' ? ` AND ${q('e' + i)} <> ''` : ''}`).join(' AND ');           // a row without a customer belongs to nobody
     const rank = s.outs.some((o) => byRank(t, o.fn)) ? ranked(t, D) : null, from = `(${inner(by, s.inner.map((a) => ({ expr: engine.unparse(a) })), own, s.inner.map((_a, i) => 'x' + i))}) dixi_e`;
     const sel = D.concat(s.outs.map((o) => { const x = `CASE WHEN ${some} THEN ${q(o.x)} END`; return `${rank ? rank.agg(t, o.fn, x) : aggSql(t, o.fn, x)} AS ${q(o.name)}`; })).join(', ');
     return `SELECT ${sel} FROM ${rank ? `(SELECT ${D.concat(rank.cols()).join(', ')} FROM ${from}) dixi_r` : from}${D.length ? ` GROUP BY ${D.join(', ')}` : ''}`;
@@ -407,7 +434,7 @@ function compilePer(t: any, k: any, model: Dict, spec: Dict, opts: Dict, dims: D
   // An ordinary total can be a date or a text, and its query stands first: NULL then takes its type. A total of totals is a number.
   const all = used.flatMap((s) => s.outs.map((o) => ({ s, name: o.name }))), from = lines.length === 1 ? `(${lines[0]}) dixi_p`
     : `(SELECT ${D.concat(all.map((o) => `MAX(${q(o.name)}) AS ${q(o.name)}`)).join(', ')} FROM (${lines.map((l, i) => `SELECT ${D.concat(all.map((o) => (o.s === used[i] ? q(o.name) : `${o.s.by.length ? 'NULLIF(1, 1)' : 'NULL'} AS ${q(o.name)}`))).join(', ')} FROM (${l}) dixi_l`).join(' UNION ALL ')}) dixi_u${D.length ? ` GROUP BY ${D.join(', ')}` : ''}) dixi_p`;
-  const write = writer({ t, qStr, bucket, aggSql, col: q, today: opts.relPh ? '{{run_date}}' : (opts.today instanceof Date ? opts.today : new Date()).toISOString().slice(0, 10) }), measures = trees.map((a) => ({ expr: write.value(a) }));
+  const write = writer({ t, double: DOUBLE[t], qStr, bucket, aggSql, col: q, today: opts.relPh ? '{{run_date}}' : (opts.today instanceof Date ? opts.today : new Date()).toISOString().slice(0, 10) }), measures = trees.map((a) => ({ expr: write.value(a) }));
   const nm = opts.names, as = (kind: string, i: number) => (nm && nm[kind] && nm[kind][i] ? q(nm[kind][i]) : (kind === 'dims' ? 'd' : 'm') + i), W = limitsOf(spec, measures), out = { dims, measures };
   const sel = `SELECT ${D.map((d, i) => `${d} AS ${as('dims', i)}`).concat(measures.map((m, i) => `${m.expr} AS ${as('measures', i)}`)).join(', ')} FROM ${from}${W.length ? ` WHERE ${W.join(' AND ')}` : ''}`;
   if (!D.length) return Object.assign(out, { sql: sel, max: 1 }); if (opts.grain) return Object.assign(out, { sql: sel, max: Infinity });
@@ -430,12 +457,13 @@ function compileCohort(t: any, k: any, model: Dict, spec: Dict, opts: Dict) {
   const P = prep(t, k, model, { filters: F.rows, calcs: spec.calcs }, opts, (_t: string, fn: string, x: any) => (rank ? rank.agg(t, fn, val(x)) : aggSql(t, fn, val(x))));
   const who = P.colOf(c.id), id = P.ex(who), date = P.dimExpr({ col: c.date, level: lv }).expr;
   const ms = asts.map((a: any) => { if (engine.info(a).level === 'row') throw new Error('This formula is calculated for each row. Use it as a field, or aggregate it, e.g. SUM.'); return P.sql.value(a); });
-  const some = [`${id} IS NOT NULL`].concat(who.type === 'string' ? `${id} <> ''` : [], `${date} IS NOT NULL`).join(' AND ');
+  // An empty text IS NULL to Oracle; there «<> ''» would be true for no row at all (also in compilePer).
+  const some = [`${id} IS NOT NULL`].concat(who.type === 'string' && t !== 'oracle' ? `${id} <> ''` : [], `${date} IS NOT NULL`).join(' AND ');
   let from = `(SELECT ${[`${date} AS p`, `MIN(${date}) OVER (PARTITION BY ${id}) AS c`].concat([...vals].map(([x, n]) => `${x} AS ${n}`)).join(', ')} FROM ${P.from()}${P.W ? `${P.W} AND ${some}` : ` WHERE ${some}`}) dixi_c`;
   if (rank) from = `(SELECT ${['c', 'p'].concat(rank.cols()).join(', ')} FROM ${from}) dixi_r`;
   const all = `SELECT c AS d0, p AS d1, ${ms.map((m: any, i: number) => `${m} AS m${i}`).concat('MIN(c) OVER () AS lo', 'MAX(p) OVER () AS hi').join(', ')} FROM ${from} GROUP BY c, p`;
   const W = CO.starts(F.dates, lv, opts && opts.today).flatMap((s) => {
-    if (s.op === 'span') return [s.from ? `d0 >= ${qStr(t, s.from)}` : '', s.to ? `d0 < ${qStr(t, s.to)}` : ''];
+    if (s.op === 'span') return [s.from ? `d0 >= ${qDate(t, s.from)}` : '', s.to ? `d0 < ${qDate(t, s.to)}` : ''];
     const part = engine.PARTS.includes(s.level!); return conditionExpr(t, s, part ? P.sql.part(s.level!, 'd0') : s.level === lv ? 'd0' : bucket(t, 'd0', s.level!), part ? 'number' : 'date');
   }).filter(Boolean);
   // The latest first: were there too many, the oldest cohorts would be the ones left out.
@@ -455,5 +483,5 @@ function compileValues(t: any, k: any, model: any, col: any, level: any, opts: D
   return compileView(t, k, model, { dims: [{ col, level }], measures: [{ fn: 'count' }], filters: (opts && opts.filters) || [], calcs: opts && opts.calcs, limit: 1000 }, opts);
 }
 
-export { BACKSLASH, qId, qStr, qVal, isNumber, bucket, limit, split, tableRef, colType, condition, conditionExpr,
+export { BACKSLASH, TYPED, DOUBLE, qId, qStr, qVal, qDate, isNumber, bucket, limit, split, tableRef, colType, condition, conditionExpr,
   aggSql, modelCols, fieldOf, measureAst, resolver, modelMeasure, colExpr, compileView, compileRows, compileValues, needsDate, MAX_GROUPS, MAX_ROWS };

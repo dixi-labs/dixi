@@ -126,7 +126,7 @@ file. Today none of the four is finished. This is the most useful work on the ar
 |---|---|---|
 | **Report format** | `spec.json` is documented with an example and checked in several modules (`access/rls.ts`, `reports/reportmodel.ts`, `reports/reportpage.ts`, `reports/period.ts`). It has no version | A version number, one JSON Schema that the server, the skills and CI share, and a rule for old versions |
 | **Chart** | Reports draw with `page-kit/`, Explore with `viz/`. A new chart type touches about six files | One description of a chart (metrics, by, split, options) that both can draw, and one file per type |
-| **Connector** | A SQL source touches its reader, its settings form, `query/sql.ts` and the readers of SQL text: nine files name Snowflake | One file per source: fields of the form, how to test it, how to read it, its dialect |
+| **Connector** | A SQL source touches its reader, its settings form, `query/sql.ts` and the readers of SQL text: nine files name Snowflake. What must hold for a new one is a test: `dialects.test.js` asks it the same 107 questions as every other source | One file per source: fields of the form, how to test it, how to read it, its dialect |
 | **Channel** | Each channel has its own module and is named in the alerts and the Channels page | One file per channel: fields, test, send |
 
 What will not change: one process, state in files, rights checked on the server, and drafts that a person publishes ([decisions](decisions.md)).

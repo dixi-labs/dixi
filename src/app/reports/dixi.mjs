@@ -228,7 +228,7 @@ async function pull(report, into, o) {
   for (const f of gone) fs.unlinkSync(path.join(dir, f));
   for (const [a, b] of renamed) { fs.renameSync(path.join(dir, a), path.join(dir, b)); say(id, `${a} is now ${b}. If git does not see it: git mv --force ${a} ${b}`); }
   for (const f of write) { const t = path.join(dir, f.path); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.writeFileSync(t, text(f.content)); }
-  say(id, `${write.length || gone.length || renamed.length ? `version ${r.version} written to ${shown(dir)}: ${write.length} files written, ${gone.length} removed.` : `${shown(dir)} already holds version ${r.version}.`}${r.waiting ? ` ${waits(r.waiting)}; it is not in these files.` : ''}`);
+  say(id, `${write.length || gone.length || renamed.length ? `${r.draft ? 'draft' : 'version'} ${r.version} written to ${shown(dir)}: ${write.length} files written, ${gone.length} removed.` : `${shown(dir)} already holds ${r.draft ? 'draft' : 'version'} ${r.version}.`}${r.draft ? ' This report was never published.' : ''}${r.waiting ? ` ${waits(r.waiting)}; it is not in these files.` : ''}`);
   return 0;
 }
 

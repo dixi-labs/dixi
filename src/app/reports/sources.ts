@@ -285,8 +285,8 @@ function describe(r: Dict, period: any, user: User) {
     checks: st.key && st.key === period ? { issues: st.issues, accepted: st.accepted, mayAccept: ctx.cockpit.canOwn(user, baseOf(r.id)) } : { issues: [] as any[], accepted: [] as any[] }, joins: p.joins, defs: g.defs, readAt: (model && model.luc) || 0, checking: running.has(r.id),
     queries: g.queries.map((q: Dict) => {
       const t = filesOf(q.label), rows = t && (t.bo || []).filter((b: Dict) => b.ten === 'rows')[0];
-      const lt = ctx.connectors.TYPES[q.type];
-      return { label: q.label, kind: q.kind, text: q.text, mode: q.mode, connection: q.connection, connectionType: q.type === 'dixi' ? 'Dixi tables' : lt ? lt.name : '',
+      const typeName = ctx.connectors.typeNameOf ? ctx.connectors.typeNameOf(q.connection) : '';
+      return { label: q.label, kind: q.kind, text: q.text, mode: q.mode, connection: q.connection, connectionType: q.type === 'dixi' ? 'Dixi tables' : typeName,
         tables: q.read && q.read.ok ? q.read.tables.map((x: Dict) => x.key) : [], grain: (q.read && q.read.grain) || null, skipped: (q.read && q.read.skipped) || 0,
         note: q.read && !q.read.ok ? q.read.note : '', keeps: q.read && q.read.ok ? q.read.filters.filter((f: Dict) => f.value).map((f: Dict) => f.text) : [], rows: rows ? rows.dong : null, columns: rows ? (rows.cot || []) : [], mb: t ? t.mb || 0 : 0,
         datasets: !rows && t ? (t.bo || []).map((b: Dict) => ({ name: b.ten, rows: b.dong, columns: b.cot || [] })) : [],

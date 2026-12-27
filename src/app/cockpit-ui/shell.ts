@@ -84,6 +84,8 @@
       }
       else if (/^#ai(=DB-\d+-v\d+)?$/.test(location.hash) && !d.me.isGuest) {   // «Build with AI», linked from the builder with the layout to draw
         openAi(location.hash.slice(4)); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      } else if (/^#ai-draft=[a-z0-9-]+$/.test(location.hash) && !d.me.isGuest) {      // the draft just made in Dashboard builder
+        openAi('', location.hash.slice(10)); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
       } else if (location.hash === '#ai-connect' && !d.me.isGuest) openConnections();
       else goToAddress('replace');
     }
@@ -181,7 +183,7 @@
   // What each locked page says, and the sample rows drawn (blurred) behind the card. Sample names only (Harbor Lane).
   // g = the setup guide (help.js, docs/customer) the card links to: how to do this in your own copy.
   var LOCKS: Dict = {
-    conn: { t: 'Connections', g: 'connect-your-data', d: 'Connect Postgres, SQL Server, MySQL, Snowflake, Databricks, BigQuery, Google Sheets, Excel 365 or a CSV / JSON link. Passwords are encrypted and never shown again. Reports read data through a read-only account.',
+    conn: { t: 'Connections', g: 'connect-your-data', d: 'Connect a database (Postgres, MySQL, SQL Server, Oracle, ClickHouse), a data warehouse (BigQuery, Snowflake, Databricks, Redshift, Athena, Trino), files on S3 or Google Cloud Storage, Google Sheets, Excel 365 or a CSV / JSON link. Passwords are encrypted and never shown again. Reports read data through a read-only account.',
       h: ['Connection', 'Type', 'Status', 'Used by'], r: [['Sales warehouse', 'Postgres', 'OK · tested 09:30', 'Weekly sales review'], ['Store budget', 'Google Sheets', 'OK', 'Store scorecard'], ['Inventory', 'SQL Server', 'OK', 'Inventory health'], ['Finance lake', 'Databricks', 'OK', '—']] },
     entry: { t: 'Data entry', g: 'connect-your-data#data-entry-upload-a-file-or-fill-in-a-form', d: 'Teams upload Excel or CSV files, or fill in a web form: targets, weekly stock counts, price lists. Every row is checked before it is saved, recorded with its author, and available to reports.',
       h: ['Name', 'Rows', 'Last entry', 'Source'], r: [['Store targets 2027', '1,240', '15/12 08:10', 'Excel file'], ['Weekly stock count', '42', 'today', 'Form'], ['Price list', '9,812', '12/12 10:05', 'Excel file']] },

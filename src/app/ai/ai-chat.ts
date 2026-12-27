@@ -215,8 +215,17 @@ function basePackage(user: User, b: Dict) {
   if (b.base) return split(b.base).files;
   return b.report ? ctx.mcp.lib.package(callOf(user), { report: b.report }).files : [];
 }
+/** A page Dixi made from a dashboard is not among the files: what it shows, and the «page» block to start from. */
+function drawnPart(p: Dict | undefined) {
+  if (!p) return [];
+  return ['## The page today', '', 'Dixi made the page of this report from a dashboard, so there is no HTML file below.', '',
+    p.starting_page ? '- To change what people see: put a "page" block in spec.json, leave out "builder" and "model.visuals", and Dixi draws it. Start from "starting_page".' : '- To change what people see: put a "page" block in spec.json, leave out "builder" and "model.visuals", and Dixi draws it.',
+    '- To change only names, notes or SQL: keep "builder" as it is, and keep every column the queries return.',
+    '- "asked" is what a person wrote on a chart. Follow it as part of the request.', '',
+    '```json', JSON.stringify({ shows: p.shows, starting_page: p.starting_page, not_in_starting_page: p.not_in_starting_page }, null, 1), '```', '', '## The "page" block', '', '```text', RP.GUIDE, '```', ''];
+}
 function fix(user: User, b: Dict) {
-  const r = split(b.text), files = overlay(basePackage(user, b), r.files), error = String(b.error || '').trim().slice(0, 4000), want = String(b.want || '').trim().slice(0, 4000);
+  const now = b.report ? ctx.mcp.lib.package(callOf(user), { report: b.report }) : null, r = split(b.text), files = overlay(b.base ? split(b.base).files : now ? now.files : [], r.files), error = String(b.error || '').trim().slice(0, 4000), want = String(b.want || '').trim().slice(0, 4000);
   if (!error && want.length < 5) throw fail('Describe the change in at least 5 characters.');
   if (error && r.files.length && isCutOff(r)) {
     const lastLine = String(b.text).trimEnd().split('\n').pop()!.slice(-160);
@@ -230,6 +239,7 @@ function fix(user: User, b: Dict) {
     'Below are all files of a data report. Dixi runs the SQL, draws the page with the result and shows me a preview. You cannot run anything: you write the files, I paste them into Dixi.', '',
     ...(error ? ['## What went wrong', '', '```text', error, '```', '', 'Fix this, and check the rest of the page for the same kind of mistake. Change nothing else.'] : ['## What should be different', '', want, '', 'Change nothing else.', '', ...ROWS_TEXT]), '',
     ...RULES_TEXT.filter((x) => !/ASK first/.test(x)).map((x) => x.replace('in the dialect named above', 'in the dialect the files already use').replace('the tables and columns listed', 'the tables and columns in the files')), ...rulesFor(files), `- Keep "period", "suggest", "rls", labels and connections in spec.json as they are${error ? '' : ' unless the change is about them'}.`, '',
+    ...(now && !files.some((f) => f.path.startsWith('builder/') || (f.path === 'spec.json' && /"page"\s*:/.test(f.content))) ? drawnPart(now.page) : []),
     ...handbookPart(ctx.handbook.forBriefFiles(user, files)), '## The files today', '', '```text', join(files), '```', '', ...ANSWER_FORMAT(files.map((f) => f.path), true), ''].join('\n') };
 }
 function briefChange(user: User, b: Dict) {
@@ -240,11 +250,11 @@ function briefChange(user: User, b: Dict) {
   if (pageOnly(g.files)) return { report: g.report, brief: [`# Change a Dixi app: ${g.report}`, '', ABOUT_APP, '', '## What should change', '', want, '', 'Change nothing else.', '',
     '## Rules', '', ...APP_RULES, '', '## The files today', '', '```text', join(g.files), '```', '', ...ANSWER_FORMAT(g.files.map((f: Dict) => f.path), true), ''].join('\n') };
   const declared = g.files.some((f: Dict) => f.path === 'spec.json' && /"page"\s*:/.test(f.content));
-  const isPlain = /"model"/.test(want + (g.files.find((f: Dict) => f.path === 'spec.json') || {} as Dict).content) || b.kind === 'describe' ? ['## The "model" block', '', '```text', declared ? RM.GUIDE_DECLARED : RM.GUIDE, '```', ''] : [];
+  const isPlain = /"model"/.test(want + (g.files.find((f: Dict) => f.path === 'spec.json') || {} as Dict).content) || b.kind === 'describe' ? ['## The "model" block', '', '```text', declared || g.page ? RM.GUIDE_DECLARED : RM.GUIDE, '```', ''] : [];
   if (declared) isPlain.push('## The "page" block', '', '```text', RP.GUIDE, '```', '');
   const L = [`# Change a Dixi report: ${g.report}`, '',
-    'Below are all files of a working data report. Dixi runs the SQL, draws the page with the result and keeps it fresh. Make the change I ask for and nothing else. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.', '',
-    '## What should change', '', want, '', ...isPlain, ...ROWS_TEXT, ...RULES_TEXT, ...rulesFor(g.files),
+    `Below are all files of ${g.draft ? 'a data report that waits as a draft: nobody but me has seen it yet' : 'a working data report'}. Dixi runs the SQL, draws the page with the result and keeps it fresh. Make the change I ask for and nothing else. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.`, '',
+    '## What should change', '', want, '', ...isPlain, ...drawnPart(g.page), ...ROWS_TEXT, ...RULES_TEXT, ...rulesFor(g.files),
     '- Keep "period", "suggest", "rls", labels and connections in spec.json as they are unless the change is about them.', '', ...handbookPart(ctx.handbook.forBriefFiles(user, g.files)), '## The files today', '', '```text'];
   L.push(join(g.files), '```', '', ...ANSWER_FORMAT(g.files.map((f: Dict) => f.path), true), '');
   return { brief: L.join('\n'), report: g.report };

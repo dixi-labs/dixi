@@ -46,7 +46,8 @@ The list of reports, filters, printing, Excel and what to do when a report is mi
   filter the others, or click **↓** to drill down.
 - **Create a report from a dashboard:** Dashboard Builder → **Versions** → **Make report draft** (admins and editors who own the models it uses). The report embeds the
   numbers the charts need, so readers can also filter and drill down. Check the preview; an admin then clicks **Publish** in the Library. The dialog
-  shows when the report will refresh; change the time or turn it off there.
+  shows when the report will refresh; change the time or turn it off there. To change the draft first, click **Continue with AI**: see
+  *Start from charts you made yourself* in [build-reports.md](build-reports.md).
 
 You see only the models, fields and rows the model owner shared with you. Contact the model owner if an item is missing.
 
@@ -394,8 +395,8 @@ Teams that keep their reports in git send packages from a command line or CI; se
 Anyone who can edit at least one report can build a new one with **Build with AI**, a connected AI, git or **Make report draft**.
 
 - **What it may contain:** SQL that only reads, and a page. Code that runs on the server is refused. It reads only connections the person may use.
-- **Who sees the draft:** the sender and the admins, under **Library → Drafts**. The sender can send a corrected version with the same code, refresh the
-  draft or discard it. A code that is used by another draft, or was used by another report before, is refused.
+- **Who sees the draft:** the sender and the admins, under **Library → Drafts**. The sender can send a corrected version with the same code, let an AI
+  continue the draft (**Continue with AI**), refresh it or discard it. A code that is used by another draft, or was used by another report before, is refused.
 - **Admins** see who sent it, the reason, the connections and the SQL of each query, then publish or discard it. With `DIXI_SMTP_*` set, the
   admins receive an email when the draft is ready, and the sender when it is published.
 - **After publishing** the sender is the report owner and shares it.

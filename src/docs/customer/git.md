@@ -58,7 +58,7 @@ git add reports/sales
 git commit -m "Sales report as published"
 ```
 
-`pull` writes the **published** version to `reports/sales`. It does not overwrite files that are not committed, unless you add `--force`.
+`pull` writes the **published** version to `reports/sales`. For a new report that was never published, it writes your draft and says so. It does not overwrite files that are not committed, unless you add `--force`.
 When a file differs only in upper and lower case (`Main.sql`, `main.sql`), it gets the name it has in Dixi, and the command shows the `git mv` for it.
 
 ## Send a change

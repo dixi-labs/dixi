@@ -82,7 +82,13 @@
   function f(id: string, label: string, inner: string, more?: any) { return '<div class="field" style="flex:1;min-width:170px' + (more || '') + '"><label for="' + id + '">' + label + '</label>' + inner + '</div>'; }
   var TEXTAREA_CSS = 'width:100%;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface);color:var(--text);font:inherit';
   var WHO_BUILDS = 'To build a report, you need Editor access to at least one report. Ask an admin.';
-  function editable() { return (o.reports || []).filter(function (r: any) { return !r.isPreview && !r.external && r.canManage; }); }
+  /** What an AI may change: published reports, and drafts of new ones, which go by the code of the report they become. */
+  function editable() {
+    var ds = o.reports || [];
+    return ds.filter(function (r: any) { return !r.isPreview && !r.external && r.canManage; }).concat(ds.filter(function (r: any) { return r.isPreview && r.choKichHoat && r.canManage && !ds.some(function (x: any) { return x.id === baseOf(r.id); }); })
+      .map(function (r: any) { return { id: baseOf(r.id), title: r.title, draft: true, canManage: true }; }));
+  }
+  function baseOf(id: string) { return String(id).replace(/-preview$/, ''); }
   /** New report or a change: shared by both ways of building. */
   function splitKinds(ds: any) {
     var kinds = (o.mayNew ? [['new', 'New report'], ['app', 'New app']] : []).concat(ds.length ? [['change', 'Change a report']] : []);
@@ -90,7 +96,7 @@
   }
   function describe(ds: any) {
     var isNew = V.kind === 'new', isApp = V.kind === 'app';
-    return (isNew || isApp ? '' : f('aiRep', 'Report or app', sel('aiRep', ds.map(function (r: any) { return [r.id, r.title || r.id]; }), V.rep)))
+    return (isNew || isApp ? '' : f('aiRep', 'Report or app', sel('aiRep', ds.map(function (r: any) { return [r.id, (r.title || r.id) + (r.draft ? ' (draft)' : '')]; }), V.rep)))
       + '<div class="field"><label for="aiWant">' + (isNew ? 'What should the report show?' : isApp ? 'What should people do with the app?' : 'What should change?') + '</label><textarea id="aiWant" rows="4" maxlength="4000" style="' + TEXTAREA_CSS + '" placeholder="'
       + (isNew ? 'e.g. Revenue and orders by region and month, the top 10 stores, a filter by category' : isApp ? 'e.g. Enter an amount, a rate and a number of years, and see the monthly payment and the total interest' : 'e.g. Add a chart of orders by weekday') + '">' + esc(V.want) + '</textarea></div>'
       + (isNew ? '<div id="aiBoCuc"' + (V.layouts.length ? '' : ' hidden') + '>' + f('aiLay', 'Layout from Dashboard builder (optional)', '<select id="aiLay"></select>') + '</div>' : '');
@@ -140,7 +146,7 @@
   function buildPrompt() {
     var w = (q('#aiWant').value || '').trim(), askText = w ? w + (/[.!?…]$/.test(w) ? '' : '.') + ' ' : '';
     if (V.kind === 'app') return 'Build a new Dixi app ("type": "app" in spec.json). ' + askText + 'Ask me about anything that is unclear, such as a formula, or whether it should show data from Dixi. Send it to Dixi as a draft for me to review.';
-    if (V.kind === 'change') { var r = editable().filter(function (x: any) { return x.id === q('#aiRep').value; })[0] || {}; return 'Change the Dixi report «' + (r.title || r.id) + '» (' + r.id + '): ' + askText + 'Change nothing else. Send it to Dixi as a draft for me to review.'; }
+    if (V.kind === 'change') { var r = editable().filter(function (x: any) { return x.id === q('#aiRep').value; })[0] || {}; return (r.draft ? 'Continue the Dixi draft «' : 'Change the Dixi report «') + (r.title || r.id) + '» (' + r.id + '): ' + askText + 'Change nothing else. Send it to Dixi as a draft for me to review.'; }
     var l = q('#aiLay') && q('#aiLay').value;
     return 'Build a new Dixi report. ' + askText + (l ? 'Use layout ' + l + ' from Dixi Dashboard builder. ' : '') + 'Ask me about anything that is unclear, such as the data to use and the dates it covers. Send it to Dixi as a draft for me to review.';
   }
@@ -308,7 +314,7 @@
   function open(box: any, opt: any) {
     el = box; o = opt || {}; clearTimeout(timer);
     var ds = editable(), allowed = o.mayNew || ds.length;
-    V = { luot: 0, kq: null, kind: o.mayNew || !ds.length ? 'new' : 'change', want: '', rep: '', layout: o.layout || '', layouts: [], napLay: false, noi: [], tat: false, way: '' };
+    V = { luot: 0, kq: null, kind: o.report && ds.some(function (r: any) { return r.id === o.report; }) || (!o.mayNew && ds.length) ? 'change' : 'new', want: '', rep: o.report || '', layout: o.layout || '', layouts: [], napLay: false, noi: [], tat: false, way: '' };
     var mine = V, saved = ''; try { saved = localStorage.getItem('dixi-ai-way') || ''; } catch (e) { /* private window */ }
     el.innerHTML = '<p class="note">Loading…</p>';
     // Connected = an app that signed in, or a token that was used at least once. Those people never see the set-up again.

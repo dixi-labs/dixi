@@ -28,6 +28,7 @@ import P = require('../reports/period.js');
 import AS = require('../reports/appspec.js');                    // reports and apps: "type", "icon", "color", and an app without queries
 import RP = require('../reports/reportpage.js');                // the page declared in spec.json
 import RM = require('../reports/reportmodel.js');               // which dates a refresh reads
+import DP = require('../builder/draft-page.js');                 // a report made with «Make report draft», without its 400 KB page
 import { readBody, jsonTo, failed } from '../lib/http-util.js';
 import gitpush = require('../reports/gitpush.js');               // reports kept in git: the command dixi.mjs calls /mcp too
 
@@ -208,7 +209,10 @@ const brief = (r: Dict) => ({
 function listReports(call: Dict) {
   const ds = (ctx.cockpit.snapshot(call.user).reports || []).filter((r: Dict) => !r.isPreview)
     .filter((r: Dict) => !call.token.reports.length || call.token.reports.includes(r.id));
-  return { reports: ds.map(brief), count: ds.length };
+  // Drafts of new reports: their sender and the admins may continue them, also with an AI.
+  const drafts = hasGroups(call) || call.token.scope !== 'edit' ? [] : (ctx.cockpit.pendingList ? ctx.cockpit.pendingList() : []).filter((e: Dict) => isNewPending(e.id) && ctx.cockpit.canEdit(call.user, e.id))
+    .map((e: Dict) => ({ report: e.id, title: e.title, version: e.v, sent_by: (e.meta || {} as Dict).by }));
+  return { reports: ds.map(brief), count: ds.length, ...(drafts.length ? { new_drafts: drafts, new_drafts_note: 'Not published yet. Read one with get_package, change it with propose_change and the same code.' } : {}) };
 }
 
 function getReport(call: Dict, a: Dict) {
@@ -338,12 +342,10 @@ function queryReportData(call: Dict, a: Dict) {
 }
 
 const SENDABLE = /^(spec\.json|queries\/[A-Za-z0-9._-]+\.sql|builder\/[A-Za-z0-9._-]+\.html)$/;
-function getPackage(call: Dict, a: Dict) {
-  canScope(call, 'edit');
-  const r = reportOf(call, a.report, 'edit');
-  if (r.external) throw new ToolError(`${r.id} is an uploaded report (finished HTML) — it has no package. Only reports built by Dixi have one.`);
-  const dir = ctx.cockpit.activePkgDir(r);
-  if (!dir || !fs.existsSync(dir)) throw new ToolError('The active package is not on disk right now. Try again in a minute.');
+const waitingOf = (id: string): Dict | null => (ctx.cockpit.pendingList ? ctx.cockpit.pendingList() : []).find((e: Dict) => e.id === id) || null;
+/** The files of a stored package, or null when they are not on disk. */
+function filesIn(dir: any): any[] | null {
+  if (!dir || !fs.existsSync(path.join(dir, 'spec.json'))) return null;
   const files: any[] = [];
   const walk = (d: any, pre: string) => {
     for (const n of fs.readdirSync(d).sort()) {
@@ -353,10 +355,32 @@ function getPackage(call: Dict, a: Dict) {
     }
   };
   walk(dir, '');
-  const lock = files.filter((f) => !SENDABLE.test(f.path)).map((f) => f.path);
-  return withHandbook({ report: r.id, version: ctx.cockpit.versionList(r).active, files,
+  return files;
+}
+const draftFiles = (id: string) => { const w = waitingOf(id); return w ? filesIn(ctx.cockpit.pkgDirFor(id, w.v)) : null; };
+/** The packages an answer may have started from: the draft that waits, then the published one. */
+const basesOf = (id: string) => [draftFiles(id), ctx.REPORTS.some((x: Dict) => x.id === id) ? filesIn(ctx.cockpit.activePkgDir({ id })) : null].filter(Boolean) as any[][];
+/** What people wrote on the charts of the dashboard a report was made from. Nothing for a person who may not open that dashboard. */
+function chartNotes(call: Dict, files: any[]) {
+  try { const from = JSON.parse(files.find((f: Dict) => f.path === 'spec.json').content.replace(/^\uFEFF/, '')).source; return DP.notesOf(ctx.dashboards.mcp.get(call.user, { dashboard: from.dashboard, version: from.version }).spec); }
+  catch { return []; }
+}
+/** The published package; the draft that waits when nothing is published yet, or with draft: true. whole: with the page Dixi made (git). */
+function getPackage(call: Dict, a: Dict) {
+  canScope(call, 'edit');
+  const r = reportOrNew(call, a.report, 'edit'), w = waitingOf(r.id), isDraft = !!r.newPending || a.draft === true;
+  if (r.external) throw new ToolError(`${r.id} is an uploaded report (finished HTML) — it has no package. Only reports built by Dixi have one.`);
+  if (isDraft && !w) throw new ToolError(`No draft of ${r.id} waits for review. Leave out "draft" to read the published package.`);
+  const files = isDraft ? draftFiles(r.id) : filesIn(ctx.cockpit.activePkgDir(r));
+  if (!files) throw new ToolError(`The ${isDraft ? 'package of this draft' : 'active package'} is not on disk right now. Try again in a minute.`);
+  const lock = files.filter((f) => !SENDABLE.test(f.path)).map((f) => f.path), drawn = a.whole ? null : DP.outline(files, chartNotes(call, files));
+  const by = w && w.meta && w.meta.by;
+  return withHandbook({ report: r.id, version: isDraft ? w!.v : ctx.cockpit.versionList(r).active,
+    ...(isDraft ? { draft: { new_report: !!r.newPending, title: w!.title, sent_by: by } } : w ? { waiting_draft: { version: w.v, sent_by: by, note: 'These files are the published version. A draft waits for review: draft: true reads it. What you send takes its place, so ask the person which of the two to continue.' } } : {}),
+    files: drawn ? DP.without(files) : files, ...(drawn ? { page: drawn } : {}),
     editable_through_mcp: !lock.length,
     note: lock.length ? `This package contains files an AI may not send back (${lock.join(', ')}). Changes to it must be made by an admin in the Dixi UI.`
+      : r.newPending ? 'This report was never published. Send the whole edited set back with propose_change and the same code: it becomes the next version of this draft, and a person publishes it.'
       : 'Send the whole edited set back with propose_change. It becomes a preview; a person clicks Publish.' }, ctx.handbook.forFiles(call.user, files));
 }
 
@@ -406,11 +430,13 @@ const isBuildingPreview = (id: string) => { const pv = ctx.state[`${id}-preview`
 
 function proposeChange(call: Dict, a: Dict) {
   canScope(call, 'edit');
-  const r = reportOf(call, a.report, 'edit');
+  const r = reportOrNew(call, a.report, 'edit');
+  // Never published: the next version of the draft goes the way the first one came, with the same limits and checks.
+  if (r.newPending) return createReport(call, { code: r.id, title: a.title, files: a.files, note: a.note });
   if (r.external) throw new ToolError(`${r.id} is an uploaded report — it has no package to change.`);
   const note = String(a.note || '').trim().slice(0, 280);
   if (note.length < 10) throw new ToolError('"note": why the person wants this change, in one sentence (at least 10 characters). The reviewer reads it next to the list of changes, which Dixi makes itself.');
-  const { files, spec } = checkFiles(a.files);
+  const { files, spec } = checkFiles(DP.putBack(a.files, basesOf(r.id)));
   // Connections: a proposal may only use connections the ACTIVE package of this report already uses. Pointing a
   // query at another connection would let an editor of one report read data they were never given.
   const before = liveSpec(r);
@@ -450,6 +476,7 @@ const NEW_PER_DAY = 5;                  // new reports per token per day
 const createdToday = new Map();            // "tokenId|date" → count
 const resent = new Map();                  // versions of one waiting draft, per day (countUse)
 const hasGroups = (call: Dict) => !!(call.token.reports && call.token.reports.length);
+const specOfFiles = (files: any[] | null): Dict | null => { try { return JSON.parse(files!.find((f: Dict) => f.path === 'spec.json').content.replace(/^\uFEFF/, '')); } catch { return null; } };
 function isNewPending(id: string) {
   return !ctx.REPORTS.some((x: Dict) => x.id === id) && ctx.REPORTS.some((x: Dict) => x.id === `${id}-preview`) && awaitingReview(id);
 }
@@ -465,11 +492,13 @@ function createReport(call: Dict, a: Dict) {
   const duplicate = ctx.cockpit.codeInUse && ctx.cockpit.codeInUse(id);
   if (duplicate) throw new ToolError(`Code ${id.toUpperCase()} is already used by report ${duplicate}. Pick another code.`);
   if (ctx.isTrusted && ctx.isTrusted(id)) throw new ToolError(`${id} would run as a trusted report (without the sandbox). Add it in the Dixi UI.`);
-  const title = String(a.title || '').trim().slice(0, 120);
+  // The next version of a draft that waits: it keeps its name unless this one brings another.
+  const isLater = isNewPending(id), before: Dict | null = isLater ? specOfFiles(draftFiles(id)) : null, sent = specOfFiles(Array.isArray(a.files) ? a.files : null) || {};
+  const title = String(a.title || (isLater ? (before && sent.title && sent.title !== before.title && sent.title) || waitingOf(id)!.title : '')).trim().slice(0, 120);
   if (title.length < 3) throw new ToolError('"title": the name people will see, at least 3 characters.');
   const note = String(a.note || '').trim().slice(0, 280);
   if (note.length < 5) throw new ToolError('"note": what this report is for and what it shows (at least 5 characters) — the reviewer reads it.');
-  const { files, spec } = checkFiles(a.files);
+  const { files, spec } = checkFiles(isLater ? DP.putBack(a.files, basesOf(id)) : a.files);
   // Every connection must exist and be one this person may query (admins may use all).
   const conns = [...new Set<any>((spec.queries || []).map((q: Dict) => q && q.connection).filter(Boolean))];
   for (const c of conns) {
@@ -481,13 +510,15 @@ function createReport(call: Dict, a: Dict) {
   writeSpec(files, spec);
   const problem = ctx.checkPackage(files);
   if (problem) throw new ToolError(problem);
-  const warnings = checkPeriod(files, spec, null);
+  // Nobody would notice at publishing: there is no published version to compare this draft with.
+  const open = before && before.rls && ctx.rls && ctx.rls.weakens(id, '', spec, before);
+  if (open) throw new ToolError(`This draft limits the rows each person sees, and these files would no longer do so${open.dropped.length ? ` (${open.dropped.join(', ')})` : open.opened.length ? ` (${open.opened.join(', ')})` : ''}. Put the "rls" block back as it was. If the person wants a report in which everyone sees every row, send it as a new report with another code.`);
+  const warnings = checkPeriod(files, spec, before);
   const early = call.check && call.check(id, files, () => checkedPeriod(spec, warnings, files));           // gitpush.js, as in proposeChange
   if (early) return early;
   if (isBuildingPreview(id)) throw new ToolError(`The preview of ${id} is still building. Wait (see get_build_status), then send again.`);
   const key = `${call.token.id}|${new Date().toISOString().slice(0, 10)}`;
   const n = createdToday.get(key) || 0;
-  const isLater = isNewPending(id);
   if (!isLater && n >= NEW_PER_DAY) throw new ToolError(`${NEW_PER_DAY} new reports through this token today already. Try again tomorrow.`);
   if (isLater && !ctx.isAdmin(call.user)) countUse(resent, id, PROPOSALS_PER_DAY, 'versions of this draft');
   const result = ctx.cockpit.receivePackage(id, files, { by: call.user.email, title, note: call.via ? note : `via AI: ${note}`, source: call.source });
@@ -514,7 +545,7 @@ function listConnections(call: Dict) {
 function connectionFor(call: Dict, id: string) {
   if (hasGroups(call)) throw new ToolError('This token is limited to some reports; connections need a token for all of Dixi.');
   if (!connectors.canUse(call.user, id)) throw new ToolError(`Connection "${id}" is not shared with you. Call list_connections.`);
-  if (!connectors.isSql(id)) throw new ToolError(`"${id}" is not a SQL connection (Databricks, BigQuery, Postgres, MySQL, SQL Server, Snowflake or dixi).`);
+  if (!connectors.isSql(id)) throw new ToolError(`"${id}" is not a SQL connection (a database, a data warehouse, files on S3 / Google Cloud Storage, or dixi).`);
   return { t: connectors.typeOf(id), k: connectors.configOf(id), email: String(call.user.email).toLowerCase() };
 }
 async function viaExplore(email: string, fn: any) {
@@ -652,7 +683,7 @@ function proposeMetric(call: Dict, a: Dict) {
 }
 function checkMetrics(call: any, a: Dict) {
   needMetrics(call);
-  const files = Array.isArray(a.files) && a.files.length ? a.files : getPackage(call, { report: a.report }).files;
+  const files = Array.isArray(a.files) && a.files.length ? a.files : getPackage(call, { report: a.report, whole: true }).files;
   return Object.assign({ ok: true }, diffWith(files));
 }
 
@@ -713,7 +744,8 @@ async function planRefresh(call: Dict, a: Dict) {
       const built = explore._buildSql(t, k, { schema: sch, table: tbl, mode: 'agg', measures: [{ fn: 'min', col: c.name }, { fn: 'max', col: c.name }, { fn: 'count' }] }, cols);
       const result = await R.run(id, built.sql, 1);
       if (!result.ok) throw new ToolError(result.error || 'The source did not answer.');
-      const o = (result.rows || [])[0] || {}, inUtc = a.column_clock === 'utc', isMidnight = [o.m0, o.m1].every((v) => /[T ]00:00(:00(\.0+)?)?\s*(Z|UTC|\+00(:?00)?)$/.test(String(v)));
+      const lower = (row: Dict) => Object.fromEntries(Object.entries(row || {}).map(([x, v]) => [x.toLowerCase(), v]));      // Snowflake and Oracle answer M0 for m0
+      const o: Dict = lower((result.rows || [])[0]), inUtc = a.column_clock === 'utc', isMidnight = [o.m0, o.m1].every((v) => /[T ]00:00(:00(\.0+)?)?\s*(Z|UTC|\+00(:?00)?)$/.test(String(v)));
       // Midnight UTC at both ends: days kept in a column with a time zone, not moments.
       const parseTime = (v: any) => (isMidnight ? P.parse(String(v).slice(0, 10)) : P.parse(v, reportTz, inUtc)), min = parseTime(o.m0), hi = parseTime(o.m1);
       hasTime = !!(hi && hi.p === 'minute' && (hi.t % P.DAY || min!.t % P.DAY));
@@ -729,7 +761,7 @@ async function planRefresh(call: Dict, a: Dict) {
       if (hi && min && !hasTime && [min, hi].every((x) => new Date(x.t).getUTCDate() === 1)) {
         const counted = await R.run(id, explore._buildSql(t, k, { schema: sch, table: tbl, mode: 'agg', measures: [{ fn: 'distinct', col: c.name }] }, cols).sql, 1);
         const a0 = new Date(min.t), a1 = new Date(hi.t), months = (a1.getUTCFullYear() - a0.getUTCFullYear()) * 12 + a1.getUTCMonth() - a0.getUTCMonth() + 1;
-        if (counted.ok && Number(((counted.rows || [])[0] || {}).m0) <= months && (months > 1 || hi.p === 'month')) min.p = hi.p = 'month';
+        if (counted.ok && Number(lower((counted.rows || [])[0]).m0) <= months && (months > 1 || hi.p === 'month')) min.p = hi.p = 'month';
       }
       const monthly = !!hi && hi.p === 'month', covered = !hi ? 0 : monthly ? Date.UTC(new Date(hi.t).getUTCFullYear(), new Date(hi.t).getUTCMonth() + 1, 0) : hi.t;
       const stamp = (x: any) => (x ? new Date(x.t).toISOString().slice(0, x.p === 'minute' && hasTime ? 16 : x.p === 'month' ? 7 : 10) : null);
@@ -780,10 +812,12 @@ async function planRefresh(call: Dict, a: Dict) {
       if (x.prevTo !== null) examples.push({ when: 'compared with', reads: P.words({ window: win, from: x.prevFrom, to: x.prevTo }, !hasTime) });
     }
     const done = !ask.length && block && !(m === 'closed_period' && !['day', 'month'].includes(win));
-    const q = c && SQLQ.qId(t, c.name), d = !hasTime ? '_date' : utc ? '_utc' : '';
+    const typed = SQLQ.TYPED.has(t), q = c && SQLQ.qId(t, c.name), d = !hasTime ? '_date' : utc && !typed ? '_utc' : '';
+    // Trino and Oracle compare a date with a date only. A column with a time zone there is read on the clock of the report.
+    const zone = typed && utc && hasTime ? ` ${reportTz}` : '', literal = (x: string) => (!typed ? `'${x}'` : hasTime ? `TIMESTAMP '${x}${zone}'` : `DATE '${x}'`);
     return { connection: id, table: `${sch}.${tbl}`, measured, ask_user: ask, examples, problems,
       spec: done ? Object.assign({ period: block }, suggest ? { suggest } : {}, hasTime && a.column_clock === 'utc' && !utc ? { query_clock: 'add "clock": "utc" to every query that filters this column' } : {}, runs === 'on_open' ? { query_mode: 'add "mode": "direct" to each light query' } : {}) : null,
-      sql_filter: c && block && block.history ? `${q} >= '{{from${d}}}' AND ${q} < '{{to${d}}}'` : null,
+      sql_filter: c && block && block.history ? `${q} >= ${literal(`{{from${d}}}`)} AND ${q} < ${literal(`{{to${d}}}`)}` : null,
       next: done ? 'Read the examples back to the person («If you refresh 18/12 it reads 01/12 → 18/12 — right?»). When they agree, copy spec.period (and spec.suggest) into spec.json, use sql_filter in every query that has dates, give each query "time": the date column of its RESULT, and show <span data-dixi="period"></span> in the page header.'
         : 'Ask the person ALL of ask_user in one short message, in their language, without choosing for them. Then call plan_refresh again with the answers.' };
   });
@@ -884,7 +918,8 @@ spec.json:
 - label: a–z 0–9 _ - (max 20). Each query writes <label>.json.
 - connection: for a change, reuse an id that already appears in the report's current spec.json; for a new report,
   pick one from list_connections. Connections (with their passwords) are created in the Dixi UI — you cannot create them.
-- file = SQL query (Databricks, BigQuery, Postgres, MySQL, SQL Server, Snowflake connections).
+- file = SQL query, in the dialect of the connection (Databricks, BigQuery, Postgres, MySQL, SQL Server, Snowflake, ClickHouse, Redshift, Oracle, Trino,
+  Athena; files on S3 / Google Cloud Storage: DuckDB SQL). Snowflake and Oracle return an unquoted alias in capitals: write AS "revenue".
   range = a Google Sheets range. path = a sub-path of a URL (CSV/JSON) connection ("" = the URL itself).
 - Only .sql files and .html builders are accepted through MCP. Packages containing .mjs code must be
   changed by an admin in the UI (get_package tells you: editable_through_mcp).
@@ -913,7 +948,7 @@ PERSON, shows real dates as examples, and returns the block for spec.json. creat
   version «partial» and tries again. Only when the person says how late the source normally is.
 SQL: filter with '{{from}}' (included) and '{{to}}' (NOT included): col >= '{{from}}' AND col < '{{to}}'. Same moment, three
 spellings: {{from}} local date and time · {{from_date}} / {{to_date}} for DATE columns · {{from_utc}} / {{to_utc}} for columns
-with a time zone (BigQuery / Databricks TIMESTAMP, timestamptz). {{prev_from}} {{prev_to}} (same suffixes) = the compared stretch.
+with a time zone (BigQuery / Databricks TIMESTAMP, timestamptz). Trino, Athena and Oracle need the type: DATE '{{from_date}}', TIMESTAMP '{{from}}'. {{prev_from}} {{prev_to}} (same suffixes) = the compared stretch.
 A page of your own: <span data-dixi="period"></span> in the header (a declared page has it) — Dixi writes «Data 01/12/2026 → 19/12/2026 10:00 · read …» into it;
 window.DIXI_PERIOD has the parts. Never new Date() for the data's date, never typed dates; a date filter in the page stays
 inside the embedded range.
@@ -970,6 +1005,11 @@ sees which values) are set in Dixi — by the report Owner, or once for every re
 2. To understand the data: get_data_model, then query_report_data (≤ 500 rows, filters, columns).
 3. To change a report you can edit (edit token): get_package → edit the files → propose_change with the
    WHOLE file set and a clear "note" (what changed and why — a person reads it).
+   CONTINUING A DRAFT that was never published (a person clicked Make report draft in Dashboard Builder, or you sent it before): the
+   same three steps with its code; list_reports names such drafts in "new_drafts". When get_package answers with "page", the
+   page was made by Dixi from the dashboard: take page.starting_page as "page" of spec.json, leave out "builder" and
+   "model.visuals", and improve it to the report standard. Read page.shows first: "asked" is what a person wrote on a chart,
+   "not_the_same_in_starting_page" is what you still have to carry over or tell the person. Keep "rls" and the queries' columns.
 4. get_build_status until the preview is ready (phase "san-sang" = ready, "loi" = failed, read the log).
 5. Check a few numbers of the preview: query_report_data with preview: true. Tell the person: the change is a
    preview; someone with rights must open Dixi and click Publish.
@@ -1044,8 +1084,8 @@ const TOOLS: Tool[] = [
     description: 'Build phase, current step, error and recent log of the published report and of its preview. For people who can edit the report, a finished preview also comes with draft_review: what the draft changes, which numbers moved, and whether changes were requested. Also works with the code of a new report waiting for approval.',
     inputSchema: S({ report: REPORT }, ['report']), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'get_package', scope: 'edit', fn: getPackage, title: 'Get report package',
-    description: 'The files of the active package (spec.json, queries/*.sql, builder/*.html) of a report Dixi builds. Needs Editor access and an edit-scope token.',
-    inputSchema: S({ report: REPORT }, ['report']), annotations: { readOnlyHint: true, openWorldHint: false } },
+    description: 'The files of the active package (spec.json, queries/*.sql, builder/*.html) of a report Dixi builds. For a new report that was never published: the files of the draft that waits, to continue it (its sender or an admin). A report made with «Make report draft» comes with "page": what its charts show, what people wrote on them, and a "page" block to start from. Needs Editor access and an edit-scope token.',
+    inputSchema: S({ report: REPORT, draft: { type: 'boolean', description: 'Read the draft that waits for review instead of the published package.' } }, ['report']), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'rebuild', scope: 'edit', fn: rebuild, title: 'Rebuild a period',
     description: 'Run the queries of a report Dixi builds, for one data period (default: the latest numbers), with the package that is already active. With preview_only: true nothing runs: it returns which dates each query would read, what would be replaced and whether the report can refresh that date at all — do this first for any past date and tell the person. Replacing a period that already exists needs overwrite: true and the OWNER role. Follow with get_build_status.',
     inputSchema: S({ report: REPORT, period: { type: 'string', description: 'The LAST day the data should cover, YYYY-MM-DD. Omit for the latest numbers.' }, overwrite: { type: 'boolean' },

@@ -7,8 +7,9 @@
 //
 // Databricks, BigQuery, Sheets and URL use only Node 22's built-in fetch + crypto. Postgres and MySQL
 // need to speak their own protocols (SCRAM / caching_sha2 auth, TLS, data types), so they use the two
-// standard libraries `pg` and `mysql2`, and SQL Server uses `mssql` (TDS protocol) — versions pinned
-// in package.json, loaded LAZILY when needed. Snowflake goes through SQL API v2 with fetch, no library needed.
+// standard libraries `pg` (Redshift too) and `mysql2`, SQL Server uses `mssql` (TDS protocol) and Oracle `oracledb` — versions pinned
+// in package.json, loaded LAZILY when needed. Snowflake, ClickHouse, Trino and Athena are HTTP, no library needed (connect-more.mts).
+// CSV / Parquet files of S3 and Google Cloud Storage are asked with DuckDB (connect-files.mts).
 //
 // Two ways to use it:
 //   1. A package with NO code — spec.json declares `{ label, connection, file: 'queries/x.sql' }` or
@@ -24,8 +25,10 @@ import { createRequire } from 'node:module';
 // Many files of one SharePoint / OneDrive folder as one table.
 const folder = createRequire(import.meta.url)('./connect-folder.js');
 const parseCsv = createRequire(import.meta.url)('../lib/csv.js').readCsv;
+import { init as initMore, queryClickHouse, queryTrino, queryAthena, queryOracle } from './connect-more.mjs';
+import { init as initFiles, queryFiles } from './connect-files.mjs';
 
-export const TYPES = ['databricks', 'bigquery', 'gsheet', 'http', 'postgres', 'mysql', 'sqlserver', 'snowflake', 'excel365'];
+export const TYPES = ['databricks', 'bigquery', 'gsheet', 'http', 'postgres', 'mysql', 'sqlserver', 'snowflake', 'excel365', 'clickhouse', 'redshift', 'oracle', 'trino', 'athena', 'files'];
 // Signed-in connections (connect-oauth.js): the engine puts a short-lived ACCESS token in secret.accessToken —
 // never the refresh token. Each driver below uses it instead of its fixed secret when it is there.
 const MAX_ROWS = Number(process.env.DIXI_MAX_ROWS || 2_000_000);
@@ -306,18 +309,21 @@ function safeNumber(v: any) {
 }
 const PG_SO = new Set([20, 21, 23, 26, 700, 701, 1700]);       // int8 int2 int4 oid float4 float8 numeric
 async function queryPostgres(c: Dict, req: Dict) {
-  if (!req.sql) throw new Error('Postgres: SQL is empty.');
+  // Redshift speaks this protocol too. It takes the time limit as a statement, not as a setting of the connection.
+  const red = c.type === 'redshift', name = red ? 'Redshift' : 'Postgres';
+  if (!req.sql) throw new Error(`${name}: SQL is empty.`);
   const { default: pg } = await import('pg');
   const same = (v: any) => v;
   const client = new pg.Client({
-    ...canDb(c, 'Postgres', 5432), ssl: tlsOptions(c.config.sslMode), application_name: 'dixi',
-    connectionTimeoutMillis: 20000, statement_timeout: req.timeoutMs || 60 * 60_000,
+    ...canDb(c, name, red ? 5439 : 5432), ssl: tlsOptions(c.config.sslMode), application_name: 'dixi',
+    connectionTimeoutMillis: 20000, ...(red ? {} : { statement_timeout: req.timeoutMs || 60 * 60_000 }),
     // Dates/times keep the server's string: letting pg build a Date shifts the time zone to that of the machine running Dixi.
     types: { getTypeParser: (oid, fmt) => ([1082, 1083, 1114, 1184, 1266].includes(oid) ? same : pg.types.getTypeParser(oid, fmt)) },
   });
   await client.connect();
   try {
-    await client.query('BEGIN TRANSACTION READ ONLY');
+    if (red) await client.query(`SET statement_timeout TO ${Math.round(req.timeoutMs || 60 * 60_000)}`);
+    await client.query(red ? 'BEGIN READ ONLY' : 'BEGIN TRANSACTION READ ONLY');
     // queryMode extended: the server accepts only ONE statement, so «SELECT …; COMMIT; DELETE …» cannot escape the read-only transaction.
     const r = (await client.query(({ text: stripLastSemicolon(req.sql), rowMode: 'array', queryMode: 'extended' } as any)) as any);
     if (r.rows.length > MAX_ROWS) throw new Error(`Over ${MAX_ROWS} rows. Aggregate in SQL first.`);
@@ -613,7 +619,10 @@ async function queryExcel365(c: Dict, req: Dict, opts: Dict) {
 }
 
 const DRIVER: Dict = { dixi: queryDixi, excel365: queryExcel365, databricks: queryDatabricks, bigquery: queryBigQuery, gsheet: queryGSheet, http: queryHttp,
-  postgres: queryPostgres, mysql: queryMySql, sqlserver: querySqlServer, snowflake: querySnowflake };
+  postgres: queryPostgres, redshift: queryPostgres, mysql: queryMySql, sqlserver: querySqlServer, snowflake: querySnowflake,
+  clickhouse: queryClickHouse, trino: queryTrino, athena: queryAthena, oracle: queryOracle, files: queryFiles };
+const HELPERS = { MAX_ROWS, safeNumber, readOnlySql, googleToken };
+initMore(HELPERS); initFiles(HELPERS);
 
 // ── Private networks (15.12.2026) ───────────────────────────────────────────────────────────────
 // A connection added by a team (not an admin) must not reach the Dixi server's own network: localhost services,
@@ -630,7 +639,8 @@ function isPrivateAddress(ip: string) {
 function hostOf(c: Dict, req: Dict) {
   const k = c.config || {};
   if (c.type === 'http') { try { return new URL(String(k.url || req.url || '')).hostname; } catch { return ''; } }
-  if (['postgres', 'mysql', 'sqlserver', 'databricks'].includes(c.type)) return String(k.host || '').replace(/^https?:\/\//, '').split(/[/:]/)[0];
+  if (c.type === 'files' && k.endpoint) return String(k.endpoint).replace(/^https?:\/\//i, '').split(/[/:]/)[0];
+  if (['postgres', 'mysql', 'sqlserver', 'databricks', 'redshift', 'clickhouse', 'oracle', 'trino'].includes(c.type)) return String(k.host || '').replace(/^https?:\/\//, '').split(/[/:]/)[0];
   if (c.type === 'snowflake') return String(k.host || (k.account ? `${k.account}.snowflakecomputing.com` : '')).replace(/^https?:\/\//, '').split(/[/:]/)[0];
   return '';
 }

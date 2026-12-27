@@ -9,8 +9,12 @@ function connectionHint(type: string, err: string) {
   if (/has not been used|is disabled|SERVICE_DISABLED|API.*not enabled/i.test(e)) return 'The Google API is not enabled for this project.';
   if (type === 'gsheet' && /permission|PERMISSION_DENIED|403/i.test(e)) return 'No access to the sheet. Share it with the service account email, or sign in with an account that can open it.';
   if (/invalid_grant|expired or was revoked|sign in again/i.test(e)) return 'The sign-in has expired. Sign in again.';
-  if (/password authentication failed|Login failed|Access denied for user|incorrect username or password|JWT token is invalid/i.test(e)) return 'Incorrect user, password or key.';
-  if (/ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|EAI_AGAIN|timed? ?out|fetch failed/i.test(e)) return 'The server cannot be reached. Check the host, the port and that its firewall allows the Dixi server.';
+  if (/password authentication failed|Login failed|Access denied for user|incorrect username or password|JWT token is invalid|ORA-01017|AUTHENTICATION_FAILED|Authentication failed: password|InvalidAccessKeyId|SignatureDoesNotMatch|UnrecognizedClientException|InvalidSignatureException/i.test(e)) return 'Incorrect user, password or key.';
+  if (/NoSuchBucket|specified bucket does not exist/i.test(e)) return 'The bucket does not exist. Check its name and region.';
+  if (/AccessDenied\b/.test(e)) return 'Access denied. The key needs the right to list the bucket and to read its files.';
+  if (/NJS-533|ORA-12660/.test(e)) return 'The database and this connection do not agree on encryption. Check the Encryption setting.';
+  if (/ORA-12514|NJS-518|service .* is not registered/i.test(e)) return 'The service name is not known to this server. Check it with the database administrator.';
+  if (/ECONNREFUSED|NJS-503|NJS-510|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|EAI_AGAIN|timed? ?out|fetch failed/i.test(e)) return 'The server cannot be reached. Check the host, the port and that its firewall allows the Dixi server.';
   if (/SSL|TLS|certificate|self.signed/i.test(e)) return 'Encryption mismatch. Check the SSL setting.';
   if (/HTTP 401|HTTP 403|Unauthorized|Forbidden/i.test(e)) return 'Access denied. Check the token or the permissions.';
   if (/HTTP 404|not found/i.test(e)) return 'Not found. Check the address, ID or name.';

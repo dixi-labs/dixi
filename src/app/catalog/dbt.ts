@@ -45,7 +45,7 @@ const last = (s: any) => s.slice(s.lastIndexOf('.') + 1);
 /** Both names with their schema, and one the end of the other. «sales» alone could be any table called sales. */
 const fits = (a: string, b: any) => a.includes('.') && b.includes('.') && (a === b || a.endsWith('.' + b) || b.endsWith('.' + a));
 /** The adapters of dbt behind each kind of connection. main.sales in one kind of database is not main.sales in another. */
-const ADAPTERS: Dict = { bigquery: ['bigquery'], databricks: ['databricks', 'spark'], snowflake: ['snowflake'], postgres: ['postgres', 'redshift'], mysql: ['mysql', 'mysql5', 'mariadb'], sqlserver: ['sqlserver', 'synapse', 'fabric'], dixi: ['sqlite'] };
+const ADAPTERS: Dict = { bigquery: ['bigquery'], databricks: ['databricks', 'spark'], snowflake: ['snowflake'], postgres: ['postgres'], redshift: ['redshift'], clickhouse: ['clickhouse'], oracle: ['oracle'], trino: ['trino', 'athena', 'presto', 'starburst'], duckdb: ['duckdb'], mysql: ['mysql', 'mysql5', 'mariadb'], sqlserver: ['sqlserver', 'synapse', 'fabric'], dixi: ['sqlite'] };
 const runsOn = (conn: any, adapter: any) => (ADAPTERS[ctx.connectors.typeOf(conn)] || []).includes(adapter);
 /** The kind of connection behind an adapter; one Dixi does not know is a kind of its own. */
 const kindOf = (adapter: any) => Object.keys(ADAPTERS).find((t) => ADAPTERS[t].includes(adapter)) || `dbt:${adapter || ''}`;

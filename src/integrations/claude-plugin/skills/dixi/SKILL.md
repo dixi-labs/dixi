@@ -45,6 +45,11 @@ Dixi publishes data reports. Each report has a permanent link and every refresh 
 
 ## Changing a report
 - Only for reports built by Dixi, and only with an edit-scope connection and the Editor role.
+- A draft that was never published (made with **Make report draft** in Dashboard Builder, or sent by you before) is continued the same way,
+  with its own code: `list_reports` names it in `new_drafts`. When `get_package` answers with `page`, Dixi made the page from the
+  dashboard. Take `page.starting_page` as `page` of `spec.json`, leave out `builder` and `model.visuals`, and bring it to the report
+  standard. `asked` is what a person wrote on a chart: do it, or ask. Tell the person what `not_the_same_in_starting_page` and
+  `not_in_starting_page` list if you cannot carry it over. Never drop `rls`.
 - `get_package` → edit → `propose_change` with the WHOLE file set and a `note` that says WHY the person wants the change, in one
   sentence. Leave out what you changed: Dixi lists that itself, next to the old and the new numbers.
 - A proposal is a preview. Tell the person plainly: nothing changes for viewers until someone presses

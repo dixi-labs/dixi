@@ -573,6 +573,7 @@
       $('#draftOut').innerHTML = '<b>Draft ready: ' + esc(String(j.report).toUpperCase()) + ' ' + esc(j.version) + '.</b> '
         + j.models.map(function (m: any) { return esc(m.name) + ': ' + Number(m.rows).toLocaleString('en-US') + ' rows embedded'; }).join(' · ')
         + '. The preview is being built with real data. <a href="../r/' + encodeURIComponent(j.preview) + '" target="_blank" rel="noopener">Open the preview</a>, then click Publish in Library › Drafts.'
+        + ' <a href="../#ai-draft=' + encodeURIComponent(j.report) + '">Continue with AI</a> to change it first.'
         + (j.warnings && j.warnings.length ? '<br>' + j.warnings.map(esc).join('<br>') : '');
       openVersions();
     }).catch(function (e: any) { $('#draftOut').innerHTML = '<span style="color:#d64545">' + esc(e.message) + '</span>'; btn.disabled = false; });

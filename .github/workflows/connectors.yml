@@ -1,0 +1,44 @@
+# Asks real servers the same questions as DuckDB (src/app/test/dialects.test.js): ClickHouse, Oracle and Trino. By hand, and when a file changes that
+# writes SQL or talks to a source.
+name: Connectors
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/app/query/**', 'src/app/datasources/**', 'src/app/test/dialects.test.js', 'src/app/test/lib/dialect-cases.js', '.github/workflows/connectors.yml']
+permissions:
+  contents: read
+jobs:
+  servers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env: { CLICKHOUSE_USER: dixi, CLICKHOUSE_PASSWORD: test-pass }
+        ports: ['8123:8123']
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart
+        env: { ORACLE_PASSWORD: test-pass, APP_USER: DIXI, APP_USER_PASSWORD: test-pass }
+        ports: ['1521:1521']
+        options: --health-cmd healthcheck.sh --health-interval 10s --health-timeout 5s --health-retries 30
+      trino:
+        image: trinodb/trino:latest
+        ports: ['8080:8080']
+        options: --health-cmd "curl -fs http://localhost:8080/v1/info | grep -q 'starting.*false'" --health-interval 5s --health-timeout 5s --health-retries 40
+    defaults:
+      run:
+        working-directory: src/app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/app/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node --test ../build/test/dialects.test.js
+        env:
+          DIXI_TEST_CLICKHOUSE: '{"config":{"host":"127.0.0.1","port":8123,"user":"dixi","database":"default","sslMode":"disable"},"secret":{"password":"test-pass"}}'
+          DIXI_TEST_ORACLE: '{"config":{"host":"127.0.0.1","port":1521,"user":"DIXI","database":"FREEPDB1"},"secret":{"password":"test-pass"}}'
+          DIXI_TEST_TRINO: '{"config":{"host":"127.0.0.1","port":8080,"user":"dixi","catalog":"memory","schema":"default","sslMode":"disable"},"secret":{}}'

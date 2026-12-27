@@ -523,6 +523,7 @@
     var askChanges = t!.closest('[data-rvask]'); if (askChanges) return askForChanges(askChanges.dataset.rvask);
     var failedDraft = t!.closest('[data-drafterr]');
     if (failedDraft) return openDrawer(failedDraft.dataset.drafterr, 'data');
+    if (t!.id === 'aiDraft') return openAi('', (S.cur || '').replace(/-preview$/, ''));
     if (t!.id === 'kichHoatPkg' || t!.closest('[data-kichhoat]')) {
       var kid = t!.id === 'kichHoatPkg' ? (S.cur || '').replace(/-preview$/, '') : t!.closest('[data-kichhoat]').dataset.kichhoat;
       return openPublish(kid);

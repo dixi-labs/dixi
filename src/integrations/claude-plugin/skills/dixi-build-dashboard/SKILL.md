@@ -15,6 +15,10 @@ You act as the signed-in person, with their rights. Nothing you make is publishe
 **Publish** in Dixi — say so.
 
 ## Build a report (from a version, a template or a plain request)
+
+If the person already made a report draft from the dashboard (`list_reports` → `new_drafts`), do not start again: continue that draft with
+`get_package` and `propose_change`. Its queries and numbers are ready; its charts are in `page.starting_page`.
+
 0. **Read `references/layout-standard.md` first**: which chart for which question, comparisons, data shape, row-level security.
 1. `get_authoring_guide` once per conversation (package format, the `page` and `model` blocks, SQL placeholders).
 2. `get_version` with the code (e.g. `dashboard: "DB-0012", version: 3`) and `for_build: true`. This marks the

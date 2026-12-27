@@ -2,6 +2,24 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
+## Next version (in progress, not released)
+
+**Before you upgrade:** nothing to change; the new settings are optional. Update the Dixi plugin for Claude to 1.7.2 if an AI should continue drafts.
+
+**New**
+- **An AI can continue a draft that was never published.** Until now an AI could open a report only after its first publication, so a draft from
+  **Make report draft** had to be published before an AI could improve it. Now the draft has **Continue with AI**, and it is in the list of **Build with
+  AI → Change a report**. The AI gets what each chart shows, the notes people wrote on the charts in Dashboard Builder, and the same page in a form it
+  can change. Only the sender and the admins can do this, and the draft stays unpublished. An AI cannot remove the row-level security of
+  such a draft. `git pull` works with it too. See `build-reports.md`, *Start from charts you made yourself*.
+- **Six more types of connection.** ClickHouse, Amazon Redshift, Oracle Database, Trino / Starburst, Amazon Athena, and **files on Amazon S3 or Google
+  Cloud Storage** (CSV, Parquet, JSON: each folder is a table). All of them work in reports, models and Explore, read-only as before. Setup for
+  each: `connect-your-data.md`. The image grows by about 100 MB (DuckDB, which reads the files). New optional settings: `DIXI_FILES_MAX_MB`,
+  `DIXI_FILES_MAX_FILES`, `DIXI_FILES_KEEP_MB`, `DIXI_FILES_MEMORY_MB`, `DIXI_FILES_DIR`.
+
+**Fixed**
+- A table browser of SQL Server showed the average of whole numbers without its decimals. It now shows them.
+
 ## 1.4.0 — December 2026
 
 **Before you upgrade:** take a backup. Report kinds become types and topics at the first start, and names with accents in the table of data scopes are

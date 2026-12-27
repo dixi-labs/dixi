@@ -7,13 +7,13 @@ manages Dixi (an admin, or an editor allowed to add connections).
 
 | Way | Where in Dixi | Use it when |
 |---|---|---|
-| **Connect a source** | **Data → Connections** | The data is already stored in a database, a data warehouse, a Google Sheet, an Excel file (or a folder of files) in OneDrive / SharePoint or a CSV / JSON link. Reports read all of them on a schedule. Explore reads databases and warehouses only: to explore a spreadsheet, load it through **Data entry**. |
+| **Connect a source** | **Data → Connections** | The data is already stored in a database, a data warehouse, a Google Sheet, an Excel file (or a folder of files) in OneDrive / SharePoint, CSV / Parquet files on Amazon S3 or Google Cloud Storage, or a CSV / JSON link. Reports read all of them on a schedule. Explore reads databases, warehouses and files on S3 / Google Cloud Storage only: to explore a spreadsheet, load it through **Data entry**. |
 | **Let people send it** | **Data → Data entry** | There is no database: targets, budgets, price lists, a weekly count. Users upload Excel or CSV files, or fill in a web form; the data is stored in Dixi. |
 | **Upload a finished report** | **Library → + Add report** | The report is already built elsewhere as one HTML page. No connection is needed: Dixi shares it, keeps each period and controls access to it. |
 
 The methods can be combined: a report can read sales from your warehouse and targets from an uploaded table.
 
-![Add connection: the nine types of data source](img/connection-types.png)
+![Add connection: the types of data source](img/connection-types.png)
 
 ## Before you add a connection
 
@@ -26,7 +26,7 @@ The methods can be combined: a report can read sales from your warehouse and tar
 2. **Let the Dixi server reach the source.** The connection is made from the Dixi server, not from the browser.
    For a database behind a firewall, allow the Dixi server's outbound IP address (firewall, security group,
    `pg_hba.conf`, Azure SQL firewall rules…). Cloud services reached over https (BigQuery, Google Sheets,
-   Microsoft 365, Databricks, Snowflake) need no inbound rule.
+   Microsoft 365, Databricks, Snowflake, Athena, S3, Google Cloud Storage) need no inbound rule.
 3. **Choose the sign-in method of the connection.** Some types offer “Sign in with Google / Microsoft / Databricks”: this is quick to
    set up, but refreshes run with that person's access and stop if the person leaves. For reports that refresh on a
    schedule, prefer a fixed credential (service account, service principal, app registration, database user).
@@ -185,6 +185,85 @@ Fields: **Account identifier** (`myorg-myaccount`, or `xy12345.ap-southeast-1`),
 ```sql
 ALTER USER dixi_reader SET RSA_PUBLIC_KEY = '<public key, without the BEGIN / END lines>';
 ```
+
+### Oracle Database
+
+Oracle Database 12.1 and later. No Oracle client is required. A user with SELECT rights only.
+Fields: **Host**, **Port** (1521, or 2484 with TLS), **Service name** (e.g. `ORCLPDB1`; not the SID), **User**, **Password**, **Encryption**
+(*None*, *TLS*, or *TLS, and check the server name*).
+
+```sql
+CREATE USER dixi_reader IDENTIFIED BY "<a long password>";
+GRANT CREATE SESSION TO dixi_reader;
+GRANT SELECT ON sales.orders TO dixi_reader;    -- one line per table, or a role that holds the grants
+```
+
+- Oracle returns an unquoted alias in capitals: write `SUM(amount) AS "revenue"` when the page of a report expects `revenue`.
+- An empty text and *no value* are the same to Oracle. A column of type `DATE` that holds only midnight counts as days.
+
+### ClickHouse
+
+A ClickHouse server or ClickHouse Cloud, through the HTTP interface. Fields: **Host**, **Port** (8443 with TLS, 8123 without), **Database**,
+**User**, **Password**, **SSL mode** (`verify-full`; `require` for a self-signed certificate; `disable` without TLS).
+
+```sql
+CREATE USER dixi_reader IDENTIFIED BY '<a long password>';
+GRANT SELECT ON shop.* TO dixi_reader;
+```
+
+Dixi asks the server for read-only queries and sends a few settings with each of them, so that numbers follow the same rules as in every other
+source (a join without a match is empty, not 0). A profile with `readonly = 1` refuses settings: use a normal user as above, or `readonly = 2`.
+
+### Amazon Redshift
+
+A cluster or a serverless workgroup. Fields: **Host**, **Port** (5439), **Database**, **User**, **Password**, **SSL mode**. Allow the IP address of
+the Dixi server in the security group; the endpoint must be publicly accessible, or reachable through a VPN.
+
+```sql
+CREATE USER dixi_reader PASSWORD '<A long password with 1 digit>';
+GRANT USAGE ON SCHEMA public TO dixi_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO dixi_reader;
+```
+
+### Trino / Starburst
+
+One connection reads one **Catalog** (e.g. `hive`, `iceberg`). Fields: **Host**, **Port** (443 with TLS, 8080 without), **Catalog**, optional
+**Default schema**, **User**, and as authentication a password, a JWT or nothing. A password or a token is sent over https only.
+In SQL of your own, compare a date column with a date: `order_date >= DATE '{{from_date}}'`.
+
+### Amazon Athena
+
+Fields: **AWS region**, **Access key ID** and **Secret access key** of an IAM user, optional **Default database**, **Workgroup** (`primary`) and
+**Query result location** (`s3://…`, only if the workgroup has none). The SQL is that of Trino. AWS charges for the data each query reads.
+The user needs `athena:StartQueryExecution`, `athena:GetQueryExecution`, `athena:GetQueryResults`, `athena:StopQueryExecution`, read access to the
+Glue catalog and to the data in S3, and read and write access to the result location.
+
+### Files on S3 / Google Cloud Storage
+
+CSV, Parquet and JSON files in a bucket, for reports and for Explore. No database is needed: Dixi reads the files with DuckDB and accepts its SQL.
+
+| Storage | What you need |
+|---|---|
+| Amazon S3 | **Bucket**, **AWS region**, **Access key ID** and **Secret access key** of an IAM user with `s3:ListBucket` on the bucket and `s3:GetObject` on its files. Both keys empty = a public bucket. |
+| Google Cloud Storage | **Bucket** and the `.json` key of a service account with **Storage Object Viewer** on it. |
+| Other S3-compatible storage | The same as S3, with the **Endpoint** of the service (MinIO, Cloudflare R2, Wasabi…). |
+
+**Folder** limits the connection to one folder. The tables come from the names, without any setup:
+
+| Files | Table |
+|---|---|
+| `orders/2026/01.csv`, `orders/2026/02.csv` | `orders`: all files below the folder, columns matched by name |
+| `stores.csv` | `stores` |
+| `sales/year=2025/a.parquet`, `sales/year=2026/a.parquet` | `sales`, with a column `year` |
+
+- **Formats**: `.parquet`, `.csv`, `.tsv`, `.json`, `.jsonl`, `.ndjson`, the text formats also with `.gz`. Parquet is the fastest and keeps the types.
+- **Dates in CSV files** must be written `2026-01-31`. `01/02/2026` could be January or February, so it stays text. Codes such as `007` keep their zeros.
+- **Refused, with the reason**: a Delta Lake or Iceberg folder (it also holds files that no longer count: read it through Databricks, Athena or Trino)
+  and a folder with several kinds of files.
+- **Copies.** Dixi loads the files of the tables a query uses and keeps them in the data folder (`_files`), so a file that has not changed is loaded
+  once. They are not part of the backups and are removed with the connection.
+- **Limits**: 2 GB per query and 10,000 files per connection (`DIXI_FILES_MAX_MB`, `DIXI_FILES_MAX_FILES` in `.env`). For more, use a warehouse.
+- `SELECT * FROM dixi_files` lists the tables found, with the number and size of their files.
 
 ### URL (CSV / JSON)
 
