@@ -204,7 +204,7 @@ test('the daily run: once a day at its time, tried again when the database does 
   const X = require('../access/scopes.js'); let good = false;
   X.init({ DATA: d, ROOT: APP, isAdmin: () => true, groups: () => [], inGroup: () => false, domainOk: () => true, dims: () => [], dimOf: () => '', changed: () => {}, reportName: (x) => x, reportOf: () => '', lint: () => {},
     childEnv: (e) => Object.assign({ PATH: process.env.PATH, HOME: d }, e), datasets: {}, xlsx: () => Buffer.alloc(0),
-    connectors: { has: () => true, isSql: () => true, typeOf: () => 'dixi', envFor: async () => ({ DIXI_CONN: JSON.stringify({ id: 'dixi', type: 'dixi', config: { path: good ? src : src + '-missing' }, secret: {} }), DIXI_LIB: path.join(APP, 'datasources', 'dixi-connect.mjs') }) } });
+    connectors: { has: () => true, isSql: () => true, typeOf: () => 'dixi', workMb: () => 100, envFor: async () => ({ DIXI_CONN: JSON.stringify({ id: 'dixi', type: 'dixi', config: { path: good ? src : src + '-missing' }, secret: {} }), DIXI_LIB: path.join(APP, 'datasources', 'dixi-connect.mjs') }) } });
   const m = new DatabaseSync(path.join(d, 'rls.sqlite'));
   m.prepare("INSERT INTO meta (k, v) VALUES ('sync', ?)").run(JSON.stringify({ enabled: true, connection: 'dixi', sql: 'SELECT * FROM hr', time: '06:00' })); m.close();
   const TZ = require('../lib/tz.js'), day = TZ.day(Date.now()), at = (hm) => TZ.toUtc(Date.parse(`${day}T${hm}:00Z`));

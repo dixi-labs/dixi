@@ -9,7 +9,7 @@ manages Dixi (an admin, or an editor allowed to add connections).
 |---|---|---|
 | **Connect a source** | **Data → Connections** | The data is already stored in a database, a data warehouse, a Google Sheet, an Excel file (or a folder of files) in OneDrive / SharePoint, CSV / Parquet files on Amazon S3 or Google Cloud Storage, or a CSV / JSON link. Reports read all of them on a schedule. Explore reads databases, warehouses and files on S3 / Google Cloud Storage only: to explore a spreadsheet, load it through **Data entry**. |
 | **Let people send it** | **Data → Data entry** | There is no database: targets, budgets, price lists, a weekly count. Users upload Excel or CSV files, or fill in a web form; the data is stored in Dixi. |
-| **Upload a finished report** | **Library → + Add report** | The report is already built elsewhere as one HTML page. No connection is needed: Dixi shares it, keeps each period and controls access to it. |
+| **Upload a finished report** | **Library → + Add → Report** | The report is already built elsewhere as one HTML page. No connection is needed: Dixi shares it, keeps each period and controls access to it. |
 
 The methods can be combined: a report can read sales from your warehouse and targets from an uploaded table.
 

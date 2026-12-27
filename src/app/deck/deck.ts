@@ -22,6 +22,7 @@ import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import { spawn } from 'node:child_process';
+import children = require('../lib/children.js');
 
 const MAX_IMAGES = 200;
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;        // a real deck ~52 images ≈ 20 MB, allow three times that
@@ -62,7 +63,7 @@ function parseMultipart(buf: Buffer, boundary: string) {
 }
 
 function runPython(args: any, timeoutMs: number | undefined) {
-  return new Promise<any>((resolve) => {
+  return children.run(children.PAGE, () => new Promise<any>((resolve) => {
     let p;
     try {
       p = spawn(PY, args, { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { DECK_WORK_DIR: path.join(ctx.WORK, '_deck') }) });
@@ -75,7 +76,7 @@ function runPython(args: any, timeoutMs: number | undefined) {
     const timer = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* already exited */ } }, timeoutMs);
     p.on('error', (e: NodeJS.ErrnoException) => { clearTimeout(timer); resolve({ code: -1, out, err: String((e && e.message) || e), missing: /ENOENT/.test(String(e && e.code)) }); });
     p.on('exit', (code) => { clearTimeout(timer); resolve({ code, out, err }); });
-  });
+  })).catch((e) => ({ code: -1, out: '', err: e.message }));
 }
 
 const headerSafe = (s: string) => String(s || '').replace(/[\r\n]+/g, ' ').slice(0, 7000);

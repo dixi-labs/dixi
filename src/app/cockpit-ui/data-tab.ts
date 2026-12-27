@@ -131,7 +131,7 @@
     if (S.model[key]) { el.innerHTML = modelHtml(S.model[key], r, period); return; }
     el.innerHTML = '<div class="card"><h3>Data model</h3><p class="note">Loading the data model for period ' + esc(fmtD(period)) + '…</p></div>';
     fetch('_datamodel?id=' + encodeURIComponent(r.id) + '&period=' + encodeURIComponent(period))
-      .then(function (res) { return res.json().then(function (j: any) { if (!res.ok) throw new Error(j.error || ('HTTP ' + res.status)); return j; }); })
+      .then(okJson)
       .then(function (j: any) {
         S.model[key] = j;
         if (S.cur === r.id) el.innerHTML = modelHtml(j, r, period);

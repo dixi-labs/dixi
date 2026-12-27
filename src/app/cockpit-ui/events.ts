@@ -25,7 +25,7 @@
     // The per-row "…" menu and the account menu: opening one closes the other.
     var moreBtn = t!.closest('[data-more]');
     var openedMenu = moreBtn ? $('#mm-' + moreBtn.dataset.more) : null;
-    closeMenus(openedMenu);
+    closeMenus(openedMenu || t!.closest('.more-menu.flt'));      // several choices are made in the filter: it stays open
     if (!t!.closest('#meMenu') && t!.id !== 'avatar' && $('#meMenu')) $('#meMenu').classList.remove('on');
     if (moreBtn) { if (openedMenu) moreBtn.setAttribute('aria-expanded', String(openedMenu.classList.toggle('on'))); return; }
     if (t!.id === 'avatar' || t!.closest('#avatar')) { $('#meMenu').classList.toggle('on'); return; }
@@ -70,6 +70,12 @@
     }
     if (t!.id === 'upSeen') { try { localStorage.setItem('dixi-update-seen', (S.data.env.update || {}).version || ''); } catch (x) {} return licenseWarning(); }
     if (t!.id === 'aiOpen') return openAi();
+    if (t!.id === 'netReload') return location.reload();
+    if (t!.id === 'filterReset') {
+      S.topic = S.nhom = ''; S.sort = 'attention';
+      try { ['dixi-topic', 'dixi-nhom-theo', 'dixi-sort'].forEach(function (k) { localStorage.removeItem(k); }); } catch (x) { /* storage blocked */ }
+      closeMenus(); $('#filterBtn').focus(); renderCatalog(); return renderMine();
+    }
     if (t!.dataset && t!.dataset.aicopy) {
       var src = $('#' + t!.dataset.aicopy); if (!src) return;
       var txt = src.value;
@@ -79,7 +85,7 @@
     }
     if (t!.id === 'bkRun') {
       t!.disabled = true; t!.textContent = 'Running…';
-      fetch('_backup/run', { method: 'POST' }).then(function (r) { return r.json(); }).then(function (d: any) {
+      fetch('_backup/run', { method: 'POST' }).then(readJson).then(function (d: any) {
         toast(d.error ? 'Backup failed: ' + d.error : 'Backup saved: ' + d.file, !!d.error); drawBackup();
       }).catch(function (e: any) { toast('Backup failed: ' + e.message, true); drawBackup(); });
       return;
@@ -397,7 +403,7 @@
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(asEmail)) return toast('Enter an email address.', true);
       $('#nhuRa').innerHTML = '<p class="note">Loading…</p>';
       return fetch('_nhu?email=' + encodeURIComponent(asEmail))
-        .then(function (r) { return r.json().then(function (j: any) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
+        .then(okJson)
         .then(renderViewAs)
         .catch(function (err: any) { $('#nhuRa').innerHTML = ''; toast(err.message, true); });
     }
@@ -712,9 +718,8 @@
     }
     // Period picker on the row: changing it makes the «Open» button open that period, not the published version.
     if (e.target && e.target.dataset && e.target.dataset.period) {
-      var id = e.target.dataset.period;
-      var link = document.getElementById('open-' + id);
-      if (link) link.href = 'r/' + encodeURIComponent(id) + '?period=' + encodeURIComponent(e.target.value) + ((rep(id) || {}).canManage ? '#dixi-edit' : '');
+      var id = e.target.dataset.period, chosen = e.target.value;
+      $$('#open-' + CSS.escape(id) + ', [data-name="' + CSS.escape(id) + '"]').forEach(function (link) { link.href = 'r/' + encodeURIComponent(id) + '?period=' + encodeURIComponent(chosen) + ((rep(id) || {}).canManage ? '#dixi-edit' : ''); });
       var pr = document.getElementById('print-' + id), xlb = document.getElementById('xl-' + id);
       if (pr) pr.href = 'r/' + encodeURIComponent(id) + '?period=' + encodeURIComponent(e.target.value) + '&print=1';
       if (xlb) xlb.dataset.xperiod = e.target.value;

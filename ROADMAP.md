@@ -4,7 +4,8 @@ Priorities change with feedback – comment in Discussions.
 
 ## Now
 - One-command install with demo data (`docker compose up`)
-- Connectors: BigQuery, Databricks, Snowflake, PostgreSQL, MySQL, SQL Server, Google Sheets, Excel 365, CSV/JSON from a URL, uploaded files
+- Connectors: BigQuery, Databricks, Snowflake, PostgreSQL, MySQL, SQL Server, Oracle, ClickHouse, Redshift, Athena, Trino, Google Sheets, Excel 365,
+  files on S3 / Google Cloud Storage, CSV/JSON from a URL, uploaded files
 - Semantic layer: metrics, dimensions, relationships
 - Explore: drag-and-drop analysis on the semantic layer, with calculated fields, comparisons over time and saved analyses
 - For analysts: median, percentiles and standard deviation, totals of totals, trend lines, cohorts, what-if parameters and forecasts

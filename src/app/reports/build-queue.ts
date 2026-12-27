@@ -5,6 +5,7 @@ import type { Dict } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import cockpit = require('../cockpit.js');
+import children = require('../lib/children.js');
 import tz = require('../lib/tz.js');
 import period = require('./period.js');
 import backfill = require('./backfill.js');
@@ -20,17 +21,11 @@ export = (server: Dict) => {
   // even the light builds is wasteful: on a 4 GB host, a ~196 MB report still had to wait for a ~2 GB one.
   // Counting BUILDS is wrong — two light builds together are harmless, two heavy ones kill the pod.
   // So each build reserves its estimated memory, and the total reserved must stay under the cap.
-  // 2,200 → 3,200 (decided 02.12.2026). Why: measurements on 02.12 showed 2,200 was too tight.
-  // Reservation = last real peak × 1.25 → six reports from ~300 to ~2,050 MB.
-  // With a 2,200 cap, whenever one of the two largest reports was building only ~150–210 MB were left, and NO
-  // other report could squeeze in — exactly what was reported: "3 reports used to run in parallel, now only 1".
-  // 3,200 lets three typical reports (~3,100 MB together) run at once. Plus the parent process (RSS ~256 MB when idle)
-  // that is 3,456 of the pod's 4,096 cap → ~640 MB left.
-  // Do NOT raise it further: `reservedMb()` takes max(reservation, CURRENTLY measured peak) so the budget shrinks itself when a
-  // build grows beyond the previous period, but it only blocks NEW builds — if three running builds all grow
-  // nobody can stop them. 640 MB is the room for exactly that situation.
-  // Note: the BUILD_BUDGET_MB environment variable, if set, OVERRIDES this number.
-  const BUDGET_MB = Number(process.env.BUILD_BUDGET_MB || 3200);   // leave the rest for the parent process
+  // The cap comes from the memory of the container (lib/children.ts), and the same memory also serves people's queries. Until
+  // 27.12.2026 it was 3,200 MB everywhere, three times the container of a new installation. BUILD_BUDGET_MB, if set, overrides it.
+  // `reservedMb()` takes max(reservation, CURRENTLY measured peak), so the budget shrinks when a refresh grows beyond the period
+  // before; it only holds back NEW ones: nobody can stop three running refreshes that all grow.
+  const budgetMb = children.heavy.budget;
   const BUILD_MAX = Number(process.env.BUILD_MAX || 3);            // secondary limit: 1 CPU, running too many slows them all
   const queue: any[] = [];
   const running = new Map();                       // "id|period" → { id, ky, dat } — dat = MB reserved
@@ -75,6 +70,7 @@ export = (server: Dict) => {
   /** Start every build that still fits. Does NOT `await` — returns immediately after the call;
    *  each finished build calls pump() again so waiting builds can get in. */
   function pump() {
+    children.heavy.look();
     for (let i = 0; i < queue.length; i++) {
       if (running.size >= BUILD_MAX) return;
       const job = queue[i];
@@ -85,17 +81,19 @@ export = (server: Dict) => {
       // it would be stuck forever. Scan the whole queue instead of stopping at the first one that does not fit:
       // a light report should not wait behind a heavy one. In exchange, a heavy build may
       // wait longer — acceptable since the app has only a few reports and sparse schedules.
-      if (running.size && reservedMb() + can > BUDGET_MB) continue;
+      if (running.size && reservedMb() + can > budgetMb()) continue;
+      if (!children.heavy.fits(can)) continue;               // the queries of this moment end first
       queue.splice(i, 1); i--;
       const key = `${job.id}|${job.runDate}`;
       running.set(key, { id: job.id, ky: job.runDate, dat: can, by: job.by || '', at: job.at || Date.now(), batDau: Date.now() });
-      note(job.id, `starting period ${job.runDate} (reserved ${can} MB; running ${running.size}/${BUILD_MAX}, total ${reservedMb()}/${BUDGET_MB} MB)`);
-      Promise.resolve(buildOne(r, job.runDate, job, { running, newestPeriod, mailReport }))
+      note(job.id, `starting period ${job.runDate} (reserved ${can} MB; running ${running.size}/${BUILD_MAX}, total ${reservedMb()}/${budgetMb()} MB)`);
+      Promise.resolve(children.heavy.run(() => buildOne(r, job.runDate, job, { running, newestPeriod, mailReport })))
         .catch((e) => { console.log(`[${job.id}] build of period ${job.runDate} FAILED unexpectedly: ${(e && e.stack) || e}`); return { ket: 'loi' }; })
         .then((result) => afterRun(job, result || { ket: 'loi' }))
-        .finally(() => { running.delete(key); pump(); });
+        .finally(() => { running.delete(key); pump(); children.heavy.done(); });
     }
   }
+  children.heavy.init({ taken: reservedMb, start: pump });
   /** Stop a build. If it is still queued, remove it; if running, mark it cancelled and then kill
    *  the child process — `buildOne` sees the `huy` flag and records «stopped» instead of an error.
    *  Returns what was done, because «removed from the queue» and «killed a running build» are two different things
@@ -113,7 +111,7 @@ export = (server: Dict) => {
   }
 
   /** Number of running builds and memory reserved — for the cockpit UI to show. */
-  const building = () => ({ so: running.size, mb: reservedMb(), tranMb: BUDGET_MB, tranSo: BUILD_MAX });
+  const building = () => ({ so: running.size, mb: reservedMb(), tranMb: budgetMb(), tranSo: BUILD_MAX });
   /** Each build individually: running AND queued, with who pressed / when.
    *  `building()` only returns totals and cannot say which build is whose — and when three builds
    *  run at once the first question is always «which one is mine, which one can be dropped». */

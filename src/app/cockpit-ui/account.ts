@@ -39,7 +39,7 @@
     var box = $('#accMcp'); if (!box) return;
     var me = S.data.me;
     fetch('_mcp_tokens' + (me.isAdmin && S.mcpAll ? '?all=1' : ''), { cache: 'no-store' })
-      .then(function (r) { return r.json(); }).then(function (j: any) {
+      .then(readJson).then(function (j: any) {
         var url = location.origin + '/mcp';
         var dayOf = function (ms: any) { return ms ? vnISO(ms).slice(0, 10) : '—'; };
         var h = '<h3 style="margin-top:0">AI access</h3>'

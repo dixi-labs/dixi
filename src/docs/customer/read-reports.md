@@ -12,18 +12,18 @@ After you sign in, the **Library** lists only what is shared with you: **reports
 
 | On the row | Meaning |
 |---|---|
-| `A001`, `A002` … | The report's code. It never changes and can be used as a reference in messages. |
-| **Today** … | Data freshness: green is current, amber and red are older. A weekly or monthly report shows its period instead, e.g. **Nov 2026**. Point to the badge to see the exact age. |
+| `A001`, `A002` … | The report's code. It never changes and can be used as a reference in messages. Shown on the reports you can edit; the search box finds it for everybody. |
+| **Today** … | Data freshness: green is current, amber and red are older. A weekly or monthly report shows its period instead, e.g. **Nov 2026**, and a file uploaded by hand its day, e.g. **Data of 12 Dec**. Point to the badge to see the exact age. |
 | Date picker | The data period, on a report with **Snapshots**. Any other report always opens its latest data. |
-| **Open** | Opens the report in a new tab, for the selected period. |
+| The name, or **Open** | Opens the report in a new tab, for the selected period. |
 | **⋯** | **Print / PDF** and **Download data (Excel)**, for the selected period. |
 
 An **app** is a card with an icon. Click the card to open the app; **⋯** on the card has the same actions as on a report.
 
-**What needs attention comes first:** a report whose last refresh failed, or whose data is late. The sort menu offers other orders.
+**What needs attention comes first:** a report whose last refresh failed, or whose data is late. **Filter → Sort by** offers other orders.
 
 **Find a report or an app.** Enter a name, code or topic in the search box at the top (keyboard shortcut: `/`).
-The topic menu shows one topic only. **Group by** and the sort menu change how the list is arranged; **Workspaces** groups reports by team or topic.
+**Filter** shows one topic only, groups the list, or sorts it another way. Dixi remembers the choice, and the button shows the topic; **Reset** shows everything again. **Workspaces** groups reports by team or topic.
 
 ## Inside a report
 

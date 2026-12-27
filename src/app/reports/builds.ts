@@ -78,7 +78,7 @@ export = (server: Dict) => {
 
   function childEnv(extra: any, heapMb: any) {
     const e: Dict = { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin', HOME: WORK, TMPDIR: WORK, NODE_OPTIONS: `--max-old-space-size=${heapMb || HEAP_MB}` };
-    for (const k of ['DIXI_TZ', 'DIXI_TZ_OFFSET_MIN', 'DATABRICKS_HOST', 'DBX_WAREHOUSE_ID', 'DATABRICKS_CLIENT_ID', 'DATABRICKS_CLIENT_SECRET', 'HTTPS_PROXY']) if (process.env[k]) e[k] = process.env[k];
+    for (const k of ['DIXI_TZ', 'DIXI_TZ_OFFSET_MIN', 'DATABRICKS_HOST', 'DBX_WAREHOUSE_ID', 'DATABRICKS_CLIENT_ID', 'DATABRICKS_CLIENT_SECRET', 'HTTPS_PROXY', 'DIXI_FILES_MAX_FILES', 'DIXI_FILES_MAX_MB', 'DIXI_FILES_KEEP_MB', 'DIXI_FILES_MEMORY_MB']) if (process.env[k]) e[k] = process.env[k];
     return Object.assign(e, extra);
   }
   /** Sandbox for a package's OWN code (its .mjs queries), 15.12.2026. Package code is written by whoever uploads it

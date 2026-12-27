@@ -54,7 +54,7 @@
           }).join('') + '</tbody></table></div>' : '<p class="note">No runs recorded.</p>');
     };
     if (S.soChay && S.soChay.dau === tag) return draw(S.soChay.j);
-    fetch('_runlog?id=' + encodeURIComponent(r.id)).then(function (x) { return x.json(); }).then(function (j: any) { S.soChay = { dau: tag, j: j }; draw(j); }).catch(function (e: any) { draw({ error: e.message }); });
+    fetch('_runlog?id=' + encodeURIComponent(r.id)).then(readJson).then(function (j: any) { S.soChay = { dau: tag, j: j }; draw(j); }).catch(function (e: any) { draw({ error: e.message }); });
   }
   function closeDialog() { $('#modal').classList.remove('on'); }
   function describeAll(ds: any) {
@@ -89,7 +89,7 @@
       if (chosenWay() === 'n') return askMany(n);
       if (isOldWay() && !day) { $('#rfTin').innerHTML = '<p class="note">Select the last day of the data. The first day is determined by the report.</p>'; return; }
       $('#rfTin').innerHTML = '<p class="note">Checking…</p>';
-      fetch('_refresh_plan?id=' + encodeURIComponent(id) + (day ? '&date=' + day : '')).then(function (x) { return x.json(); }).then(function (j: any) {
+      fetch('_refresh_plan?id=' + encodeURIComponent(id) + (day ? '&date=' + day : '')).then(readJson).then(function (j: any) {
         if (n !== turn || !$('#rfTin')) return;
         if (j.error) { $('#rfTin').innerHTML = '<div class="callout">' + esc(j.error) + '</div>'; return; }
         plan = j;
@@ -112,7 +112,7 @@
     var askMany = function (n: number) {
       var from = $('#rfTu').value, to = $('#rfDen').value, replace = $('#rfThay') ? $('#rfThay').checked : false, reason = $('#rfLyDo') ? $('#rfLyDo').value : '';
       if (!from || !to) { $('#rfTin').innerHTML = '<p class="note">Each day in the range is refreshed separately, newest first.</p>'; return; }
-      fetch('_backfill?id=' + encodeURIComponent(id) + '&from=' + from + '&to=' + to + (replace ? '&replace=1' : '')).then(function (x) { return x.json(); }).then(function (j: any) {
+      fetch('_backfill?id=' + encodeURIComponent(id) + '&from=' + from + '&to=' + to + (replace ? '&replace=1' : '')).then(readJson).then(function (j: any) {
         if (n !== turn || !$('#rfTin')) return;
         plan = { allowed: !!j.allowed, nhieu: { from: from, to: to } };
         var h = '', countLine = function (k: string, label: string) { return (j[k] || []).length ? '<p class="note"><span>' + label + '</span> <b>' + j[k].length + '</b></p>' : ''; };

@@ -98,7 +98,7 @@
     box.innerHTML = msg ? esc(msg) : '';
   }
   function drawBackup() {
-    fetch('_backup/list').then(function (r) { return r.json(); }).then(function (d: any) {
+    fetch('_backup/list').then(readJson).then(function (d: any) {
       var el = $('#bkCard'); if (!el || d.error) return;
       var kb = function (n: any) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
       var last = d.last ? (d.last.ok ? '<span class="badge b-ok">OK</span>' : '<span class="badge b-err">Failed</span> <span class="note">' + esc(d.last.error) + '</span>') : '<span class="note">None</span>';
@@ -123,7 +123,7 @@
     var el = $('#brWrap'); if (!el) return;
     if (!S.data || !S.data.me || !S.data.me.isAdmin) { el.hidden = true; return; }
     el.hidden = false;
-    fetch('_branding').then(function (r) { return r.json(); }).then(function (d: any) {
+    fetch('_branding').then(readJson).then(function (d: any) {
       if (d.error) { el.innerHTML = '<h3>Branding</h3><p class="note">' + esc(d.error) + '</p>'; return; }
       var v = d.saved, df = d.defaults, images: Dict = {};   // moi: images picked or removed, not saved yet
       var imageHtml = function (src: any, nameOf: string) { return src ? '<img src="' + esc(src) + '" alt="' + nameOf + '" class="br-img">' : '<span class="note">' + (nameOf === 'Favicon' ? (df.kitFavicon ? 'Built-in' : 'None') : (df.kitLogo ? 'Built-in logo' : 'App name as text')) + '</span>'; };

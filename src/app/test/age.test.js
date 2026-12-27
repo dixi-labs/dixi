@@ -19,11 +19,23 @@ test('an uploaded monthly report is up to date until the month after next', () =
 });
 
 test('uploaded weekly and daily reports keep days', () => {
-  assert.deepEqual([file(['2026-12-07', '2026-12-14']).state, file(['2026-12-07', '2026-12-14']).text], ['ok', '8 days']);
+  assert.deepEqual([file(['2026-12-07', '2026-12-14']).state, file(['2026-12-07', '2026-12-14']).text], ['ok', 'Data of 14 Dec']);
   assert.equal(file(['2026-11-30', '2026-12-07']).state, 'old');
-  assert.deepEqual([file(['2026-12-21']).text, file(['2026-12-22']).text, file(['2026-12-10']).state], ['Yesterday', 'Today', 'old']);
+  assert.deepEqual([file(['2026-12-21']).text, file(['2026-12-22']).text, file(['2026-12-09', '2026-12-10']).state], ['Data of 21 Dec', 'Data of 22 Dec', 'old']);
   assert.equal(cadence(true, null, ['2026-11-30', '2026-12-01', '2026-12-02']), 'day', 'the 1st among other days is not a month');
   assert.equal(file([]), null);
+});
+
+test('one uploaded file says nothing about the next one: its day, and never late', () => {
+  const a = file(['2026-12-06']); assert.deepEqual([a.every, a.state, a.text, a.late], ['once', 'none', 'Data of 6 Dec', false]);
+  assert.deepEqual([file(['2023-09-28']).text, file(['2023-09-28']).late], ['Data of 28 Sep 2023', false], 'the year when it is another one');
+  assert.equal(file(['2026-12-20', '2026-12-21']).text, 'Yesterday', 'with a pace, yesterday is still yesterday');
+});
+
+test('data that ended long ago shows its month, not a number of days', () => {
+  const at = (behind) => age({ external: false, every: 'day', period: TODAY, fresh: { behind, text: 't' }, today: TODAY });
+  assert.deepEqual([at(1184).text, at(1184).state, at(1184).late, at(1184).days], ['Data to Sep 2023', 'old', true, 1184]);
+  assert.deepEqual([at(60).text, at(61).text], ['60 days behind', 'Data to Oct 2026']);
 });
 
 test('a report Dixi refreshes follows its schedule', () => {

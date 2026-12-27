@@ -52,6 +52,7 @@ import reportchecks = require('./reports/reportchecks.js'); // are the numbers s
 import draftreview = require('./reports/draftreview.js');   // before Publish: what a draft changes, which numbers move, who approves
 import sources = require('./reports/sources.js');       // the Data tab of a report: tables, joins, SQL, definitions (the report data model design notes)
 import datasets = require('./datasources/datasets.js');
+import children = require('./lib/children.js');       // one memory limit for all child processes
 import tz = require('./lib/tz.js');                 // the installation's clock
 import period = require('./reports/period.js');         // which dates a refresh reads, and what the page says about them
 import alerts = require('./delivery/alerts.js');         // a message when a number crosses a limit
@@ -478,11 +479,12 @@ scopes.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, isAd
   reportName: (id: string) => { const r = REPORTS.find((y: Dict) => y.id === id); return r ? cockpit.titleOf(id) || r.title || id : id; },
   reportList: () => REPORTS.filter((r: Dict) => !r.preview && rls.dimOf(r.id)).map((r: Dict) => ({ id: r.id, name: cockpit.titleOf(r.id) || r.title || r.id, dimension: rls.dimOf(r.id), dims: rls.dimsOf(r.id) })) });
 live.init({ ROOT, WORK, REPORTS, cockpit, rls, datamodel, childEnv, note, vnDate, PRELOAD,
-  envFor: (id: string) => connectors.envFor(id), markUsed: connectors.markUsed,
+  envFor: (id: string) => connectors.envFor(id), markUsed: connectors.markUsed, workMb: connectors.workMb,
   isBuilding: (id: string, d: any) => running.has(`${id}|${d}`),
   heapOf: (id: string) => { const r = REPORTS.find((x: Dict) => x.id === id); return r ? heapOf(r) : undefined; },
   postProcess: (file: any) => { try { patchReportHtml(file); } catch (e) { console.log(`[live] post-process failed: ${e.message}`); } } });
 areamaps.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models });
+children.init(path.join(process.env.DATA_DIR || path.join(WORK, '_data'), 'limits.json'));
 branding.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin });
 metrics.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models, connectors, checks: references, readBody: explore.runtime.readBody,
   canEditAny: (u: any) => cockpit.editsAny(u), canSee: (u: any, id: string) => cockpit.canEdit(u, id),
@@ -603,6 +605,7 @@ const server = http.createServer((req: Req, res: Res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
     return res.end(JSON.stringify(require('./system/version.js').version()));
   }
+  children.person('guest');                                   // until the sign-in is checked below
   // UI translation script (dixi-i18n.js). Public: guest pages and share links use it too. Served at any depth
   // (/_i18n.js, /a/x/_i18n.js, /s/_i18n.js…) so every page can load it with the relative path `_i18n.js`.
   if (req.method === 'GET' && url.pathname.endsWith('/_i18n.js')) return i18n.handle(req, res, '/_i18n.js');
@@ -617,6 +620,7 @@ const server = http.createServer((req: Req, res: Res) => {
   if (oauth.handlePublic(req, res, url)) return;
   const feeder = liveDemo.feeder(req, url, GUEST), user = feeder || verifyUser(req);
   if (!user) { res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Not signed in. Open Dixi through its sign-in page.'); }
+  children.person(user.email);
   // Live demo (livedemo.ts): the copy refuses every change; the real Dixi sends its guests to the copy.
   if (liveDemo.refuse(req, res, url)) return;
   if (isGuest(user) && !feeder && liveDemo.forward(req, res, url, () => answer(req, res, url, user), (status: number, bytes: number, ms: number) => {

@@ -28,6 +28,7 @@ import type { Dict, Req, Res, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
 import { removeDir } from '../lib/atomic.js';
+import children = require('../lib/children.js');
 import filecache = require('../lib/filecache.js');
 import crypto = require('node:crypto');
 import zlib = require('node:zlib');
@@ -385,7 +386,7 @@ function carry(fromId: string, toId: string, d: any) {
 }
 
 function child(args: any, env: any, timeoutMs: number | undefined) {
-  return new Promise<any>((resolve, reject) => {
+  return children.run(children.PAGE, () => new Promise<any>((resolve, reject) => {
     const p = spawn(process.execPath, args, { cwd: ctx.ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     const t = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('timed out')); }, timeoutMs);
@@ -401,7 +402,7 @@ function child(args: any, env: any, timeoutMs: number | undefined) {
       if (code !== 0) return reject(new Error((err || out).trim().split('\n').slice(-3).join(' ').slice(0, 400) || `exit ${code}`));
       resolve(j || { ok: true, log: out });
     });
-  });
+  }));
 }
 /** Build step, BEFORE the period is saved: every data file must be declared and its scope column present.
  *  Throws (= the build fails) otherwise. Returns { values, rows } for keep(). */
@@ -493,7 +494,8 @@ function view(id: string, d: any, scope: Scope): Promise<string | null> {
   if (building.has(out)) return building.get(out);
   const work = path.join(dir, `w-${crypto.randomBytes(4).toString('hex')}`);
   const heap = ctx.heapOf ? ctx.heapOf(id) : undefined;
-  const p = (async () => {
+  // One place for both steps: with a place each, people would wait twice.
+  const p = children.run(children.PAGE, async () => {
     const t0 = Date.now();
     try {
       fs.mkdirSync(work, { recursive: true });
@@ -515,8 +517,9 @@ function view(id: string, d: any, scope: Scope): Promise<string | null> {
       fs.rmSync(work, { recursive: true, force: true });
       building.delete(out);
     }
-  })();
+  });
   building.set(out, p);
+  p.catch(() => building.delete(out));                         // refused before it began
   return p;
 }
 
@@ -550,7 +553,7 @@ function prewarm(id: string, d: any) {
   if (!d || !isOn(id) || !hasData(id, d)) return 0;
   const list = scopesToWarm(id);
   for (const sc of list) warmQueue.push({ id, d, sc });
-  pumpWarm();
+  children.background(pumpWarm);
   return list.length;
 }
 async function pumpWarm() {

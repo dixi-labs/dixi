@@ -43,22 +43,31 @@ function page(user: User) {
 <div class="app">
   <nav id="nav"></nav>
   <main>
+    <div class="lic-note net" id="netNote" role="status" hidden></div>
     <div class="lic-note" id="licNote" role="status" hidden></div>
     <section class="view on" data-view="catalog">
-      <div class="toolbar"><h1 id="catTitle">Library</h1><span class="seg" id="catTabs" role="group" aria-label="Library" hidden></span><span class="sub" id="catSub"></span><span class="spacer"></span>
-        <select class="sel btn" id="topicSel" style="max-width:240px;min-width:150px;display:none" aria-label="Filter by topic"><option value="">All topics</option></select>
-        <select class="sel btn" id="nhomTheo" style="max-width:none;min-width:170px" aria-label="Group by">
-          <option value="">No grouping</option>
-          <option value="topic">Group by topic</option>
-          <option value="lich">Group by schedule</option>
-          <option value="chu">Group by owner</option>
-          <option value="tuoi">Group by freshness</option>
-        </select>
-        <select class="sel btn" id="sort" style="max-width:none;min-width:210px" aria-label="Sort"><option value="attention">Needs attention first</option><option value="fresh">Recently refreshed first</option><option value="stale">Oldest data first</option><option value="name">Name A–Z</option><option value="id">Code A–Z</option></select>
-        <div class="more" id="catMore" style="display:none"><button class="btn" data-more="cat" title="More actions" aria-label="More actions for the report list">⋯</button>
-          <div class="more-menu" id="mm-cat"><button id="syncBtn" title="Reload reports from storage">⟲ Sync from storage</button></div></div>
-        <button class="btn" id="addRep" style="display:none" data-addrep>＋ Add report</button>
-        <button class="btn primary" id="aiOpen" style="display:none" title="Build a report with Claude, ChatGPT, Gemini or another AI assistant">✦ Build with AI</button>
+      <div class="toolbar cat">
+        <div class="cat-l"><h1 id="catTitle">Library</h1><span class="seg" id="catTabs" role="group" aria-label="Library" hidden></span></div>
+        <span class="sub" id="catSub"></span>
+        <div class="cat-r">
+          <div class="more" id="catFilter"><button class="btn" data-more="filter" id="filterBtn" aria-expanded="false">Filter</button>
+            <div class="more-menu flt" id="mm-filter" role="group" aria-label="Filter">
+              <label id="topicRow">Topic<select class="sel" id="topicSel"><option value="">All topics</option></select></label>
+              <label>Group by<select class="sel" id="nhomTheo">
+                <option value="">No grouping</option>
+                <option value="topic">Topic</option>
+                <option value="lich">Schedule</option>
+                <option value="chu">Owner</option>
+                <option value="tuoi">Freshness</option>
+              </select></label>
+              <label>Sort by<select class="sel" id="sort"><option value="attention">Needs attention first</option><option value="fresh">Recently refreshed first</option><option value="stale">Oldest data first</option><option value="name">Name A–Z</option><option value="id">Code A–Z</option></select></label>
+              <button type="button" id="filterReset">Reset</button></div></div>
+          <div class="more" id="catAdd" style="display:none"><button class="btn" data-more="add" aria-expanded="false">＋ Add</button>
+            <div class="more-menu" id="mm-add"><button type="button" data-addrep>Report</button><button type="button" data-addrep="app">App</button></div></div>
+          <button class="btn primary" id="aiOpen" style="display:none" title="Build a report with Claude, ChatGPT, Gemini or another AI assistant">✦ Build with AI</button>
+          <div class="more" id="catMore" style="display:none"><button class="btn" data-more="cat" title="More actions" aria-label="More actions for the report list">⋯</button>
+            <div class="more-menu" id="mm-cat"><button id="syncBtn" title="Reload reports from storage">⟲ Sync from storage</button></div></div>
+        </div>
       </div>
       <div id="askCard"></div>
       <div id="startCard"></div>

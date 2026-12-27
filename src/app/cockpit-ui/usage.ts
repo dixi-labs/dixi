@@ -49,7 +49,7 @@
     var days = S.usageDays || 30;
     $$('#usageDays button').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.ud === days)); });
     box.innerHTML = '<div class="empty">Loading…</div>';
-    fetch('_usage?days=' + days).then(function (r) { return r.json(); }).then(function (d: any) {
+    fetch('_usage?days=' + days).then(readJson).then(function (d: any) {
       if (d.error) { box.innerHTML = '<div class="empty">' + esc(d.error) + '</div>'; return; }
       var tabsHtml = '<div class="seg" style="margin-bottom:14px">' + [['views', 'Views'], ['runs', 'Data refreshes']].map(function (x) {
         return '<button data-umuc="' + x[0] + '" aria-pressed="' + ((S.usageMuc || 'views') === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>';

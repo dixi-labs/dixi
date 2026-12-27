@@ -16,6 +16,7 @@
 import type { Dict, Fn, Req, Res, Tool, User } from '../types/core.js';
 import fs = require('node:fs');
 import path = require('node:path');
+import children = require('../lib/children.js');
 import ledger = require('../lib/ledger.js');
 import crypto = require('node:crypto');
 import zlib = require('node:zlib');
@@ -468,7 +469,7 @@ function proposeChange(call: Dict, a: Dict) {
 
 // ── New reports (16.12.2026: «Create a preview») ─────────────────────────
 // Claude writes a whole package and Dixi adds it as a NEW report waiting for approval, built as a preview — the same
-// path as Library → Add report in the UI. Nobody sees it until a person clicks Publish: «MCP never activates» holds.
+// path as Library → + Add → Report in the UI. Nobody sees it until a person clicks Publish: «MCP never activates» holds.
 // Who (23.12.2026): admins, and everybody who can edit at least one report. Such a package holds SQL and a page, never code that
 // runs on the server (checkFiles), and reads only connections the person may use; an admin publishes it. The sender sees the draft
 // and can send it again with the same code: it becomes the next version of the same pending report.
@@ -694,7 +695,7 @@ function compareNumbers(call: Dict, a: Dict) {
   if (call.token.reports.length && !call.token.reports.includes(id)) throw new ToolError(`This token is limited to: ${call.token.reports.join(', ')}.`);
   const no = ctx.compare.refuse(call.user, id); if (no) throw new ToolError(no[0]);
   const x = ctx.compare.forAi(id);
-  if (!x) throw new ToolError(`Report "${id}" is not being moved from another tool. A person starts that in Dixi: Library → Add report → Move from another tool.`);
+  if (!x) throw new ToolError(`Report "${id}" is not being moved from another tool. A person starts that in Dixi: Library → + Add → Report → Move from another tool.`);
   return x;
 }
 
@@ -1303,6 +1304,7 @@ function handle(req: Req, res: Res) {
   if (overRate(token)) return send(429, { jsonrpc: '2.0', id: null, error: { code: -32002, message: `Over ${PER_MINUTE} calls a minute. Slow down.` } });
   const user = { email: token.email, name: token.email.split('@')[0], sub: token.email, via: 'mcp' };
   if (ctx.isGuest(user)) return send(403, { error: 'Guest accounts cannot use MCP.' });
+  children.person(user.email);
   readBody(req, BODY_MAX).then(async (body) => {
     if (body === null) return send(400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: `Parse error (or body over ${BODY_MAX / 1048576} MB).` } });
     token.lastUsed = Date.now(); token.calls = (token.calls || 0) + 1;

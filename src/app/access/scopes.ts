@@ -27,6 +27,7 @@ import os = require('node:os');
 import path = require('node:path');
 import crypto = require('node:crypto');
 import { spawn } from 'node:child_process';
+import children = require('../lib/children.js');
 import TZ = require('../lib/tz.js');
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
 import { same } from '../lib/samevalue.js';
@@ -495,13 +496,13 @@ async function ask(connection: string, sql: string) {
   try {
     fs.chmodSync(out, 0o700);
     const env = Object.assign(ctx.childEnv({}, 700), await ctx.connectors.envFor(connection), { OUT_DIR: out, DIXI_QUERY: JSON.stringify({ label: 'scope', sql }) });
-    await (new Promise<void>((ok, fail) => {
+    await children.run(ctx.connectors.workMb(connection), () => new Promise<void>((ok, fail) => {
       const p = spawn(process.execPath, ['--import', urlModule.pathToFileURL(path.join(ctx.ROOT, 'preload.mjs')).href, path.join(ctx.ROOT, 'datasources', 'dixi-query.mjs')], { cwd: ctx.ROOT, env, stdio: ['ignore', 'ignore', 'pipe'] });
       let err = ''; const t = setTimeout(() => { p.kill('SIGKILL'); fail(bad('The database did not answer within 5 minutes.')); }, 300000);
       p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
       p.on('error', (e) => { clearTimeout(t); fail(e); });
       p.on('close', (c) => { clearTimeout(t); if (c === 0) ok(); else fail(bad((/ERROR: ([\s\S]*)/.exec(err) || [0, err || 'The query ended without a result.'])[1].trim().slice(0, 400))); });
-    }) as Promise<void>);
+    }));
     const rows = JSON.parse(fs.readFileSync(path.join(out, 'scope.json'), 'utf8')).rows || [];
     if (rows.length > MAX_SYNC_ROWS) throw bad(`The query returns ${rows.length.toLocaleString('en-US')} rows; at most ${MAX_SYNC_ROWS.toLocaleString('en-US')} are allowed.`);
     return rows;

@@ -98,12 +98,36 @@
     out: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/>',
   };
   function ic(name: any) { return '<svg class="ic" viewBox="0 0 24 24">' + (ICON[name] || '') + '</svg>'; }
+  /** The answer as an object. While Dixi restarts, the proxy in front answers with a page of its own: «Unexpected token '<'» helps nobody. */
+  function readJson(r: Response): Promise<any> {
+    return r.text().then(function (text) {
+      try { return JSON.parse(text); } catch (e) {
+        throw new Error(r.status >= 502 && r.status <= 504 ? 'Dixi is restarting. Wait a minute, then try again.' : 'The server gave an unexpected answer (HTTP ' + r.status + '). Reload the page, then try again.');
+      }
+    });
+  }
+  function okJson(r: Response): Promise<any> {
+    return readJson(r).then(function (j: any) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; });
+  }
   function post(path: string, body: any) {
     return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) })
-      .then(function (r) { return r.json().then(function (j: any) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); });
+      .then(okJson);
   }
+  /** One quiet line above the page while Dixi cannot be reached or the sign-in has ended; '' takes it away. */
+  function netNote(text: string) {
+    var box = $('#netNote'); if (!box || S.net === text) return;
+    S.net = text; box.hidden = !text;
+    box.innerHTML = text ? '<span>' + esc(text) + '</span> <button class="lk" type="button" id="netReload">Reload page</button>' : '';
+  }
+  /** The state of everything, asked every ten seconds. One failure is normal (an update restarts Dixi): ask again soon, and speak up
+   *  only after the third in a row. An ended sign-in does not come back by asking, so that is said at once. */
   function load() {
-    return fetch('_cockpit' + (S.sig ? '?have=' + encodeURIComponent(S.sig) : '')).then(function (r) { return r.json(); }).then(function (d: any) {
+    return fetch('_cockpit' + (S.sig ? '?have=' + encodeURIComponent(S.sig) : '')).then(function (r) {
+      return r.status === 401 ? { out: true } : okJson(r);
+    }).then(function (d: any) {
+      S.failed = 0;
+      netNote(d.out ? 'Your session has ended.' : '');
+      if (d.out) return S.data;
       if (d.same) return S.data;            // nothing changed, no redraw — keep whatever is being typed
       S.sig = d.tag || ''; S.data = d;
       render();
@@ -111,6 +135,10 @@
       // loses the selected file too, and the user thinks it broke.
       if (S.cur && !S.uploading) renderDrawer();
       return d;
+    }, function () {
+      S.failed = (S.failed || 0) + 1;
+      if (S.failed < 3) setTimeout(load, S.failed * 2000); else netNote('Connection to Dixi lost. Trying again…');
+      return S.data;
     }).catch(function (e: any) { toast('Could not read status: ' + e.message, true); });
   }
   function rep(id: any) { return (S.data.reports || []).filter(function (r: any) { return r.id === id; })[0]; }

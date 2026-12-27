@@ -16,8 +16,19 @@ Read this before every upgrade: what changed, and whether a backup is required f
   Cloud Storage** (CSV, Parquet, JSON: each folder is a table). All of them work in reports, models and Explore, read-only as before. Setup for
   each: `connect-your-data.md`. The image grows by about 100 MB (DuckDB, which reads the files). New optional settings: `DIXI_FILES_MAX_MB`,
   `DIXI_FILES_MAX_FILES`, `DIXI_FILES_KEEP_MB`, `DIXI_FILES_MEMORY_MB`, `DIXI_FILES_DIR`.
+- **More reports on one screen.** The Library has one bar on every tab: tabs on the left, **Filter** and **+ Add** on the right. **Filter** holds the topic, the grouping
+  and the order. The name of a report is a link that opens it. The code of a report, such as A007, is shown only to people who can edit it; everybody can search for it.
+- **The age of old data is a date.** An uploaded file shows its day, e.g. **Data of 12 Dec**; one without a regular pace is never marked as late. Data that ends more than
+  two months ago shows its month, e.g. **Data to Sep 2023**, instead of a number of days.
+- **A short interruption is no longer an error.** While Dixi restarts, the page asks again by itself and says so only when it takes longer. When the session has
+  ended, it says that too, with **Reload page**.
 
 **Fixed**
+- **Many people at the same time no longer use up the memory.** Queries, filtered reports and refreshes now share one limit, taken from the memory
+  of the server; before, each had its own, and 40 people in Explore could ask for more than a 1 GB installation has. What does not fit waits for its
+  turn: people before background work, and whoever has the fewest running first. After 30 seconds the person reads *Dixi is busy*. Admins see and lower
+  the limit in **Health → Server resources**. Refreshes no longer plan with 3,200 MB on a smaller server, so on 1 GB large ones may run one after
+  another; for more at a time, raise `DIXI_MEM_LIMIT`. See `install.md`, section 2.
 - A table browser of SQL Server showed the average of whole numbers without its decimals. It now shows them.
 
 ## 1.4.0 — December 2026
