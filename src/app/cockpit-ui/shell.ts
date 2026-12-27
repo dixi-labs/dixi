@@ -206,7 +206,7 @@
       h: ['Report', 'Schedule', 'Retention', 'Next run'], r: [['Weekly sales review', 'Mondays 07:30', 'every week', 'Mon 22/12'], ['Store scorecard', 'daily 09:30', '24 periods', 'tomorrow'], ['Inventory health', 'daily 06:00', '24 periods', 'tomorrow']] },
     tele: { t: 'Channels', d: 'Send reports by email or Telegram after each refresh, with key figures in the message and a link to the report.',
       h: ['Channel', 'Kind', 'Reports'], r: [['Store managers', 'Email · 38 people', 'Store scorecard'], ['Leadership', 'Telegram group', 'Weekly sales review']] },
-    people: { t: 'People', d: 'Viewers are free of charge. Grant edit and owner access per report, to individual people or groups.',
+    people: { t: 'People', d: 'See who can open what. Grant edit and owner access per report, to individual people or groups.',
       h: ['Person', 'Role', 'Reports', 'Last seen'], r: [['ana@harborlane.example', 'Admin', 'all', 'today'], ['ben@harborlane.example', 'Editor', '4', 'yesterday'], ['store.manager.12@harborlane.example', 'Viewer', '2', 'today']] },
     nhom: { t: 'Groups', d: 'Grant access to an entire team at once, such as store managers, finance or leadership. Access follows the group membership.',
       h: ['Group', 'People', 'Reports'], r: [['Store managers', '38', '3'], ['Finance', '6', '9'], ['Leadership', '5', '4']] },

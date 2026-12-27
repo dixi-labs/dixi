@@ -251,6 +251,21 @@ test('MCP: plan_refresh measures the table, asks what is still open, then return
   assert.match(JSON.stringify(k2.examples), /kept as its own version next to 15:00/);
 });
 
+test('MCP: a table with one row per month is as old as the end of its newest month; the 1st in a daily table stays a day', async () => {
+  const table = async (code, days) => {
+    await post('/_datasets/save', { isNew: true, code, name: code, mode: 'replace', columns: [{ name: 'month', type: 'DATE' }, { name: 'revenue', type: 'NUMBER' }] });
+    const c = await post('/_datasets/check', { code, fileName: 's.csv', b64: Buffer.from('month,revenue\n' + days.map((d) => d + ',1\n' + d + ',2').join('\n') + '\n').toString('base64') });
+    assert.equal((await post('/_datasets/commit', { token: c.json.token })).status, 200, c.text);
+    return mcp('plan_refresh', { connection: 'dixi', schema: 'main', table: code });
+  };
+  const first = (n) => { const d = new Date(day(0)); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - n, 1)).toISOString().slice(0, 10); };
+  const old = (r) => r.problems.filter((p) => /days ago/.test(p)).join();
+  const now = await table('months_now', [2, 1, 0].map(first)); assert.equal(now.measured.data_until, first(0).slice(0, 7)); assert.equal(old(now), '');
+  const late = await table('months_late', [5, 4, 3].map(first)); assert.match(old(late), new RegExp(`is ${first(3).slice(0, 7)}, which ended \\d+ days ago`));
+  const days = []; for (let t = Date.parse(first(4)); t <= Date.parse(first(3)); t += 86400000) days.push(new Date(t).toISOString().slice(0, 10));
+  const daily = await table('days_late', days); assert.equal(daily.measured.data_until, first(3)); assert.match(old(daily), new RegExp(`is ${first(3)}, \\d+ days ago`));
+});
+
 test('MCP: a new report without the block is refused; with it the preview says what it read', async () => {
   const no = await mcp('create_report', { code: 'sales-7', title: 'Sales 7 days', note: 'for tests', files: files({ title: 'S', queries: [Q] }, 'SELECT * FROM sales') });
   assert.match(no.error, /plan_refresh/);

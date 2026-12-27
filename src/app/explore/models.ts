@@ -725,6 +725,14 @@ async function saveModel(user: User, b: Dict, dry?: any) {
   return existing || m;
 }
 
+/** «Load samples»: a first model on a table, unless one was ever made on it (a deleted one does not come back). */
+async function createOnce(user: User, b: Dict) {
+  const s = b.source;
+  if (book.items.some((m) => m.source.conn === s.conn && m.source.schema === s.schema && m.source.table === s.table)) return false;
+  await saveModel(user, b);
+  return true;
+}
+
 export = { utcMin, askAll, calcSig, seesAll, init, api, build, scopeOf: scopeOf, list: (user: User) => book.items.filter((m) => !m.deletedAt && build(user, m)).length, _lintSql: lintSql,
   // For «Make report draft» (dash-report.js): the model itself, who manages it, and the form the browser sees.
-  get: find, find: (user: User, k: any) => { const s = String(k || '').trim().toLowerCase(), m = book.items.find((x) => !x.deletedAt && (x.id === String(k || '') || String(x.name).toLowerCase() === s)); return m && build(user, m) ? m : null; }, canManage: canManage, PII, all: () => book.items.filter((m) => !m.deletedAt), visible: (user: User) => book.items.filter((m) => !m.deletedAt && build(user, m)).map((m) => m.id), publicOf: (user: User, m: any) => isPublic(user, m, true), mcp, explain: explain };
+  get: find, find: (user: User, k: any) => { const s = String(k || '').trim().toLowerCase(), m = book.items.find((x) => !x.deletedAt && (x.id === String(k || '') || String(x.name).toLowerCase() === s)); return m && build(user, m) ? m : null; }, canManage: canManage, PII, all: () => book.items.filter((m) => !m.deletedAt), visible: (user: User) => book.items.filter((m) => !m.deletedAt && build(user, m)).map((m) => m.id), publicOf: (user: User, m: any) => isPublic(user, m, true), mcp, explain: explain, createOnce };

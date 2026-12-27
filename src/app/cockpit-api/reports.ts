@@ -82,19 +82,21 @@ export = () => {
         let changed = false;
         if (ctx.createSampleTable) {
           try {
-            changed = ctx.createSampleTable('sample_sales', 'Sample sales (Harbor Lane)', [
+            changed = ctx.createSampleTable(samples.TABLE, 'Sample sales (Harbor Lane)', [
               { name: 'month', type: 'DATE' }, { name: 'region', type: 'STRING' }, { name: 'store', type: 'STRING' }, { name: 'category', type: 'STRING' },
               { name: 'revenue', type: 'NUMBER' }, { name: 'orders', type: 'INTEGER' }, { name: 'shrinkage', type: 'NUMBER' }], sampleRows(), user.email);
           } catch (e) { console.log(`[samples] sample table: ${e.message}`); }
         }
+        let model = false;
+        if (ctx.createSampleModel) try { model = await ctx.createSampleModel(user, samples.MODEL); } catch (e) { console.log(`[samples] sample model: ${e.message}`); }
         const live = samples.livePackage();
         if (live && !ctx.state[samples.LIVE] && !inTrash(samples.LIVE)) {
           if (refusal('beforeCreateReport', { id: samples.LIVE, title: live.spec.title, user: user.email, source: 'sample' })) dropped.push(samples.LIVE);
           else { await installSample(samples.LIVE, live.spec.title, live.files, user.email); added.push(samples.LIVE); }
         }
-        console.log(`[samples] ${user.email} loaded: ${added.join(', ') || 'nothing new'}${changed ? ' + sample_sales table' : ''}`);
-        json(200, { ok: true, added: added, table: changed, skipped: dropped,
-          message: added.length || changed ? `Added ${added.length} sample report${added.length === 1 ? '' : 's'}${changed ? ' and a sample table for Explore' : ''}.` + (dropped.length ? ` ${dropped.length} skipped: the limit on reports is reached.` : '')
+        console.log(`[samples] ${user.email} loaded: ${added.join(', ') || 'nothing new'}${changed ? ' + sample_sales table' : ''}${model ? ' + its model' : ''}`);
+        json(200, { ok: true, added: added, table: changed, model, skipped: dropped,
+          message: added.length || changed || model ? `Added ${added.length} sample report${added.length === 1 ? '' : 's'}${model ? ' and sample data for Explore' : ''}.` + (dropped.length ? ` ${dropped.length} skipped: the limit on reports is reached.` : '')
             : 'The sample reports are already loaded.' });
       }).catch((e: any) => json(500, { error: String((e && e.message) || e) }));
       return true;

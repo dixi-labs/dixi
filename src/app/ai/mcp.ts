@@ -728,10 +728,17 @@ async function planRefresh(call: Dict, a: Dict) {
         else if (s > nowUtc && s <= nowText) measured.column_clock = 'local (its newest time has not come yet in UTC)';
         else ask.push({ id: 'column_clock', question: `Are the times in ${c.name} written in ${TZ.name(reportTz)} or in UTC? Its newest is ${s}; it is ${nowText} in ${TZ.name(reportTz)} and ${nowUtc} in UTC.`, options: [`local: ${TZ.name(reportTz)}`, 'utc'] });
       }
+      // One row per month, dated the 1st, says a month: December is current until it is over, not 26 days old on the 27th.
+      if (hi && min && !hasTime && [min, hi].every((x) => new Date(x.t).getUTCDate() === 1)) {
+        const counted = await R.run(id, explore._buildSql(t, k, { schema: sch, table: tbl, mode: 'agg', measures: [{ fn: 'distinct', col: c.name }] }, cols).sql, 1);
+        const a0 = new Date(min.t), a1 = new Date(hi.t), months = (a1.getUTCFullYear() - a0.getUTCFullYear()) * 12 + a1.getUTCMonth() - a0.getUTCMonth() + 1;
+        if (counted.ok && Number(((counted.rows || [])[0] || {}).m0) <= months && (months > 1 || hi.p === 'month')) min.p = hi.p = 'month';
+      }
+      const monthly = !!hi && hi.p === 'month', covered = !hi ? 0 : monthly ? Date.UTC(new Date(hi.t).getUTCFullYear(), new Date(hi.t).getUTCMonth() + 1, 0) : hi.t;
       const stamp = (x: any) => (x ? new Date(x.t).toISOString().slice(0, x.p === 'minute' && hasTime ? 16 : x.p === 'month' ? 7 : 10) : null);
       Object.assign(measured, { column: c.name, type: c.source || c.type, has_time_of_day: hasTime, rows: Number(o.m2) || 0, data_from: stamp(min), data_until: stamp(hi) });
-      const lagDays = hi ? Math.round((now - hi.t) / P.DAY) : 0;
-      if (lagDays > 2) problems.push(`The newest ${c.name} is ${stamp(hi)}, ${lagDays} days ago. «So far» would be empty: ask whether the table is still loaded, or report closed periods.`);
+      const lagDays = hi ? Math.round((now - covered) / P.DAY) : 0;
+      if (lagDays > 2) problems.push(`The newest ${c.name} is ${stamp(hi)}, ${monthly ? 'which ended ' : ''}${lagDays} days ago. «So far» would be empty: ask whether the table is still loaded, or report closed periods.`);
       if (hi && hi.t > now + P.DAY) problems.push(`${c.name} holds dates in the future (up to ${stamp(hi)}): it may be a plan or due date, not when things happened.`);
       R.appendLog({ user: email, conn: id, schema: sch, table: tbl, mode: 'mcp-plan', rows: 1, ok: true });
     } else if (measures !== 'current_state') {

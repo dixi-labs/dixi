@@ -60,12 +60,11 @@ async function fill({ call, log, sleep, copyReports, upload, sets }: { call: Fn;
     await make('finance-lake', 'Finance lake', 'databricks', { host: 'finance.harborlane.example', warehouseId: 'a1b2c3d4e5f60718', catalog: 'finance', schema: 'gold' }, { token: 'not-a-real-token' });
     await make('inventory', 'Inventory', 'sqlserver', { host: 'inventory.harborlane.example', port: '1433', database: 'stock', user: 'dixi_reader' }, { password: 'not-a-real-password' });
   });
-  const source = { conn: 'dixi', kind: 'table', schema: 'main', table: 'sample_sales' };
-  const model = await step('model', async () => (await post('/_models/save', { model: { name: 'Harbor Lane sales', description: 'Sales per month, store and category. Fictional data.', source,
-    columns: [{ name: 'month', label: 'Month', type: 'date' }, { name: 'region', label: 'Region', drill: 'store' }, { name: 'store', label: 'Store' }, { name: 'category', label: 'Category' },
-      { name: 'revenue', label: 'Revenue', format: 'money' }, { name: 'orders', label: 'Orders' }, { name: 'shrinkage', label: 'Shrinkage', format: 'money' }],
-    calcs: [{ name: 'Average order value', expr: 'SUM([Revenue]) / SUM([Orders])', format: 'money', status: 'approved', description: 'Revenue per order' }],
-    build: [{ kieu: 'nhom', id: 'finance' }] } })).model);
+  // «Load samples» made the model already; here finance may build on it.
+  const model = await step('model', async () => {
+    const { id } = (await call('GET', '/_models/list')).models[0], m = (await call('GET', '/_models/get?id=' + id)).model;
+    return (await post('/_models/save', { model: { id, name: m.name, description: m.description, source: m.source, build: [{ kieu: 'nhom', id: 'finance' }] } })).model;
+  });
   if (model) await step('metrics', async () => {
     await post('/_metrics/dept', { id: 'finance', name: 'Finance', owners: at('ana.reyes') });
     const metric = async (id: string, name: string, expr: string, format: string, desc: string) => { const m = await post('/_metrics/save', { id, name, kind: 'model', model: model.id, expr, format, desc }); return m; };

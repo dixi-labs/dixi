@@ -86,6 +86,7 @@ export = {
   // Members of a group with a member list (e-mail recipients); a group defined by an e-mail domain has none to list.
   groupEmails: (gid: string | number) => (books.groupBook[gid] && books.groupBook[gid].loai !== 'quyTac' ? (books.groupBook[gid].emails || []).slice() : []),
   grantsOf,                                         // access list of a report (rls.js: whom the shared table reaches)
+  actAs: access.actAs,                           // records that this person was here today
   visitorList,                                   // people who have signed in — rls.js pre-warms their views
   pendingList: () => Object.keys(books.pendingPkg).map((id) => Object.assign({ id }, books.pendingPkg[id])),
   dropPending: (id: string) => { packages.markNever(id, (books.pendingPkg[id] || {} as Dict).v); library.setPending(id, null); },

@@ -15,7 +15,7 @@ To practice with sample data and a ready answer to paste, follow [first-report.m
 ## 1. Have the data ready
 
 - **To try right away:** an admin clicks **Load samples** in the **Get started** box of the **Reports** page. Dixi adds four sample
-  reports and the table `sample_sales`. All numbers are fictional.
+  reports, the table `sample_sales`, and the model **Harbor Lane sales** to open in **Explore**. All numbers are fictional.
 - **Your own data:** an admin connects the database, Google Sheets or Excel under **Connections**. See
   [connect-your-data.md](connect-your-data.md).
 - **Not stored anywhere yet:** create a table under **Data entry** and fill it in.

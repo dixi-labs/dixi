@@ -315,7 +315,8 @@ let healthSeen = { at: 0, n: 0 };                      // the badge on System �
 // cockpit.js needs WORK to exist: the version book, permissions and the data-period store live there.
 fs.mkdirSync(WORK, { recursive: true });
 cockpit.init({
-  createSampleTable: (...a: Parameters<typeof datasets.createSampleTable>) => datasets.createSampleTable(...a),   // Getting started → sample table for Explore
+  createSampleTable: (...a: Parameters<typeof datasets.createSampleTable>) => datasets.createSampleTable(...a),   // Getting started → sample table…
+  createSampleModel: (user: User, model: Dict) => models.createOnce(user, model),                                                   // …and the model Explore opens it with
   ROOT, WORK, REPORTS, state, PHASE, esc, vnDate, vnStamp, REBUILD_AT, ADMINS, building, BOOT_AT, live,
   isAdmin: userIsAdmin, isGuest: isGuest, slotsToday: (id: string) => slotsToday(id), runlog, backfill, pinned: (id: string) => sharelinks.pinned(id),
   notifyMail: (to: any, message: any) => { email.notify(to, message).catch((e) => console.log('[email] notice:', e.message)); },
@@ -619,6 +620,7 @@ const server = http.createServer((req: Req, res: Res) => {
     const id = url.pathname.slice(3);
     if (state[id]) cockpit.logOpen({ luc: new Date().toISOString(), lucVN: vnStamp(Date.now()), id, ky: String(url.searchParams.get('period') || ''), ai: String(user.email), status, encoding: 'demo', bytes, msHeader: ms, msXong: ms });
   })) return;
+  if (!isGuest(user)) cockpit.actAs(user);           // «Last signed in»: also for people who only ever open the link of a report
   answer(req, res, url, user);
 });
 /** Everything a signed-in person (or the guest) asks for. */

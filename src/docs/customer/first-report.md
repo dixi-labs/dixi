@@ -26,7 +26,8 @@ and any AI chat, such as ChatGPT, Gemini or Claude. A free one is enough. You do
 On **Reports**, in the **Get started** card, click **Load samples**.
 
 Dixi adds four sample reports and a table named `sample_sales`: two years of monthly sales for 9 stores in 3 regions. Open a
-sample report to see what a finished one looks like.
+sample report to see what a finished one looks like. To look at the sales yourself, open **Explore**: the model
+**Harbor Lane sales** is ready.
 
 ![The Get started card on the Reports page, with the Load samples button](img/first-report-start.png)
 
@@ -62,7 +63,8 @@ The last sentence of the request is what makes this report different for each re
 small `rls` block in the report that says *limit the rows by the column `region`*. The AI does not decide who sees which region. You do,
 in step 5.
 
-A yellow message says that the newest month is some time ago. This is expected: the sample data ends in December 2026.
+From January 2027 a yellow message says that the newest month ended some time ago. This is expected: the sample data ends in
+December 2026.
 
 ## 3. Let the AI write it
 
