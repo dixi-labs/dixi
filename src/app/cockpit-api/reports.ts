@@ -1,5 +1,5 @@
 // cockpit-api/reports.ts — the list of reports: samples, Trash, uploaded reports, names and display codes, types and topics, memory limit, data model.
-// /_cockpit · /_samples/install · /_trash · /_external · /_rename · /_heap · /_item · /_topics · /_datamodel
+// /_cockpit · /_samples/install · /_trash · /_external · /_rename · /_heap · /_item · /_item/blocked · /_topics · /_datamodel
 
 import type { Dict } from '../types/core.js';
 import crypto = require('node:crypto');
