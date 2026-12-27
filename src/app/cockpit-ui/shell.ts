@@ -52,8 +52,6 @@
       // Language picker (dixi-i18n.js). The choice is kept in localStorage and also applies to Connections / Telegram.
       if (window.DIXI_I18N && $('#langSlot')) $('#langSlot').appendChild(window.DIXI_I18N.picker());
     }
-    if ($('#addRep')) $('#addRep').style.display = d.me.isAdmin ? '' : 'none';
-    if ($('#catMore')) $('#catMore').style.display = (d.me.isAdmin && d.env.luuBen) ? '' : 'none';
     renderRuns();
     renderNav();
     renderCatalog();
@@ -130,25 +128,10 @@
     }).join('');
   }
 
-  /** Drafts are a tab of Reports, so the «Reports» item stays highlighted on the Drafts tab. */
+  /** Reports, Apps and Drafts are tabs of the Library, so its menu item stays highlighted on them. */
   function navActive(view: any) {
-    return S.view === view || (view === 'catalog' && (S.view === 'preview' || S.view === 'tools'))
+    return S.view === view || (view === 'catalog' && isLibrary(S.view))
       || (view === 'people' && (S.view === 'acl' || S.view === 'admins' || S.view === 'scopes'));
-  }
-  /** Built-in tools shown as cards on the Tools page, for the people who may use them.
-   *  Only TOOLS go here: a form is data made with the Forms tool, so it is listed inside Forms, not here. */
-  function toolSan(d: any) {
-    var t = (d && d.env && d.env.tools) || {}, ds: any[] = [];
-    var count = function (n: any, one: string, many: string) { return n + ' ' + (n === 1 ? one : many); };
-    // Dashboard Builder (D1, 12.12.2026): a full-page tool, opens in its own tab.
-    if (t.builder) {
-      var bs = t.builderStats || { dashboards: 0, versions: 0 };
-      ds.push({ href: 'builder/', icon: 'chart', ten: 'Dashboard Builder', moTa: 'Design dashboards from chart and layout templates, save versions and build them with AI.',
-        dem: [count(bs.dashboards, 'dashboard', 'dashboards'), count(bs.versions, 'version', 'versions')] });
-    }
-    if (t.entry) ds.push({ view: 'entry', icon: 'form', ten: 'Data entry', moTa: 'Users upload Excel or CSV files, or fill in a form. Every row is checked and available to reports.',
-      dem: [count(t.entryCount || 0, 'item', 'items')] });
-    return ds;
   }
   // Frame pages ask the cockpit to open another view, e.g. {dixi:'open', view:'entry', frame:'entry#fill=…'}.
   window.addEventListener('message', function (e) {
@@ -187,7 +170,7 @@
     var viewSets = (d.bos || []).filter(function (b: any) { return (b.items || []).length; });
     $('#nav').innerHTML = navGroup('Reports',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)
-        + navBtn('catalog', 'list', 'Reports', all.length)
+        + navBtn('catalog', 'list', 'Library', all.length)
         + (t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : '')
         + navBtn('charts', 'pie', 'Chart library', ''))
       + navGroup('Data', L('conn', 'db', 'Connections') + navBtn('explore', 'explore', 'Explore', '') + L('entry', 'form', 'Data entry'))
@@ -232,7 +215,7 @@
       + '<div class="lk-card" role="note"><div class="lk-ic">' + ic('lock') + '</div><h3>' + esc(L.t) + ': available in your own copy</h3><p>' + esc(L.d) + '</p>'
       + (L.g ? '<p class="lk-doc"><a href="help/' + esc(L.g) + '" target="_blank" rel="noopener">How to connect your data →</a></p>' : '')
       + '<p class="note">This live demo uses sample data. Reports, dashboards, Explore and the Dashboard Builder are available; settings and saving are locked.</p>'
-      + '<div class="lk-act">' + button + '<button class="btn" data-go="catalog">Back to reports</button></div></div></div>';
+      + '<div class="lk-act">' + button + '<button class="btn" data-go="catalog">Back to the Library</button></div></div></div>';
   }
   function renderNav() {
     licenseWarning();
@@ -254,7 +237,7 @@
     }
     $('#nav').innerHTML = navGroup('Reports',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)
-        + navBtn('catalog', 'list', 'Reports', list)
+        + navBtn('catalog', 'list', 'Library', list)
         + (canEdit && t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : '')
         + (canEdit ? navBtn('charts', 'pie', 'Chart library', '') : ''))
       + navGroup('Data',

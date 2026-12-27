@@ -14,7 +14,8 @@ sales-monthly/
 ```
 
 No password or key is ever in a package. A query names a connection by its ID; the credentials stay encrypted in Dixi. A package
-has at most 30 files and 1 to 10 queries. Without a page, Dixi shows the data as filterable tables.
+has at most 30 files and 1 to 10 queries. Without a page, Dixi shows the data as filterable tables. An app may have no queries:
+see [Apps](#apps).
 
 A complete example: [`exec-overview`](../src/integrations/claude-plugin/skills/dixi-build-dashboard/references/exec-overview).
 
@@ -48,12 +49,27 @@ A complete example: [`exec-overview`](../src/integrations/claude-plugin/skills/d
 
 | Block | What it says | Needed |
 |---|---|---|
-| `queries` | Which connection each query reads and which file holds the SQL | Always |
+| `queries` | Which connection each query reads and which file holds the SQL | Always; `[]` only for an app |
 | `builder` | The page | Optional |
 | `period` | Which dates one refresh covers, and what it is compared with. SQL uses `{{from}}` and `{{to}}`, so an old period gives the old numbers again | New reports from AI |
 | `model` | The data model of the report: the meaning of each column, each metric with its formula, which chart shows which number, and totals that must agree | Recommended |
 | `rls` | The column that limits rows per person. Who sees what is set in Dixi, not in the package | When readers see different rows |
 | `log` | A few numbers written down at every refresh | Optional |
+| `type`, `icon`, `color` | `"type": "app"` for something people use; without it, a report. The icon and the color of an app in the Library | Optional |
+
+## Apps
+
+An app is a package too, with the same draft, review, versions and access. One that needs no data is two files:
+
+```json
+{ "title": "Loan calculator", "type": "app", "icon": "calculator", "color": "teal", "queries": [], "builder": "builder/app.html" }
+```
+
+- The page is one self-contained HTML file. It runs in the sandbox of a report: no cookies, no storage, no request to Dixi.
+- Without queries there is nothing to refresh: no schedule, no data age, no **Data** tab. `page`, `model`, `period`, `rls`, `log` and `suggest` are refused.
+- With queries it is refreshed like a report.
+- The names of the icons and colors are in `src/app/lib/appicons.ts`; the checks are in `src/app/reports/appspec.ts`.
+- What a package declares counts when it is published for the first time, or when it differs from the version before. Otherwise what a person chose in Dixi stays.
 
 ## The data model and the catalog
 

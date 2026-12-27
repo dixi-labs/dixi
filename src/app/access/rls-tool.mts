@@ -37,6 +37,7 @@ import type { Dict, Fn } from '../types/core.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { same } from '../lib/samevalue.js';
 
 const MAX_VALUES = 1000;            // distinct scope values offered as suggestions in the Access tab
 const MAX_BLOCKS = 50000;           // combinations of values per dataset, several dimensions
@@ -54,7 +55,7 @@ function readDoc(file: any) {
   if (file.endsWith('.gz')) buf = zlib.gunzipSync(buf);
   return JSON.parse(buf.toString('utf8').replace(/^\uFEFF/, ''));
 }
-const scopeKey = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? '' : String(v));   // '' = belongs to no scope
+const scopeKey = (v: string | null | undefined) => (v === null || v === undefined || v === '' ? '' : same(v));   // '' = belongs to no scope
 
 const [mode, a1, a2, a3, a4Arg] = process.argv.slice(2);
 // «@file»: a list of thousands of stores does not fit on a command line.
@@ -231,7 +232,7 @@ if (mode === 'filter') {
     try { sc = JSON.parse(a4); } catch { fail('rls-tool: bad values argument'); }
     // Every dimension must be answered: one that is missing would otherwise read as «not limited».
     if (!sc || typeof sc !== 'object' || Array.isArray(sc) || dims.some((d: any) => !has(sc, low(d)))) fail('Row-level security: the scope does not cover every dimension of this report.');
-    const keep = dims.map((d: any) => (sc[low(d)] === null ? null : new Set<any>(sc[low(d)].map(String))));
+    const keep = dims.map((d: any) => (sc[low(d)] === null ? null : new Set<any>(sc[low(d)].map(same))));
     fs.mkdirSync(a2, { recursive: true });
     for (const entry of fs.readdirSync(a1).sort()) {
       const src = path.join(a1, entry);
@@ -249,7 +250,7 @@ if (mode === 'filter') {
       fs.writeSync(out, head.__array ? '[' : h + (h.length > 1 ? ',' : '') + '"rows":[');
       let first = true;
       for (const [t, at, len] of pk.blocks) {
-        if (!t.every((v: string | null, i: string | number) => v === null || keep[i] === null || (v !== '' && keep[i].has(v)))) continue;
+        if (!t.every((v: string | null, i: string | number) => v === null || keep[i] === null || (v !== '' && keep[i].has(same(v))))) continue;
         const buf = Buffer.alloc(len);
         fs.readSync(inp, buf, 0, len, at);
         const inner = zlib.gunzipSync(buf).toString('utf8').slice(1, -1);
@@ -263,7 +264,7 @@ if (mode === 'filter') {
     process.stdout.write(JSON.stringify({ ok: true }) + '\n');
     process.exit(0);
   }
-  try { want = [...new Set<any>(JSON.parse(a4).map(String))]; } catch { fail('rls-tool: bad values argument'); }
+  try { want = new Set<any>(JSON.parse(a4).map(same)); } catch { fail('rls-tool: bad values argument'); }
   fs.mkdirSync(a2, { recursive: true });
   for (const entry of fs.readdirSync(a1).sort()) {
     const src = path.join(a1, entry);
@@ -280,8 +281,8 @@ if (mode === 'filter') {
       }
       fs.writeSync(fd, prefix);
       let first = true;
-      for (const v of want!) {
-        if (!v || !index[v]) continue;
+      for (const v of Object.keys(index).sort()) {
+        if (!v || !want!.has(same(v))) continue;
         const inner = zlib.gunzipSync(fs.readFileSync(path.join(src, index[v]))).toString('utf8').slice(1, -1);
         if (!inner) continue;
         fs.writeSync(fd, (first ? '' : ',') + inner);
@@ -298,7 +299,7 @@ if (mode === 'filter') {
     // Older layout: every row in one file, filter by parsing it.
     const col = datasets[name];
     if (typeof col !== 'string') fail(`Row-level security: stored dataset "${name}" is not declared and cannot be served.`);
-    const keep = new Set<any>(want);
+    const keep = want!;
     const doc = readDoc(src);
     const kept = rowsOf(doc, name)!.filter((r: Dict) => r && keep.has(scopeKey(r[col])));
     fs.writeFileSync(out, JSON.stringify(Array.isArray(doc) ? kept : Object.assign({}, doc, { rows: kept })));

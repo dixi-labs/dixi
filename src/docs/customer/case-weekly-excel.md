@@ -81,7 +81,7 @@ Try week 48 once more. Dixi refuses it, and nothing is saved:
 
 ## 6. Build the report
 
-**Reports → Build with AI → Start** under **Use any AI chat**:
+**Library → Build with AI → Start** under **Use any AI chat**:
 
 ```text
 Who reads it, and when: Tom, every Monday.
@@ -99,7 +99,7 @@ Choose **Dixi tables**, the table `food_waste`, **All dates** and **No compariso
 
 **Check:** add up the seven totals in row 21 of week 48. It is **2,570.00**, so the first number of the report must be **$2.57K**.
 
-Publish it: **Reports → Drafts → Publish**.
+Publish it: **Library → Drafts → Publish**.
 
 ## 7. The next Monday
 

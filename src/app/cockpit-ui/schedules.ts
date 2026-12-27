@@ -103,7 +103,7 @@
   function renderSchedules() {
     var box = $('#lichWrap');
     if (!box || !S.data) return;
-    var all = (S.data.reports || []).filter(function (r: any) { return !r.isPreview; });
+    var all = (S.data.reports || []).filter(function (r: any) { return !r.isPreview && hasData(r); });     // an app without data has nothing to refresh
     var scheduled = all.filter(function (r: any) { return r.sched; });
     var manual = all.filter(function (r: any) { return !r.sched; });
     var active = scheduled.filter(function (r: any) { return r.sched.enabled; });

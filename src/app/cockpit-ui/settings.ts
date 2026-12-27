@@ -1,4 +1,4 @@
-/* System → Trash, Settings (admins, license, backup, branding, report kinds). Part of the cockpit page: see index.js. */
+/* System → Trash, Settings (admins, license, backup, branding, topics). Part of the cockpit page: see index.js. */
   function restoreAdmin(id: any) {
     return post('_trash', { id: id, action: 'restore' })
       .then(function (j: any) { toast(j.message || 'Restored.'); S.sig = ''; return load(); })
@@ -47,7 +47,7 @@
       + '<button class="btn primary" id="admThem">Make admin</button></div>'
       + '<p class="note"><b>Built-in</b> admins are defined in <code>ADMIN_EMAILS</code> and cannot be removed here.</p></div>';
   }
-  /** Settings: app-wide lists that are not about people. Report kinds used to live on the Admins page,
+  /** Settings: app-wide lists that are not about people. Topics (report kinds before) used to live on the Admins page,
    *  which is about who administers the app — unrelated (UX review 12.12.2026). */
   // ── Version (Settings) and «Powered by Dixi» state.
   function licenseCard() {
@@ -184,27 +184,18 @@
   }
   function renderSettings() {
     if (!$('#setWrap') || !S.data) return;
+    var topics = topicsOf((S.data.reports || []).filter(function (r: any) { return !r.isPreview; }));
     $('#setWrap').innerHTML = (S.data.me.isDemo ? '' : licenseCard() + extCards()) + '<div class="card" id="bkCard">' + (S.bkHtml || '<h3>Backups</h3><p class="note">Loading…</p>') + '</div>'
       + '<div class="card" id="apCard"><h3>Approvals</h3><p class="note">Loading…</p></div>'
-      // ── Report kinds: adding a kind is everyday work, not worth a code change and a new deploy.
-      + '<div class="card"><h3>Report kinds</h3>'
-      + '<p class="note" style="margin-top:0">To set the kind of a report, click ✎ next to its name in Manage.</p>'
-      + '<div><table class="t fit"><thead><tr><th class="c2" style="width:120px">Key</th><th>Kind name</th><th style="width:16%">In use</th><th style="width:170px"></th></tr></thead><tbody>'
-      + Object.keys(kindTable()).map(function (kindId) {
-        var used = (S.data.reports || []).filter(function (r: any) { return !r.isPreview && r.tag === kindId; }).length;
-        var envAdmins = ['report', 'dashboard', 'analysis', 'tool'].indexOf(kindId) >= 0;
-        return '<tr><td class="c2"><code class="ky">' + esc(kindId) + '</code></td>'
-          + '<td class="nm"><b>' + esc(kindName(kindId)) + '</b>' + (envAdmins ? ' <span class="badge b-mute">built-in</span>' : '') + '</td>'
-          + '<td class="note">' + (used ? used + (used === 1 ? ' report' : ' reports') : '—') + '</td>'
-          + '<td class="act"><div class="actions" style="justify-content:flex-end;flex-wrap:nowrap">'
-          + '<button class="btn sm" data-loaisua="' + esc(kindId) + '">Rename</button>'
-          + (envAdmins ? '' : '<button class="btn sm danger" data-loaixoa="' + esc(kindId) + '">Delete</button>')
-          + '</div></td></tr>';
-      }).join('')
-      + '</tbody></table></div>'
-      + '<div class="actions" style="margin-top:12px">'
-      + '<input class="btn" style="flex:1;min-width:200px" id="loaiTen" maxlength="24" placeholder="New kind name" aria-label="Kind name">'
-      + '<button class="btn primary" id="loaiThem">Add kind</button></div>'
+      // ── Topics: one exists while an item has it, so there is nothing to add here, only to rename or remove everywhere.
+      + '<div class="card"><h3>Topics</h3>'
+      + '<p class="note" style="margin-top:0">To set the topic of a report or an app, click ✎ next to its name in Manage.</p>'
+      + (topics.length ? '<div><table class="t fit"><thead><tr><th>Topic</th><th style="width:24%">In use</th><th style="width:170px"></th></tr></thead><tbody>'
+        + topics.map(function (x) {
+          return '<tr><td class="nm"><b translate="no">' + esc(x.name) + '</b></td><td class="note">' + x.n + (x.n === 1 ? ' item' : ' items') + '</td>'
+            + '<td class="act"><div class="actions" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn sm" data-topicren="' + esc(x.name) + '">Rename</button>'
+            + '<button class="btn sm danger" data-topicdel="' + esc(x.name) + '">Remove</button></div></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="note">No topics.</p>')
       + '</div>';
     drawApprovals();
   }

@@ -31,6 +31,18 @@ A refresh runs the queries, builds the page and keeps it as a data period. Openi
 - **Why:** a hundred readers cost the source as much as one, and an old period shows the numbers that people saw that day.
 - **Cost:** the numbers are as fresh as the last refresh. Explore, dashboards and live reports ask the source when that is not enough.
 
+## Reports and apps are one list
+
+An item is a report, which people read, or an app, which people use. Both have the same links, codes, access, versions, approvals and sandbox. The
+type is one word on the item (`cockpit-core/items.ts`), next to its topic, a free label.
+
+- **Why:** a second store for apps would mean a second set of access rules to keep right.
+- **Derived, not stored:** where the numbers come from (live, scheduled, manual, none) follows from the package, the schedule and the source. A stored
+  copy would be wrong after the next change of any of them.
+- **Cost:** Dixi cannot look into an uploaded page. An uploaded app counts as one without data, and only an admin can say that it is an app.
+- **An app may have no queries, a report may not** (`reports/appspec.ts`). A report without a source would be numbers that nobody can check. For an app the
+  person who publishes is told that it declares none.
+
 ## AI proposes, a person publishes
 
 Whatever arrives from an AI, from git or from an editor becomes a draft. No tool of the MCP server can publish, change access or delete.

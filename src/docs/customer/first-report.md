@@ -23,13 +23,13 @@ and any AI chat, such as ChatGPT, Gemini or Claude. A free one is enough. You do
 
 ## 1. Load the sample data
 
-On **Reports**, in the **Get started** card, click **Load samples**.
+In the **Library**, in the **Get started** card, click **Load samples**.
 
 Dixi adds four sample reports and a table named `sample_sales`: two years of monthly sales for 9 stores in 3 regions. Open a
 sample report to see what a finished one looks like. To look at the sales yourself, open **Explore**: the model
 **Harbor Lane sales** is ready.
 
-![The Get started card on the Reports page, with the Load samples button](img/first-report-start.png)
+![The Get started card in the Library, with the Load samples button](img/first-report-start.png)
 
 ## 2. Describe the report
 
@@ -85,7 +85,7 @@ back to the AI**. To change something you do not like, describe it under **Reque
 
 Nobody but you has seen the report so far. Look at the numbers first: the total revenue should be **$15.0M**.
 
-1. Close the dialog. On **Reports**, open **Drafts** and click **Publish** next to *Regional sales*.
+1. Close the dialog. In the **Library**, open **Drafts** and click **Publish** next to *Regional sales*.
 2. Read the dates the report will cover, select **I confirm that this report should cover these dates**, and click **Publish**.
 
 Leave **Refresh every day at 07:00** selected. From now on Dixi runs the query every morning by itself. The AI is no longer involved.
@@ -141,6 +141,7 @@ this step: people use the account they already have.
 |---|---|
 | Connect your database, a Google Sheet or an Excel file, with a read-only account | [connect-your-data.md](connect-your-data.md) |
 | Give access once for all reports, from an Excel file or your HR system, instead of one rule at a time | [data-scopes.md](data-scopes.md) |
+| Limit a report that people already use, with a table in your own database | [add-row-security.md](add-row-security.md) |
 | Agree on one definition of revenue for every report | [metrics-catalog.md](metrics-catalog.md) |
 | Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones | [move-a-report.md](move-a-report.md) |
 

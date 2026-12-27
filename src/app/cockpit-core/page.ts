@@ -6,6 +6,7 @@ import { fitCss, TIP_JS } from '../system/dixi-ui.js';
 import runtimes = require('../reports/runtimes.js');
 import TZ = require('../lib/tz.js');
 import { CSS, CLIENT } from '../cockpit-ui/index.js';
+import { ICONS, COLORS } from '../lib/appicons.js';
 import { ORG_, EMAIL_OK_SRC, DOMAIN_OK_SRC, EXAMPLE_DOMAIN, DOMAIN_TEN } from './access.js';
 
 // The cockpit page reads these values via window.DIXI_CFG (cockpit-ui/ is static code, cannot interpolate).
@@ -23,7 +24,7 @@ const TRY_URL = String(process.env.DIXI_TRY_URL || (process.env.DIXI_TRY_SECRET 
 // customer's install: their readers have no use for our website.
 const SITE_URL = (/^https?:\/\/[^\s<>"'`]+$/.test(String(process.env.DIXI_SITE_URL || '').trim()) ? String(process.env.DIXI_SITE_URL).trim() : '').replace(/\/+$/, '').slice(0, 200);
 // Signed in through Dixi's own sign-in page (signin.js, user.via = form | sso): Sign out goes to _signout unless DIXI_LOGOUT_URL says otherwise.
-const DIXI_CFG_JSON = (user: User) => JSON.stringify({ tzName: TZ.name(), org: ORG_(), emailOk: EMAIL_OK_SRC, domainOk: DOMAIN_OK_SRC, viDu: EXAMPLE_DOMAIN, domains: DOMAIN_TEN, logout: LOGOUT_URL || (user && user.via ? '_signout' : ''), login: LOGIN_URL, tryUrl: TRY_URL, site: SITE_URL })
+const DIXI_CFG_JSON = (user: User) => JSON.stringify({ tzName: TZ.name(), org: ORG_(), emailOk: EMAIL_OK_SRC, domainOk: DOMAIN_OK_SRC, viDu: EXAMPLE_DOMAIN, domains: DOMAIN_TEN, logout: LOGOUT_URL || (user && user.via ? '_signout' : ''), login: LOGIN_URL, tryUrl: TRY_URL, site: SITE_URL, appIcons: ICONS, appColors: COLORS })
   .replace(/</g, '\\u003c');
 
 function page(user: User) {
@@ -32,7 +33,7 @@ function page(user: User) {
 <header>
   <button class="burger" id="burger" aria-label="Menu">&#9776;</button>
   ${SITE_URL ? `<a class="logo" href="${SITE_URL}/" target="_top" title="Dixi home">${branding.logoHtml()}</a>` : `<div class="logo">${branding.logoHtml()}</div>`}
-  <div class="search"><input id="q" type="search" aria-label="Search reports" placeholder="Search by name, code or tag  (press /)"></div>
+  <div class="search"><input id="q" type="search" aria-label="Search the Library" placeholder="Search by name, code or topic  (press /)"></div>
   <a class="btn primary" id="signIn" href="#" target="_top" style="display:none" title="Sign in to edit and manage reports">Sign in</a>
   <a class="help-l" id="helpLink" href="help/" target="_blank" rel="noopener" title="Guide to this page" aria-label="Guide to this page">?</a>
   <button class="avatar" id="avatar" title="Account"></button>
@@ -44,16 +45,16 @@ function page(user: User) {
   <main>
     <div class="lic-note" id="licNote" role="status" hidden></div>
     <section class="view on" data-view="catalog">
-      <div class="toolbar"><h1 id="catTitle">Reports</h1><span class="seg" id="catTabs" role="tablist" hidden></span><span class="sub" id="catSub"></span><span class="spacer"></span>
-        <select class="sel btn" id="locLoai" style="max-width:none;min-width:150px" aria-label="Filter by kind"><option value="">All kinds</option></select>
+      <div class="toolbar"><h1 id="catTitle">Library</h1><span class="seg" id="catTabs" role="group" aria-label="Library" hidden></span><span class="sub" id="catSub"></span><span class="spacer"></span>
+        <select class="sel btn" id="topicSel" style="max-width:240px;min-width:150px;display:none" aria-label="Filter by topic"><option value="">All topics</option></select>
         <select class="sel btn" id="nhomTheo" style="max-width:none;min-width:170px" aria-label="Group by">
           <option value="">No grouping</option>
-          <option value="loai">Group by kind</option>
+          <option value="topic">Group by topic</option>
           <option value="lich">Group by schedule</option>
           <option value="chu">Group by owner</option>
           <option value="tuoi">Group by freshness</option>
         </select>
-        <select class="sel btn" id="sort" style="max-width:none;min-width:210px" aria-label="Sort"><option value="fresh">Recently refreshed first</option><option value="stale">Oldest data first</option><option value="name">Report name A–Z</option><option value="id">Report code A–Z</option></select>
+        <select class="sel btn" id="sort" style="max-width:none;min-width:210px" aria-label="Sort"><option value="attention">Needs attention first</option><option value="fresh">Recently refreshed first</option><option value="stale">Oldest data first</option><option value="name">Name A–Z</option><option value="id">Code A–Z</option></select>
         <div class="more" id="catMore" style="display:none"><button class="btn" data-more="cat" title="More actions" aria-label="More actions for the report list">⋯</button>
           <div class="more-menu" id="mm-cat"><button id="syncBtn" title="Reload reports from storage">⟲ Sync from storage</button></div></div>
         <button class="btn" id="addRep" style="display:none" data-addrep>＋ Add report</button>
@@ -222,16 +223,16 @@ function page(user: User) {
       </div>
       <div class="ar-pane" data-p="form">
         <div class="ar-row">
-          <div class="ar-f ar-id" id="fId"><label for="arId">Report code</label>
+          <div class="ar-f ar-id" id="fId"><label for="arId" id="arIdL">Report code</label>
             <input type="text" id="arId" placeholder="e.g. PNL-MONTHLY" autocomplete="off" maxlength="32">
             <div class="h" id="arIdH">Letters, digits and hyphens. Cannot be changed after creation.</div></div>
           <div class="ar-f" id="fName"><label for="arName">Display name</label>
             <input type="text" id="arName" placeholder="e.g. Weekly sales review"></div>
         </div>
         <div data-k="file">
-          <div class="ar-f"><label for="arPeriod">Data period</label><input type="date" id="arPeriod">
+          <div class="ar-f" id="fPeriod"><label for="arPeriod">Data period</label><input type="date" id="arPeriod">
             <div class="h">The date of the data. For a monthly report, select the first day of the month.</div></div>
-          <div class="ar-f"><label>Report file</label>
+          <div class="ar-f"><label id="arFileL">Report file</label>
             <div class="fp" data-accept=".html,.htm" data-max-mb="60">
               <input type="file" id="arFile1" accept=".html,.htm">
               <label class="fp-zone" for="arFile1">

@@ -62,6 +62,12 @@ Dixi publishes data reports. Each report has a permanent link and every refresh 
   type scale, sizes, laptop / tablet / phone, row-level security — follow the `dixi-build-dashboard` skill:
   `list_connections` → write the package → `create_report` → it waits as a preview until an admin publishes it.
 
+## Apps
+- An app is something people use (a calculator, a checklist, a small game); a report is something they read. `list_reports` gives the `type` of each.
+- To build one: `get_authoring_guide` (section «Reports and apps») → `create_report` with `"type": "app"` in `spec.json`. Without data: `"queries": []`
+  and one self-contained page, named in `"builder"`. It is a draft until a person publishes it.
+- Never type real company figures into the page: they would not refresh and nobody could check them. Use a query, or an input people fill in.
+
 ## Dashboards
 - Dashboard codes look like `DB-0012`, versions like `DB-0012-v3`. To build a report from one, or to suggest a
   dashboard layout from Dixi's templates, follow the `dixi-build-dashboard` skill (tools `list_templates`,

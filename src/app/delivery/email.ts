@@ -338,4 +338,4 @@ function api(req: Req, res: Res, url: URL, user: User) {
   return true;
 }
 
-export = { init, api, notify, afterBuild, status: () => ({ configured: !!mailConfig() }), _mailText: mailText, _smtp: smtp };
+export = { init, api, notify, afterBuild, countOf: (id: string) => book.jobs.filter((j) => j.report === id).length, status: () => ({ configured: !!mailConfig() }), _mailText: mailText, _smtp: smtp };

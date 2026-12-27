@@ -16,7 +16,7 @@
       + '<div class="field"><label>Email</label><input value="' + esc(me.email) + '" readonly></div>'
       + '<div class="field"><label for="accName">Display name</label><input id="accName" maxlength="60" value="' + esc(pf.name) + '" placeholder="' + esc(me.ssoName && me.ssoName !== me.email ? me.ssoName : 'e.g. Minh Tran') + '"></div>'
       + '<div class="field"><label for="accStart">Start page</label><select id="accStart" class="sel">'
-      + opt('', 'Default') + opt('bo', 'Workspaces') + opt('catalog', 'Reports') + opt('tools', 'Tools') + opt('lich', 'Schedules') + '</select></div>'
+      + opt('', 'Default') + opt('bo', 'Workspaces') + opt('catalog', 'Library') + opt('apps', 'Apps') + opt('lich', 'Schedules') + '</select></div>'
       + '<div class="field"><label>Language</label><span id="accLangSlot"></span></div>'
       + '<button class="btn primary" id="accSave">Save</button></div>'
       + '<div class="card"><h3 style="margin-top:0">Your access</h3><p>' + summary + '</p>'

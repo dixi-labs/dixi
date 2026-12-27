@@ -39,18 +39,25 @@ main{padding:20px 24px 48px;max-width:1320px;margin:0;min-width:0}   /* min-widt
 .list .row:first-child{border-radius:var(--radius) var(--radius) 0 0}
 .list .row:last-child{border-radius:0 0 var(--radius) var(--radius)}
 .list.bare{background:none;border:0;box-shadow:none}
-/* Tools page: one card per built-in tool */
-.tool-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
-.tool-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;display:flex;flex-direction:column;gap:8px;cursor:pointer;min-height:180px}
-.tool-card:hover{border-color:var(--brand)}
-.tc-ic{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--brand-soft,rgba(124,92,255,.14));color:var(--brand)}
-.tc-ic .ic{width:20px;height:20px;margin:0}
-.tc-t{font-weight:700;font-size:16px}
-.tc-d{font-size:13px;color:var(--muted);line-height:1.45;flex:1}
-.tc-f{display:flex;align-items:center;gap:10px;margin-top:6px}
-.tc-n{font-size:12px;color:var(--muted);flex:1}
-.tc-go{min-width:84px;justify-content:center}
-.tool-h{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin:22px 2px 8px}
+/* Library: an app is a card with its icon; the link in its name covers the card (a-n::after), ⋯ and the period stand above it. */
+.app-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:12px;padding:14px 16px}
+.row + .app-cards{border-top:1px solid var(--line)}.list.bare .app-cards{padding:0}
+.app-card{position:relative;display:flex;align-items:center;gap:12px;min-width:0;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+.app-card:hover{border-color:var(--brand)}
+.a-ic{flex:none;width:46px;height:46px;border-radius:12px;display:grid;place-items:center;color:#fff;font-size:20px;font-weight:700;line-height:1}
+.a-ic svg.ic{width:26px;height:26px}
+.a-b{flex:1;min-width:0}.a-b .sel{position:relative;margin-top:6px}.a-b .badge,.a-b .age,.a-b .r-info{position:relative}
+.a-n{font-weight:600;font-size:14px;color:var(--text);text-decoration:none;overflow-wrap:anywhere}
+a.a-n::after{content:'';position:absolute;inset:0;border-radius:inherit}a.a-n:focus-visible{outline:none}a.a-n:focus-visible::after{outline:2px solid var(--brand);outline-offset:2px;border-radius:var(--radius)}
+.app-card .more .btn{padding:0 8px;border-color:transparent;background:none}.app-card .more .btn:hover{border-color:var(--line)}
+/* The icon and color of an app, in the ✎ dialog */
+.look{display:flex;gap:14px;align-items:flex-start}.look .a-ic{width:56px;height:56px;font-size:24px}.look .a-ic svg.ic{width:32px;height:32px}
+.look-i,.look-c{display:flex;flex-wrap:wrap;gap:4px}.look-c{gap:8px;margin-top:10px}
+.look label{position:relative;cursor:pointer}.look input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer}
+.look-i label>span{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;border:1px solid transparent;color:var(--text);font-size:14px;font-weight:700}
+.look-i label:hover>span{background:var(--surface-2)}.look-i input:checked+span{border-color:var(--brand);background:var(--brand-soft);color:var(--brand)}
+.look-c label>span{display:block;width:26px;height:26px;border-radius:50%}.look-c input:checked+span{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--brand)}
+.look input:focus-visible+span{outline:2px solid var(--brand);outline-offset:2px}.look-c input:focus-visible+span{outline-offset:5px}
 .row{display:grid;grid-template-columns:minmax(220px,1fr) auto;gap:12px 16px;align-items:center;padding:11px 16px;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}.row:hover{background:var(--surface-2)}
 .nh{display:flex;align-items:center;gap:8px;width:100%;padding:9px 16px;border:0;border-top:1px solid var(--line);
@@ -144,7 +151,7 @@ main{padding:20px 24px 48px;max-width:1320px;margin:0;min-width:0}   /* min-widt
 .x-btn{float:right;border:0;background:none;font-size:22px;cursor:pointer;color:var(--muted);line-height:1}
 .tabs{display:flex;gap:2px;margin-top:12px;overflow-x:auto}
 .tab{border:0;background:none;padding:10px 12px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;font-weight:600;white-space:nowrap}
-.tab[aria-selected="true"]{color:var(--brand);border-color:var(--brand)}
+.tab[hidden]{display:none}.tab[aria-selected="true"]{color:var(--brand);border-color:var(--brand)}
 .tab-n{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:var(--surface-2);color:var(--muted);font-size:11px;line-height:18px;text-align:center}
 .tab[aria-selected="true"] .tab-n{background:var(--brand-soft);color:var(--brand)}
 .acl-owner{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;font-size:14px}
@@ -227,7 +234,7 @@ a.nav-i{text-decoration:none}
 #catTabs{margin-left:6px}#catTabs[hidden]{display:none}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;background:var(--surface);padding:6px 12px;cursor:pointer;font-size:13px;color:var(--text)}
-.seg button[aria-pressed="true"]{background:var(--brand);color:var(--brand-ink)}
+.seg button[aria-pressed="true"],.seg button[aria-current="page"]{background:var(--brand);color:var(--brand-ink)}
 .steps{display:flex;gap:6px;font-size:12px;color:var(--muted);margin-bottom:12px;flex-wrap:wrap}
 .steps b{color:var(--text)}
 .drop{border:2px dashed var(--line);border-radius:var(--radius);padding:18px;text-align:center;color:var(--muted);margin-bottom:12px}
@@ -291,7 +298,7 @@ svg.ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;str
 #meMenu .mk{padding:4px 16px 6px 42px;font-size:12px;color:var(--muted)}#meMenu kbd{font:11px ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:4px;padding:0 4px;background:var(--surface-2)}
 #meMenu .mfoot{border-top:1px solid var(--line);padding:8px 16px 4px;font-size:11.5px;color:var(--muted)}#meMenu .mfoot a{color:var(--muted);text-decoration:none}#meMenu .mfoot a:hover{color:var(--text);text-decoration:underline}
 .more{position:relative}
-.more-menu{position:absolute;right:0;top:36px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px;z-index:30;display:none;min-width:170px}
+.more-menu{position:absolute;right:0;top:36px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px;z-index:30;display:none;min-width:170px;width:max-content;max-width:min(320px,calc(100vw - 32px))}
 .more-menu.on{display:block}
 .more-menu button,.more-menu a{text-decoration:none;box-sizing:border-box;display:flex;width:100%;gap:8px;align-items:center;border:0;background:none;color:var(--text);padding:8px 10px;border-radius:7px;cursor:pointer;text-align:left;font-size:13px}
 .more-menu button:hover,.more-menu a:hover{background:var(--surface-2)}

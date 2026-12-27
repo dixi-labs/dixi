@@ -23,6 +23,7 @@ administrator: English, no internal names, example addresses only (`dixi.example
 | [`connect-your-data.md`](connect-your-data.md) | Adding data: the three methods (connect a source or a SharePoint folder, upload a file with cleaning steps, upload a finished report), the setup for each of the 9 connection types (read-only account, firewall, grants), and common causes of a failed test. Also served inside Dixi at `help/connect-your-data` |
 | [`who-can-do-what.md`](who-can-do-what.md) | Before giving roles: viewer, editor, owner and admin side by side, what only admins do, what Dixi protects and what the customer protects |
 | [`data-scopes.md`](data-scopes.md) | Before limiting which rows each person sees: the shared table, the Excel file, and the HR view the customer creates in their own database |
+| [`add-row-security.md`](add-row-security.md) | A report is in use and from now on each person may see only their own rows: the table in the database (columns, how to fill it in, the daily sync), the change to the report, the checks, what changes for readers |
 | [`slack-teams.md`](slack-teams.md) | Before sending alerts or report links to Slack or Microsoft Teams: creating the webhook on each side, adding it to Dixi, troubleshooting |
 | [`ai-assistant.md`](ai-assistant.md) | Before turning on **Ask** beside reports: the account and key with an AI provider, what leaves the server, limits, troubleshooting |
 | [`try-locally.md`](try-locally.md) | Evaluating Dixi on a Mac, a Windows PC (WSL 2) or a test server before a real installation |

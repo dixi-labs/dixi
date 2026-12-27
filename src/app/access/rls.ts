@@ -37,6 +37,7 @@ import { pathToFileURL } from 'node:url';
 import TZ = require('../lib/tz.js');
 import scopes = require('./scopes.js');   // the table of who sees which rows: rows of one report + rows every report shares
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
+import { same, sameAll } from '../lib/samevalue.js';
 
 let ctx: any = null;   // { DATA, ROOT, REPORTS, cockpit, isAdmin, childEnv, heapOf, postProcess }
 
@@ -278,7 +279,7 @@ function setRules(id: string, rules: any, by: string) {
   const seen = new Set<any>();
   const clean: any[] = [];
   const list = (raw: any) => {
-    const values = [...new Set((Array.isArray(raw) ? raw : []).map((v) => String(v).trim()).filter(Boolean))];
+    const values = sameAll((Array.isArray(raw) ? raw : []).map((v) => String(v).trim()).filter(Boolean));
     if (values.length > VALUES_PER_RULE) throw new Error(`At most ${VALUES_PER_RULE} values per rule.`);
     if (values.some((v) => v.length > VALUE_MAX)) throw new Error(`A value is longer than ${VALUE_MAX} characters.`);
     if (values.includes('*') && values.length > 1) throw new Error('"*" (all data) cannot be combined with other values in the same rule.');
@@ -360,7 +361,16 @@ function audit() {
 // ── kept period data ──────────────────────────────────────────────────────────
 const rlsDir = (id: string, d: any) => ctx.cockpit.periodPath(id, d).replace(/\.html$/, '.rls');
 const hasData = (id: string, d: any) => fs.existsSync(path.join(rlsDir(id, d), 'meta.json'));
-function metaOf(id: string, d: any) { try { return JSON.parse(fs.readFileSync(path.join(rlsDir(id, d), 'meta.json'), 'utf8')); } catch { return null; } }
+function metaOf(id: string, d: any) {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(rlsDir(id, d), 'meta.json'), 'utf8'));
+    // A period kept before values were compared by lib/samevalue.ts has them as the data wrote them.
+    const l = (vs: any) => (Array.isArray(vs) ? sameAll(vs).sort() : vs);
+    if (Array.isArray(m.values)) m.values = l(m.values); else for (const k of Object.keys(m.values || {})) m.values[k] = l(m.values[k]);
+    for (const k of Object.keys(m.counts || {})) { const o: Dict = {}; for (const [v, n] of Object.entries<any>(m.counts[k] || {})) o[same(v)] = (o[same(v)] || 0) + n; m.counts[k] = o; }
+    return m;
+  } catch { return null; }
+}
 /** removeDir: a filtered view may be being written there in the background (prewarm). */
 function drop(id: string, d: any) { removeDir(rlsDir(id, d)); }
 /** Move a period's kept data from one report to another (preview → report at Activate). */
@@ -418,15 +428,18 @@ async function keep(id: string, d: any, partsDir: any, tplFile: any, cfg: any, s
 /** The pack index of one dataset (several dimensions), or null. */
 function packOf(id: string, d: any, name: string) { try { return JSON.parse(fs.readFileSync(path.join(rlsDir(id, d), 'data', name, '_pack.json'), 'utf8')); } catch { return null; } }
 /** Does a block of rows with these values belong to a scope? null in the block = this dataset is not limited by that dimension. */
-const matches = (t: any[], ds: Dict, f: any) => t.every((v: string | null, i: string | number) => v === null || f[ds[i]] === null || (v !== '' && !!f[ds[i]] && f[ds[i]].has(v)));
-const sets = (f: Dict) => Object.fromEntries(Object.keys(f).map((k) => [k, f[k] === null ? null : new Set<any>(f[k])]));
+const matches = (t: any[], ds: Dict, f: any) => t.every((v: string | null, i: string | number) => v === null || f[ds[i]] === null || (v !== '' && !!f[ds[i]] && f[ds[i]].has(same(v))));
+const sets = (f: Dict) => Object.fromEntries(Object.keys(f).map((k) => [k, f[k] === null ? null : new Set<any>(f[k].map(same))]));
 /** Is a period split by every dimension of today's package? */
 const covers = (kept: Dict, cfg: Dict, only?: any) => cfg.dimensions.filter((d: any) => !only || only.includes(dk(d))).every((d: any) => ((kept || {} as Dict).dimensions || [(kept || {} as Dict).dimension]).some((x: any) => x && dk(x) === dk(d))
   && Object.keys(cfg.datasets).every((k) => limitsOf(cfg, k)[dk(d)] === false || !((kept.datasets || {} as Dict)[k] !== undefined || (kept.public || []).includes(k)) || limitsOf(kept, k)[dk(d)] !== false));
+/** A scope with every value in its one form. A share link keeps the values as they were typed. */
+const sameScope = (sc: Scope): Scope => (sc === null ? null : Array.isArray(sc) ? sameAll(sc).sort() : Object.fromEntries(Object.keys(sc).map((k) => [k, sc[k] === null ? null : sameAll(sc[k] as string[]).sort()])));
 /** A scope in the form a kept period was split by: null = everything, undefined = this period cannot be filtered that way (the
  *  caller refuses). A period may be older than the dimensions of today: then every dimension that limits this person must be
  *  among those it was split by. */
-function fit(sc: Scope, cfg: Dict, id: string): FittedScope {
+function fit(scope: Scope, cfg: Dict, id: string): FittedScope {
+  const sc = sameScope(scope);
   if (sc === null) return null;
   // Today's package decides what must be limited; a period kept before a dataset was limited still holds it open.
   const today = cfgOf(id); if (!today || !cfg) return undefined;
@@ -472,8 +485,9 @@ function view(id: string, d: any, scope: Scope): Promise<string | null> {
   const dir = rlsDir(id, d);
   const meta = metaOf(id, d), values = meta && fit(scope, meta.cfg, id);
   if (!values || !scope) return Promise.resolve(null);   // cannot be filtered by this scope; «everything» is never asked here
-  const label = labelOf(scope, id);
-  const key = crypto.createHash('sha256').update(JSON.stringify([2, values, label])).digest('hex').slice(0, 24);
+  const label = labelOf(sameScope(scope)!, id), asked = JSON.stringify([values, label]);
+  // 3 = a file made since letters with accents match in both writings; the files of before may lack rows.
+  const key = crypto.createHash('sha256').update(JSON.stringify([asked === asked.normalize('NFD') ? 2 : 3, values, label])).digest('hex').slice(0, 24);
   const out = path.join(dir, 'views', `${key}.html`);
   if (fs.existsSync(out)) return Promise.resolve(out);
   if (building.has(out)) return building.get(out);
@@ -579,9 +593,10 @@ function readFiltered(id: string, d: any, fileName: any, scope: Scope): Dict | n
     // Pre-split dataset: read only the pieces of the wanted values.
     const head = JSON.parse(fs.readFileSync(path.join(parts, '_head.json'), 'utf8'));
     const index = JSON.parse(fs.readFileSync(path.join(parts, '_parts.json'), 'utf8'));
+    const want = new Set<any>(values);
     let rows: any[] = [], size = 0;
-    for (const v of new Set<any>(values)) {
-      if (!v || !index[v]) continue;
+    for (const v of Object.keys(index).sort()) {
+      if (!v || !want.has(same(v))) continue;
       const buf = zlib.gunzipSync(fs.readFileSync(path.join(parts, index[v])), { maxOutputLength: MCP_MAX_JSON });
       size += buf.length;
       if (size > MCP_MAX_JSON) throw new Error('the data in your scope is too large to read here');
@@ -597,7 +612,7 @@ function readFiltered(id: string, d: any, fileName: any, scope: Scope): Dict | n
   const col = meta.cfg.datasets[name];
   if (typeof col !== 'string') throw new Error(`Dataset ${name} is not declared for row-level security.`);
   const keepV = new Set<any>(values);
-  const rows = (Array.isArray(docu) ? docu : docu.rows || []).filter((r: Dict) => r && keepV.has(String(r[col])));
+  const rows = (Array.isArray(docu) ? docu : docu.rows || []).filter((r: Dict) => r && keepV.has(same(r[col])));
   return { names, data: Array.isArray(docu) ? rows : Object.assign({}, docu, { rows }) };
 }
 

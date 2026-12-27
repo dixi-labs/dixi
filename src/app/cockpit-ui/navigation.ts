@@ -1,13 +1,13 @@
 /* Going from one screen to another, framed pages, data-age labels. Part of the cockpit page: see index.js. */
-  // The address of each page, so F5, Back and a sent link land on the page that was open. Reports has none (it is the first page),
-  // except for somebody whose start page is another one. Explore writes its own #explore=… (the question being asked).
-  var HASH: Record<string, string> = { preview: 'drafts', tools: 'tools', bo: 'workspaces', people: 'people', acl: 'access', scopes: 'scopes', admins: 'admins', nhom: 'groups', lich: 'schedules',
+  // The address of each page, so F5, Back and a sent link land on the page that was open. The Library has none (it is the first page),
+  // except for somebody whose start page is another one: #library. Explore writes its own #explore=… (the question being asked).
+  var HASH: Record<string, string> = { reports: 'reports', apps: 'apps', preview: 'drafts', bo: 'workspaces', people: 'people', acl: 'access', scopes: 'scopes', admins: 'admins', nhom: 'groups', lich: 'schedules',
     usage: 'usage', trash: 'trash', settings: 'settings', account: 'account', metrics: 'catalog', charts: 'charts', explore: 'explore', conn: 'connections', tele: 'telegram', shares: 'shares', entry: 'entry', health: 'health' };
   // Older addresses that still work.
-  var HASH_OLD: Record<string, string> = { reports: 'catalog', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore' };
+  var HASH_OLD: Record<string, string> = { library: 'catalog', tools: 'apps', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore' };
   function startPage() { return (((S.data || {}).me || {}).profile || {}).start || 'catalog'; }
   function hashOf(view: any) {
-    var h = view === 'lock' ? HASH[S.lock] : view === 'catalog' ? (startPage() === 'catalog' ? '' : 'reports') : HASH[view];
+    var h = view === 'lock' ? HASH[S.lock] : view === 'catalog' ? (startPage() === 'catalog' ? '' : 'library') : HASH[view];
     return h ? '#' + h : '';
   }
   /** The page an address stands for, '' when it stands for none. */
@@ -19,8 +19,8 @@
   /** May this person open that page? What their menu shows, the tabs of those pages, and the pages outside the menu. */
   function mayOpen(view: any) {
     var d = S.data, t = d.env.tools || {}, me = d.me;
-    if (view === 'catalog' || view === 'explore') return true;
-    if (view === 'account' || view === 'tools') return !me.isGuest;
+    if (view === 'catalog' || view === 'reports' || view === 'apps' || view === 'explore') return true;
+    if (view === 'account') return !me.isGuest;
     if (view === 'preview') return (d.reports || []).some(function (r: any) { return r.isPreview; });
     if (view === 'acl' || view === 'scopes' || view === 'admins') return !!me.isAdmin;
     if (view === 'entry' && !me.isGuest) return !!t.entry;
@@ -57,7 +57,7 @@
     if (how !== 'stay' && addr !== location.hash && !(view === 'explore' && viewOfHash(location.hash) === 'explore')) {
       try { history[how === 'replace' ? 'replaceState' : 'pushState'](null, '', addr || location.pathname + location.search); } catch (e) {}
     }
-    var section = view === 'preview' || view === 'tools' ? 'catalog' : view;   // drafts and tools share the catalog list
+    var section = isLibrary(view) ? 'catalog' : view;   // one page, four tabs
     $$('.view').forEach(function (s) { s.classList.toggle('on', s.dataset.view === section); });
     $$('#nav .nav-i').forEach(function (b) { b.setAttribute('aria-current', navActive(b.dataset.go) && (!b.dataset.lock || b.dataset.lock === S.lock) ? 'true' : 'false'); });
     $('#nav').classList.remove('on');
@@ -106,6 +106,7 @@
     return ageLabel(r) + ((r.look || []).length ? ' <button type="button" class="badge b-warn" style="border:0;cursor:pointer;font-family:inherit" data-look="' + esc(r.id) + '" title="' + esc(r.look.join(' · ')) + '">Check figures</button>' : '');
   }
   function ageLabel(r: any) {
+    if (!hasData(r)) return '';
     var a = r.age;                       // judged by the server (cockpit-core/age.js): a monthly report is not old after a week
     return a ? '<span class="age age-' + a.state + '" title="' + esc(a.tip) + '">' + esc(a.text) + '</span>' : '<span class="age age-warn">No data</span>';
   }

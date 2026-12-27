@@ -17,6 +17,7 @@ import path = require('node:path');
 import crypto = require('node:crypto');
 import Q = require('../query/sql.js');
 import hide = require('../query/scopevalues.js');
+import { same } from '../lib/samevalue.js';
 import E = require('../query/engine.js');
 import LOOK = require('../query/look.js');
 import TZ = require('../lib/tz.js');
@@ -75,10 +76,10 @@ function scopeOf(user: User, m: any): Values {
   for (const g of m.rls.rules || []) {
     if (!matches(g, e)) continue;
     if (g.values.includes('*')) return null;
-    g.values.forEach((v: any) => vals.add(v));
+    g.values.forEach((v: any) => vals.add(same(v)));
   }
   // The table every report shares (scopes.js), when the model names its dimension.
-  if (m.rls.shared && ctx.shared) for (const r of ctx.shared(m.rls.shared, e)) { if (r.value === '*') return null; vals.add(r.value); }
+  if (m.rls.shared && ctx.shared) for (const r of ctx.shared(m.rls.shared, e)) { if (r.value === '*') return null; vals.add(same(r.value)); }
   return [...vals].sort();
 }
 

@@ -186,7 +186,7 @@ function page(layout: Dict, look: any, maps: any) {
   return fs.readFileSync(path.join(__dirname, '..', 'viz', 'report.html'), 'utf8').replace(/\/\*@(\w+)@\*\/|@@(\w+)@@/g, (all, a, b) => { const k = a || b; return k in parts ? parts[k] : all; });
 }
 
-/** «Make report draft»: build the package and hand it to Reports › Drafts. → { report, preview, version, models, rls, warnings } */
+/** «Make report draft»: build the package and hand it to Library › Drafts. → { report, preview, version, models, rls, warnings } */
 async function draft(user: User, d: Dict, n: any, sp: any) {
   const id = String(d.reportId || d.code || '').toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{0,38}$/.test(id)) throw fail('This dashboard has no code. Save a version to assign one.');

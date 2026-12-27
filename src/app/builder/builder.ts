@@ -532,7 +532,7 @@
         if (v.draft) rep += ' · report draft <a href="../r/' + encodeURIComponent(v.draft.preview || (v.draft.report + '-preview')) + '" target="_blank" rel="noopener"><b>' + esc(String(v.draft.report).toUpperCase()) + ' ' + esc(v.draft.pkg || '') + '</b></a> ' + when(v.draft.at);
         return '<div class="row"><div class="t"><b>' + esc(v.label) + st + (v.n === j.dashboard.current ? '<span class="badge">current</span>' : '') + (v.n === S.n ? '<span class="badge">open</span>' : '') + '</b>'
           + '<span>' + esc(v.note) + ' · ' + esc(v.by) + ' · ' + when(v.at) + ' · ' + v.blocks + ' charts' + (v.missing ? ' · ' + v.missing + ' without metric' : '') + rep + '</span></div>'
-          + '<button class="btn sm primary" data-mkdraft="' + v.n + '" title="Create a report from the Explore charts of this version, in Reports › Drafts">Make report draft</button>'
+          + '<button class="btn sm primary" data-mkdraft="' + v.n + '" title="Create a report from the Explore charts of this version, in Library › Drafts">Make report draft</button>'
           + '<button class="btn sm" data-ai="' + v.n + '" title="Use AI to build the report from this version">Build with AI</button>'
           + (v.status !== 'built' ? '<button class="btn sm" data-built="' + v.n + '" title="Link the report built from this version">Mark built</button>'
             : '<button class="btn sm" data-draft="' + v.n + '" title="Unlink the report and reset the status to draft">Reset</button>')
@@ -572,7 +572,7 @@
     api('draft', { id: S.id, n: S.draftN }).then(function (j: any) {
       $('#draftOut').innerHTML = '<b>Draft ready: ' + esc(String(j.report).toUpperCase()) + ' ' + esc(j.version) + '.</b> '
         + j.models.map(function (m: any) { return esc(m.name) + ': ' + Number(m.rows).toLocaleString('en-US') + ' rows embedded'; }).join(' · ')
-        + '. The preview is being built with real data. <a href="../r/' + encodeURIComponent(j.preview) + '" target="_blank" rel="noopener">Open the preview</a>, then click Publish in Reports › Drafts.'
+        + '. The preview is being built with real data. <a href="../r/' + encodeURIComponent(j.preview) + '" target="_blank" rel="noopener">Open the preview</a>, then click Publish in Library › Drafts.'
         + (j.warnings && j.warnings.length ? '<br>' + j.warnings.map(esc).join('<br>') : '');
       openVersions();
     }).catch(function (e: any) { $('#draftOut').innerHTML = '<span style="color:#d64545">' + esc(e.message) + '</span>'; btn.disabled = false; });

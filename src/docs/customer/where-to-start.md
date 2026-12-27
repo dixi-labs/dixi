@@ -101,4 +101,4 @@ wrong. They all use Harbor Lane Market, a fictional company.
 | **I rebuild the same Excel report every week** | [case-weekly-excel.md](case-weekly-excel.md) | 30 min |
 | **I have a question but no data at all** | [case-no-data.md](case-no-data.md) | 20 min, then a week of collecting |
 
-You have no Dixi yet? See [try-locally.md](try-locally.md). To see how a finished report looks, click **Load samples** on the **Reports** page.
+You have no Dixi yet? See [try-locally.md](try-locally.md). To see how a finished report looks, click **Load samples** in the **Library**.

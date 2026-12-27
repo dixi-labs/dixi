@@ -55,7 +55,7 @@ Each area of Dixi has a folder with its server code (`.ts`) and its browser code
 | Connectors | `datasources/connectors.ts`, `datasources/connect-oauth.ts`, `reports/sources.ts`, `datasources/dixi-connect.mts`, `datasources/dixi-query.mts` |
 | Refresh, queue and schedule, data periods | `reports/builds.ts` (one refresh), `reports/build-queue.ts` (which starts when), `reports/period.ts`, `reports/backfill.ts` |
 | Semantic layer | `explore/models.ts`, `catalog/metrics.ts`, `query/` |
-| Publishing, access, workspaces | `cockpit-core/` (the books and the rules: `access.ts`, `periods.ts`, `packages.ts`, `schedule.ts`…), `cockpit.ts` (what the rest of the app sees of them), `cockpit-api/` (the addresses the admin app calls), `cockpit-ui/` (browser side) |
+| Publishing, access, workspaces | `cockpit-core/` (the books and the rules: `items.ts`, `access.ts`, `periods.ts`, `packages.ts`, `schedule.ts`…), `cockpit.ts` (what the rest of the app sees of them), `cockpit-api/` (the addresses the admin app calls), `cockpit-ui/` (browser side) |
 | Web server | `server.ts` (settings, list of addresses), `server-routes/` (report page, workspace page, previews), `system/startup.ts` |
 | Row-level security | `access/rls.ts`, `access/scopes.ts`, `access/scope-levels.ts` |
 | MCP server | `ai/mcp.ts`, `access/oauth.ts` |
@@ -74,7 +74,7 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | I want to change… | Browser side | Server side |
 |---|---|---|
 | Menu, top bar, locked pages of the public demo | `cockpit-ui/shell.ts` | `cockpit-core/page.ts` |
-| Reports list, Getting started | `cockpit-ui/reports.ts` | `cockpit-core/snapshot.ts` |
+| Library: tabs, rows, app cards, Getting started | `cockpit-ui/reports.ts`, `cockpit-ui/apps.ts` | `cockpit-core/snapshot.ts` |
 | Side panel of a report (Overview, Sharing, Schedule, History) | `cockpit-ui/report-drawer.ts`, `access-save.ts` | `cockpit-api/periods.ts`, `access.ts` |
 | Side panel, *Data* tab | `cockpit-ui/data-tab.ts`, `reports/sources.client.ts` | `reports/sources.ts`, `reports/reportmodel.ts`, `reports/datamodel.ts` |
 | Side panel, *Activity* tab | `cockpit-ui/activity.ts` | `reports/runtimes.ts`, `reports/runlog.ts` |
@@ -142,6 +142,8 @@ What will not change: one process, state in files, rights checked on the server,
 - `test/architecture.test.js` keeps the shape: only the entry points at the root, `lib/` needs nothing but itself, no dependency cycles, nothing requires `server.ts`, no copied helpers, no file past
   1,500 lines. `cockpit-core/` is only for the cockpit; every other file asks `cockpit.ts`.
 - A new book (a JSON file of state) is one line in the list of `cockpit-core/books.ts`: loading it and copying it to the store follow from there.
+- What an item is (report or app), its topic, and whether it has data at all come from `cockpit-core/items.ts`. Ask `dataOf()`; do not work it
+  out again from the schedule or the source.
 - Some names are short Vietnamese words: `quyen` access, `nhom` group, `bo` workspace, `ky` data period, `goi` package, `lich` schedule,
   `nguoi` person, `ve` draw, `ghi` write, `doc` read, `xoa` delete, `loi` error. New code uses English names.
 - Tests are in `test/` and start a real Dixi on an empty folder: `npm ci`, then `npm test` in `src/app/`.

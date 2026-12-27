@@ -11,6 +11,7 @@ import fs = require('node:fs');
 import path = require('node:path');
 import { spawn } from 'node:child_process';
 import { mail } from '../lib/http-util.js';
+import appspec = require('./appspec.js');
 
 const MAX_MB = Number(process.env.DIXI_COMPARE_MAX_MB) || 80, TIMEOUT_MS = Number(process.env.DIXI_COMPARE_TIMEOUT_MS) || 60000, HEAP_MB = 1200, FORMAT = 1;
 let ctx: any = null;            // { WORK, ROOT, REPORTS, state, cockpit, sources, rls, childEnv, note, isAdmin, mayPublish }
@@ -48,6 +49,7 @@ const stamp = (f: any) => { const s = fs.statSync(f); return [path.basename(f), 
 function filesOf(id: string, f: Dict): Dict {
   const pid = `${id}-preview`, s = ctx.state[pid] || {}, C = ctx.cockpit;
   if (f.isNew) return none('This report is new, so there are no published numbers to compare with.');
+  if (withoutData(id, f.draft.split('@')[0])) return none('This app has no data source, so there are no numbers to compare.');
   if (f.converted) return none('The published report is an uploaded file, so its numbers cannot be compared.');
   if (f.error) return none(f.error);
   if (s.error || s.phase === 'loi') return none('The preview failed.');
@@ -124,13 +126,17 @@ function readsOf(id: string, v: any) {
       text: (q.file ? fs.readFileSync(path.join(dir, path.normalize(q.file)), 'utf8') : [q.url, q.spreadsheetId, q.path, q.range].filter(Boolean).join('\n')).slice(0, 20000) }));
   } catch { return []; }
 }
+/** The draft is an app that is only its page: Dixi knows nothing about the figures in it, and whoever publishes it should hear that. */
+function withoutData(id: string, v: any) {
+  try { return appspec.noQueries(JSON.parse(fs.readFileSync(path.join(ctx.cockpit.pkgDirFor(id, v), 'spec.json'), 'utf8').replace(/^\uFEFF/, ''))); } catch { return false; }
+}
 /** Everything the person may see about the waiting draft; the figures come from `figures`. */
 function assemble(id: string, user: User, f: Dict, figures: any) {
   const A = ctx.cockpit.approvals, v = f.draft.split('@')[0], it = A.itemOf(id, v) || {}, w = whyOf(it), sender = A.senderOf(id), on = A.isOn(), said = A.answers(id), me = mail(user.email);
   const second = on && f.level === 'second', mine = me === sender;
   return {
     id, v, base: f.base.split('@')[0], seen: { v: f.draft, base: f.base }, at: it.at || 0, sender: A.nameOf(sender), ai: w.ai, why: w.why, whyBy: it.noteBy && it.noteBy !== sender ? A.nameOf(it.noteBy) : '',
-    isNew: f.isNew, reads: f.isNew ? readsOf(id, v) : undefined, converted: f.converted, error: f.error, level: f.level, changes: f.changes || [],
+    isNew: f.isNew, reads: f.isNew ? readsOf(id, v) : undefined, noData: withoutData(id, v) || undefined, converted: f.converted, error: f.error, level: f.level, changes: f.changes || [],
     numbers: seesAll(user, id) ? figures : none('Numbers are not shown because row-level security limits the rows you can see.'),
     approval: { on, needed: second && !said.ok, mine, mayApprove: on && A.mayApprove(user, id), mayPublish: ctx.mayPublish(user, id),
       ok: said.ok ? { by: A.nameOf(said.ok.by), at: said.ok.at } : null, ask: on && said.ask ? { by: A.nameOf(said.ask.by), at: said.ask.at, reason: said.ask.reason } : null,

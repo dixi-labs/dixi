@@ -45,7 +45,8 @@ const GROUPS: [string, string, [string, string][]][] = [
     ['sign-in-connections', 'Register “Sign in with Microsoft / Google / Databricks”.']]],
   ['Admins', 'Access and security', [
     ['who-can-do-what', 'The roles, what only admins do, and what Dixi protects.'],
-    ['data-scopes', 'Which rows each person sees, once for all reports.']]],
+    ['data-scopes', 'Which rows each person sees, once for all reports.'],
+    ['add-row-security', 'A report is in use and everyone sees everything. Limit it by person, with the table in your database.']]],
   ['Admins', 'Channels and AI', [
     ['slack-teams', 'Send alerts and report links to a channel.'],
     ['ai-assistant', 'Let readers ask questions beside a report, with your own AI key.']]],

@@ -1,44 +1,9 @@
-// cockpit-core/labels.ts — what readers see next to a report's name: its display code (A001) and its kind (Report, Dashboard…).
+// cockpit-core/labels.ts — the display code readers see next to a report's name (A001). Its type and topic are in items.ts.
 
-import type { Dict } from '../types/core.js';
-import { ctx, books, writeJson, KIND_ID_RE, LETTER_TO_ID, kindSlug, codesFile, kindsFile, kindOfFile } from './books.js';
+import { ctx, books, writeJson, codesFile } from './books.js';
 
 /** A name typed by somebody, made safe to print anywhere in a page. */
 const cleanName = (s: any) => String(s || '').replace(/[<>&"'`]/g, '').trim();
-function setKind(id: string, name: string) {
-  const i2 = KIND_ID_RE.test(String(id || '')) ? String(id) : kindSlug(id || name);
-  if (!i2) return 'Kind name must contain at least one letter or digit.';
-  const t2 = String(name || '').trim().slice(0, 24);
-  if (t2) books.kindBook[i2] = t2;
-  else {
-    delete books.kindBook[i2];
-    for (const k of Object.keys(books.kindOfBook)) if (books.kindOfBook[k] === i2) delete books.kindOfBook[k];   // leave no orphan tags
-    writeJson(kindOfFile(), books.kindOfBook);
-  }
-  writeJson(kindsFile(), books.kindBook);
-  return null;
-}
-/** A report's tag: the manual one if set; otherwise inferred from the first letter of the code, exactly as
- *  before — so the screen does not change until someone tags it by hand. */
-function kindOfReport(id: string) {
-  const g = baseIdOf(id);
-  if (books.kindOfBook[g] && books.kindBook[books.kindOfBook[g]]) return books.kindOfBook[g];
-  const ch = String(codeOf(g) || '').toUpperCase().charAt(0);
-  const guessed = LETTER_TO_ID[ch];
-  return guessed && books.kindBook[guessed] ? guessed : '';
-}
-function setReportKind(id: string, kind: any) {
-  const g = baseIdOf(id);
-  const l = String(kind || '').trim();
-  if (l && !books.kindBook[l]) return `There is no kind “${l}” in the list.`;
-  if (l) books.kindOfBook[g] = l; else delete books.kindOfBook[g];
-  writeJson(kindOfFile(), books.kindOfBook);
-  return null;
-}
-/** Which reports carry this kind — deleting a kind in use removes their tag. */
-function useCount(kindId: string) {
-  return ctx.REPORTS.filter((r: Dict) => !r.preview && kindOfReport(r.id) === String(kindId)).map((r: Dict) => codeOf(r.id));
-}
 
 // ── Display codes ────────────────────────────────────────────────────────────
 // A report's technical key is `id`: it is in the /r/<id> path, it is the folder name
@@ -88,4 +53,4 @@ function assignMissingCodes() {
   if (changed) writeJson(codesFile(), books.codes);
 }
 
-export { cleanName, setKind, kindOfReport, setReportKind, useCount, CODE_RE, baseIdOf, codeOf, codeInUse, setCode, assignMissingCodes };
+export { cleanName, CODE_RE, baseIdOf, codeOf, codeInUse, setCode, assignMissingCodes };

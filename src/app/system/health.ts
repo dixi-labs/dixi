@@ -102,8 +102,9 @@ function board() {
     const last = mine.length ? mine[mine.length - 1] : null;
     const isBuilt = !r.external;
     const sch = isBuilt && c.scheduleOf ? c.scheduleOf(r.id) : null;
-    const period = c.activePeriod ? c.activePeriod(r.id) : '';
-    const real = c.freshOf ? c.freshOf(r.id) : null;      // days behind, measured from the data itself
+    const noData = !!c.dataOf && c.dataOf(r.id) === 'none';          // an app without data: nothing about its age applies
+    const period = c.activePeriod && !noData ? c.activePeriod(r.id) : '';
+    const real = c.freshOf && !noData ? c.freshOf(r.id) : null;      // days behind, measured from the data itself
     const age = real ? real.behind : ageInDays(period, today), maxAge = maxAgeOf(sch);
     const code = c.codeOf ? c.codeOf(r.id) : r.id.toUpperCase();
     const title = (c.titleOf && c.titleOf(r.id)) || r.title || r.id;
@@ -116,7 +117,7 @@ function board() {
     else if (retry) { status = 'retry'; why = `The ${retry.time} run failed. Next retry at ${TZ.text(retry.next).slice(11, 16)}.`; }
     else if ((last && last.ket !== 'ok') || s.phase === 'loi') { status = 'error'; why = (last && last.loi) || s.error || 'The last run failed.'; }
     else if (maxAge !== null && age !== null && age > maxAge) { status = 'late'; why = `Data is ${age} days old. The schedule allows at most ${maxAge}.`; }
-    else if (!isBuilt) status = 'manual';
+    else if (!isBuilt && !noData) status = 'manual';
     const row: Dict = { id: r.id, code, title, status, why, schedule: scheduleText(sch), canRun: isBuilt, period: period, ageDays: age,
       time: null, lastRun: last ? { at: last.xong || last.batDau, ok: last.ket === 'ok', ms: RT.ms(last), by: last.by, error: last.loi } : null };
     const time = RT.stats(mine, Date.now(), s.phase === 'dang-dung' ? s.startedAt : 0);

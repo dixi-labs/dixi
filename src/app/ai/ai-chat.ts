@@ -21,6 +21,7 @@ import fs = require('node:fs');
 import path = require('node:path');
 
 import RM = require('../reports/reportmodel.js');
+import AS = require('../reports/appspec.js');
 import RP = require('../reports/reportpage.js');
 import { readBody, jsonTo } from '../lib/http-util.js';
 const MAX_BODY = 3 * 1048576;
@@ -83,6 +84,8 @@ function split(text: any) {
   return { files: [...files].map(([x, content]) => ({ path: x, content })), ended: !open };
 }
 const isCutOff = (r: Dict) => !r.ended || r.files.some((f: Dict) => f.path.startsWith('builder/') && !/<\/html>\s*$/i.test(f.content));
+/** The files are an app without queries: no SQL, no data, only its page. */
+const pageOnly = (files: any[]) => { try { return AS.noQueries(JSON.parse(files.find((f: Dict) => f.path === 'spec.json').content.replace(/^\uFEFF/, ''))); } catch { return false; } };
 /** What a pasted answer gets wrong most often, said so that the person (or the AI) can fix it. */
 function inspect(r: Dict) {
   const fileOf = (p: string) => r.files.find((f: Dict) => f.path === p);
@@ -94,8 +97,9 @@ function inspect(r: Dict) {
     throw fail('The answer is cut off. In the chat, enter "Continue exactly where you stopped". Paste both parts here in order.');
   }
   if (!fileOf('spec.json')) throw fail('The answer has no spec.json. Ask the AI to send all files again in the format of the brief.');
+  const plain = pageOnly(r.files);
   for (const f of html) {
-    if (!/function\s+ingestInlineGz/.test(f.content)) throw fail(`${f.path} has no function ingestInlineGz(list), which is required to receive the data. Ask the AI to add it as described in the brief.`);
+    if (!plain && !/function\s+ingestInlineGz/.test(f.content)) throw fail(`${f.path} has no function ingestInlineGz(list), which is required to receive the data. Ask the AI to add it as described in the brief.`);
     if (/<script[^>]+src\s*=|<link[^>]+href\s*=\s*["']?(https?:)?\/\/|@import\s+(url\()?["']?(https?:)?\/\//i.test(f.content)) throw fail(`${f.path} loads a script, style or font from another website. A report must be self-contained. Ask the AI to write the charts as plain SVG in the page.`);
   }
 }
@@ -128,7 +132,20 @@ const ROWS_TEXT = ['## Who sees which rows', '',
   ''];
 /** The handbook as a part of a brief; nothing when it has nothing to say. */
 const handbookPart = (text: any) => (text ? [text, ''] : []);
+/** An app that is only its page: nothing to measure, so the brief is the request, the format and the rules of the page. */
+function briefApp(b: Dict) {
+  const title = String(b.title || '').trim().slice(0, 120), want = String(b.want || '').trim().slice(0, 4000);
+  if (title.length < 3) throw fail('Enter an app name of at least 3 characters.');
+  if (want.length < 10) throw fail('Describe the app in at least 10 characters.');
+  return { brief: [`# Build a Dixi app: ${title}`, '',
+    'You are writing a small web page that people use inside Dixi. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.', '',
+    '## What I want', '', want, '', '## Apps in Dixi', '', '```text', AS.GUIDE, '```', '',
+    'This app has no queries: send spec.json with "queries": [] and "builder": "builder/app.html", and that page. If it needs figures from a database, say so and stop: I will build it with an AI that is connected to Dixi.', '',
+    '## Rules', '', '- If something essential is unclear (a formula, a rounding rule, a unit), ASK first, in plain sentences without files; I answer, then you send the files. Do not guess.',
+    '- Write what I or somebody else types with textContent, never as HTML.', '', ...ANSWER_FORMAT(['spec.json', 'builder/app.html']), ''].join('\n'), code: slug(b.code || title), title, examples: [] as any[], problems: [] as any[], sample: false };
+}
 async function briefNew(user: User, b: Dict) {
+  if (b.app) return briefApp(b);
   const M = ctx.mcp.lib, call = callOf(user);
   const title = String(b.title || '').trim().slice(0, 120), layout = /^DB-\d{2,}-v\d+$/i.test(String(b.layout || '')) ? String(b.layout).toUpperCase().replace('-V', '-v') : '';
   // A chosen layout is a request in itself; a code typed in the text still works.
@@ -184,6 +201,7 @@ async function briefNew(user: User, b: Dict) {
     ...ROWS_TEXT, ...RULES_TEXT, '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql', ...(ss ? ['queries/prev.sql'] : [])]), '');
   return { brief: L.join('\n'), code: slug(b.code || title), title, examples: plan.examples, problems: plan.problems, sample: !!n };
 }
+const ABOUT_APP = 'Below are all files of an app: a small web page that people use inside Dixi. You cannot run anything: you write the files, I paste them into Dixi, Dixi checks them and shows me a preview.';
 /** Files → the marked text a chat can read and Dixi can read back. */
 const join = (files: any[]) => files.map((f: Dict) => `===== FILE: ${f.path} =====\n${f.content.replace(/\s+$/, '')}\n`).join('') + '===== END =====';
 /** An answer laid over the files it changes: a file that is missing in the answer stays as it was. */
@@ -204,7 +222,10 @@ function fix(user: User, b: Dict) {
     const lastLine = String(b.text).trimEnd().split('\n').pop()!.slice(-160);
     return { message: `Your reply was cut off. Continue exactly where you stopped, in a code block, without repeating anything. The last line I have is:\n\n\`\`\`text\n${lastLine}\n\`\`\`\n` };
   }
-  if (!files.length) return { message: ['Dixi could not use your reply:', '', '```text', error || want, '```', '', ...ANSWER_FORMAT(['spec.json', 'queries/main.sql'])].join('\n') + '\n' };
+  if (!files.length) return { message: ['Dixi could not use your reply:', '', '```text', error || want, '```', '', ...ANSWER_FORMAT(b.app ? ['spec.json', 'builder/app.html'] : ['spec.json', 'queries/main.sql'])].join('\n') + '\n' };
+  if (pageOnly(files)) return { message: [error ? '# Fix a Dixi app' : '# Change a Dixi app', '', ABOUT_APP, '',
+    ...(error ? ['## What went wrong', '', '```text', error, '```', '', 'Fix this, and check the rest of the page for the same kind of mistake. Change nothing else.'] : ['## What should be different', '', want, '', 'Change nothing else.']), '',
+    '## Rules', '', ...APP_RULES, '', '## The files today', '', '```text', join(files), '```', '', ...ANSWER_FORMAT(files.map((f) => f.path), true), ''].join('\n') };
   return { message: [error ? '# Fix a Dixi report' : '# Change a Dixi report', '',
     'Below are all files of a data report. Dixi runs the SQL, draws the page with the result and shows me a preview. You cannot run anything: you write the files, I paste them into Dixi.', '',
     ...(error ? ['## What went wrong', '', '```text', error, '```', '', 'Fix this, and check the rest of the page for the same kind of mistake. Change nothing else.'] : ['## What should be different', '', want, '', 'Change nothing else.', '', ...ROWS_TEXT]), '',
@@ -216,6 +237,8 @@ function briefChange(user: User, b: Dict) {
   if (want.length < 10) throw fail('Describe the change in at least 10 characters.');
   const g = M.package(callOf(user), { report: b.report });
   if (!g.editable_through_mcp) throw fail(g.note);
+  if (pageOnly(g.files)) return { report: g.report, brief: [`# Change a Dixi app: ${g.report}`, '', ABOUT_APP, '', '## What should change', '', want, '', 'Change nothing else.', '',
+    '## Rules', '', ...APP_RULES, '', '## The files today', '', '```text', join(g.files), '```', '', ...ANSWER_FORMAT(g.files.map((f: Dict) => f.path), true), ''].join('\n') };
   const declared = g.files.some((f: Dict) => f.path === 'spec.json' && /"page"\s*:/.test(f.content));
   const isPlain = /"model"/.test(want + (g.files.find((f: Dict) => f.path === 'spec.json') || {} as Dict).content) || b.kind === 'describe' ? ['## The "model" block', '', '```text', declared ? RM.GUIDE_DECLARED : RM.GUIDE, '```', ''] : [];
   if (declared) isPlain.push('## The "page" block', '', '```text', RP.GUIDE, '```', '');
@@ -230,7 +253,8 @@ function briefChange(user: User, b: Dict) {
 /** Rules for a package that still has a page of its own (builder/*.html). */
 const HTML_RULES = ['- The page is one self-contained HTML file: no external script, style, font or image; draw charts as plain SVG. It runs in a sandbox. Keep `async function ingestInlineGz(list)`: Dixi calls it with the data.',
   '- Escape text from the data (`<`, `&`, `"`) before putting it in HTML. Big integers arrive as strings: use Number(x) before adding.'];
-const rulesFor = (files: any[]) => (files.some((f: Dict) => f.path.startsWith('builder/')) ? HTML_RULES : files.some((f: Dict) => f.path === 'spec.json' && /"page"\s*:/.test(f.content)) ? ['- Dixi draws the page from "page" in spec.json: write no HTML.'] : []);
+const APP_RULES = ['- This is an app without data. Keep "type", "icon", "color" and "queries": [] in spec.json unless the change is about them.', '- The page is one self-contained HTML file with </head> and </body>: no script, style, font or image from another address. It runs in a sandbox: localStorage and cookies throw.'];
+const rulesFor = (files: any[]) => (pageOnly(files) ? APP_RULES : files.some((f: Dict) => f.path.startsWith('builder/')) ? HTML_RULES : files.some((f: Dict) => f.path === 'spec.json' && /"page"\s*:/.test(f.content)) ? ['- Dixi draws the page from "page" in spec.json: write no HTML.'] : []);
 
 /** A query that reads ONLY the compared stretch must not say how far the report's data goes. */
 function dropCompareDates(files: any[]) {

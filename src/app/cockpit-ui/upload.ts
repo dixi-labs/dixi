@@ -10,9 +10,10 @@
   function upBoxHtml() {
     var u = S.up;
     if (!u || u.id !== S.cur) return '';
+    var asPeriod = hasData(rep(S.cur));                 // an app without data has files, not periods
     if (u.phase === 'chon') {
       return '<div class="callout info" style="margin:12px 0 0">Selected <b>' + esc(u.fileName) + '</b> · ' + mbOf(u.fileSize)
-        + '. Click <b>Upload</b> to save it as period ' + esc(u.period || '(not selected)') + '.</div>';
+        + (asPeriod ? '. Click <b>Upload</b> to save it as period ' + esc(u.period || '(not selected)') + '.</div>' : '. Click <b>Upload</b> to replace the current file.</div>');
     }
     if (u.phase === 'dang') {
       return '<div class="callout info" style="margin:12px 0 0"><b>Uploading…</b> ' + esc(u.msg || '')
@@ -21,7 +22,7 @@
     }
     if (u.phase === 'xong') {
       return '<div class="callout" style="margin:12px 0 0;background:var(--ok-soft);color:var(--ok)">'
-        + '<b>✓ Received</b> · period <b>' + esc(fmtD(u.period)) + '</b> · ' + mbOf(u.bytes) + ' · verified · ' + esc(u.at) + '</div>';
+        + '<b>✓ Received</b> · ' + (asPeriod ? 'period <b>' + esc(fmtD(u.period)) + '</b> · ' : '') + mbOf(u.bytes) + ' · verified · ' + esc(u.at) + '</div>';
     }
     if (u.phase === 'hong') {
       return '<div class="callout" style="margin:12px 0 0;background:var(--err-soft);color:var(--err)">'
@@ -120,7 +121,8 @@
    *  the code is locked, because changing it makes a different report, not a new version of this one. */
   function arOpen(preset?: any) {
     var ar = $('#ar'); if (!ar) return;
-    AR.kind = null; AR.dangGui = false; AR.khoaMa = !!preset;
+    AR.kind = null; AR.dangGui = AR.app = false; AR.khoaMa = !!preset;
+    $('#fPeriod').style.display = ''; $('#arFileL').textContent = 'Report file'; $('#arIdL').textContent = 'Report code'; $('#arName').placeholder = 'e.g. Weekly sales review'; $('#arId').placeholder = 'e.g. PNL-MONTHLY';
     ar.classList.remove('s2'); arPane('choose');
     $('#arTitle').textContent = 'Add report';
     $('#arSub').textContent = 'Select how the report is produced';
@@ -143,6 +145,16 @@
       return;
     }
     setTimeout(function () { var o = ar.querySelector('.ar-opt'); if (o) o.focus(); }, 0);
+  }
+  /** «Add app» on the Apps tab: one finished file and no period, because an app has no data of its own. An app with queries is a package, added like a report. */
+  function arOpenApp() {
+    arOpen(); AR.app = true; arPick('file');
+    $('#ar').classList.remove('s2');
+    $('#arTitle').textContent = $('#arOk').textContent = 'Add app';
+    $('#arSub').textContent = 'A finished .html page that people use, such as a calculator. Nobody else sees it until you share it.';
+    $('#arStep').textContent = '';
+    $('#fPeriod').style.display = 'none'; $('#arPeriod').value = S.data.env.today;
+    $('#arFileL').textContent = 'App file (.html)'; $('#arIdL').textContent = 'App code'; $('#arName').placeholder = 'e.g. Loan calculator'; $('#arId').placeholder = 'e.g. LOAN-CALCULATOR';
   }
   function arClose() {
     if (AR.dangGui) return;                           // do not close mid-upload
@@ -228,7 +240,7 @@
   }
   function arTakeFolder(fp: any, ds: any) {
     var packages = ds.filter(function (f: any) { return PKG_OK.test(String(f.webkitRelativePath || f.name).split('/').slice(1).join('/')); });
-    if (!packages.length) return arFpError(fp, 'This folder has no package files (needs spec.json and queries/).');
+    if (!packages.length) return arFpError(fp, 'This folder has no package files (spec.json, and queries/ or builder/).');
     fp._files = packages; fp._file = null;
     var root = String(ds[0].webkitRelativePath || '').split('/')[0] || 'package folder';
     arFpShow(fp, root + '/', packages.length + ' files in package' + (ds.length > packages.length ? ' · skipped ' + (ds.length - packages.length) + ' other files' : ''),
@@ -264,7 +276,7 @@
     var sameRoot = entries.length > 0 && entries.every(function (m) { return m.ten.indexOf(root + '/') === 0; });
     var picked = entries.map(function (m) { return { m: m, p: sameRoot ? m.ten.slice(root.length + 1) : m.ten }; })
       .filter(function (x) { return PKG_OK.test(x.p); });
-    if (!picked.length) throw new Error('The .zip has no package files (needs spec.json and queries/).');
+    if (!picked.length) throw new Error('The .zip has no package files (spec.json, and queries/ or builder/).');
     return Promise.all(picked.map(function (x) {
       return arInflate(x.m).then(function (content) { return { path: x.p, content: content }; });
     }));
@@ -306,7 +318,7 @@
     var onDone = function (j: any) {
       AR.dangGui = false;
       $('#ar').classList.remove('on'); document.body.style.overflow = '';
-      toast((j && j.message) || 'Added ' + id.toUpperCase() + '.');
+      toast((!AR.app && j && j.message) || 'Added ' + id.toUpperCase() + '.');
       S.sig = ''; return load();
     };
     var failed = function (e: any) {
@@ -318,17 +330,18 @@
       var f = $('#arFile1').closest('.fp')._file;
       var period = $('#arPeriod').value;
       var added = false;
-      progress('creating report…', 3);
+      progress(AR.app ? 'creating app…' : 'creating report…', 3);
       // The source note is added later via the ✎ button — at creation time people rarely know what to write.
       return post('_external', { id: id, title: nameBytes, note: '' })
-        .then(function () { added = true; progress('reading file…', 5); return f.arrayBuffer(); })
+        .then(function () { added = true; return AR.app ? post('_item', { id: id, type: 'app' }) : null; })
+        .then(function () { progress('reading file…', 5); return f.arrayBuffer(); })
         .then(function (buf: any) { return arSendChunk('_upload_period?id=' + encodeURIComponent(id) + '&period=' + encodeURIComponent(period), buf, progress); })
         .then(function (j: any) {
           onDone(j);
         })
         .catch(function (e: any) {
           // If the report was created but the file upload failed, the report really exists — do not let the user think everything is lost.
-          if (added) e = new Error(e.message + '. The report was created; upload the file again from Manage.');
+          if (added) e = new Error(e.message + (AR.app ? '. The app was created; upload the file again from Manage.' : '. The report was created; upload the file again from Manage.'));
           failed(e);
         });
     }

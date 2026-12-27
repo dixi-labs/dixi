@@ -16,6 +16,7 @@ import rls = require('../access/rls.js');
 import live = require('./live.js');
 import reportmodel = require('./reportmodel.js');
 import reportpage = require('./reportpage.js');
+import appspec = require('./appspec.js');
 import reportchecks = require('./reportchecks.js');
 import lineage = require('../query/lineage.js');
 import sources = require('./sources.js');
@@ -387,7 +388,8 @@ export = (server: Dict) => {
         note(r.id, `done ${q.label} in ${Math.round((Date.now() - t0) / 1000)} seconds`
           + (qc ? ` · cache ${qc.dongBang} frozen + ${qc.trongNgay} same-day, ${qc.ghiMoi} newly written` : ''));
       }
-      if (!fs.readdirSync(json).some(f => f.endsWith('.json'))) throw new Error('The queries produced no output.');
+      const noData = appspec.noQueries(spec);                                       // an app that is only its page
+      if (!noData && !fs.readdirSync(json).some(f => f.endsWith('.json'))) throw new Error('The queries produced no output.');
       note(r.id, 'building report.html');
       // The memory-saving embedder (inject-lean.mjs) replaces the package's generate-report.mjs: same template, same payload
       // format, but it does not keep every JSON file in memory at once (the original needs ~1 GB, over the sandbox cap).
@@ -427,7 +429,7 @@ export = (server: Dict) => {
       const numbersRow = periodInfo && Object.keys(logValues).length ? { key: runDate, kind: job.slot ? 'scheduled' : periodDay < newestPeriod(r).slice(0, 10) ? 'past' : 'hand', readAt: periodInfo.readAt, ...(periodInfo.partial ? { partial: true } : {}), v: logValues } : null;
       const pageInfo = periodInfo && numbersRow && !spec.rls ? Object.assign({}, periodInfo, { log: runlog.embed(r.id, numbersRow), logNames: Object.fromEntries(spec.log.map((x: Dict) => [x.id, x.name || x.id])) }) : periodInfo;
       await run(r.id, runDate, ['--import', PRELOAD, path.join(ROOT, 'reports', 'inject-lean.mjs'), json, '--output', out], pkg,
-        childEnv(Object.assign({ BUILDER_TEMPLATE: templatePage }, pageInfo ? { DIXI_PERIOD: JSON.stringify(pageInfo) } : {}), heapOf(r)), BUILD_TIMEOUT_MS);
+        childEnv(Object.assign({ BUILDER_TEMPLATE: templatePage }, noData ? { DIXI_NO_DATA: '1' } : {}, pageInfo ? { DIXI_PERIOD: JSON.stringify(pageInfo) } : {}), heapOf(r)), BUILD_TIMEOUT_MS);
       const built = path.join(out, 'report.html');
       // statSync MUST come after: the patch makes the file 2 bytes longer per replacement.
       const va = patchReportHtml(built);

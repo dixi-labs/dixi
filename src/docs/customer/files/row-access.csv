@@ -1,0 +1,9 @@
+email,dimension,value,valid_to,note
+ana.reyes@harborlane.example,region,North,,Regional manager
+ben.ortiz@harborlane.example,region,South,,Regional manager
+carla.lind@harborlane.example,region,Central,,Regional manager
+dan.frost@harborlane.example,region,North,,"Two regions, so two rows"
+dan.frost@harborlane.example,region,Central,,"Two regions, so two rows"
+finance@harborlane.example,region,*,,Sees every region
+eva.stone@harborlane.example,region,south,,Second manager in the South
+omar.haddad@harborlane.example,region,North,2026-11-30,Changed to another team

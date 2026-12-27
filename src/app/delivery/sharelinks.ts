@@ -31,6 +31,7 @@ import TZ = require('../lib/tz.js');
 import crypto = require('node:crypto');
 import { CSS as FRAME_CSS, TIP_JS } from '../system/dixi-ui.js';
 import { readBody, jsonTo } from '../lib/http-util.js';
+import { sameAll } from '../lib/samevalue.js';
 
 const ENABLED = () => process.env.DIXI_SHARE !== '0';
 const MAX_DAYS = () => Math.max(1, Math.min(3650, Number(process.env.DIXI_SHARE_MAX_DAYS) || 90));
@@ -270,7 +271,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
         const raw = many && b.scope && typeof b.scope === 'object' && !Array.isArray(b.scope) ? b.scope : {};
         for (const name of many ? names : ['']) {
           const x = many ? raw[name] : b.scope, what = many ? ` (${name})` : '';
-          const ds = [...new Set((Array.isArray(x) ? x : String(x || '').split(',')).map((v) => String(v).trim()).filter(Boolean))].slice(0, 200);
+          const ds = sameAll((Array.isArray(x) ? x : String(x || '').split(',')).map((v) => String(v).trim()).filter(Boolean)).slice(0, 200);
           if (!ds.length) return json(400, { error: `This report uses row-level security. Enter the data scope of the link${what}: values, or * for all data.` });
           if (ds.includes('*') && ds.length > 1) return json(400, { error: '"*" (all data) cannot be combined with other values.' });
           if (ds.some((v) => v.length > 120)) return json(400, { error: 'A value is longer than 120 characters.' });

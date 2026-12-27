@@ -99,20 +99,19 @@ async function fill({ call, log, sleep, copyReports, upload, sets }: { call: Fn;
 }
 
 /** The past: 30 days of opens and visits, tested connections, deliveries. The same on every reset, seen from today.
- *  And the codes and kinds of the public reports, so the demo lists them in the same groups as the real Dixi. */
+ *  And the codes, types, topics and icons of the public reports, so the demo lists them in the same groups as the real Dixi. */
 function files(DATA: string, ids: string[], list: Dict | null) {
   const read = (f: string, none: any) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), 'utf8')); } catch { return none; } };
   const write = (f: string, v: any) => fs.writeFileSync(path.join(DATA, f), JSON.stringify(v), { mode: 0o600 });
-  const codes = read('codes.json', {}), kindOf = read('tags.json', {}), kinds = read('kinds.json', {});
+  const codes = read('codes.json', {}), items = read('items.json', {});
   const shown = ((list && list.reports) || []).filter((r: Dict) => ids.includes(r.id));
   const taken = new Set(shown.map((r: Dict) => r.ma));
   for (const id of Object.keys(codes)) if (taken.has(codes[id])) delete codes[id];         // a sample in the way gets the next free code
   for (const r of shown) {
     if (r.ma) codes[r.id] = r.ma;
-    // Only kinds in use here: the other names are nobody's business outside.
-    if (r.tag && list!.kinds[r.tag]) { kindOf[r.id] = r.tag; kinds[r.tag] = list!.kinds[r.tag]; }
+    items[r.id] = { type: r.type, topic: r.topic, ...(r.icon ? { icon: r.icon } : {}), ...(r.type === 'app' && r.color ? { color: r.color } : {}) };
   }
-  write('codes.json', codes); write('tags.json', kindOf); write('kinds.json', kinds);
+  write('codes.json', codes); write('items.json', items);
   const now = Date.now(), day = (n: number) => tz.day(now - n * DAY);
   const opens: Dict = { tong: 0, dong: [], ngay: {} }, seen: Dict = {};
   let r = 7; const rnd = () => { r = (r * 1103515245 + 12345) % 2147483648; return r / 2147483648; };

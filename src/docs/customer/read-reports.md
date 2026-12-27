@@ -3,9 +3,10 @@
 For everyone who **opens** reports. There is nothing to install: you need the address of your company's Dixi and the account your
 administrator gave you.
 
-## Your report list
+## The Library
 
-After you sign in, **Reports** lists only the reports shared with you.
+After you sign in, the **Library** lists only what is shared with you: **reports** to read and **apps** to use, such as a calculator. The tabs
+**All**, **Reports** and **Apps** appear when you have both.
 
 ![The list of a reader: report names, how fresh the numbers are, and Open](img/reader-list.png)
 
@@ -17,8 +18,12 @@ After you sign in, **Reports** lists only the reports shared with you.
 | **Open** | Opens the report in a new tab, for the selected period. |
 | **⋯** | **Print / PDF** and **Download data (Excel)**, for the selected period. |
 
-**Find a report.** Enter a name, code or tag in the search box at the top (keyboard shortcut: `/`).
-**Group by** and the sort menu change how the list is arranged; **Workspaces** groups reports by team or topic.
+An **app** is a card with an icon. Click the card to open the app; **⋯** on the card has the same actions as on a report.
+
+**What needs attention comes first:** a report whose last refresh failed, or whose data is late. The sort menu offers other orders.
+
+**Find a report or an app.** Enter a name, code or topic in the search box at the top (keyboard shortcut: `/`).
+The topic menu shows one topic only. **Group by** and the sort menu change how the list is arranged; **Workspaces** groups reports by team or topic.
 
 ## Inside a report
 

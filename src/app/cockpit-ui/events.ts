@@ -1,4 +1,7 @@
 /* One listener each for click, change, input and keys: it calls the functions of the files above. Part of the cockpit page: see index.js. */
+  function closeMenus(but?: any) {
+    $$('.more-menu.on').forEach(function (m) { if (m === but) return; m.classList.remove('on'); var b = m.parentElement.querySelector('[data-more]'); if (b) b.setAttribute('aria-expanded', 'false'); });
+  }
   document.addEventListener('focusout', function (e) {
     if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-qden')) {
       setTimeout(function () { if (isUntilOpen() && !(document.activeElement && document.activeElement.hasAttribute('data-qden'))) { S.qDenMo = null; renderQuyen(); } }, 150);
@@ -10,6 +13,7 @@
     if (e.target.id === 'nEmails') drawEmailCount();
     if (e.target.id === 'pplQ') { S.pplQ = e.target.value; drawPeople(); }
     if (e.target.id === 'nDuoi') drawRuleMatches();
+    if (e.target.id === 'exTitle2') paintLook();
   });
   document.addEventListener('click', function (e) {
     var t = e.target;
@@ -21,9 +25,9 @@
     // The per-row "…" menu and the account menu: opening one closes the other.
     var moreBtn = t!.closest('[data-more]');
     var openedMenu = moreBtn ? $('#mm-' + moreBtn.dataset.more) : null;
-    $$('.more-menu').forEach(function (m) { if (m !== openedMenu) m.classList.remove('on'); });
+    closeMenus(openedMenu);
     if (!t!.closest('#meMenu') && t!.id !== 'avatar' && $('#meMenu')) $('#meMenu').classList.remove('on');
-    if (moreBtn) { if (openedMenu) openedMenu.classList.toggle('on'); return; }
+    if (moreBtn) { if (openedMenu) moreBtn.setAttribute('aria-expanded', String(openedMenu.classList.toggle('on'))); return; }
     if (t!.id === 'avatar' || t!.closest('#avatar')) { $('#meMenu').classList.toggle('on'); return; }
 
     var nav = t!.closest('[data-go]');
@@ -409,39 +413,22 @@
         .then(function (j: any) { toast(j.message || 'Report owner set.'); S.sig = ''; return load(); })
         .catch(function (err: any) { toast(err.message, true); });
     }
-    if (t!.id === 'loaiThem') {
-      var newKindName = String(($('#loaiTen') || {}).value || '').trim();
-      if (!newKindName) return toast('Enter a kind name.', true);
-      return post('_kinds', { ten: newKindName })
-        .then(function (j: any) { toast(j.message || 'Kind added.'); S.sig = ''; return load(); })
-        .catch(function (err: any) { toast(err.message, true); });
-    }
-    var kindEdit = t!.closest('[data-loaisua]');
-    if (kindEdit) {
-      var kindId = kindEdit.dataset.loaisua;
-      return confirmBox('<h3>Rename kind “' + esc(kindName(kindId)) + '”</h3>'
-        + '<div class="field"><label>Kind name</label><input id="loaiTen2" maxlength="24" value="' + esc(kindName(kindId)) + '"></div>',
-        function () {
-          var t2 = String(($('#loaiTen2') || {}).value || '').trim();
-          if (!t2) return toast('Kind name cannot be empty.', true);
-          post('_kinds', { id: kindId, ten: t2 })
-            .then(function (j: any) { toast(j.message || 'Renamed.'); S.sig = ''; return load(); })
-            .catch(function (err: any) { toast(err.message, true); });
-        }, 'Save');
-    }
-    var kindDelete = t!.closest('[data-loaixoa]');
-    if (kindDelete) {
-      var chX = kindDelete.dataset.loaixoa;
-      return confirmBox('<h3>Delete kind “' + esc(kindName(chX)) + '”?</h3>'
-        + '<p class="note">The kind is removed from its reports. Codes and links do not change.</p>', function () {
-        post('_kinds', { id: chX, ten: '', cuXoa: true })
-          .then(function (j: any) { toast(j.message || 'Deleted.'); S.sig = ''; return load(); })
-          .catch(function (err: any) { toast(err.message, true); });
-      }, 'Delete kind');
+    var topicEdit = t!.closest('[data-topicren],[data-topicdel]');
+    if (topicEdit) {
+      var topicName = topicEdit.dataset.topicren || topicEdit.dataset.topicdel, sendTopic = function (to: string) {
+        post('_topics', { from: topicName, to: to }).then(function (j: any) { toast(j.message || 'Saved.'); S.sig = ''; return load(); }).catch(function (err: any) { toast(err.message, true); });
+      };
+      if (topicEdit.dataset.topicdel) return confirmBox('<h3>Remove topic “<span translate="no">' + esc(topicName) + '</span>”?</h3><p class="note">Its reports and apps stay, without a topic. Codes and links do not change.</p>', function () { sendTopic(''); }, 'Remove topic');
+      return confirmBox('<h3>Rename topic “<span translate="no">' + esc(topicName) + '</span>”</h3><div class="field"><label for="topicTo">Topic name</label><input id="topicTo" maxlength="40" value="' + esc(topicName) + '">'
+        + '<span class="note">The name of another topic joins the two.</span></div>', function () {
+        var to = String(($('#topicTo') || {}).value || '').trim();
+        if (!to) return toast('Topic name cannot be empty.', true);
+        if (to !== topicName) sendTopic(to);
+      }, 'Save');
     }
     var groupBy = t!.closest('[data-nhom]');
     if (groupBy) {
-      var groupMode = S.nhom || '';
+      var groupMode = S.nhom && S.nhom !== 'type' ? S.nhom : 'type';
       var ds = foldedGroups(groupMode), k = groupBy.dataset.nhom, i = ds.indexOf(k);
       if (i >= 0) ds.splice(i, 1); else ds.push(k);
       setFolded(groupMode, ds);
@@ -483,7 +470,7 @@
           .catch(function (err: any) { toast(err.message, true); });
       }, 'Delete group');
     }
-    if (t!.closest('[data-addrep]')) return arOpen();
+    var addBtn = t!.closest('[data-addrep]'); if (addBtn) return addBtn.dataset.addrep === 'app' ? arOpenApp() : arOpen();
     var dv = t!.closest('[data-doiver]');
     if (dv) {
       return fetch('_reportsources/diff?id=' + encodeURIComponent((S.cur || '').replace(/-preview$/, '')) + '&v=' + encodeURIComponent(dv.dataset.doiver)).then(function (x) { return x.json().then(function (j: any) { if (!x.ok) throw new Error(j.error || 'HTTP ' + x.status); return j; }); })
@@ -550,24 +537,20 @@
     if (t!.id === 'suaExt' || t!.id === 'suaTen') {
       var rx = rep(S.cur) || {};
       // The source note is only asked for hand-uploaded reports — app-built reports have no such concept.
-      return confirmBox('<h3>' + (rx.external ? 'Edit name and note' : 'Rename') + '</h3>'
+      confirmBox('<h3>' + (rx.external ? 'Edit name and note' : 'Rename') + '</h3>'
         + '<p class="note" style="margin-top:0">Existing links remain valid when the name or code changes.</p>'
         + '<div class="grid2">'
         + '<div class="field"><label>Display name</label><input id="exTitle2" value="' + esc(rx.title || '') + '"></div>'
         + '<div class="field"><label>Display code</label><input id="exMa2" value="' + esc(rx.ma || '') + '" placeholder="A001">'
         + '<span class="note">Uppercase letters, digits, hyphens. Leave empty to use the technical key.</span></div></div>'
-        // The kind label is NOT a separate field — it is the first letter of the code. Show it right here
-        // so it can be edited, instead of making users guess the rule (07.12.2026).
-        + '<div class="field"><label>Kind</label>'
-        // Type a new name or pick an existing one — in ONE box (07.12.2026). Uses input+datalist
-        // rather than select, because a select cannot be typed into, and a separate «create tag» button
-        // would make people take two paths for one job.
-        + '<input class="btn" style="width:100%" id="exLoai" list="exLoaiDS" maxlength="24" autocomplete="off"'
-        + ' placeholder="Select or enter a kind" value="' + esc(kindName(rx.tag || '')) + '">'
-        + '<datalist id="exLoaiDS">'
-        + Object.keys(kindTable()).map(function (kindId) { return '<option value="' + esc(kindName(kindId)) + '"></option>'; }).join('')
-        + '</datalist>'
-        + '<span class="note">A new name creates a new kind (admins only). Leave empty to remove.</span></div>'
+        // A topic is typed or picked in ONE box: a list to choose from only would need a second way to add one.
+        + '<div class="grid2"><div class="field"><label for="exType">Type</label><select class="btn" id="exType" style="width:100%"' + (S.data.me.isAdmin ? '' : ' disabled') + '>'
+        + '<option value="report"' + (isApp(rx) ? '' : ' selected') + '>Report</option><option value="app"' + (isApp(rx) ? ' selected' : '') + '>App</option></select>'
+        + '<span class="note">' + (S.data.me.isAdmin ? 'People read a report and use an app. An uploaded app has no data age.' : 'Only an admin can change the type.') + '</span></div>'
+        + '<div class="field"><label for="exTopic">Topic</label><input id="exTopic" list="exTopics" maxlength="40" autocomplete="off" placeholder="Select or enter a topic" value="' + esc(rx.topic || '') + '">'
+        + '<datalist id="exTopics">' + topicsOf(S.data.reports || []).map(function (x) { return '<option value="' + esc(x.name) + '"></option>'; }).join('') + '</datalist>'
+        + '<span class="note">For example Sales or Finance. Leave empty for none.</span></div></div>'
+        + lookPicker(rx)
         + (rx.external
           ? '<div class="field"><label>Source note</label><input id="exNote2" value="' + esc(rx.ghiChu || '') + '">'
             + '<span class="note">Shown as ⓘ next to the name.</span></div>'
@@ -585,38 +568,30 @@
         var body: Dict = { id: S.cur, title: String(($('#exTitle2') || {}).value || '').trim() };
         if ($('#exMa2')) body.ma = String($('#exMa2').value || '').trim();
         if ($('#exNote2')) body.note = String($('#exNote2').value || '').trim();
-        var ownTag = $('#exLoai') ? String($('#exLoai').value || '').trim() : null;
+        var look = chosenLook();
+        var topic = $('#exTopic') ? String($('#exTopic').value || '').trim() : null, type = $('#exType') ? $('#exType').value : '';
         var oldReport = rep(S.cur) || {};
         var newHeap = $('#exHeap') ? Math.round(Number($('#exHeap').value) || 0) : null;
-        post('_rename', body)
+        // Renaming is for the owner, the topic for every editor: nothing renamed, nothing asked.
+        var renamed = body.title !== (oldReport.title || '') || (body.ma !== undefined && body.ma !== (oldReport.ma || '')) || (body.note !== undefined && body.note !== (oldReport.ghiChu || ''));
+        (renamed ? post('_rename', body) : Promise.resolve({ message: 'Saved.' }))
           .then(function (j: any) {
-            // The memory cap goes through its own route like the tag: only sent when it really changed.
+            // The memory cap goes through its own route like the type and topic: only sent when it really changed.
             if (newHeap === null || newHeap === ((oldReport.heap || {}).dat || 0)) return j;
             return post('_heap', { id: body.id, mb: newHeap }).then(function (h: any) { toast(h.message); return j; });
           })
           .then(function (j: any) {
-            // The tag goes through its own route: it is not part of renaming, and if one fails the other
-            // must still save. This box accepts BOTH existing names and new ones.
-            if (ownTag === null) return j;
-            var kindNames: any = kindTable();
-            var matched = Object.keys(kindNames).filter(function (k) {
-              return String(kindNames[k]).toLowerCase() === ownTag!.toLowerCase();
-            })[0];
-            var currentTag = oldReport.tag || '';
-            if (!ownTag) return currentTag ? post('_tag', { id: body.id, loai: '' }).then(function () { return j; }) : j;
-            if (matched) return matched === currentTag ? j : post('_tag', { id: body.id, loai: matched }).then(function () { return j; });
-            // Name does not exist yet → create a new kind, then attach it. For non-admins the _kinds route refuses on its own.
-            return post('_kinds', { ten: ownTag }).then(function (k: any) {
-              var b2 = k.loai || {};
-              var adds = Object.keys(b2).filter(function (x) {
-                return String(b2[x]).toLowerCase() === ownTag!.toLowerCase();
-              })[0];
-              return adds ? post('_tag', { id: body.id, loai: adds }).then(function () { return j; }) : j;
-            });
+            // Type and topic go through their own route: they are not part of renaming, and if one fails the other must still save.
+            var next: Dict = { id: body.id };
+            if (topic !== null && topic !== (oldReport.topic || '')) next.topic = topic;
+            if (type && type !== (oldReport.type || 'report')) next.type = type;
+            if (type === 'app' && (look.icon !== (oldReport.icon || '') || look.color !== oldReport.color)) { next.icon = look.icon; next.color = look.color; }
+            return Object.keys(next).length > 1 ? post('_item', next).then(function () { return j; }) : j;
           })
           .then(function (j: any) { toast(j.message || 'Saved.'); return load(); })
           .catch(function (err: any) { toast(err.message, true); });
       }, 'Save');
+      return paintLook();
     }
     if (t!.id === 'syncBtn') {
       var sb = t; sb!.disabled = true; sb!.textContent = '⟲ Syncing…'; toast('Syncing from storage…');
@@ -627,11 +602,14 @@
     }
     if (t!.id === 'upBtn') return uploadPeriod();
     if (t!.id === 'runBtn') return openRefresh(S.cur);
+    if (t!.id === 'buildAgain') { (t as HTMLButtonElement).disabled = true; return post('_rebuild?id=' + encodeURIComponent(S.cur), {}).then(function () { toast('Building the page…'); return load(); }).catch(function (e: any) { toast(e.message, true); return load(); }); }
   });
   document.addEventListener('keydown', function (e) {
     // Escape closes one layer: an open list inside the panel handles it first (preventDefault), then the dialog, then the panel.
     if (e.key === 'Escape' && !e.defaultPrevented) {
+      var openMenu = $('.more-menu.on');
       if ($('#modal').classList.contains('on')) $('#modal').classList.remove('on');
+      else if (openMenu) { closeMenus(); openMenu.parentElement.querySelector('[data-more]').focus(); }
       else { closeDrawer(); $('#nav').classList.remove('on'); }
     }
     if (e.key === '/' && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement!.tagName)) { e.preventDefault(); $('#q').focus(); }
@@ -642,7 +620,7 @@
   });
   $('#q').addEventListener('input', function (e: any) {
     S.q = e.target.value.trim().toLowerCase();
-    if (S.view !== 'catalog') go('catalog');
+    if (!isLibrary(S.view)) go('catalog');
     renderCatalog();
   });
   // "Add report" dialog: wire it up once, since its frame is already in the page.
@@ -706,9 +684,10 @@
       try { localStorage.setItem('dixi-nhom-theo', S.nhom); } catch (x) { /* ignore */ }
       return renderCatalog();
     }
-    if (e.target && e.target.id === 'locLoai') {
-      S.loai = e.target.value || '';
-      try { localStorage.setItem('dixi-loc-loai', S.loai); } catch (x) { /* storage blocked, never mind */ }
+    if (e.target && (e.target.id === 'exType' || e.target.closest('#exLook'))) return paintLook();
+    if (e.target && e.target.id === 'topicSel') {
+      S.topic = e.target.value || '';
+      try { localStorage.setItem('dixi-topic', S.topic); } catch (x) { /* storage blocked, never mind */ }
       return renderCatalog();
     }
     if (e.target && e.target.id === 'upFile') {

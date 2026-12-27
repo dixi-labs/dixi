@@ -371,7 +371,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
     });
     return true;
   }
-  // «Make report draft» (v4, A3): charts built from models → a report package in Reports › Drafts, no AI needed.
+  // «Make report draft» (v4, A3): charts built from models → a report package in Library › Drafts, no AI needed.
   // The version remembers the draft; «Mark built» stays for reports made another way.
   if (req.method === 'POST' && p === '/_dash/draft') {
     readBody(req, MAX_BODY).then(async (b) => {
@@ -426,13 +426,6 @@ function sendFile(res: Res, as: string | null, sp: any, foot: string, base: stri
   }
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${base}.json"` });
   res.end(JSON.stringify(sp, null, 2));
-}
-
-/** Counts for the Tools card: dashboards this person can open and their versions. */
-function stats(u: any) {
-  if (!ctx || (ctx.isGuest && ctx.isGuest(u))) return { dashboards: 0, versions: 0 };
-  const ds = all().filter((d) => canSee(u, d));
-  return { dashboards: ds.length, versions: ds.reduce((n, d) => n + d.versions.length, 0) };
 }
 
 /* ── for MCP (mcp.js): AI picks templates and charts, reads and saves versions ──────────────
@@ -499,5 +492,5 @@ function mcpStatus(user: User, a: Dict) {
   return { ok: true, version: publicVersion(d, d.versions.find((x: Dict) => x.n === (Number(a.version) || d.current))) };
 }
 
-export = { init, api, stats, catalog: charts.catalog, templates,
+export = { init, api, catalog: charts.catalog, templates,
   mcp: { templates: mcpTemplates, template: mcpTemplate, charts: mcpCharts, list: mcpList, get: mcpGet, save: mcpSave, status: mcpStatus } };

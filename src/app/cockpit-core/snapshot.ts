@@ -7,9 +7,10 @@ import liveDemo = require('../demo/livedemo.js');
 import PERIOD = require('../reports/period.js');
 import { ctx, books } from './books.js';
 import { emptyTrash, trashOf } from './library.js';
-import { kindOfReport, codeOf, assignMissingCodes } from './labels.js';
+import { codeOf, assignMissingCodes } from './labels.js';
+import { typeOf, topicOf, iconOf, colorOf, dataOf } from './items.js';
 import {
-  DOMAIN_TEN, profileOf, ROLE_NAMES, listGroups, inGroup, grantsOf, roleText, canView, canEdit, runTextFor, canOwn, mayDraft, draftOwner, ownersOf, visibleReports, grantsMarkOf,
+  DOMAIN_TEN, profileOf, startOf, ROLE_NAMES, listGroups, inGroup, grantsOf, roleText, canView, canEdit, runTextFor, canOwn, mayDraft, draftOwner, ownersOf, visibleReports, grantsMarkOf,
   hasVisited, visitorList,
 } from './access.js';
 import { listSets } from './workspaces.js';
@@ -54,16 +55,17 @@ function snapshot(user: User) {
       activePeriod: activePeriod(r.id), periods: listPeriods(r.id), ready: !!activePath(r.id),
       // Report owner email only for people who can manage the report — public guests need not know who is behind it.
       chu: canEdit(user, baseId) ? ownersOf(baseId) : [],
-      tag: kindOfReport(r.id),
+      type: typeOf(r.id), topic: topicOf(r.id), data: dataOf(r.id),
       vai: roleText(user, baseId),
       canManage: canEdit(user, baseId),
       canOwn: canOwn(user, baseId),
     };
     out.vaiText = (ROLE_NAMES as Dict)[out.vai] || '';
+    if (out.type === 'app' || out.canManage) { out.icon = iconOf(r.id); out.color = colorOf(r.id); }        // of a report: what it would look like as an app, for the ✎ dialog
     if (r.preview && out.canManage) out.mayDiscard = admin || [senderOf(baseId), draftOwner(baseId)].includes(me);
     if (out.choKichHoat && out.canManage && ctx.review) { try { out.approval = ctx.review.badge(baseId, user); } catch { out.approval = 'other'; } }
-    // Old or not depends on how often the report comes (age.js); a draft is judged like the report it will be.
-    out.age = AGE.age({ external: out.external, every: AGE.cadence(out.external, out.external ? null : scheduleOf(baseId), out.periods.map((p: Dict) => p.day)), period: out.activePeriod, fresh: out.fresh, today: ctx.vnDate() });
+    // Old or not depends on how often the report comes (age.js); a draft is judged like the report it will be. An app without data has no age.
+    out.age = out.data === 'none' ? null : AGE.age({ external: out.external, every: AGE.cadence(out.external, out.external ? null : scheduleOf(baseId), out.periods.map((p: Dict) => p.day)), period: out.activePeriod, fresh: out.fresh, today: ctx.vnDate() });
     // Memory cap (08.12.2026): level in force, level set by an admin, app default — only admins see/change it.
     if (admin && !r.external) {
       out.heap = { mb: ctx.heapOf ? ctx.heapOf(r.id) : 0, dat: Number(books.heaps[r.id]) || 0,
@@ -82,6 +84,7 @@ function snapshot(user: User) {
       out.live = live && runTextFor(user, r.id, live, ruled);   // { ttl, at, ms, count, error } when the package has direct queries
       out.slots = out.sched ? ctx.slotsToday(r.id) : [];        // today's runs: [{ time, st, next }]
       out.next = out.sched ? nextRun(r.id) : null;
+      out.mails = ctx.mailsOf ? ctx.mailsOf(baseId) : 0;        // e-mail deliveries set up for it: they live on the Schedule tab
       const z = PERIOD.tzOf(out.sched ? specOf(r.id) : null);
       if (z !== TZ.APP) out.tzName = TZ.name(z);
       out.backfill = r.external ? null : ctx.backfill.info(r.id);
@@ -94,13 +97,12 @@ function snapshot(user: User) {
   return {
     me: { email: user.email, name: profileOf(user.email).name || user.name || user.email, ssoName: user.name || '',
       isAdmin: admin, isGuest: !!(ctx.isGuest && ctx.isGuest(user)), isDemo: liveDemo.ON,
-      profile: { name: profileOf(user.email).name || '', start: profileOf(user.email).start || '' } },
+      profile: { name: profileOf(user.email).name || '', start: startOf(user.email) } },
     env: {
       rebuildAt: ctx.REBUILD_AT, maxPeriods: MAX_PERIODS, ephemeral: books.EPHEMERAL, today: ctx.vnDate(),
       connBy: String(process.env.DIXI_CONNECTIONS_BY || 'editors').trim().toLowerCase(),   // who may add connections (connectors.js)
       mayPackage: admin || EDITOR_PKG,                 // who may upload and publish report packages
       mayDraft: mayDraft(user),                        // who may send a new report as a draft: SQL and a page, no code for the server
-      loai: books.kindBook,
       // Number of builds in flight and memory reserved — so the cockpit page can say why a
       // report is waiting instead of leaving people to guess.
       dangDung: ctx.building ? ctx.building() : null,

@@ -20,8 +20,10 @@ const DOMAIN_OK_SRC = DIXI_DOMAINS.length ? '^([a-z0-9-]+\\.)*(' + DOMAIN_ALT + 
 const EXAMPLE_DOMAIN = DIXI_DOMAINS[0] || 'example.com';
 const DOMAIN_TEN = DIXI_DOMAINS.length ? DIXI_DOMAINS.join(', ') : 'any domain';
 /** Settings → Account: the pages a person may start on, and what they chose. */
-const START_PAGES = ['bo', 'catalog', 'tools', 'lich'];
+const START_PAGES = ['bo', 'catalog', 'apps', 'lich'];
 const profileOf = (email: string) => books.profiles[mail(email)] || {};
+/** 'tools' was a page of its own until 27.12.2026; what people put there is the Apps tab of the Library now. */
+const startOf = (email: string) => { const s = profileOf(email).start || ''; return s === 'tools' ? 'apps' : s; };
 
 // ── access ───────────────────────────────────────────────────────────────────
 // Three nested roles. Numbers for comparing, strings for display.
@@ -264,5 +266,5 @@ function editorList() {
 export {
   EMAIL_OK_SRC, DOMAIN_OK_SRC, EXAMPLE_DOMAIN, DOMAIN_TEN, ORG_, LEVEL_OF, ROLE_NAMES, listGroups, inGroup, grantsOf, isExpired, accessOf, roleText,
   canView, canEdit, seesReason, runTextFor, canOwn, editsAny, mayDraft, draftOwner, ownersOf, setOwnerIfNone, visibleReports, setGrants, grantsMarkOf, setAcl, actAs, hasVisited, DOMAIN_OK_RE,
-  addedAdminsList, visitorList, editorList, START_PAGES, profileOf,
+  addedAdminsList, visitorList, editorList, START_PAGES, profileOf, startOf,
 };
