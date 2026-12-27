@@ -2,12 +2,14 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
-## Next version (in progress, not released)
+## 1.3.1 — December 2026
 
-**Fixed**
+Fixes only: no new settings, and nothing to change after the upgrade. Coming from 1.2.1 or earlier? Read the notes of 1.3.0 too.
+
 - **Load samples** also makes a model, so that **Explore** has sales data to open at once. Before, it said that there were no models.
 - **People shows when somebody last signed in** also for those who only open the link of a report. They were listed as **Never** before.
 - A table with one row per month is no longer called out of date while its newest month is still running.
+- The guide `try-locally.md` removes the images under their real names, and no longer mentions slower emulation on Apple Silicon.
 
 ## 1.3.0 — December 2026
 
