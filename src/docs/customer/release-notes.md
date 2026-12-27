@@ -2,6 +2,13 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
+## Next version (in progress, not released)
+
+**Fixed**
+- **Load samples** also makes a model, so that **Explore** has sales data to open at once. Before, it said that there were no models.
+- **People shows when somebody last signed in** also for those who only open the link of a report. They were listed as **Never** before.
+- A table with one row per month is no longer called out of date while its newest month is still running.
+
 ## 1.3.0 — December 2026
 
 **Before you upgrade:** there are no new settings, and your stored data stays as it is. Take a backup anyway: an older version cannot show the
@@ -53,9 +60,6 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
 - **Tablets and phones.** In Explore, a tap on a field opens its menu on a tablet too; before, that needed a double-click or a right-click. On a phone,
   Safari no longer zooms in when you select a field to type in, the **Tables** tab fits the screen, the open tab of a report stays in view, and
   dialogs keep their buttons above the browser bar. The grey shadow along the edges of the page is gone.
-- **Load samples** also makes a model, so that **Explore** has sales data to open at once. Before, it said that there were no models.
-- **People shows when somebody last signed in** also for those who only open the link of a report. They were listed as **Never** before.
-- A table with one row per month is no longer called out of date while its newest month is still running.
 - Cleaning steps: **Read dates** is no longer suggested for dates that are read already.
 - One heatmap per store or product shows its last row again, and a heatmap with a row of its own is as high as its rows.
 
