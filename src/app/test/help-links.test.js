@@ -29,3 +29,22 @@ test('every page of the app is in the list', () => {
   const views = [...new Set([...page.matchAll(/data-view="([a-z]+)"/g)].map((m) => m[1]))].filter((v) => !['lock', 'account'].includes(v));
   assert.deepEqual(views.filter((v) => !guides.some(([p]) => p === v)), []);
 });
+
+test('every setting of .env.example is in the reference', (t) => {
+  const file = path.join(APP, '..', '.env.example');
+  if (!fs.existsSync(file)) return t.skip('.env.example is not in the image');
+  // Only for usedixi.com itself, or for the edition with a license: the guides do not describe them.
+  const ours = /^(DIXI_(LICENSE|SITE_URL|TEMPLATES_URL)|DIXI_(TRY|COMMUNITY|LIVE_DEMO)_\w+)$/;
+  const page = fs.readFileSync(path.join(DOCS, 'settings.md'), 'utf8');
+  const names = [...new Set([...fs.readFileSync(file, 'utf8').matchAll(/^#?\s?([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1]))].filter((n) => !ours.test(n));
+  assert.ok(names.length > 50, `only ${names.length} settings found`);
+  assert.deepEqual(names.filter((n) => !page.includes('`' + n + '`')), [], 'write them into docs/customer/settings.md');
+});
+
+test('every guide starts with a title and one sentence, and has at most one title', () => {
+  for (const f of fs.readdirSync(DOCS).filter((x) => x.endsWith('.md') && x !== 'README.md')) {
+    const s = fs.readFileSync(path.join(DOCS, f), 'utf8').replace(/\r\n?/g, '\n'), outside = s.replace(/^```[\s\S]*?^```/gm, '');
+    assert.match(s, /^# [^\n:]{4,60}(: [^\n]{4,40})?\n\n[A-Z“]/, f);
+    assert.equal((outside.match(/^# /gm) || []).length, 1, f);
+  }
+});

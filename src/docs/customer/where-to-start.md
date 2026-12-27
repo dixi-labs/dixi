@@ -1,7 +1,9 @@
-# Where to start, when you have never made a report
+# Start with a question
+
+How to get from a question about your work to a report, when you have never made one.
 
 You do not need to know HTML, SQL or what a “metric” is. You need a question about your work, and someone who will do something with the
-answer. This page shows how to get from there to a report. It takes ten minutes to read, and then you pick one of four worked examples.
+answer. This page takes ten minutes to read, and then you pick one of four worked examples.
 
 ![From a question to a report: the question, the numbers, the rows, a check by hand, and only then the page](img/case-steps.png)
 
@@ -101,4 +103,4 @@ wrong. They all use Harbor Lane Market, a fictional company.
 | **I rebuild the same Excel report every week** | [case-weekly-excel.md](case-weekly-excel.md) | 30 min |
 | **I have a question but no data at all** | [case-no-data.md](case-no-data.md) | 20 min, then a week of collecting |
 
-You have no Dixi yet? See [try-locally.md](try-locally.md). To see how a finished report looks, click **Load samples** in the **Library**.
+You have no Dixi yet? See [quick-start.md](quick-start.md). To see how a finished report looks, click **Load samples** in the **Library**.

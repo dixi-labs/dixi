@@ -1,4 +1,8 @@
-# Sign-in connections: setup guide
+# Set up sign-in for connections
+
+Turn on “Sign in with Microsoft / Google / Databricks” for connections.
+
+**For** the person who runs the server. **You need** the right to register an app with the provider, and access to `.env`.
 
 Dixi can read data with a person's own account, as Power BI does. On the **Connections** page, an
 admin selects **Authentication → Sign in with Microsoft / Google / Databricks** and signs in once in a pop-up window.
@@ -114,14 +118,19 @@ A Databricks sign-in belongs to one workspace: if you change the host of a conne
 - **Security.** Dixi stores the provider's refresh token encrypted with `DIXI_SECRET_KEY`, never sends it
   to a browser, and provides each query only with a short-lived access token. Set `DIXI_SECRET_KEY` before you sign in.
 
-## Troubleshooting
+## Common problems
 
 | Message | Fix |
 |---|---|
-| *“… sign-in is not set up on this server”* | The `DIXI_…_CLIENT_ID` / `SECRET` for that provider is missing in `.env`, or `docker compose up -d` was not run after editing it. |
+| *“… sign-in is not set up on this server”* | The `DIXI_…_CLIENT_ID` / `SECRET` for that provider is missing in `.env`, or `./install.sh` was not run after editing it. |
 | Provider reports *redirect URI mismatch* (AADSTS50011, `redirect_uri_mismatch`) | The redirect URI registered with the provider must match the one shown in the form, character for character (https, host, `/admin/`, no trailing spaces). |
 | *“Sign-in needs Dixi to be served over https”* | Serve Dixi over https (the bundled Caddy does this automatically) and open it through that address. |
 | *“… returned no refresh token”* | Microsoft: add the `offline_access` permission. Google: sign in again (Dixi requests consent each time so that Google returns one). |
 | *“sign-in has expired”* after one week (Google) | The Google consent screen is still in *Testing*. Publish the app, then sign in again. |
 | Excel: *“cannot find the file from this link”* | Use **Copy link** in Excel / OneDrive / SharePoint, and check that the signed-in account (or the app registration) can open the file. |
 | Excel: *“no folder found for this link”* | Use **Copy link** on the folder itself, and check that the signed-in account (or the app registration) can open it. |
+
+## Next
+
+- Add the connection: [connect-your-data.md](connect-your-data.md)
+- All settings of `.env`: [settings.md](settings.md)

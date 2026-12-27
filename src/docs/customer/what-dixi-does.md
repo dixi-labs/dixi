@@ -34,7 +34,7 @@ many rows opens slowly in the browser: summarize the data in the query first.
 |---|---|
 | **Build with AI** | Describe the report in your own words. Draft, preview, publish. |
 | **Dashboard Builder** | Arrange charts, numbers and tables on a page yourself, then turn the dashboard into a report. |
-| **Explore** | Drag fields to build a chart, drill down, look at the rows behind a number, save the analysis. See [user-guide.md](user-guide.md). |
+| **Explore** | Drag fields to build a chart, drill down, look at the rows behind a number, save the analysis. See [explore-data.md](explore-data.md). |
 | **Calculated fields** | Groups, ranges, ratios, last year. See [calculated-fields.md](calculated-fields.md). |
 | **Move a report** | Rebuild a Power BI, Tableau, Looker or Excel report and compare every number with the old one. See [move-a-report.md](move-a-report.md). |
 | **Finished pages** | Upload a report you already have as one HTML file. |

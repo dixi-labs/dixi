@@ -1,9 +1,11 @@
-# Build a report
+# Build a report with AI
 
-For people who **make** reports. You describe the report in words, an AI writes it, Dixi runs it and shows a preview, and you check the
+Describe a report in words, let an AI write it, check the numbers and publish it.
+
+**For** people who make reports. An AI writes it, Dixi runs it and shows a preview, and you check the
 numbers before it is published. There is no formula language to learn, but you must know what the right number is.
 
-To build something people *use*, such as a calculator or a checklist, see *Add an app* in [user-guide.md](user-guide.md), Part 3.
+To build something people *use*, such as a calculator or a checklist, see [add-an-app.md](add-an-app.md).
 
 To practice with sample data and a ready answer to paste, follow [first-report.md](first-report.md).
 
@@ -108,7 +110,7 @@ To go back, open the **History** tab and click **Use this version**.
 
 You do not have to begin with a sentence. Make the charts first, then let an AI finish the report:
 
-1. In **Explore**, make a chart and click **Add to dashboard**. Repeat for each chart. This needs a model of your data, see [user-guide.md](user-guide.md).
+1. In **Explore**, make a chart and click **Add to dashboard**. Repeat for each chart. This needs a model of your data, see [create-a-model.md](create-a-model.md).
 2. Open **Dashboard builder**. Move and resize the charts. Click **ⓘ** on a chart and write in
    its note what should still change, e.g. *compare with last year*.
 3. Click **Versions → Make report draft**. Dixi writes the queries, makes the page and shows a preview with real numbers. No AI is needed for this.
@@ -137,3 +139,8 @@ dashboard again, and the changes of the AI are no longer in it. They stay in the
 - Row rules once for all reports, from Excel or your HR system: [data-scopes.md](data-scopes.md)
 - Move a report from Power BI, Tableau or Excel and compare the numbers: [move-a-report.md](move-a-report.md)
 - One definition of each number for every report: [metrics-catalog.md](metrics-catalog.md)
+
+## Next
+
+- Give access: [share-a-report.md](share-a-report.md)
+- Refresh on a schedule: [schedule-a-report.md](schedule-a-report.md)

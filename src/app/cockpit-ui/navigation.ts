@@ -44,12 +44,12 @@
   /** `how`: nothing = a step the person can go Back from · 'replace' = the page they start on · 'stay' = the address is already right. */
   /** The «?» in the top bar opens the guide to the open page (test/help-links.test.js checks that each one exists). */
   var GUIDES: any = {
-    catalog: 'read-reports', mine: 'read-reports', bo: 'user-guide#workspaces', charts: 'user-guide#which-chart-to-use',
-    explore: 'user-guide#part-2-exploring-data-and-building-charts', metrics: 'metrics-catalog', conn: 'connect-your-data',
-    entry: 'connect-your-data#data-entry-upload-a-file-or-fill-in-a-form', lich: 'user-guide#schedule', tele: 'slack-teams',
-    shares: 'user-guide#share', people: 'who-can-do-what', acl: 'who-can-do-what', admins: 'who-can-do-what#only-admins',
-    scopes: 'data-scopes', nhom: 'user-guide#groups', health: 'user-guide#health', usage: 'user-guide#usage',
-    trash: 'user-guide#delete-and-restore', settings: 'user-guide#settings',
+    catalog: 'read-reports', mine: 'read-reports', bo: 'share-a-report#workspaces', charts: 'choose-a-chart',
+    explore: 'explore-data', metrics: 'metrics-catalog', conn: 'connect-your-data',
+    entry: 'data-entry', lich: 'schedule-a-report', tele: 'schedule-a-report#send-to-telegram-slack-or-teams',
+    shares: 'share-a-report#send-a-share-link-to-somebody-without-an-account', people: 'who-can-do-what', acl: 'who-can-do-what', admins: 'who-can-do-what#only-admins',
+    scopes: 'data-scopes', nhom: 'share-a-report#groups', health: 'maintain-dixi#read-the-health-page', usage: 'manage-reports#see-who-reads-it',
+    trash: 'manage-reports#delete-and-restore', settings: 'maintain-dixi#the-settings-page',
   };
   function go(view: any, how?: string) {
     S.view = view;

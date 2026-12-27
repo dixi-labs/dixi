@@ -1,6 +1,8 @@
-# Slack and Microsoft Teams
+# Connect Slack or Microsoft Teams
 
-For the administrator. Dixi posts **alerts** (a number crossed a limit) and **scheduled report links** to a Slack or Teams
+Send alerts and report links to a channel.
+
+**For** admins. Dixi posts **alerts** (a number crossed a limit) and **scheduled report links** to a Slack or Teams
 channel through a webhook: an address that belongs to one channel. Each channel needs its own.
 
 Slack and Teams receive text and a link, not the report file. People who click the link sign in to Dixi and see what they are
@@ -55,7 +57,7 @@ An alert uses the total of all rows, also in a report that limits rows per perso
 Chat servers that accept Slack's webhook format can be used too. Add their host to `.env`, for example
 `DIXI_WEBHOOK_HOSTS=chat.example.com`, restart Dixi, and add the channel with the service **Slack**.
 
-## When a message does not arrive
+## Common problems
 
 | Message in Dixi | What to do |
 |---|---|
@@ -65,3 +67,8 @@ Chat servers that accept Slack's webhook format can be used too. Add their host 
 | cannot be reached from this server | Allow the address in the firewall |
 
 A failed alert is tried again twice within 20 seconds and again after the next refresh, and is shown on **Health**.
+
+## Next
+
+- Alerts, schedules and Telegram: [schedule-a-report.md](schedule-a-report.md)
+- Health messages for admins: [maintain-dixi.md](maintain-dixi.md)

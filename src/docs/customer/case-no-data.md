@@ -1,4 +1,4 @@
-# Example 4: you have a question and no data yet
+# Example 4: a question and no data
 
 “The line at the coffee corner is always so long.” Mia hears it often. Is it true? Always? Everywhere? The till knows when somebody pays, not how long they waited. There is no data.
 

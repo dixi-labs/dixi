@@ -21,6 +21,7 @@ const FILE_RE = /^files\/[a-z0-9][a-z0-9-]{0,60}\.(csv|xlsx)$/;
 const GROUPS: [string, string, [string, string][]][] = [
   ['Users', 'Start here', [
     ['what-dixi-does', 'Reports written by AI, checked by a person, read through one link.'],
+    ['quick-start', 'Run Dixi on your own computer, with sample data.'],
     ['where-to-start', 'Never made a report? From a question to the right numbers, and four examples to choose from.'],
     ['first-report', 'An AI writes a report from sample data, you publish it, and two people open one link and see different numbers.']]],
   ['Users', 'Learn by example', [
@@ -30,29 +31,62 @@ const GROUPS: [string, string, [string, string][]][] = [
     ['case-no-data', 'Turn a complaint into a form, collect for a week, and answer it.']]],
   ['Users', 'Read and explore', [
     ['read-reports', 'Open, filter, print and download reports. One page to forward to colleagues.'],
-    ['user-guide', 'Explore data and build charts. Share, schedule and manage reports.'],
-    ['calculated-fields', 'New fields in Explore: groups, ranges, ratios, last year.']]],
+    ['explore-data', 'Drag fields, filter, drill down, look at the rows, save and share the view.'],
+    ['choose-a-chart', 'Which chart answers which question, and how to set it up.'],
+    ['calculated-fields', 'Groups, ranges, ratios, last year.'],
+    ['find-trends', 'Forecasts, clusters, tests, unusual values.'],
+    ['write-sql', 'Query a connection, and turn the result into a chart.']]],
   ['Users', 'Build reports', [
     ['build-reports', 'Describe a report, check the preview, publish it and share it.'],
+    ['create-a-model', 'Name the fields of a table, connect tables, and decide who explores them.'],
+    ['data-entry', 'Upload a file, clean it, or collect rows with a form.'],
+    ['add-an-app', 'A calculator, a checklist or another small tool beside the reports.'],
     ['move-a-report', 'Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones.'],
-    ['metrics-catalog', 'Agree on one definition of revenue for every report. Import definitions from dbt.']]],
-  ['Admins', 'Install and upgrade', [
-    ['try-locally', 'On a Mac, a Windows PC or a test server.'],
+    ['metrics-catalog', 'Agree on one definition of revenue for every report. Import definitions from dbt.'],
+    ['reference-figures', 'Compare every refresh with a total you know is right.'],
+    ['handbook', 'The rules behind the numbers, for people and for the AI.']]],
+  ['Users', 'Publish and manage', [
+    ['publish-a-report', 'What Publish checks, who may do it, and how to go back.'],
+    ['share-a-report', 'People, groups, workspaces, and links without an account.'],
+    ['refresh-a-report', 'New numbers, past periods, and what to do when a refresh fails.'],
+    ['schedule-a-report', 'Refresh by the clock, send by email or to a channel, get an alert.'],
+    ['manage-reports', 'Topics, favorites, who reads it, delete and restore.']]],
+  ['Admins', 'Install and run', [
     ['install', 'Requirements, sign-in, upgrade, backup, security checklist.'],
+    ['settings', 'Every setting of the server, with its default.'],
+    ['maintain-dixi', 'What needs attention, memory, messages when something fails.'],
     ['release-notes', 'What changed in each version.']]],
   ['Admins', 'Connect data', [
-    ['connect-your-data', 'Databases, spreadsheets, a SharePoint folder, uploads with cleaning steps, forms, SQL.'],
+    ['connect-your-data', 'Choose a source, add it, and find out why a test fails.'],
     ['sign-in-connections', 'Register “Sign in with Microsoft / Google / Databricks”.']]],
+  ['Admins', 'Data sources', [
+    ['connect-postgresql', 'A read-only user, the firewall, the fields.'],
+    ['connect-mysql', 'A read-only user, the firewall, the fields.'],
+    ['connect-sql-server', 'A read-only SQL login, also for Azure SQL.'],
+    ['connect-oracle', 'Version 12.1 or later, by service name.'],
+    ['connect-clickhouse', 'A server of your own or ClickHouse Cloud.'],
+    ['connect-bigquery', 'A service account with two roles.'],
+    ['connect-snowflake', 'A service user with a key pair.'],
+    ['connect-databricks', 'A SQL warehouse, with a service principal or a token.'],
+    ['connect-redshift', 'A cluster or a serverless workgroup. Beta.'],
+    ['connect-athena', 'A data lake on S3 with Glue. Beta.'],
+    ['connect-trino', 'One catalog per connection, also for Starburst.'],
+    ['connect-s3-files', 'CSV, Parquet and JSON files in a bucket, as tables.'],
+    ['connect-google-sheets', 'By public link, sign-in or service account.'],
+    ['connect-excel-365', 'One file, or all files of a folder in SharePoint or OneDrive.'],
+    ['connect-url', 'Any address that returns CSV or JSON.']]],
   ['Admins', 'Access and security', [
     ['who-can-do-what', 'The roles, what only admins do, and what Dixi protects.'],
-    ['data-scopes', 'Which rows each person sees, once for all reports.'],
+    ['data-scopes', 'Row-level security in one table, for all reports.'],
     ['add-row-security', 'A report is in use and everyone sees everything. Limit it by person, with the table in your database.']]],
   ['Admins', 'Channels and AI', [
     ['slack-teams', 'Send alerts and report links to a channel.'],
     ['ai-assistant', 'Let readers ask questions beside a report, with your own AI key.']]],
   ['Developers', 'Build on Dixi', [
-    ['git', 'Keep reports in git and send them from a command line or CI.']]],
+    ['git', 'Send reports from a command line or CI.']]],
 ];
+// Guides that were split or merged: their old address leads to the page that took over.
+const MOVED: Dict<string> = { 'user-guide': 'explore-data', 'try-locally': 'quick-start' };
 const esc = (v: any) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Dict<string>)[c]);
 
 function dir() { return DIRS.find((d) => { try { return fs.statSync(d).isDirectory(); } catch (e) { return false; } }) || ''; }
@@ -65,7 +99,7 @@ function list() {
 }
 
 /** The title of a guide; a link written as [data-scopes.md](data-scopes.md) shows it instead of the file name. */
-const titleOf = (name: string) => (list().find((d) => d.name === name) || { title: name }).title.replace(/:.*$/, '');
+const titleOf = (name: string) => (list().find((d) => d.name === name) || { title: name }).title;
 
 /** The documents by reader and task: [{ who, title, items: [{ name, title, about }] }]. */
 function groups() {
@@ -196,6 +230,7 @@ function serve(req: Req, res: Res, url: URL) {
     send(200, shell('Help', '<h1>Help</h1>' + (items || '<p>No guides in this installation.</p>'), '../'));
     return true;
   }
+  if (MOVED[name] && Object.hasOwn(MOVED, name)) { res.writeHead(301, { location: MOVED[name] }); res.end(); return true; }
   const d = dir();
   if (!NAME_RE.test(name) || HIDDEN.has(name) || !d || !fs.existsSync(path.join(d, name + '.md'))) {
     send(404, shell('Not found', '<h1>Guide not found</h1><p><a href="./">See all guides</a>.</p>', '../'));

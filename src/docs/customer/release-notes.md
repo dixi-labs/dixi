@@ -1,15 +1,28 @@
 # Release notes
 
-Read this before every upgrade: what changed, and whether a backup is required first.
+What changed in each version. Read the notes of every version between yours and the new one **before** you upgrade: they say what to check, and
+whether a backup comes first.
 
-## 1.5.1 — December 2026
+- **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
+- **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
+
+## Next version (not released yet)
+
+**Changed**
+- **The guides are sorted by task.** The long *user guide* and *Connecting your data* are now short pages, each about one thing: explore, choose a chart, share, refresh,
+  schedule, and one page for each type of data source. Every guide says who it is for, what you need, how to check the result, and what to do when it fails.
+  The **?** in the top bar opens the page that fits. Old links and bookmarks lead to the new pages.
+- **New guides:** *Create a model*, *Settings in .env* with every setting in one table, *Monitor and maintain Dixi*, and share links in *Share a report*.
+- *Try Dixi on a laptop* is now part of *Quick start*.
+
+## 1.5.1 — 27 December 2026
 
 One fix: no new settings, and nothing to change after the upgrade. **If you run 1.5.0, upgrade.** Coming from 1.4.0 or earlier? Read the notes of 1.5.0 too.
 
 - **Refreshes no longer stop after a draft is published.** In 1.5.0, publishing or withdrawing a draft while Dixi was still comparing its numbers left the
   memory of that comparison reserved. On a server with 1 GB no refresh started any more until Dixi was restarted. The memory now comes back at once.
 
-## 1.5.0 — December 2026
+## 1.5.0 — 27 December 2026
 
 **Before you upgrade:** the new settings are optional, and your stored data stays as it is. On a server with 1 GB, large refreshes may now run one after
 another instead of at the same time, see *Fixed*. Update the Dixi plugin for Claude to 1.7.2 if an AI should continue drafts.
@@ -42,7 +55,7 @@ Coming from 1.3.1 or earlier? Take a backup and read the notes of 1.4.0 too.
   another; for more at a time, raise `DIXI_MEM_LIMIT`. See `install.md`, section 2.
 - A table browser of SQL Server showed the average of whole numbers without its decimals. It now shows them.
 
-## 1.4.0 — December 2026
+## 1.4.0 — 27 December 2026
 
 **Before you upgrade:** take a backup. Report kinds become types and topics at the first start, and names with accents in the table of data scopes are
 rewritten in one form; an older version does not read the new list. There are no new settings. Update the Dixi
@@ -54,7 +67,7 @@ Coming from 1.2.1 or earlier? Read the notes of 1.3.0 too.
   such as a calculator, no longer shows a data age, never counts as outdated, and has no **Data** or **Schedule** tab. The upgrade turns the
   kind *Tool* into the type App, and every kind you added or renamed into a topic. *Report*, *Dashboard* and *Analysis* become the type Report,
   so these labels are no longer in the list. The old kinds are kept in the data folder (`kinds.before-types.json`, `tags.before-types.json`).
-  Dixi does not guess apps from their names: an admin sets the type with **✎** in the management panel. See `user-guide.md`, Part 3.
+  Dixi does not guess apps from their names: an admin sets the type with **✎** in the management panel. See `manage-reports.md`.
 - **The Library takes the place of the Reports page.** Tabs: **All · Reports · Apps · Drafts**. Reports are rows, and what needs attention comes first: a
   failed refresh, then figures to check, then late data. An app is a card with an icon and a color, chosen with **✎**; click the card to open it. Admins
   add one with **Library → Apps → + Add app**. Links and bookmarks still work: `#reports` opens the tab Reports, and `#tools` opens the tab Apps. The page
@@ -62,10 +75,10 @@ Coming from 1.2.1 or earlier? Read the notes of 1.3.0 too.
   The menu section *Reports* is now called **Content**, and *Chart library* is now **Chart gallery**.
 - **An AI can build apps.** **Build with AI** has a third choice, **New app**, and a connected AI or git can send one too. In `spec.json` an app says
   `"type": "app"`, may have an `"icon"` and a `"color"`, and may have no queries (`"queries": []`). It is a draft until a person publishes it, and
-  **Publish** warns when an app declares no data source. A report still needs 1 to 10 queries. See `user-guide.md`, *Add an app*.
+  **Publish** warns when an app declares no data source. A report still needs 1 to 10 queries. See `add-an-app.md`.
 - **An app cannot contact other addresses.** Dixi blocks scripts, fonts, pictures and requests from elsewhere in every item of the type App, also in share
   links. Reports are as before. **After the upgrade, open your apps once.** If one loads something from another address, put it into the file, or let an
-  admin allow the address under **✎ → Allowed addresses**. See `user-guide.md`, *Add an app*.
+  admin allow the address under **✎ → Allowed addresses**. See `add-an-app.md`.
 - **New guide: add row-level security to a report in use** (`add-row-security.md`), with a table for your database, a file to practice with, and what
   changes for the people who read the report.
 
@@ -80,16 +93,16 @@ Coming from 1.2.1 or earlier? Read the notes of 1.3.0 too.
   reports, Explore, share links and the list of levels. Existing rows are updated at the first start, and reports need no refresh. If your data holds
   both ways, people now see the rows of both. Case, spaces and missing accents still make a different value.
 
-## 1.3.1 — December 2026
+## 1.3.1 — 27 December 2026
 
 Fixes only: no new settings, and nothing to change after the upgrade. Coming from 1.2.1 or earlier? Read the notes of 1.3.0 too.
 
 - **Load samples** also makes a model, so that **Explore** has sales data to open at once. Before, it said that there were no models.
 - **People shows when somebody last signed in** also for those who only open the link of a report. They were listed as **Never** before.
 - A table with one row per month is no longer called out of date while its newest month is still running.
-- The guide `try-locally.md` removes the images under their real names, and no longer mentions slower emulation on Apple Silicon.
+- The guide for trying Dixi on a laptop removes the images under their real names, and no longer mentions slower emulation on Apple Silicon.
 
-## 1.3.0 — December 2026
+## 1.3.0 — 27 December 2026
 
 **Before you upgrade:** there are no new settings, and your stored data stays as it is. Take a backup anyway: an older version cannot show the
 new forecasts, cohorts and parameters. If a script or an AI of yours calls the MCP tool `chart_library`, change it to `search_charts`, and update the
@@ -97,10 +110,10 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
 
 **New**
 - **Forecast.** Under **Analytics** in Explore: the next periods of a line or of columns by date, with an 80% or 95% range, their total, and how far off the method was when it
-  forecast the last periods from the ones before. If repeating the year before is as good, Dixi does that and says so. It works on dashboards and in reports too. See `user-guide.md`.
+  forecast the last periods from the ones before. If repeating the year before is as good, Dixi does that and says so. It works on dashboards and in reports too. See `find-trends.md`.
 - **Trend lines that say how sure they are.** Below the chart: the slope per month (or week, day…), its 95% confidence range, R², p and the number of points; on a
   scatter plot also the correlation. New: constant growth in %, a confidence band and one line per color, in the menu **Trend ▾**. Periods that are not
-  over yet no longer count, so a trend can differ from the one shown before the upgrade. See `user-guide.md`, *Trend line*.
+  over yet no longer count, so a trend can differ from the one shown before the upgrade. See `find-trends.md`, *Trend line*.
 - **Median, percentile and standard deviation**, in the menu of a measure and in formulas: `MEDIAN([Order value])`, `PERCENTILE([Delivery minutes], 0.9)`,
   `STDEV([Order value])`. Exact and the same on every type of connection, in dashboards, reports, catalog metrics and through MCP. Metrics of dbt with
   these aggregations can now be imported. MySQL needs version 8.0 or later. See `calculated-fields.md`.
@@ -108,7 +121,7 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
   In the menu of a measure (**Per customer, per day…**) or as a formula: `AVG(PER([Customer ID], SUM([Net sales])))`. In Explore, on dashboards, in reports and
   through MCP. See `calculated-fields.md`, *Per customer, per day*.
 - **Cohort retention.** Customers grouped by the month of their first order, and how many come back later, as a table or as curves. In Explore, on
-  dashboards and in reports. See `user-guide.md`, *Cohort retention*.
+  dashboards and in reports. See `choose-a-chart.md`, *Cohort retention*.
 - **Parameters: what if.** A slider that every reader can move, e.g. a price change from −20% to 20%. Charts, dashboards and reports follow it. Create one in
   Explore with **⇿ Create parameter** and use its name in a calculated field. See `calculated-fields.md`, *Parameters: what if*.
 - **Chart library.** 49 charts in 9 groups, under **Reports → Chart library**, to help you choose: when to use each one, when to choose another, how to
@@ -143,7 +156,7 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
 - Cleaning steps: **Read dates** is no longer suggested for dates that are read already.
 - One heatmap per store or product shows its last row again, and a heatmap with a row of its own is as high as its rows.
 
-## 1.2.1 — December 2026
+## 1.2.1 — 26 December 2026
 
 - **Coming from 1.1.0 or earlier? Read the notes of 1.2.0 too.** They contain a security fix for Snowflake connections, and a change in how reports
   keep earlier periods that needs a decision from you.
@@ -152,14 +165,14 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
 - **Examples for people who work with data**, in the repository under `examples/`: a small Python client, a notebook that reads the rows of a report
   into pandas and sends a forecast back as a draft, and a report with three mistakes for the number check to find.
 
-## 1.2.0 — December 2026
+## 1.2.0 — 26 December 2026
 
 - **Security, Snowflake connections only.** Filter values are now quoted correctly; before, row-level security could be bypassed. **Upgrade if you
   use Snowflake.** The filter **contains** now works on Snowflake too.
 - **Reports keep only their latest data unless Snapshots is on.** Links to such a report have no `?period=`, and each refresh or upload replaces
   the previous one. To keep a version per day, or per run, turn on **Overview → Snapshots** on the report. Reports whose schedule was
   set to keep every run start with it on. The upgrade deletes no existing period: earlier ones stay in **Overview** until somebody
-  deletes them. **After the upgrade, turn it on for every report whose readers need earlier periods.** See `user-guide.md`.
+  deletes them. **After the upgrade, turn it on for every report whose readers need earlier periods.** See `refresh-a-report.md`.
 - **Publish shows what a draft changes.** The dialog now starts with the sender's reason, every change by name, and the numbers of the
   published version next to those of the draft. The page of the draft shows the same to its editors. If the summary cannot be loaded, the
   draft cannot be published.
@@ -206,14 +219,14 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
 **New**
 - **Four more charts in Explore:** the *waterfall* (how parts build a total, or what moved it from last year to this year), the *conversion funnel* (how
   many are left at each step), the *bullet chart* and the *gauge* (values against a target). They are in **Show Me** and work on dashboards and in reports.
-  See `user-guide.md`, *Treemap, sunburst, maps, funnel plot and other charts*.
+  See `choose-a-chart.md`.
 - **Chart library.** More than 250 ready-made charts in 28 groups (line, bar, pie, map, treemap, sankey, gauge and more), under **Reports → Chart library**.
   Open one to see it live with its code. **Copy for AI** gives your AI the chart and the way to use it in a report. An AI connected to
   Dixi finds them with `chart_library`. The charts use Apache ECharts, which is included; nothing is loaded from the internet.
 - **Cleaning steps for messy Excel files.** An item in **Data entry** can tidy a file before it is checked: skip title rows, drop totals, fill merged
   cells, turn one column per month into rows, read `1.234,56`. An admin sets the steps once on a sample file, with suggestions; people then
   upload the file as they receive it and see what each step did before **Submit**. A file that no longer fits is refused with the step and what
-  it expected. See `connect-your-data.md`.
+  it expected. See `data-entry.md`.
 - **All files of a SharePoint or OneDrive folder.** An Excel 365 connection can read every file whose name fits a pattern, e.g. `sales-*.xlsx`, as one
   table, with the file name and its time in two more columns. If one file has other columns or cannot be read, the refresh stops and names it.
 - **Write SQL and go straight to a chart.** **Explore → Models → New from SQL** opens an editor with suggestions of tables and columns. Run the
@@ -234,23 +247,23 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
   git**). A push makes a draft; the change summary, the approval and **Publish** stay as they are. See `git.md`.
 - **Reference figures.** Give a metric a few numbers from closed books (**Catalog → Metrics → the metric → Add figure**). Dixi calculates them every
   night at 06:00, and after a change of the model or of the certified version, and reports a difference on **Health** and in its Telegram message.
-  Nothing runs until somebody enters a figure. The queries go to your source without a user's row limits; similar ones are combined. See `user-guide.md`.
+  Nothing runs until somebody enters a figure. The queries go to your source without a user's row limits; similar ones are combined. See `reference-figures.md`.
 - **Editors can send new reports.** Anyone who can edit at least one report can build a new one with Build with AI, a connected AI or **Make report
   draft**, without being an admin. Such a draft holds only SQL that reads and a page, and uses only connections the person may use. An admin
   reviews its SQL and publishes it; the sender becomes the owner. People who are admins only to build reports can become editors again. Uploading
   a package that runs code on the server stays limited to admins (`DIXI_EDITOR_PACKAGES`).
 - **Approvals.** Off after the upgrade: **Settings → Approvals**. When on, a draft that can alter numbers needs a second person: the report owner
-  or an admin, other than whoever sent it. They approve it or request changes. See `user-guide.md`.
+  or an admin, other than whoever sent it. They approve it or request changes. See `publish-a-report.md`.
 - **AI assistant.** People ask questions beside a report and get a short answer with the calculation behind it. Dixi calculates every number from
   the rows the person may see; the AI only selects the calculation and writes the sentences. It uses your own account with Claude, OpenAI or a
   compatible server in your network. It is off until an admin connects a provider under **Settings → AI assistant** and a report owner turns it on
   for a report. Handbook entries are used only when marked **Can be used to answer viewers**. Read `ai-assistant.md` first.
 - **Company handbook.** **Catalog → Handbook**: short entries about what the data does not say (names in use, conventions, rows that do not
   count, events, thresholds). People with edit access write drafts; admins and department owners approve them. Every AI connected to Dixi
-  receives the approved entries, also in the requests copied into a chat. An empty handbook changes nothing. See `user-guide.md`.
+  receives the approved entries, also in the requests copied into a chat. An empty handbook changes nothing. See `handbook.md`.
 - **Saved analyses.** In Explore, **Save** (Ctrl+S) keeps your views under a name. The new **Analyses** tab lists yours and those shared with you.
   Share with people or groups to view or edit; the last 20 versions can be restored; two people never overwrite each other. Views
-  already in your browser are offered for saving once. See `user-guide.md`.
+  already in your browser are offered for saving once. See `explore-data.md`.
 - **Calculated fields for each row.** In Explore, **Create calculated field** now accepts conditions, text and date functions: `IF [Net sales] >= 500
   THEN "Large" ELSE "Small" END` becomes a field to group, color and filter by, and `SUM(IF [Channel] = "Online" THEN [Net sales] ELSE 0 END)` a
   measure. The editor shows the first values while you write. The fields work on dashboards, in reports made from them and for AI
@@ -261,12 +274,12 @@ Dixi plugin for Claude to 1.7.0. Coming from 1.1.0 or earlier? Read the notes of
 - **Groups, ranges and histograms in Explore.** Right-click a text field → **Create group…**, or a number → **Create ranges…**. **Histogram** in Show
   Me counts the rows in each range. Dates can be grouped by week (from Monday), weekday, month of year and hour. See `calculated-fields.md`.
 - **Select several marks.** In Explore, drag a frame around marks on the chart, or Ctrl-click them, then keep, exclude, group or **compare** them
-  with the rest or with a second selection. See `user-guide.md`.
+  with the rest or with a second selection. See `explore-data.md`.
 - **Worth a look.** An empty view in Explore now lists the few points of the model that fall outside their usual range, ready to open and
   explain. It sends up to 5 queries per model every 4 hours, and is on for existing models. To turn it off: Models → the model → Restrictions.
-  See `user-guide.md`.
+  See `find-trends.md`.
 - **More charts in Explore:** treemap, box plot, map (points from latitude and longitude, without a background map) and dual axis. They also work in
-  dashboards and in reports made from them. See `user-guide.md`.
+  dashboards and in reports made from them. See `choose-a-chart.md`.
 - **Download a chart as a PNG image**, from Explore, from a dashboard in View mode and from reports made from a dashboard. Reports published
   before this version get the button when a new report draft is made and published.
 - **Explore: calculations corrected.** Charts and dashboards that use them may show different numbers after the upgrade:

@@ -1,4 +1,4 @@
-# What is inside a Dixi report
+# What is inside a report
 
 A report is a small **package of text files**. AI writes it, a person reviews it, Dixi runs it on a schedule. Everything that
 decides a number can be read, compared between versions and put back.
