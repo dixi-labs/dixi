@@ -158,7 +158,7 @@ added in **People → Admins**.
 1. **Connections**: add a data source (Databricks, BigQuery, Snowflake, SQL Server, PostgreSQL, MySQL,
    Google Sheets, Excel 365, CSV/JSON link), then click **Test connection**. Setup for each type:
    `docs/connect-your-data.md`. For “Sign in with Microsoft / Google / Databricks”, first follow `docs/sign-in-connections.md`.
-2. **Reports → + Add report**: upload a finished HTML report, or a report package that refreshes on a schedule.
+2. **Library → + Add report**: upload a finished HTML report, or a report package that refreshes on a schedule.
 3. **Access**: give people or groups access to each report. **Workspaces** group reports for a team.
 4. Optional: **Share links** for people without an account, **Telegram delivery**, **Data entry** (file uploads and forms).
 5. **Settings → Branding**: your app name, organization name, main color, top bar, logo and favicon. Saved in the

@@ -45,6 +45,7 @@ import sharelinks = require('./delivery/sharelinks.js'); // share links /s/<toke
 import rls = require('./access/rls.js');               // row-level security: each viewer gets a file with only their rows (the row-level security design notes)
 import scopes = require('./access/scopes.js');         // «Data scopes»: one table of who sees which rows, for every report and model (the RLS scope table design notes)
 import live = require('./reports/live.js');             // «direct» queries: refresh from the source when the report is opened (the DirectQuery / Live design notes)
+import appspec = require('./reports/appspec.js');
 import reportpage = require('./reports/reportpage.js');    // a page declared in spec.json («page»), drawn by Dixi
 import reportmodel = require('./reports/reportmodel.js');  // what the numbers of a report mean (spec.json «model»)
 import reportchecks = require('./reports/reportchecks.js'); // are the numbers still right: repeated rows, totals that differ, closed months that moved
@@ -208,7 +209,8 @@ function checkPackage(files: Dict) {
   let spec;
   try { spec = JSON.parse(specF.content.replace(/^\uFEFF/, '')); } catch { return 'spec.json is not valid JSON.'; }
   if ((spec.engine || 'node') !== 'node') return 'Only packages with engine "node" are supported.';
-  if (!Array.isArray(spec.queries) || spec.queries.length === 0 || spec.queries.length > 10) return 'spec.json must declare 1–10 queries.';
+  const lookError = appspec.check(spec, files);
+  if (lookError) return lookError;
   for (const q of spec.queries) { const problem = queryError(q, seen) || live.checkQuery(q); if (problem) return problem; }
   const rlsError = rls.checkSpec(spec);
   if (rlsError) return rlsError;
@@ -319,10 +321,11 @@ cockpit.init({
   createSampleModel: (user: User, model: Dict) => models.createOnce(user, model),                                                   // …and the model Explore opens it with
   ROOT, WORK, REPORTS, state, PHASE, esc, vnDate, vnStamp, REBUILD_AT, ADMINS, building, BOOT_AT, live,
   isAdmin: userIsAdmin, isGuest: isGuest, slotsToday: (id: string) => slotsToday(id), runlog, backfill, pinned: (id: string) => sharelinks.pinned(id),
+  mailsOf: (id: string) => email.countOf(id),
   notifyMail: (to: any, message: any) => { email.notify(to, message).catch((e) => console.log('[email] notice:', e.message)); },
   // Which extra tools (Data entry, builder, catalog) this person sees in the menu — datasets.js decides.
   // The Builder for the guest too (live demo): they build in the browser; dashboards.js refuses every save of a guest.
-  tools: (u: any) => Object.assign({}, datasets.tools(u), { builder: true, metrics: metrics.mayRead(u), builderStats: isGuest(u) ? null : dashboards.stats(u) }),
+  tools: (u: any) => Object.assign({}, datasets.tools(u), { builder: true, metrics: metrics.mayRead(u) }),
   // Problems on the Health page, shown as a badge on the menu item (admins only). Never throws.
   // Kept for 5 seconds: every admin page asks again every 10, and the board looks at every report.
   healthCount: () => {
@@ -490,7 +493,7 @@ sources.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), metrics, 
 const mayPublish = (u: any, id: string) => userIsAdmin(u) || (process.env.DIXI_EDITOR_PACKAGES === '1' && cockpit.canEdit(u, id));
 draftreview.init({ WORK, ROOT, REPORTS, state, cockpit, sources, rls, childEnv, note, mayPublish });
 sharelinks.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, live, isAdmin: userIsAdmin, reports: () => REPORTS });
-// «Make report draft» (v4, A3): a dashboard whose charts come from models → a report package → Reports › Drafts.
+// «Make report draft» (v4, A3): a dashboard whose charts come from models → a report package → Library › Drafts.
 dashReport.init({ models, maps: areamaps, connectors, explore: explore.runtime, rls, isAdmin: userIsAdmin, receivePackage: cockpit.receivePackage, codeInUse: cockpit.codeInUse, owns: (u: any, id: string) => cockpit.canOwn(u, id),
   refused: (u: any, id: string) => (mayPublish(u, id) ? '' : isTrusted(id) ? `${id} is a trusted report (runs without the sandbox): only an admin can change its page.` : cockpit.draftRefused(u, id)) });
 dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, draftReport: dashReport.draft,

@@ -29,6 +29,7 @@ import crypto = require('node:crypto');
 import { spawn } from 'node:child_process';
 import TZ = require('../lib/tz.js');
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
+import { same } from '../lib/samevalue.js';
 
 let DatabaseSync: any = null;
 try { ({ DatabaseSync } = (require('node:sqlite') as typeof import('node:sqlite'))); } catch (e) { /* Node without sqlite: no rows, so nobody gains access */ }
@@ -80,7 +81,7 @@ function log(actor: string, action: string, summary: any, detail?: any) {
   console.log(`[scopes] ${actor}: ${summary}`);
 }
 const insert = (r: Dict) => q('ins', 'INSERT OR IGNORE INTO scope (principal, dimension, dkey, value, report, source, until, note, batch, by, at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-  .run(r.principal, r.dimension, key(r.dimension), r.value, r.report || '', r.source, r.until || '', r.note || '', r.batch || '', r.by, r.at || Date.now()).changes;
+  .run(r.principal, r.dimension, key(r.dimension), same(r.value), r.report || '', r.source, r.until || '', r.note || '', r.batch || '', r.by, r.at || Date.now()).changes;
 
 /** The per-report rules of rls.json become rows with `report` set, once. The old file is kept beside it under another name. */
 function moveOld() {
@@ -95,6 +96,22 @@ function moveOld() {
     if (n) log('system', 'move', `Moved ${n} row(s) of the report rules into the shared table`);
   });
   fs.renameSync(f, path.join(ctx.DATA, 'rls.json.moved'));
+}
+/** Once: values written before lib/samevalue.ts take their one form. Two rows that turn out to be the same become one, with the later end. */
+function sameLetters() {
+  if (meta('letters')) return;
+  tx(() => {
+    const old = q('ltAll', "SELECT id, principal, dkey, value, report, source, until FROM scope WHERE value GLOB '*[^ -~]*'").all().filter((r: Dict) => r.value !== same(r.value));
+    for (const r of old) {
+      const twin = q('ltTwin', 'SELECT id, until FROM scope WHERE principal = ? AND dkey = ? AND value = ? AND report = ? AND source = ?').get(r.principal, r.dkey, same(r.value), r.report, r.source);
+      if (!twin) { q('ltSet', 'UPDATE scope SET value = ? WHERE id = ?').run(same(r.value), r.id); continue; }
+      if (twin.until && (!r.until || r.until > twin.until)) q('ltEnd', 'UPDATE scope SET until = ? WHERE id = ?').run(r.until, twin.id);
+      q('delId', 'DELETE FROM scope WHERE id = ?').run(r.id);
+    }
+    const n = old.length + LV.sameLetters();
+    if (n) log('system', 'letters', `${n} value(s) with accents are now written one way, so they match the reports`);
+    meta('letters', true);
+  });
 }
 /** Rows moved at start-up have no dimension yet: the reports are loaded a moment later. They count by their report alone, so
  *  nobody waits for this; the name is for the list, its filter and the file check. */
@@ -114,6 +131,7 @@ function init(c: any) {
   // rows lose their old name once and get the present one from nameDims(), while every report still has one dimension.
   if (!meta('named')) { q('unname', "UPDATE OR IGNORE scope SET dimension = '', dkey = '' WHERE report <> ''").run(); meta('named', true); }
   try { moveOld(); } catch (e) { console.log(`[scopes] the rules in rls.json could not be moved, so their people see no rows: ${e.message}`); }
+  try { sameLetters(); } catch (e) { console.log(`[scopes] values with accents were not rewritten, so some people may see too few rows: ${e.message}`); }
   const s = syncState();
   if (s.running) { s.running = false; meta('sync', s); }          // Dixi stopped in the middle of one
   setInterval(() => tick().catch(() => {}), 60000).unref();
@@ -157,7 +175,7 @@ function readDim(x: any) {
   return known ? known.name : t;                    // «Region» and «region» are one dimension, written one way
 }
 function readValue(x: any) {
-  const t = String(x == null ? '' : x).trim();
+  const t = same(x == null ? '' : x).trim();
   if (!t) throw bad('A value is required.');
   if (t.length > MAX_VALUE) throw bad(`A value is longer than ${MAX_VALUE} characters.`);
   return /^(\*|all data)$/i.test(t) ? '*' : t;
@@ -330,7 +348,7 @@ function where(o: Dict) {
   if (o.source === 'file') w.push("source = 'manual' AND batch <> ''");
   if (o.where === 'shared') w.push("report = ''"); else if (o.where === 'report') w.push("report <> ''");
   if (o.state === 'expired') { w.push("until <> '' AND until < ?"); a.push(t); } else if (o.state === 'ending') { w.push("until >= ? AND until <= ?"); a.push(t, new Date(Date.parse(t) + 14 * 86400000).toISOString().slice(0, 10)); } else { w.push(LIVE); a.push(t); }
-  const s = mail(o.q);
+  const s = same(mail(o.q));
   if (s) {
     const gs = (ctx.groups() || []).filter((g: Dict) => mail(g.ten).includes(s)).slice(0, 50).map((g: Dict) => `group:${g.id}`), like = `%${s.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
     w.push(`(principal LIKE ? ESCAPE '\\' OR LOWER(value) LIKE ? ESCAPE '\\' OR LOWER(note) LIKE ? ESCAPE '\\'${gs.map(() => ' OR principal = ?').join('')})`); a.push(like, like, like, ...gs);
@@ -501,7 +519,7 @@ function clean(raw: any) {
     try {
       const principal = mail(r[c.who]);
       if (!EMAIL.test(principal)) throw bad(principal ? 'not an email address' : 'no email address');
-      const dimension = String(r[c.dimension] == null ? '' : r[c.dimension]).trim(), value = String(r[c.value] == null ? '' : r[c.value]).trim();
+      const dimension = String(r[c.dimension] == null ? '' : r[c.dimension]).trim(), value = same(r[c.value] == null ? '' : r[c.value]).trim();
       if (!DIM.test(dimension)) throw bad('no dimension');
       if (!value || value.length > MAX_VALUE) { if (blank.size < 20000) blank.add(`${principal}\n${key(dimension)}`); throw bad('no value'); }
       rows.set([principal, key(dimension), value].join('\n'), { principal, dimension, value });

@@ -8,7 +8,7 @@ import { canOwn, grantsOf, setGrants, DOMAIN_OK_RE, DOMAIN_TEN } from '../cockpi
 import requests = require('../cockpit-core/requests.js');
 import { codeOf } from '../cockpit-core/labels.js';
 
-/** An e-mail when this server can send one; without SMTP the request waits on the Reports page of whoever answers. */
+/** An e-mail when this server can send one; without SMTP the request waits in the Library of whoever answers. */
 const tell = (to: any[], message: Dict) => { try { if (ctx.notifyMail) ctx.notifyMail(to, message); } catch (e) { console.log(`[requests] mail: ${e.message}`); } };
 const nameOf = (id: string) => `${codeOf(id)} · ${(ctx.REPORTS.find((r: Dict) => r.id === id) || {} as Dict).title || id}`;
 
@@ -23,7 +23,7 @@ export = () => ({ req, user, admin, json, p }: Dict) => {
         if (id) ctx.note(id, `${mail(user.email)} requested access`);
         const note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 300);
         tell(requests.answerers(id), { subject: id ? `Access request: ${nameOf(id)}` : 'Access request', button: 'Open Dixi', path: '',
-          lines: [`${mail(user.email)} requests access to ${id ? nameOf(id) : 'Dixi and sees no report yet'}.`, note ? `Message: ${note}` : '', 'Allow or decline the request at the top of the Reports page.'] });
+          lines: [`${mail(user.email)} requests access to ${id ? nameOf(id) : 'Dixi and sees no report yet'}.`, note ? `Message: ${note}` : '', 'Allow or decline the request at the top of the Library.'] });
       }
       return json(200, { ok: true, message: 'Request sent.' });
     }

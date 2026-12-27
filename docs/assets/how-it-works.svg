@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" width="1000" height="500" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d">
+<title id="t">How Dixi works</title>
+<desc id="d">A report starts as a request to an AI, or as a layout in the Dashboard Builder, with charts from Explore if you like. The AI builds the draft and changes it when you ask, a person publishes it, Dixi refreshes it from your database on a schedule, and each reader sees only their own rows.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6e7781"/></marker></defs>
+<rect x="4" y="4" width="236" height="492" rx="14" fill="#f6f7fb"/>
+<text x="122.0" y="34" text-anchor="middle" font-size="16" font-weight="600" fill="#57606a">1. Start your way</text>
+<rect x="250" y="4" width="236" height="492" rx="14" fill="#f6f7fb"/>
+<text x="368.0" y="34" text-anchor="middle" font-size="16" font-weight="600" fill="#57606a">2. Draft</text>
+<rect x="496" y="4" width="236" height="492" rx="14" fill="#f6f7fb"/>
+<text x="614.0" y="34" text-anchor="middle" font-size="16" font-weight="600" fill="#57606a">3. Publish</text>
+<rect x="742" y="4" width="254" height="492" rx="14" fill="#f6f7fb"/>
+<text x="869.0" y="34" text-anchor="middle" font-size="16" font-weight="600" fill="#57606a">4. Read</text>
+<rect x="20" y="58" width="204" height="84" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="122.0" y="96.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">Ask in words</text>
+<text x="122.0" y="117.0" text-anchor="middle" font-size="15" fill="#57606a">Claude, ChatGPT, Gemini…</text>
+<rect x="20" y="196" width="204" height="104" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="122.0" y="234.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">Dashboard Builder</text>
+<text x="122.0" y="255.0" text-anchor="middle" font-size="15" fill="#57606a">a layout, and a note on</text>
+<text x="122.0" y="275.0" text-anchor="middle" font-size="15" fill="#57606a">each chart: which metric</text>
+<rect x="20" y="376" width="204" height="84" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="122.0" y="414.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">Explore</text>
+<text x="122.0" y="435.0" text-anchor="middle" font-size="15" fill="#57606a">charts from your data</text>
+<path d="M122 376V303" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<text x="132" y="343" text-anchor="start" font-size="14" fill="#57606a">Add to dashboard</text>
+<rect x="266" y="58" width="204" height="104" rx="10" fill="#eeecfd" stroke="#4c3fe0" stroke-width="1.5"/>
+<text x="368.0" y="96.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">AI builds the report</text>
+<text x="368.0" y="117.0" text-anchor="middle" font-size="15" fill="#57606a">writes the SQL and</text>
+<text x="368.0" y="137.0" text-anchor="middle" font-size="15" fill="#57606a">the page</text>
+<rect x="266" y="270" width="204" height="104" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="368.0" y="308.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">Draft</text>
+<text x="368.0" y="329.0" text-anchor="middle" font-size="15" fill="#57606a">real numbers, seen by</text>
+<text x="368.0" y="349.0" text-anchor="middle" font-size="15" fill="#57606a">you and the admins</text>
+<path d="M224 100H263" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<path d="M224 222H244V136H263" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<path d="M224 276H244V322H263" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<path d="M340 162V267" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<path d="M396 270V165" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<text x="332" y="212" text-anchor="end" font-size="14" fill="#57606a">first</text>
+<text x="332" y="230" text-anchor="end" font-size="14" fill="#57606a">version</text>
+<text x="404" y="212" text-anchor="start" font-size="14" fill="#57606a">you ask</text>
+<text x="404" y="230" text-anchor="start" font-size="14" fill="#57606a">for changes</text>
+<text x="368" y="402" text-anchor="middle" font-size="14" fill="#57606a">No AI needed:</text>
+<text x="368" y="420" text-anchor="middle" font-size="14" fill="#57606a">“Make report draft”</text>
+<text x="368" y="438" text-anchor="middle" font-size="14" fill="#57606a">in the Builder</text>
+<rect x="512" y="270" width="204" height="104" rx="10" fill="#e6f5ee" stroke="#1a7f5a" stroke-width="1.5"/>
+<text x="614.0" y="308.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">A person publishes</text>
+<text x="614.0" y="329.0" text-anchor="middle" font-size="15" fill="#57606a">sees what changed, the</text>
+<text x="614.0" y="349.0" text-anchor="middle" font-size="15" fill="#57606a">old and the new numbers</text>
+<path d="M470 322H509" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<rect x="512" y="58" width="204" height="104" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="614.0" y="96.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">Dixi</text>
+<text x="614.0" y="117.0" text-anchor="middle" font-size="15" fill="#57606a">report, data, metrics,</text>
+<text x="614.0" y="137.0" text-anchor="middle" font-size="15" fill="#57606a">every version</text>
+<path d="M614 270V165" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<rect x="512" y="402" width="204" height="78" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="614.0" y="437.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">Your database</text>
+<text x="614.0" y="458.0" text-anchor="middle" font-size="15" fill="#57606a">files and sheets too</text>
+<path d="M716 441H730V130H719" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<text x="604" y="212" text-anchor="end" font-size="14" fill="#57606a">one link</text>
+<text x="604" y="230" text-anchor="end" font-size="14" fill="#57606a">for good</text>
+<rect x="758" y="58" width="222" height="104" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="869.0" y="96.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">Row filter</text>
+<text x="869.0" y="117.0" text-anchor="middle" font-size="15" fill="#57606a">on the server, before</text>
+<text x="869.0" y="137.0" text-anchor="middle" font-size="15" fill="#57606a">the page is sent</text>
+<path d="M716 92H755" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<rect x="758" y="214" width="222" height="56" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="869.0" y="248.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">North sees North</text>
+<rect x="758" y="288" width="222" height="56" rx="10" fill="#ffffff" stroke="#c9cddb" stroke-width="1.5"/>
+<text x="869.0" y="322.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16123f">South sees South</text>
+<path d="M869 162V211" fill="none" stroke="#6e7781" stroke-width="1.75" marker-end="url(#a)"/>
+<text x="869" y="402" text-anchor="middle" font-size="14" fill="#57606a">Read-only SQL, on a schedule:</text>
+<text x="869" y="420" text-anchor="middle" font-size="14" fill="#57606a">the database is asked once,</text>
+<text x="869" y="438" text-anchor="middle" font-size="14" fill="#57606a">however many people read</text>
+</svg>

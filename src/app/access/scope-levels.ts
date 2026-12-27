@@ -11,6 +11,7 @@
 
 import type { Dict } from '../types/core.js';
 import crypto = require('node:crypto');
+import { same } from '../lib/samevalue.js';
 
 const MAX_ROWS = 50000, MAX_DEPTH = 6, MAX_VALUE = 200;
 
@@ -55,6 +56,20 @@ export = function levels(h: Dict) {
   const count = (d: any) => q('lvN', 'SELECT COUNT(*) AS n, COUNT(DISTINCT pvalue) AS p FROM level WHERE dkey = ?').get(d);
   const rows = (d: any, n?: any) => q('lvRows', 'SELECT value, pvalue FROM level WHERE dkey = ? ORDER BY pvalue, value LIMIT ?').all(key(d), n || MAX_ROWS);
 
+  /** Once, called by scopes.ts: the lists of before in the one form of lib/samevalue.ts. A value that turns out to have two parents
+   *  leaves the list: which one is right is not ours to guess, and the next list or sync says it. */
+  function sameLetters() {
+    const old = q('lvLt', "SELECT dkey, value, pvalue FROM level WHERE value GLOB '*[^ -~]*' OR pvalue GLOB '*[^ -~]*'").all().filter((r: Dict) => r.value !== same(r.value) || r.pvalue !== same(r.pvalue));
+    const del = q('lvLtDel', 'DELETE FROM level WHERE dkey = ? AND value = ?'), two = new Set<string>();
+    for (const r of old) {
+      const v = same(r.value), p = same(r.pvalue), at = `${r.dkey}\n${v}`, twin = v === r.value ? null : q('lvLtGet', 'SELECT pvalue FROM level WHERE dkey = ? AND value = ?').get(r.dkey, v);
+      del.run(r.dkey, r.value);
+      if (twin && same(twin.pvalue) !== p) { del.run(r.dkey, v); two.add(at); }
+      if (!two.has(at)) q('lvLtPut', 'INSERT OR REPLACE INTO level (dkey, value, pvalue) VALUES (?, ?, ?)').run(r.dkey, v, p);
+    }
+    return old.length;
+  }
+
   // ── checking a list ─────────────────────────────────────────────────────────
   function pair(b: Dict) {
     const name = h.readDim(b.dimension), parentName = h.readDim(b.parent), d = key(name), p = key(parentName);
@@ -64,7 +79,7 @@ export = function levels(h: Dict) {
     if (deep + Math.max(0, ...down([d]).map((x) => up(x).indexOf(d) + 1)) > MAX_DEPTH) throw bad(`At most ${MAX_DEPTH} levels are supported.`);
     return { d, p, name, parentName };
   }
-  const cell = (x: any) => String(x == null ? '' : x).trim();
+  const cell = (x: any) => same(x == null ? '' : x).trim();
   /** [{ n: row number, v: [value, parent] }] → { map, errors, same }. */
   function check(list: any) {
     const map = new Map(), at = new Map(), errors: any[] = []; let nErr = 0, same = 0, twice = '';
@@ -217,5 +232,5 @@ export = function levels(h: Dict) {
   const view = (d: any) => { const s = get(d); if (!s) return null; const n = count(key(d));
     return { parent: s.parent, parentName: s.parentName, source: s.source, file: s.file || '', connection: s.connection || '', sql: s.sql || '', time: s.time || '', at: s.at, last: s.last || null, held: s.held || null, error: s.error || null, rows: n.n, parents: n.p, running: running.has(key(d)) }; };
 
-  return { SQL, reset: () => { memo = null; }, get, up, down, under, known, rows, view, checkList, commit, clear, test, saveSync, run, tick, issues };
+  return { SQL, sameLetters, reset: () => { memo = null; }, get, up, down, under, known, rows, view, checkList, commit, clear, test, saveSync, run, tick, issues };
 };

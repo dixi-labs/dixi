@@ -5,7 +5,8 @@
 //   cockpit-core/  the ledgers and the rules, one file per subject. Each requires only the ones it needs, never this file:
 //                    books.js       the ledgers themselves: read, write, load from the store (every other file uses it)
 //                    access.js      who may do what        periods.js   the data of a report    packages.js  its code versions
-//                    schedule.js    when it refreshes      library.js   which reports exist     labels.js    codes and kinds
+//                    schedule.js    when it refreshes      library.js   which reports exist     labels.js    display codes
+//                    items.js       report or app, topic, where its numbers come from
 //                    workspaces.js  report sets            records.js   opens, runs, starts     limits.js    version, update, limits
 //                    snapshot.js    the answer to /_cockpit             page.js      the HTML of the page
 //   cockpit-api/   the addresses the page calls, one file per screen
@@ -20,6 +21,7 @@ import { jsonTo, mail } from './lib/http-util.js';
 import { ctx, connect, books, BOOKS, loadBooks, applyBooks, markReady } from './cockpit-core/books.js';
 import access = require('./cockpit-core/access.js');
 import approvals = require('./cockpit-core/approvals.js');
+import items = require('./cockpit-core/items.js');
 import labels = require('./cockpit-core/labels.js');
 import library = require('./cockpit-core/library.js');
 import packages = require('./cockpit-core/packages.js');
@@ -79,7 +81,7 @@ export = {
   mayDraft: access.mayDraft, editsAny: access.editsAny, draftRefused: packages.draftRefused, tellDraft: packages.tellDraft,
   /** Withdraw a draft: an admin, whoever sent it, and the owner of a new report that was never published. */
   mayDiscard: (user: User, id: string) => !!user && !!user.email && canEdit(user, id) && (ctx.isAdmin(user) || [approvals.senderOf(id), access.draftOwner(id)].includes(mail(user.email))),
-  listSets: workspaces.listSets, getSet: workspaces.getSet, codeOf: labels.codeOf,
+  listSets: workspaces.listSets, getSet: workspaces.getSet, codeOf: labels.codeOf, dataOf: items.dataOf,
   // User groups for other modules (datasets.js: who may upload / fill a form).
   listGroups: () => access.listGroups().map((g) => ({ id: g.id, ten: g.ten })),
   inGroupId: (gid: string | number, e: any) => access.inGroup(books.groupBook[gid], e),

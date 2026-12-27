@@ -54,9 +54,9 @@ test.before(async () => {
   for (const s of [main.stdout, main.stderr]) s.on('data', (b) => { logs += b; });
   await until('Dixi', async () => (await fetch(`http://127.0.0.1:${PORT}/healthz`)).ok);
   await publish('open-report', 'Open report', '<!doctype html><html><body><h1>For everybody</h1></body></html>', true);
-  await admin('/_kinds', { id: 'games', ten: 'Games' }); await admin('/_kinds', { id: 'board', ten: 'Board secrets' });
-  await admin('/_tag', { id: 'open-report', loai: 'games' });
+  await admin('/_item', { id: 'open-report', type: 'app', topic: 'Games', icon: 'dice', color: 'red' });
   await publish('private-report', 'Private plan', '<!doctype html><html><body><h1>Not for you</h1></body></html>', false);
+  await admin('/_item', { id: 'private-report', topic: 'Board secrets' });
   await admin('/_connections', { id: 'customer-db', name: 'Customer database', type: 'postgres', config: { host: 'db.private.example', port: '5432', database: 'x', user: 'y', sslMode: 'require' }, secret: { password: 'a-real-secret' }, isNew: true });
 });
 test.after(async () => {
@@ -91,10 +91,9 @@ test('a guest sees every screen of an admin, with nothing of the real people and
   assert.equal(c.me.isAdmin, true); assert.equal(c.me.isDemo, true);
   assert.ok(ids.includes('open-report') && ids.includes('sample-sales') && ids.includes('sales-weekly'), ids.join());
   assert.ok(!ids.includes('private-report'));
-  // The same group and code as in the real Dixi; a kind no public report uses stays inside.
+  // The same type, topic and code as in the real Dixi; the topic of a report that is not public stays inside.
   const real = (await call('/_cockpit', { as: ADMIN })).json.reports.find((r) => r.id === 'open-report'), copy = c.reports.find((r) => r.id === 'open-report');
-  assert.deepEqual([copy.tag, copy.ma, c.env.loai.games], ['games', real.ma, 'Games']);
-  assert.equal(c.env.loai.board, undefined);
+  assert.deepEqual([copy.type, copy.topic, copy.icon, copy.color, copy.ma, copy.data], ['app', 'Games', 'dice', 'red', real.ma, 'none']);
   assert.equal(new Set(c.reports.map((r) => r.ma)).size, c.reports.length, 'no code twice');
   const open = await call('/r/open-report');
   assert.match(open.text, /For everybody/); assert.equal(open.text.split('__dixi_pb"').length, 2, 'one «Powered by» badge, not two');
@@ -102,7 +101,7 @@ test('a guest sees every screen of an admin, with nothing of the real people and
   for (const p of ['/', '/_people', '/_connections', '/_groups', '/_shares', '/_usage', '/_telegram', '/_metrics/list', '/_handbook/list', '/_models/list', '/_datasets', '/_health/board', '/_runlog?id=open-report', '/_scopes', '/_admins', '/connections', '/health']) {
     const r = await call(p); assert.ok(r.status < 500, `${p}: ${r.status}`); all += r.text;
   }
-  assert.doesNotMatch(all, /private\.example|customer-db|Customer database|a-real-secret|Private plan|private-report/);
+  assert.doesNotMatch(all, /Board secrets|private\.example|customer-db|Customer database|a-real-secret|Private plan|private-report/);
   assert.match((await call('/_people')).text, /ana\.reyes@harborlane\.example/);
   assert.equal((await call('/_connections')).json.items.length >= 3, true);
   assert.notEqual((await call('/r/private-report')).status, 200);

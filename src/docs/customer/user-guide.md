@@ -45,7 +45,7 @@ The list of reports, filters, printing, Excel and what to do when a report is mi
 - **Add to dashboard** puts the view on a dashboard. The dashboard shows live numbers. In **View** mode, click a chart to
   filter the others, or click **↓** to drill down.
 - **Create a report from a dashboard:** Dashboard Builder → **Versions** → **Make report draft** (admins and editors who own the models it uses). The report embeds the
-  numbers the charts need, so readers can also filter and drill down. Check the preview; an admin then clicks **Publish** in Reports. The dialog
+  numbers the charts need, so readers can also filter and drill down. Check the preview; an admin then clicks **Publish** in the Library. The dialog
   shows when the report will refresh; change the time or turn it off there.
 
 You see only the models, fields and rows the model owner shared with you. Contact the model owner if an item is missing.
@@ -290,6 +290,41 @@ Open **Reports → Chart library**. It shows the charts that reports and the Das
 Click the report's row, or **⋯ → Manage**. Tabs: **Overview · Sharing · Schedule ·
 Data · Activity · History**.
 
+### Set the type and the topic
+
+Click **✎** next to the name in the management panel.
+- **Topic** is a free label such as *Sales*: enter a new one or select one in use. Readers filter and group the list by it. Admins rename or remove a
+  topic everywhere in **Settings → Topics**.
+- **Type** is **Report** or **App**; only an admin can change it. Use **App** for something people use, such as a calculator or a game. The link, the
+  code and the access stay the same. An uploaded app has no data as far as Dixi knows, so it shows no data age, never counts as outdated, and has no
+  **Data** tab, no **Schedule** tab and no Excel download. An app that is connected to a data source keeps all of them.
+- **Icon and color**, for an app: what its card shows in the Library. Without an icon it shows the first letter of its name.
+
+### Add an app
+
+An app is a page that people use: a calculator, a checklist, a game for a training day. There are two ways to add one.
+
+![The tab Apps of the Library: each app is a card with an icon, a name and a topic](img/library-apps.png)
+
+**Let an AI write it.** For everyone who may build reports. Open **Library → Build with AI**, choose **New app**, enter a name and say what people
+should do with it. Paste the brief into your AI chat and its answer into Dixi. An AI that is connected to Dixi needs only the request. The app is a draft, like a new
+report: try it, then an admin publishes it. To change it later, use **Build with AI → Change a report**. Every version is kept in **History**.
+
+**Upload a finished page.** For admins, when you already have the `.html` file.
+
+1. Open **Library → Apps** and click **+ Add app**.
+2. Enter a code and a name, and select the file. There is no data period to enter.
+3. Only you and the other admins see it now. **⋯ → Manage → Sharing** gives access to others, as for a report.
+
+To replace the file later: **⋯ → Upload new version**.
+
+Both kinds run in the same protected frame as a report. An app cannot save what people enter: after a reload it starts again.
+
+**Figures in an app.** When an app declares no data source, **Publish** says so: Dixi does not refresh or check a figure that is written in the page. If
+an app needs real figures, ask a connected AI to build it with a query. It then has a schedule and shows how old its data is, like a report.
+
+An app sent as a package can bring its type, icon and color. What an admin or editor chose with **✎** stays, unless a new version changes that setting.
+
 ### Publish a new period (report uploaded as a file)
 
 **Overview → Update this report** (or **⋯ → Upload new
@@ -338,7 +373,7 @@ Teams that keep their reports in git send packages from a command line or CI; se
 Anyone who can edit at least one report can build a new one with **Build with AI**, a connected AI, git or **Make report draft**.
 
 - **What it may contain:** SQL that only reads, and a page. Code that runs on the server is refused. It reads only connections the person may use.
-- **Who sees the draft:** the sender and the admins, under **Reports → Drafts**. The sender can send a corrected version with the same code, refresh the
+- **Who sees the draft:** the sender and the admins, under **Library → Drafts**. The sender can send a corrected version with the same code, refresh the
   draft or discard it. A code that is used by another draft, or was used by another report before, is refused.
 - **Admins** see who sent it, the reason, the connections and the SQL of each query, then publish or discard it. With `DIXI_SMTP_*` set, the
   admins receive an email when the draft is ready, and the sender when it is published.
@@ -377,7 +412,7 @@ In the **Sharing** tab:
 - **Copy report link** gives the address to send. It opens only for people with access.
 - **Access until** grants access for a limited time (a consultant, an audit) and ends it automatically.
 - **Recent access changes** lists each change and its author.
-- **Access requests** from people who cannot open the report appear at the top of **Reports**: **Allow viewing** or **Decline**. With row-level
+- **Access requests** from people who cannot open the report appear at the top of the **Library**: **Allow viewing** or **Decline**. With row-level
   security, add a rule for the person as well; without one they see no data.
 Groups are recommended over individual people: a new team member then only needs to be added to the group.
 
@@ -445,7 +480,7 @@ what happened and where to fix it. When nothing is listed, nothing needs you.
 
 ### Settings
 
-For admins. **Report kinds** names the kinds that the reports list can be filtered and grouped by; **Add kind** adds one. **Branding** sets your name, logo and colors. **Approvals** asks for a second
+For admins. **Topics** lists the topics in use: rename one everywhere, or remove it. **Branding** sets your name, logo and colors. **Approvals** asks for a second
 person before numbers change. **AI assistant** connects your own AI account ([ai-assistant.md](ai-assistant.md)). **Maps** holds the areas for filled
 maps. **Backups** makes and downloads a copy of all data ([install.md](install.md#9-backup-and-restore)).
 

@@ -56,7 +56,7 @@
           + note('Sign-in is refused if the app returns to a web address that is not registered in Dixi. Apps on your own computer are always accepted. For other apps, an admin adds the host to <code>DIXI_OAUTH_REDIRECT_HOSTS</code>.'))
     };
   }
-  var BUILD = 'To build a report without connecting, open Reports → Build with AI and select any AI chat.';
+  var BUILD = 'To build a report without connecting, open Library → Build with AI and select any AI chat.';
   function setup(box: any) {
     var P: any = panes(), savedTab = ''; try { savedTab = localStorage.getItem('dixi-ai-tab') || ''; } catch (e) { /* private window */ }
     box.innerHTML = '<span class="seg" role="tablist" style="flex-wrap:wrap">' + TABS.map(function (t) { return '<button type="button" role="tab" data-aitab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</span>'
@@ -85,13 +85,14 @@
   function editable() { return (o.reports || []).filter(function (r: any) { return !r.isPreview && !r.external && r.canManage; }); }
   /** New report or a change: shared by both ways of building. */
   function splitKinds(ds: any) {
-    return o.mayNew && ds.length ? '<p style="margin:0 0 10px"><span class="seg" role="group" aria-label="Action"><button type="button" data-aikind="new" aria-pressed="' + (V.kind === 'new') + '">New report</button><button type="button" data-aikind="change" aria-pressed="' + (V.kind === 'change') + '">Change a report</button></span></p>' : '';
+    var kinds = (o.mayNew ? [['new', 'New report'], ['app', 'New app']] : []).concat(ds.length ? [['change', 'Change a report']] : []);
+    return kinds.length > 1 ? '<p style="margin:0 0 10px"><span class="seg" role="group" aria-label="Action">' + kinds.map(function (k) { return '<button type="button" data-aikind="' + k[0] + '" aria-pressed="' + (V.kind === k[0]) + '">' + k[1] + '</button>'; }).join('') + '</span></p>' : '';
   }
   function describe(ds: any) {
-    var isNew = V.kind === 'new';
-    return (isNew ? '' : f('aiRep', 'Report', sel('aiRep', ds.map(function (r: any) { return [r.id, r.title || r.id]; }), V.rep)))
-      + '<div class="field"><label for="aiWant">' + (isNew ? 'What should the report show?' : 'What should change?') + '</label><textarea id="aiWant" rows="4" maxlength="4000" style="' + TEXTAREA_CSS + '" placeholder="'
-      + (isNew ? 'e.g. Revenue and orders by region and month, the top 10 stores, a filter by category' : 'e.g. Add a chart of orders by weekday') + '">' + esc(V.want) + '</textarea></div>'
+    var isNew = V.kind === 'new', isApp = V.kind === 'app';
+    return (isNew || isApp ? '' : f('aiRep', 'Report or app', sel('aiRep', ds.map(function (r: any) { return [r.id, r.title || r.id]; }), V.rep)))
+      + '<div class="field"><label for="aiWant">' + (isNew ? 'What should the report show?' : isApp ? 'What should people do with the app?' : 'What should change?') + '</label><textarea id="aiWant" rows="4" maxlength="4000" style="' + TEXTAREA_CSS + '" placeholder="'
+      + (isNew ? 'e.g. Revenue and orders by region and month, the top 10 stores, a filter by category' : isApp ? 'e.g. Enter an amount, a rate and a number of years, and see the monthly payment and the total interest' : 'e.g. Add a chart of orders by weekday') + '">' + esc(V.want) + '</textarea></div>'
       + (isNew ? '<div id="aiBoCuc"' + (V.layouts.length ? '' : ' hidden') + '>' + f('aiLay', 'Layout from Dashboard builder (optional)', '<select id="aiLay"></select>') + '</div>' : '');
   }
   /** The layouts this person may open. Each entry is the current version; a version opened from the builder is added as it is. */
@@ -107,8 +108,9 @@
     }).catch(function () { /* the layout is optional */ });
   }
   function chatPane() {
-    var ds = editable(), isNew = V.kind === 'new', rowCss = 'display:flex;gap:0 12px;flex-wrap:wrap', n = isNew ? 1 : 0;
-    return splitKinds(ds) + h(1, 'Describe the ' + (isNew ? 'report' : 'change')) + describe(ds)
+    var ds = editable(), isNew = V.kind === 'new', isApp = V.kind === 'app', rowCss = 'display:flex;gap:0 12px;flex-wrap:wrap', n = isNew ? 1 : 0;
+    return splitKinds(ds) + h(1, 'Describe the ' + (isNew ? 'report' : isApp ? 'app' : 'change')) + describe(ds)
+      + (isApp ? f('aiTitle', 'App name', '<input id="aiTitle" maxlength="120" placeholder="e.g. Loan calculator">') : '')
       + (isNew ? '<button type="button" class="btn primary" id="aiTiep">Next: choose the data</button>'
         + '<div id="aiBuocDL" hidden>' + h(2, 'Choose the data')
         + '<div style="' + rowCss + '">' + f('aiTitle', 'Report name', '<input id="aiTitle" maxlength="120" placeholder="e.g. Monthly sales">') + f('aiConn', 'Connection', '<select id="aiConn"><option value="">Loading…</option></select>') + '</div>'
@@ -119,7 +121,7 @@
           + '<label class="check"><input type="checkbox" id="aiSample"> <span>Include 3 sample rows from each table</span></label>') : '')
       + '<p class="note" id="aiRieng" style="margin:0 0 10px"></p>'
       + '<button type="button" class="btn primary" id="aiMake">Generate brief</button>'
-      + (isNew ? '</div>' : ' <button type="button" class="lk" id="aiCoSan" style="margin-left:8px">I already have an answer from the AI</button>')
+      + (isNew ? '</div>' : isApp ? '' : ' <button type="button" class="lk" id="aiCoSan" style="margin-left:8px">I already have an answer from the AI</button>')
       + '<div id="aiLoi" aria-live="polite" style="margin-top:10px"></div>'
       + '<div id="aiBuoc2" hidden><div id="aiCoBrief">' + h(2 + n, 'Give the brief to an AI')
       + '<textarea id="aiBrief" rows="5" readonly style="' + TEXTAREA_CSS + ';font:12px ui-monospace,monospace" aria-label="Brief"></textarea>'
@@ -137,6 +139,7 @@
   function assistantFor(label: any) { return /code|codex/i.test(label) ? '' : /claude/i.test(label) ? 'claude' : /chatgpt|openai/i.test(label) ? 'chatgpt' : /gemini|google/i.test(label) ? 'gemini' : ''; }
   function buildPrompt() {
     var w = (q('#aiWant').value || '').trim(), askText = w ? w + (/[.!?…]$/.test(w) ? '' : '.') + ' ' : '';
+    if (V.kind === 'app') return 'Build a new Dixi app ("type": "app" in spec.json). ' + askText + 'Ask me about anything that is unclear, such as a formula, or whether it should show data from Dixi. Send it to Dixi as a draft for me to review.';
     if (V.kind === 'change') { var r = editable().filter(function (x: any) { return x.id === q('#aiRep').value; })[0] || {}; return 'Change the Dixi report «' + (r.title || r.id) + '» (' + r.id + '): ' + askText + 'Change nothing else. Send it to Dixi as a draft for me to review.'; }
     var l = q('#aiLay') && q('#aiLay').value;
     return 'Build a new Dixi report. ' + askText + (l ? 'Use layout ' + l + ' from Dixi Dashboard builder. ' : '') + 'Ask me about anything that is unclear, such as the data to use and the dates it covers. Send it to Dixi as a draft for me to review.';
@@ -150,13 +153,14 @@
     if (allowed) H += splitKinds(ds) + describe(ds)
       + '<div class="field"><label for="aiPrompt">Prompt for your AI</label><textarea id="aiPrompt" rows="4" readonly style="' + TEXTAREA_CSS + ';background:var(--surface-2)"></textarea></div>'
       + '<p style="margin:0;display:flex;gap:8px;flex-wrap:wrap">' + buttons + '<button type="button" class="btn sm' + (buttons ? '' : ' primary') + '" data-aicopy="aiPrompt">' + (buttons ? 'Copy only' : 'Copy prompt') + '</button></p>'
-      + note('Paste the prompt into your AI and answer its questions. The draft then appears in Reports → Drafts. Check it there' + (o.mayPackage ? ' and click Publish.' : '. An admin publishes it.'));
+      + note('Paste the prompt into your AI and answer its questions. The draft then appears in Library → Drafts. Check it there' + (o.mayPackage ? ' and click Publish.' : '. An admin publishes it.'));
     var askText = ['Which Dixi reports can I open? Tell me in one line what each one shows.', 'In the Dixi report «' + (ownReports ? ownReports.title : 'Weekly sales') + '», what changed since the previous period? Quote the numbers and the period.'];
     return H + (allowed ? more('Ask about your reports instead', asks('m', askText)) : note('AI can answer questions about the reports you can open. ' + WHO_BUILDS) + asks('m', askText));
   }
   function showError(box: any, m: any) { box.innerHTML = '<div class="callout" style="white-space:pre-wrap">' + esc(m) + '</div>'; }
   function opts(s: any, ds: any, blank?: string) { s.innerHTML = (blank ? '<option value="">' + blank + '</option>' : '') + ds.map(function (x: any) { return '<option value="' + esc(x[0]) + '">' + esc(x[1]) + '</option>'; }).join(''); s.disabled = !ds.length; }
   function remind() {
+    if (V.kind === 'app') { q('#aiRieng').className = 'note'; q('#aiRieng').textContent = 'No data is sent. An app made this way has no data source. For an app that shows your data, use an AI that is connected to Dixi.'; return; }
     var n = q('#aiRieng'), useSample = V.kind === 'new' && q('#aiSample').checked;
     n.className = useSample ? 'callout' : 'note';
     n.textContent = useSample ? 'The brief will contain 3 real rows from each table. They are sent to the provider of the chat you paste the brief into. Do not include them if the data is sensitive.'
@@ -197,6 +201,7 @@
   function writeBrief() {
     var box = q('#aiLoi'), b, btn = q('#aiMake');
     if (V.kind === 'change') b = { report: q('#aiRep').value, want: q('#aiWant').value };
+    else if (V.kind === 'app') b = { app: true, title: q('#aiTitle').value, want: q('#aiWant').value };
     else {
       if (!q('#aiTitle').value.trim()) q('#aiTitle').focus();
       var sch = q('#aiSch').value, m = q('#aiMeas').value, t = [q('#aiTbl').value, q('#aiTbl2').value].filter(function (x, i, a) { return x && a.indexOf(x) === i; });
@@ -204,7 +209,7 @@
         measures: m, runs: 'once_a_day', sample: q('#aiSample').checked, time_column: q('#aiTime') ? q('#aiTime').value : '' };
       if (m !== 'current_state') { (b as Dict).window = q('#aiWin').value; (b as Dict).compare = q('#aiCmp').value; }
     }
-    btn.disabled = true; box.innerHTML = '<p class="note">' + (V.kind === 'change' ? 'Reading the report…' : 'Analyzing the table…') + '</p>';
+    btn.disabled = true; box.innerHTML = '<p class="note">' + (V.kind === 'change' ? 'Reading the report…' : V.kind === 'app' ? 'Writing the brief…' : 'Analyzing the table…') + '</p>';
     post('_ai/brief', b).then(function (d: any) {
       if (d.ask) {
         // What the table itself could not answer, e.g. two date columns.
@@ -221,7 +226,7 @@
   }
   /** What to copy back into the chat, written by the server WITH the files: a free chat forgets them when its tab closes. */
   function remember(box: any, b: any) {
-    return post('_ai/fix', Object.assign({ report: (V.kq || {}).report, base: V.goc || '', text: V.vua || '' }, b)).then(function (d: any) {
+    return post('_ai/fix', Object.assign({ report: (V.kq || {}).report, app: V.kind === 'app', base: V.goc || '', text: V.vua || '' }, b)).then(function (d: any) {
       var c = document.createElement('div');
       c.innerHTML = copy('aiErr', d.message, 'Copy message for the AI') + '<span class="note"> The message includes the files and also works in a new chat. Paste the reply above and click the button again.</span>';
       box.appendChild(c); return d;
@@ -233,7 +238,7 @@
     btn.disabled = true; box.innerHTML = '<p class="note">Checking the files…</p>'; clearTimeout(timer); V.vua = text;
     post('_ai/paste', Object.assign({ text: text, base: V.goc || '', note: q('#aiWant').value }, d.report ? { report: d.report } : { code: d.code, title: d.title })).then(function (r: any) {
       V.goc = r.text || V.goc; V.vua = '';                          // the next answer may hold the changed files only
-      box.innerHTML = '<p class="note">Files accepted. Building the preview with real data…</p>';
+      box.innerHTML = '<p class="note">Files accepted. ' + (V.kind === 'app' ? 'Building the preview…' : 'Building the preview with real data…') + '</p>';
       follow(r.report, r.preview, r.version, 0);
     }).catch(function (e: any) { showError(box, e.message); return remember(box, { error: e.message }).catch(function () { /* the message above is enough */ }); })
       .then(function () { btn.disabled = false; });
@@ -247,16 +252,16 @@
         var m = 'The preview could not be built: ' + (s.error || 'see the log') + '\n\n' + (s.recent_log || []).slice(-6).join('\n');
         showError(box, m); remember(box, { error: m }).catch(function () { /* shown above */ });
       } else if (n < 200) { if (s.step) box.innerHTML = '<p class="note">Building the preview… ' + esc(s.step) + '</p>'; timer = setTimeout(function () { follow(id, pre, v, n + 1); }, 1500); }
-      else box.innerHTML = '<p class="note">The preview is still being built. You can close this window. The report will be available in Reports → Drafts.</p>';
+      else box.innerHTML = '<p class="note">The preview is still being built. You can close this window. The report will be available in Library → Drafts.</p>';
     }).catch(function (e: any) { showError(box, e.message); });
   }
   /** Built is not the same as drawn: open the page here, let it try its own filters (#dixi-check, inject-lean.mjs) and say how it went. */
   function tryPreview(box: any, pre: any, v: any) {
     var url = 'r/' + encodeURIComponent(pre);
     box.innerHTML = '<div id="aiTt"><p class="note">Data loaded. Checking the page display…</p></div>'
-      + '<iframe id="aiXem" title="Preview of the report" src="' + url + '?v=' + encodeURIComponent(v || '') + '#dixi-check" style="width:100%;height:440px;border:1px solid var(--line);border-radius:8px;background:#fff;margin:8px 0"></iframe>'
+      + '<iframe id="aiXem" title="Preview" src="' + url + '?v=' + encodeURIComponent(v || '') + '#dixi-check" style="width:100%;height:440px;border:1px solid var(--line);border-radius:8px;background:#fff;margin:8px 0"></iframe>'
       + '<p style="margin:0 0 12px"><a class="btn sm" href="' + url + '" target="_blank" rel="noopener">Open the preview in a new tab</a></p>'
-      + '<div class="field"><label for="aiKhac">Requested change</label><textarea id="aiKhac" rows="2" maxlength="4000" style="' + TEXTAREA_CSS + '" placeholder="e.g. Use the same color for each carrier in every chart"></textarea></div>'
+      + '<div class="field"><label for="aiKhac">Requested change</label><textarea id="aiKhac" rows="2" maxlength="4000" style="' + TEXTAREA_CSS + '" placeholder="' + (V.kind === 'app' ? 'e.g. Add a button that clears all fields' : 'e.g. Use the same color for each carrier in every chart') + '"></textarea></div>'
       + '<button type="button" class="btn sm" id="aiNho">Generate request for the AI</button><div id="aiNhoKq" aria-live="polite" style="margin-top:8px"></div>';
     var done = false, f = q('#aiXem'), timer: any;
     var finish = function (d: any) {
@@ -268,7 +273,7 @@
         showError(t, m); remember(t, { error: 'The SQL ran and the data arrived, but the page fails while drawing:\n' + (d.errors || []).join('\n') }).catch(function () { /* shown above */ });
         return;
       }
-      t.innerHTML = '<p><b>The preview is ready.</b> The page and its filters work. ' + (o.mayPackage ? 'Check the figures, then click Publish in Reports → Drafts.' : 'Check the figures. The draft waits in Reports → Drafts until an admin publishes it.') + ' Viewers cannot see the report until it is published.</p>'
+      t.innerHTML = '<p><b>The preview is ready.</b> ' + (V.kind === 'app' ? 'The page opens without errors. ' : 'The page and its filters work. ') + (V.kind === 'app' ? (o.mayPackage ? 'Try it, then click Publish in Library → Drafts.' : 'Try it. The draft waits in Library → Drafts until an admin publishes it.') : o.mayPackage ? 'Check the figures, then click Publish in Library → Drafts.' : 'Check the figures. The draft waits in Library → Drafts until an admin publishes it.') + (V.kind === 'app' ? ' Viewers cannot see the app until it is published.' : ' Viewers cannot see the report until it is published.') + '</p>'
         + (d.wide ? '<div class="callout">The page is wider than this window and scrolls horizontally. It may be difficult to read on a phone.</div>' : '');
     };
     // The page runs in a sandbox without an origin, so the sender is recognised by its window. Its text is shown escaped.

@@ -1,24 +1,26 @@
-// cockpit-api/reports.ts — the list of reports: samples, Trash, uploaded reports, names and display codes, kinds, memory limit, data model.
-// /_cockpit · /_samples/install · /_trash · /_external · /_rename · /_heap · /_kinds · /_tag · /_datamodel
+// cockpit-api/reports.ts — the list of reports: samples, Trash, uploaded reports, names and display codes, types and topics, memory limit, data model.
+// /_cockpit · /_samples/install · /_trash · /_external · /_rename · /_heap · /_item · /_topics · /_datamodel
 
 import type { Dict } from '../types/core.js';
 import crypto = require('node:crypto');
 import fs = require('node:fs');
 import path = require('node:path');
 import { mail, readBody } from '../lib/http-util.js';
-import { books, ctx, storeBook, DEFAULT_KINDS, kindSlug } from '../cockpit-core/books.js';
+import { books, ctx, storeBook, cleanTopic } from '../cockpit-core/books.js';
 import {
   setExternal, dropFromExternalBook, dropFromReportsBook, editExternalBook, addToReportsBook, TRASH_DAYS, trashDir, setTrash, inTrash, HEAP_SAN,
   setHeap, setTitle,
 } from '../cockpit-core/library.js';
-import { setKind, kindOfReport, setReportKind, useCount, CODE_RE, baseIdOf, codeOf, codeInUse, setCode } from '../cockpit-core/labels.js';
+import { TYPES, ICONS, COLORS, typeOf, topicOf, iconOf, colorOf, dataOf, setType, setTopic, setLook, renameTopic, publishVersion } from '../cockpit-core/items.js';
+import { CODE_RE, baseIdOf, codeOf, codeInUse, setCode } from '../cockpit-core/labels.js';
 import { modelOf, modelPeriods } from '../cockpit-core/records.js';
 import { canEdit, canOwn, ownersOf, setOwnerIfNone } from '../cockpit-core/access.js';
-import { pkgDirFor, registerVersion, activateVersion } from '../cockpit-core/packages.js';
-import { listPeriods, savePeriod } from '../cockpit-core/periods.js';
+import { pkgDirFor, registerVersion } from '../cockpit-core/packages.js';
+import { listPeriods, savePeriod, specOf } from '../cockpit-core/periods.js';
 import { refusal } from '../cockpit-core/limits.js';
 import { snapshot } from '../cockpit-core/snapshot.js';
 import samples = require('../cockpit-core/samples.js');
+import { noQueries } from '../reports/appspec.js';
 
 export = () => {
   // ── Getting started: sample reports (15.12.2026) ─────────────────────────────────────────────────────────────
@@ -33,7 +35,7 @@ export = () => {
     if (!ctx.addAppReport(id, title, dir, 0)) throw new Error('Could not add the sample report.');
     await addToReportsBook({ id, title, version: v, heapMb: 0 });
     setOwnerIfNone(id, by);
-    const e = await activateVersion(id, v, by);
+    const e = await publishVersion(id, v, by);
     if (e) throw new Error(e);
     ctx.enqueue(id, { by });
   }
@@ -289,47 +291,45 @@ export = () => {
       return true;
     }
 
-    // Admin adds / renames / deletes a kind. Nobody else: kind labels show on everyone's list,
-    // so it is a shared matter, not one person's customization.
-    if (req.method === 'POST' && p === '/_kinds') {
-      if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can edit the kind list.' }); return true; }
+    // Type (report or app), topic, and the icon and color of an app. None of them touches the display code, the link or who may open it.
+    // The topic is a label like the name, and so is the look: every editor sets them. The type decides what the item shows (its age, its tabs): admins only.
+    if (req.method === 'POST' && p === '/_item') {
       readBody(req).then((b) => {
-        if (!b) { json(400, { error: 'Invalid body.' }); return; }
-        const name = String(b.ten || '').trim();
-        const kindId = String(b.id || b.ch || '').trim() || kindSlug(name);
-        if (!name) {
-          if ((DEFAULT_KINDS as Dict)[kindId]) { json(422, { error: `Kind “${(DEFAULT_KINDS as Dict)[kindId]}” ships with the app and cannot be deleted.` }); return; }
-          const inUse = useCount(kindId);
-          if (inUse.length && !b.cuXoa) {
-            json(409, { error: `${inUse.length} report(s) use this kind (${inUse.slice(0, 6).join(', ')}). `
-              + 'Deleting the kind removes it from these reports. Codes and links do not change.', dang: inUse });
-            return;
-          }
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const id = String(b.id || '');
+        if (!ctx.state[id]) return json(404, { error: 'No such report.' });
+        if (!canEdit(user, baseIdOf(id))) return json(403, { error: 'You need edit access on this report.' });
+        if (b.type !== undefined && b.type !== typeOf(id)) {
+          if (!ctx.isAdmin(user)) return json(403, { error: 'Only admins can change the type.' });
+          if (!TYPES.includes(b.type)) return json(422, { error: 'The type is "report" or "app".' });
+          if (b.type === 'report' && noQueries(specOf(id))) return json(422, { error: 'This app has no queries, so it cannot be a report.' });
+          setType(id, b.type);
+          ctx.note(id, `${user.email} set the type: ${b.type}`);
         }
-        const problem = setKind(kindId, name);
-        if (problem) { json(422, { error: problem }); return; }
-        if (ctx.store && ctx.store.putBook) {
-          try { ctx.store.putBook('kinds.json', books.kindBook); ctx.store.putBook('tags.json', books.kindOfBook); } catch (e) { /* ignore */ }
+        if (typeof b.topic === 'string' && cleanTopic(b.topic) !== topicOf(id)) {
+          setTopic(id, b.topic);
+          ctx.note(id, `${user.email} set the topic: ${topicOf(id) || '(none)'}`);
         }
-        console.log(`[cockpit] ${user.email} ${name ? `set kind ${kindId} = ${name}` : `deleted kind ${kindId}`}`);
-        json(200, { ok: true, loai: books.kindBook, message: name ? `Kind “${name}” saved.` : 'Kind deleted.' });
+        if (b.icon !== undefined || b.color !== undefined) {
+          const icon = String(b.icon ?? iconOf(id)), color = String(b.color ?? colorOf(id));
+          if (typeOf(id) !== 'app') return json(422, { error: 'Only an app has an icon and a color.' });
+          if ((icon && !Object.hasOwn(ICONS, icon)) || !Object.hasOwn(COLORS, color)) return json(422, { error: 'Choose one of the icons and colors in the list.' });
+          if (icon !== iconOf(id) || color !== colorOf(id)) { setLook(id, icon, color); ctx.note(id, `${user.email} set the icon: ${icon || 'first letter'}, ${color}`); }
+        }
+        json(200, { ok: true, id, type: typeOf(id), topic: topicOf(id), data: dataOf(id), message: 'Saved.' });
       }).catch((e) => json(500, { error: String((e && e.message) || e) }));
       return true;
     }
 
-    // Tag a report. Does NOT touch the display code or the technical key.
-    if (req.method === 'POST' && p === '/_tag') {
+    // Rename a topic on every item that has it, or remove it (to = ''). It shows on everyone's list, so it is for admins.
+    if (req.method === 'POST' && p === '/_topics') {
+      if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can change a topic everywhere.' }); return true; }
       readBody(req).then((b) => {
-        if (!b) { json(400, { error: 'Invalid body.' }); return; }
-        const id = String(b.id || '');
-        if (!ctx.state[id]) { json(404, { error: 'No such report.' }); return; }
-        if (!canEdit(user, baseIdOf(id))) { json(403, { error: 'You need edit access on this report.' }); return; }
-        const problem = setReportKind(id, b.loai);
-        if (problem) { json(422, { error: problem }); return; }
-        if (ctx.store && ctx.store.putBook) { try { ctx.store.putBook('tags.json', books.kindOfBook); } catch (e) { /* ignore */ } }
-        const name = books.kindBook[kindOfReport(id)] || '';
-        ctx.note(id, `${user.email} set tag: ${name || '(tag removed)'}`);
-        json(200, { ok: true, id, tag: kindOfReport(id), message: name ? `${codeOf(id)} → ${name}.` : `${codeOf(id)}: kind removed.` });
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const from = String(b.from || ''), to = cleanTopic(b.to), n = renameTopic(from, to);
+        if (!n) return json(404, { error: 'No item has this topic.' });
+        console.log(`[cockpit] ${user.email} ${to ? `renamed topic ${from} to ${to}` : `removed topic ${from}`} (${n})`);
+        json(200, { ok: true, count: n, message: to ? 'Topic renamed.' : 'Topic removed.' });
       }).catch((e) => json(500, { error: String((e && e.message) || e) }));
       return true;
     }

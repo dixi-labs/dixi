@@ -13,7 +13,7 @@ import M = require('../query/metric.js');
 import E = require('../query/engine.js');
 import LOOK = require('../query/look.js');
 
-const ONE_PERSON = new Set(['title', 'renamed', 'meaning', 'label', 'page-text', 'page-look', 'chart-added', 'chart-removed', 'chart-look', 'order', 'column-look', 'sql-comment', 'memory']);
+const ONE_PERSON = new Set(['title', 'renamed', 'meaning', 'label', 'page-text', 'page-look', 'chart-added', 'chart-removed', 'chart-look', 'order', 'column-look', 'sql-comment', 'memory', 'icon']);
 const levelOf = (change: Dict) => (ONE_PERSON.has(change.kind) ? 'one' : 'second');
 
 const low = (s: any) => String(s).toLowerCase();
@@ -133,6 +133,8 @@ function diff(a: Dict, b: Dict) {
   if (!same(A.rls, B.rls)) add('rls', '', { from: rlsText(A.rls), to: rlsText(B.rls) });
   change('period', '', A.period, B.period);
   change('title', '', A.title, B.title);
+  if ((A.type || 'report') !== (B.type || 'report')) add('type', '', { from: A.type || 'report', to: B.type || 'report' });
+  if (!same([A.icon, A.color], [B.icon, B.color])) add('icon', '');
   change('memory', '', A.heapMb, B.heapMb);
 
   // ── the page ──
@@ -219,7 +221,7 @@ function visualChanges(vx: any, vy: any, add: any) {
 /** spec.json without every field looked at above. What is left and differs has no name yet: a field added to Dixi later cannot slip through. */
 function rest(spec: any) {
   const s = structuredClone(spec), drop = (o: any, ks: any[]) => { if (isObj(o)) ks.forEach((k: string | number) => delete o[k]); return o; };
-  drop(s, ['title', 'version', 'note', 'changelog', 'heapMb', 'period', 'rls', 'builder']);           // version, note, changelog: about the package, not the report
+  drop(s, ['title', 'version', 'note', 'changelog', 'heapMb', 'period', 'rls', 'builder', 'type', 'icon', 'color']);           // version, note, changelog: about the package, not the report
   if (Array.isArray(s.queries)) s.queries = Object.fromEntries(s.queries.map((q: Dict, i: any) => [isObj(q) ? q.label : i, drop(q, ['label', 'file', 'connection', 'mode', 'ttl', 'time', 'clock', 'window', 'range', 'path'])]));
   if (isObj(s.model)) {
     const m = drop(s.model, ['scope', 'tables', 'datasets', 'reconcile']);

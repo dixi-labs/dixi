@@ -23,6 +23,7 @@ const FILES = [
   'navigation.js',
   'schedules.js',
   'reports.js',
+  'apps.js',
   'workspaces.js',
   'access.js',
   'settings.js',

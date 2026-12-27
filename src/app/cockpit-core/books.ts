@@ -34,10 +34,11 @@ const books: Dict = {
   versions: {} as Dict,                 // package versions per report and which one is active (packages.js)
   sched: {} as Dict,                    // run schedule per report (schedule.js)
   snaps: {} as Dict,                    // { <report>: { on, by, at } }: does it keep its periods, or only the latest data (periods.js isSnap)
-  // ── names and kinds (labels.js) ──
+  // ── names, types and topics (labels.js, items.js) ──
   codes: {} as Dict,                    // display code (A001…) per report; the technical key `id` never changes
-  kindBook: {} as Dict,                 // what each kind means; admins add kinds without a new build
-  kindOfBook: {} as Dict,               // the kind of each report. Not tied to the display code: changing the sort order must not change the name
+  items: {} as Dict,                    // { <id>: { type: 'report' | 'app', topic } }; no entry = a report without a topic
+  kindBook: {} as Dict,                 // the kinds until 26.12.2026, and the kind of each report. Read once to fill `items`
+  kindOfBook: {} as Dict,               // (kindsToItems below), never written again: an older build that is put back still finds them
   // ── people and rights (access.js) ──
   acl: {} as Dict,                      // the old access list; kept in step with grantBook for the export button and old builds
   grantBook: {} as Dict,                // { <report>: [{ kieu, id, vai, den, boi, luc }] }: den = expiry 'YYYY-MM-DD' (empty = forever), boi/luc = who granted, when
@@ -124,6 +125,7 @@ const buildsFile = () => path.join(books.DATA, 'builds.json');
 const bootsFile = () => path.join(books.DATA, 'boots.json');
 const kindsFile = () => path.join(books.DATA, 'kinds.json');
 const kindOfFile = () => path.join(books.DATA, 'tags.json');
+const itemsFile = () => path.join(books.DATA, 'items.json');
 const modelFile = () => path.join(books.DATA, 'models.json');
 const reportsBookFile = () => path.join(books.DATA, 'reports.json');   // in DATA: not the reports.json of the app source
 
@@ -151,14 +153,24 @@ function normalizeBoots(v: any) {
   return { dong: Array.isArray(o.dong) ? o.dong.slice(-MAX_BOOTS) : [] };
 }
 
-// ── REPORT KINDS ledger (kinds.json) ─────────────────────────────────────────
-// The kind label in the list is the FIRST LETTER of the display code; this ledger only says what that letter means.
-// Admins add kinds themselves instead of pinning them in code: adding a kind isn't worth shipping a new build.
-// Tags are NOT tied to the display code (07.12.2026). The code is what people call each other's work
-// by; tags are how the list is sorted. Merging the two means changing the sort order changes
-// the name too — exactly where v105–v108 went wrong.
-// Report · Dashboard · Analysis are the core content; «tool» (builders, upload helpers, data-entry forms) is
-// shown under its own menu item «Tools», not in Reports (12.12.2026). Built-ins cannot be deleted.
+// ── types and topics (items.json) ────────────────────────────────────────────
+const TOPIC_MAX = 40;
+/** A topic as somebody typed it: one line, no markup. */
+const cleanTopic = (s: any) => String(s || '').replace(/[<>\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, TOPIC_MAX).trim();
+/** Fields this version does not know (a newer build wrote them) stay as they are. */
+function normalizeItems(v: any) {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}, out: Dict = {};
+  for (const k of Object.keys(o)) {
+    if (!o[k] || typeof o[k] !== 'object') continue;
+    const x: Dict = Object.assign({}, o[k], { type: o[k].type === 'app' ? 'app' : 'report' }), topic = cleanTopic(o[k].topic);
+    if (topic) x.topic = topic; else delete x.topic;
+    out[k] = x;
+  }
+  return out;
+}
+
+// ── the KINDS of before (kinds.json, tags.json) ──────────────────────────────
+// Until 26.12.2026 every report had one «kind», which mixed what it is (Tool), what it is about (Sales) and how it looks (Dashboard).
 const DEFAULT_KINDS = { report: 'Report', dashboard: 'Dashboard', analysis: 'Analysis', tool: 'Tool' };
 const KIND_ID_RE = /^[a-z0-9][a-z0-9-]{0,23}$/;
 const LETTER_TO_ID: Dict = { A: 'report', B: 'analysis' };      // old ledger keyed by letter → slug
@@ -187,6 +199,29 @@ function normalizeKindOf(v: any) {
   }
   return out;
 }
+/** The kinds become types and topics: «tool» → an app, every other built-in kind → a report, a kind people added (or a built-in one they gave
+ *  another name) → a topic. Only for what has no entry yet, so it may run any number of times: at every start, and again when the
+ *  ledgers of the store arrive. The two old ledgers are copied first (kinds.before-types.json, tags.before-types.json). */
+function kindsToItems() {
+  const add: Dict = {};
+  for (const id of Object.keys(books.kindOfBook)) {
+    if (books.items[id]) continue;
+    const kind = books.kindOfBook[id], name = cleanTopic(books.kindBook[kind]);
+    add[id] = { type: kind === 'tool' ? 'app' : 'report', ...(name && name !== (DEFAULT_KINDS as Dict)[kind] ? { topic: name } : {}) };
+  }
+  const n = Object.keys(add).length;
+  if (!n) return;
+  try {
+    for (const f of [kindsFile(), kindOfFile()]) {
+      const copy = f.replace(/\.json$/, '.before-types.json');
+      if (fs.existsSync(f) && !fs.existsSync(copy)) atomic.writeFile(copy, fs.readFileSync(f, 'utf8'));
+    }
+  } catch (e) { console.log(`[cockpit] the kinds were not turned into types and topics, no copy could be made: ${e.message}`); return; }
+  books.items = Object.assign({}, books.items, add);
+  writeJson(itemsFile(), books.items);
+  console.log(`[cockpit] kinds → types and topics: ${n} item(s)`);
+}
+
 const MAX_KEPT_MODELS = 120;
 function pruneModels(o: any) {
   const ks = Object.keys(o);
@@ -231,6 +266,7 @@ const LEDGERS = [
   { file: 'boots.json', name: 'bootBook', empty: null, join: 'blank', shape: normalizeBoots, isBlank: (v: Dict) => !v.dong.length },
   { file: 'kinds.json', name: 'kindBook', empty: {} as Dict, join: 'replace', shape: (v: any) => Object.assign({}, DEFAULT_KINDS, normalizeKinds(v)) },
   { file: 'tags.json', name: 'kindOfBook', empty: {} as Dict, join: 'replace', shape: normalizeKindOf },
+  { file: 'items.json', name: 'items', empty: {} as Dict, join: 'replace', shape: normalizeItems },
   { file: 'heaps.json', name: 'heaps', empty: {} as Dict, join: 'merge' },
   { file: 'snapshots.json', name: 'snaps', empty: {} as Dict, join: 'merge' },
   { file: 'approvals.json', name: 'approvals', empty: { on: false, log: [] as any[] }, join: 'replace' },
@@ -250,6 +286,7 @@ function loadBooks() {
     const v = l.base && l.join === 'merge' ? Object.assign({}, base, own) : own;
     books[l.name] = l.shape ? l.shape(v) : v;
   }
+  kindsToItems();
 }
 
 /** The ledgers fetched from the external store, joined with the ones in memory. Called at startup, after the download, and by Sync. */
@@ -261,11 +298,12 @@ function applyBooks(stored: Dict) {
     books[l.name] = l.shape ? l.shape(v) : l.join === 'merge' ? Object.assign({}, books[l.name], v) : v;
     writeJson(path.join(books.DATA, l.file), books[l.name], false);
   }
+  kindsToItems();
 }
 
 export {
   ctx, connect, books, BOOKS, loadBooks, applyBooks, DATE_RE, VER_RE, EMAIL_RE, readJson, writeJson, markReady, storeBook, aclFile, versionsFile,
   schedFile, externalFile, trashFile, pendingFile, titlesFile, heapsFile, snapsFile, asksFile, approvalsFile, profilesFile, codesFile, groupsFile, setsFile, grantsFile, visitsFile,
-  addedAdminsFile, opensFile, buildsFile, bootsFile, kindsFile, kindOfFile, modelFile, reportsBookFile, OPEN_ROWS, BUILD_ROWS, BUILDS_PER_REPORT,
-  MAX_BOOTS, DEFAULT_KINDS, KIND_ID_RE, LETTER_TO_ID, kindSlug, pruneModels,
+  addedAdminsFile, opensFile, buildsFile, bootsFile, kindsFile, kindOfFile, itemsFile, modelFile, reportsBookFile, OPEN_ROWS, BUILD_ROWS, BUILDS_PER_REPORT,
+  MAX_BOOTS, cleanTopic, pruneModels,
 };

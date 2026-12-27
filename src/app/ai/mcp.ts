@@ -24,6 +24,7 @@ import explore = require('../explore/explore.js');      // idem — schema brows
 import SQLQ = require('../query/sql.js');
 import TZ = require('../lib/tz.js');
 import P = require('../reports/period.js');
+import AS = require('../reports/appspec.js');                    // reports and apps: "type", "icon", "color", and an app without queries
 import RP = require('../reports/reportpage.js');                // the page declared in spec.json
 import RM = require('../reports/reportmodel.js');               // which dates a refresh reads
 import { readBody, jsonTo } from '../lib/http-util.js';
@@ -204,8 +205,9 @@ const awaitingReview = (id: string) => (ctx.cockpit.pendingList ? ctx.cockpit.pe
 const ROLE: Dict = { xem: 'viewer', sua: 'editor', chu: 'owner', admin: 'admin' };      // the stored names are Vietnamese
 const brief = (r: Dict) => ({
   report: r.id, code: r.ma || r.id.toUpperCase(), title: r.title, your_role: ROLE[r.vai] || r.vai, kind: r.external ? 'uploaded' : 'built by Dixi',
+  type: r.type, topic: r.topic || undefined, data: r.data,                    // report or app; live | scheduled | manual | none
   latest_period: r.activePeriod || null, periods: (r.periods || []).slice(0, 12).map((x: Dict) => x.date || x),
-  status: r.phaseText || r.phase, has_pending_change: awaitingReview(r.id), schedule: r.sched || null,
+  status: r.phaseText || r.phase, has_pending_change: awaitingReview(r.id), schedule: r.data === 'none' ? null : r.sched || null,
 });
 
 function listReports(call: Dict) {
@@ -440,12 +442,12 @@ function proposeChange(call: Dict, a: Dict) {
   proposals.set(key, n + 1);
   ctx.note(r.id, `${call.user.email} ${call.via || 'via AI'} ("${call.token.name}") proposed package ${result.version}: ${note}. Waiting for Publish.`);
   return { report: r.id, version: result.version, preview: result.preview, ...(result.rls_warning ? { rls_warning: `${result.rls_warning} Unless the person asked for that, put the "rls" block back and send the package again.` } : {}), ...checkedPeriod(spec, warnings, files), status: 'Preview is building. Nothing changes for viewers until a person clicks Publish in Dixi.',
-    review_in_ui: `Open Dixi → ${r.title} → Reports → Drafts → version ${result.version} → check the preview → Publish.` };
+    review_in_ui: `Open Dixi → ${r.title} → Library → Drafts → version ${result.version} → check the preview → Publish.` };
 }
 
 // ── New reports (16.12.2026: «Create a preview») ─────────────────────────
 // Claude writes a whole package and Dixi adds it as a NEW report waiting for approval, built as a preview — the same
-// path as Reports → Add report in the UI. Nobody sees it until a person clicks Publish: «MCP never activates» holds.
+// path as Library → Add report in the UI. Nobody sees it until a person clicks Publish: «MCP never activates» holds.
 // Who (23.12.2026): admins, and everybody who can edit at least one report. Such a package holds SQL and a page, never code that
 // runs on the server (checkFiles), and reads only connections the person may use; an admin publishes it. The sender sees the draft
 // and can send it again with the same code: it becomes the next version of the same pending report.
@@ -500,7 +502,7 @@ function createReport(call: Dict, a: Dict) {
   return { report: id, title, version: result.version, preview: result.preview, new_report: true, ...checkedPeriod(spec, warnings, files),
     status: 'Preview is building. The report is NOT published: only the person who sent it and the admins see it until an admin clicks Publish in Dixi.',
     next: 'get_build_status with this code until the preview is ready, then check numbers with query_report_data (preview: true).',
-    review_in_ui: `Open Dixi → Reports → Drafts → ${title} → check the preview → Publish. After publishing, set who can see it (Access).` };
+    review_in_ui: `Open Dixi → Library → Drafts → ${title} → check the preview → Publish. After publishing, set who can see it (Access).` };
 }
 function listConnections(call: Dict) {
   if (hasGroups(call)) throw new ToolError('This token is limited to some reports; connections need a token for all of Dixi.');
@@ -666,7 +668,7 @@ function compareNumbers(call: Dict, a: Dict) {
   if (call.token.reports.length && !call.token.reports.includes(id)) throw new ToolError(`This token is limited to: ${call.token.reports.join(', ')}.`);
   const no = ctx.compare.refuse(call.user, id); if (no) throw new ToolError(no[0]);
   const x = ctx.compare.forAi(id);
-  if (!x) throw new ToolError(`Report "${id}" is not being moved from another tool. A person starts that in Dixi: Reports → Add report → Move from another tool.`);
+  if (!x) throw new ToolError(`Report "${id}" is not being moved from another tool. A person starts that in Dixi: Library → Add report → Move from another tool.`);
   return x;
 }
 
@@ -866,6 +868,9 @@ You act as ONE person and can never do more than they can in the Dixi UI.
 - Built by Dixi (kind "built by Dixi"): Dixi runs a PACKAGE on a schedule — queries pull data, the page
   shows it. This is what propose_change edits.
 
+## Reports and apps
+${AS.GUIDE}
+
 ## A package
   spec.json             required: the queries, the dates, what the numbers mean, and the page (which chart shows which metric)
   queries/<name>.sql    one SELECT/WITH statement per file (no INSERT/UPDATE/DELETE/CREATE/…)
@@ -975,7 +980,7 @@ sees which values) are set in Dixi — by the report Owner, or once for every re
    preview; someone with rights must open Dixi and click Publish.
    NEW report (admins, and anyone who can edit at least one report; an admin publishes it): list_connections → describe_connection (schemas → tables → columns + sample rows; use its
    sql_name in FROM) → query_connection to learn the grain and totals → plan_refresh, ask the person, confirm the dates → write the whole package to the report standard → create_report with a
-   code, title and note → steps 4–5 the same. It waits under Reports → Drafts until a person publishes it.
+   code, title and note → steps 4–5 the same. It waits under Library → Drafts until a person publishes it.
    MOVING a report from another tool: compare_numbers first (the old numbers, chart by chart), build so that each of them can be
    compared, then compare_numbers on the preview until only differences remain that you can explain. A person accepts those.
 6. rebuild re-runs the ACTIVE (already approved) package for one period; overwriting an existing period is owner only.
@@ -1023,7 +1028,7 @@ const TOOLS: Tool[] = [
     description: 'READ THIS FIRST before reading data or proposing changes: what a Dixi report and package are, the spec.json format, SQL placeholders, the data shape queries produce, how to declare the page (which chart shows which metric; Dixi draws it), and the propose → preview → Publish workflow.',
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'list_reports', scope: 'read', fn: listReports, title: 'List reports',
-    description: 'Reports you can open in Dixi, with your role on each (viewer / editor / owner / admin), the latest data period and build status.',
+    description: 'Reports and apps you can open in Dixi, with their type, topic, where their data comes from (live, scheduled, manual, none), your role on each (viewer / editor / owner / admin), the latest data period and build status.',
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'get_report', scope: 'read', fn: getReport, title: 'Get report details',
     description: 'One report: its data periods, recent build log, schedule, pending change and preview status; package versions if you are an editor.',
@@ -1169,7 +1174,7 @@ const TOOLS: Tool[] = [
       times: { type: 'array', items: { type: 'string' }, maxItems: P.MAX_TIMES, description: 'HH:MM of each run when it refreshes several times a day.' } }, ['connection']),
     annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'create_report', scope: 'edit', fn: createReport, title: 'Create a new report (as a preview)',
-    description: 'Add a NEW report from a whole package: spec.json and queries/*.sql. The page is declared in spec.json "page" (which chart shows which metric) and drawn by Dixi; builder/*.html only for what its charts cannot draw. Dixi builds it as a preview waiting for approval — it is NOT published: only the person who sent it and the admins see it until an admin clicks Publish in Dixi. For admins and for people who can edit at least one report; it may only read connections the person can use. Sending again with the same code while it waits makes a new version of it. A package that reads a connection must carry the "period" block agreed with the person through plan_refresh. Follow the report standard of the dixi-build-dashboard skill.',
+    description: 'Add a NEW report from a whole package: spec.json and queries/*.sql. The page is declared in spec.json "page" (which chart shows which metric) and drawn by Dixi; builder/*.html only for what its charts cannot draw. Dixi builds it as a preview waiting for approval — it is NOT published: only the person who sent it and the admins see it until an admin clicks Publish in Dixi. For admins and for people who can edit at least one report; it may only read connections the person can use. Sending again with the same code while it waits makes a new version of it. A package that reads a connection must carry the "period" block agreed with the person through plan_refresh. Follow the report standard of the dixi-build-dashboard skill. Also for a new APP (a calculator, a checklist, a small game): "type": "app" in spec.json, and "queries": [] with one builder/*.html when it needs no data; see get_authoring_guide.',
     inputSchema: S({ code: { type: 'string', description: 'Permanent report code: lowercase letters, digits, hyphens (e.g. "sales-monthly"). It is the report\'s link — choose it carefully.' },
       title: { type: 'string', description: 'Name people will see.' },
       files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },

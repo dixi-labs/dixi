@@ -163,7 +163,7 @@
       model: function (d: any) { return 'Data model: ' + ({ tables: 'tables', datasets: 'datasets', reconcile: 'totals that must agree' }[d.field as 'tables'] || esc(d.field)) + ' changed'; },
       connection: function (d: any) { return 'Query ' + c(d.name) + ' reads another connection' + from(d); }, mode: function (d: any) { return d.from === d.to ? 'Caching of query ' + c(d.name) + ' changed' : 'Query ' + c(d.name) + (d.to === 'direct' ? ' now reads the source when the report is opened' : ' now reads the source only on refresh'); },
       'time-column': function (d: any) { return 'Date column of query ' + c(d.name) + from(d); }, window: function (d: any) { return 'Dates read by query ' + c(d.name) + from(d); }, 'sql-comment': function (d: any) { return 'Only comments or spacing in the SQL of query ' + c(d.name); },
-      rls: function (d: any) { return 'Row-level security' + from(d); }, title: function (d: any) { return 'Title: ' + b(d.from || '(none)') + ' is now ' + b(d.to || '(none)'); }, memory: function () { return 'Memory limit changed'; }, order: function (d: any) { return d.field === 'charts' ? 'Order of the charts changed' : 'Order of the metrics changed'; },
+      rls: function (d: any) { return 'Row-level security' + from(d); }, title: function (d: any) { return 'Title: ' + b(d.from || '(none)') + ' is now ' + b(d.to || '(none)'); }, type: function (d: any) { return 'Type: ' + (d.from === 'app' ? 'app' : 'report') + ' is now ' + (d.to === 'app' ? 'app' : 'report'); }, icon: function () { return 'Icon or color of the app changed'; }, memory: function () { return 'Memory limit changed'; }, order: function (d: any) { return d.field === 'charts' ? 'Order of the charts changed' : 'Order of the metrics changed'; },
       'chart-added': function (d: any) { return 'New chart ' + b(d.name); }, 'chart-removed': function (d: any) { return 'Chart removed: ' + b(d.name); }, 'chart-look': function (d: any) { return 'Display of chart ' + b(d.name) + ' <span class="note">(' + esc(d.field) + ')</span>'; },
       'chart-numbers': function (d: any) { return 'Chart ' + b(d.name) + ' shows other data <span class="note">(' + esc(d.field) + ')</span>' + from(d); }, 'page-text': function (d: any) { return 'Text of the page changed' + (d.from || d.to ? from(d) : ''); }, 'page-look': function () { return 'Text or styles of the page changed'; },
       'page-setting': function (d: any) { return 'Page setting <span class="note">(' + esc(d.field) + ')</span>' + from(d); }, 'page-code': function () { return 'Code of the page changed'; }, 'page-kind': function () { return 'The page is built in another way'; },
@@ -179,10 +179,10 @@
     var r = rep(id) || {}, same = function (a: any, b: any) { return String(a).toLowerCase() === String(b).toLowerCase(); };
     confirmBox('<h3>' + esc(r.title || codeOf(id)) + ' is published</h3><p>' + (k.mang ? '' : 'The first refresh is running. The report opens when it is complete. ')
       + (isNew ? (owner && !same(owner, S.data.me.email) ? '<span translate="no">' + esc(owner) + '</span> is the owner. Only the owner and the admins can open it until it is shared.' : 'Only you and the admins can open it until you share it.') : 'Everyone with access now sees this version.') + '</p>'
-      + (r.sched ? '<p class="note">' + (r.next ? 'Next refresh: ' + esc(fmtD(r.next.date)) + ' ' + esc(r.next.time) + '.' : 'No automatic refresh.') + '</p>' : ''), null, '', 'Close');
+      + (r.sched && hasData(r) ? '<p class="note">' + (r.next ? 'Next refresh: ' + esc(fmtD(r.next.date)) + ' ' + esc(r.next.time) + '.' : 'No automatic refresh.') + '</p>' : ''), null, '', 'Close');
     var box = $('#mNo').parentNode;
     if (r.canOwn) box.insertAdjacentHTML('beforeend', '<button class="btn' + (isNew ? ' primary' : '') + '" id="pdShare">Share</button>');
-    if (r.ready) box.insertAdjacentHTML('beforeend', '<a class="btn' + (isNew && r.canOwn ? '' : ' primary') + '" id="pdOpen" href="r/' + esc(id) + '" target="_blank" rel="noopener">Open report</a>');
+    if (r.ready) box.insertAdjacentHTML('beforeend', '<a class="btn' + (isNew && r.canOwn ? '' : ' primary') + '" id="pdOpen" href="r/' + esc(id) + '" target="_blank" rel="noopener">' + (isApp(r) ? 'Open app' : 'Open report') + '</a>');
     if ($('#pdShare')) $('#pdShare').onclick = function () { closeDialog(); openDrawer(id, 'acl'); };
   }
   function openPublish(id: any) {
@@ -193,7 +193,7 @@
     return Promise.all([fetchJson('_publish_plan'), fetchJson('_reportsources/publish').catch(function (e: any) { return { failed: e.message }; }), loadReview(id, true)]).then(function (both) {
       clearTimeout(slowTimer);
       var j = both[0], joins = both[1].joins || [], R = both[2], A = R.approval;
-      var t = j.summary, h = '<h3>Publish ' + esc(codeOf(id)) + '?</h3><p class="note">The preview becomes the published report.</p>' + reviewHtml(R, true) + (both[1].failed ? '<div class="callout">' + esc(both[1].failed) + '</div>' : '') + rlsWarning(j);
+      var t = j.summary, h = '<h3>Publish ' + esc(codeOf(id)) + '?</h3><p class="note">The preview becomes the published ' + (isApp(rep(id + '-preview')) ? 'app' : 'report') + '.</p>' + reviewHtml(R, true) + (both[1].failed ? '<div class="callout">' + esc(both[1].failed) + '</div>' : '') + rlsWarning(j);
       if (t) {
         h += '<table class="t ky-doc"><tbody><tr><td>Data per run</td><td>' + esc(t.reads) + '</td></tr>'
           + '<tr><td>Past dates</td><td>' + esc(t.pastDates) + '</td></tr>'

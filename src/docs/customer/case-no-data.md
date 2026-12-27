@@ -66,7 +66,7 @@ After one week you have 3 corners × 4 times × 7 days = **84 checks**. To conti
 
 ## 5. Build the report
 
-**Reports → Build with AI → Start** under **Use any AI chat**:
+**Library → Build with AI → Start** under **Use any AI chat**:
 
 ```text
 Who reads it, and when: Mia, once, to decide whether to move a shift or buy another coffee machine.

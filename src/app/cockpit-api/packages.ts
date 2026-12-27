@@ -13,13 +13,15 @@ import { dropFromExternalBook, addToReportsBook, setPending } from '../cockpit-c
 import { saveModel, modelOf } from '../cockpit-core/records.js';
 import { canEdit, canOwn, seesReason, setOwnerIfNone } from '../cockpit-core/access.js';
 import {
-  CHUNK_MAX, UPLOAD_MAX_RAW, uploadsDir, EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, setNote, versionList, pkgDirWith, activateVersion,
+  CHUNK_MAX, UPLOAD_MAX_RAW, uploadsDir, EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, setNote, versionList, pkgDirWith,
   deleteVersion, publishedState, draftFromVersion,
 } from '../cockpit-core/packages.js';
 import {
   periodPath, periodMeta, listPeriods, activePeriod, savePeriod, periodInfo, lockOf, specOf, hasPeriod, isSnap,
 } from '../cockpit-core/periods.js';
 import { setSchedule, TIME_RE } from '../cockpit-core/schedule.js';
+import { publishVersion } from '../cockpit-core/items.js';
+import { noQueries } from '../reports/appspec.js';
 import { refusal } from '../cockpit-core/limits.js';
 import approvals = require('../cockpit-core/approvals.js');
 import { codeInUse, codeOf } from '../cockpit-core/labels.js';
@@ -45,9 +47,9 @@ export = () => {
     const pending = books.pendingPkg[id], pid = `${id}-preview`, spec = pending && (specOf(pid) || null);
     if (!pending) return { applies: false };
     const owner = !ctx.state[id] ? mail(pending.owner || (pending.meta || {} as Dict).by) : '';            // of a new report: whoever sent it
-    // A report that starts refreshing with this publish (new, or uploaded by hand until now): when, unless the person says otherwise.
-    const isNew = !ctx.state[id], first = isNew || books.external.some((e: Dict) => e.id === id), wish = (spec && spec.suggest) || {};
-    const starts = first ? { on: wish.on === 'monthly' ? 'monthly' : 'daily', times: (wish.times || []).length ? wish.times : [ctx.REBUILD_AT], keep: wish.keep || '' } : null;
+    // A report that starts refreshing with this publish (new, uploaded by hand until now, or an app that had no queries): when, unless the person says otherwise.
+    const isNew = !ctx.state[id], first = isNew || books.external.some((e: Dict) => e.id === id) || noQueries(specOf(id)), wish = (spec && spec.suggest) || {};
+    const starts = first && !noQueries(spec) ? { on: wish.on === 'monthly' ? 'monthly' : 'daily', times: (wish.times || []).length ? wish.times : [ctx.REBUILD_AT], keep: wish.keep || '' } : null;
     if (!PERIOD.applies(spec)) return { applies: false, isNew, starts, owner };
     const current = ctx.state[id] ? specOf(id) : null, i = periodInfo(pid, activePeriod(pid));
     const declaredNow = PERIOD.declared(spec), changed = declaredNow && JSON.stringify([spec.period, spec.queries.map((q: Dict) => [q.label, q.window])])
@@ -279,7 +281,7 @@ export = () => {
         }
         // A returned string means activation FAILED. This value used to be thrown away, so the package
         // stayed at 'src' while still reporting success — a textbook silent failure.
-        const activateError = await activateVersion(id, pending.v, user.email);
+        const activateError = await publishVersion(id, pending.v, user.email);
         if (activateError) {
           ctx.note(id, `activating package ${pending.v} FAILED: ${activateError}`);
           return json(422, { error: `Could not activate package ${pending.v}: ${activateError}` });
@@ -429,7 +431,7 @@ export = () => {
     }
 
     if (req.method === 'POST' && p === '/_version_activate') {
-      // async: activateVersion may now have to wait to fetch the package from the store (a few hundred ms).
+      // async: publishVersion may have to wait to fetch the package from the store (a few hundred ms).
       readBody(req).then(async (b) => {
         if (!b) return json(400, { error: 'Invalid body.' });
         const id = String(b.id || ''); const v = String(b.v || '');
@@ -444,9 +446,10 @@ export = () => {
         }
         const opensMore = await opensData(id, v);
         if (refuseOpenData(opensMore, b, user, id, json)) return;
-        const err = await activateVersion(id, v, user.email);
+        const err = await publishVersion(id, v, user.email);
         if (err) return json(422, { error: err });
         if (opensMore && opensMore.off) ctx.rls.turnOff(id, user.email);
+        if (noQueries(specOf(id))) { ctx.enqueue(id, { by: user.email }); return json(200, { ok: true, active: v, hint: 'The page is being built.' }); }      // nothing to refresh, so nobody would
         json(200, { ok: true, active: v, hint: 'Refresh the report to apply it.' });
       }).catch((e) => json(500, { error: String((e && e.message) || e) }));
       return true;

@@ -11,6 +11,7 @@ import engine = require('./engine.js');
 import CO = require('./cohort.js');
 import { writer } from './rowsql.js';
 import { body } from './sqltext.js';
+import { writings } from '../lib/samevalue.js';
 
 // ── quoting ─────────────────────────────────────────────────────────────────────────────────────────
 // Getting it wrong is either a syntax error or an injection, so it lives in ONE table.
@@ -269,7 +270,7 @@ function prep(t: any, k: any, model: Dict, spec: Dict, opts: Dict, agg?: Fn) {
   if (opts.scope !== null && opts.scope !== undefined) {
     const rc = (model.columns || []).find((c: Dict) => c.name === (model.rls || {} as Dict).column);
     if (!rc) throw new Error('The row-level security column of this model is missing. Contact the model owner.');
-    where.push(opts.scope.length ? `${ex(rc)} IN (${opts.scope.map((v: any) => qVal(t, v, rc.type)).join(', ')})` : '1 = 0');
+    where.push(opts.scope.length ? `${ex(rc)} IN (${opts.scope.flatMap(writings).map((v: any) => qVal(t, v, rc.type)).join(', ')})` : '1 = 0');
   }
   const filters = Array.isArray(spec.filters) ? spec.filters.slice(0, 40) : [];
   for (const f of filters) {

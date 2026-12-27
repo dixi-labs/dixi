@@ -1,28 +1,21 @@
-/* Reports: the list, its rows and order, and Getting started. Part of the cockpit page: see index.js. */
-  // Report kind was inferred from the FIRST LETTER of the display code — the first convention (A001… are
-  // periodic reports, B001 are analyses). No new field, so nothing to type by hand and
-  // no second source of truth; change the code and the group follows.
-  // Read from the admin-managed book file (env.loai); keep the two built-in kinds as a base so the
-  // right names still show before the book file exists or when the connection drops.
-  function kindTable() { return Object.assign({ report: 'Report', dashboard: 'Dashboard', analysis: 'Analysis', tool: 'Tool' }, (S.data && S.data.env && S.data.env.loai) || {}); }
-  /** A tool (kind «tool») is listed under Tools, everything else under Reports. */
-  function isTool(r: any) { return (r && r.tag) === 'tool'; }
-  function kindName(id: any) { return kindTable()[id] || String(id || ''); }
-  function kindOf(r: any) {
-    // The tag is what the server returns (set by hand, or inferred from the code when nobody set one). The UI
-    // does NOT guess any more — that guess was exactly what forced a code change to change the tag.
-    var tg = r.tag || '';
-    if (!tg) return { ma: '', ten: 'Untagged' };
-    return { ma: tg, ten: kindName(tg) };
+/* The Library: its tabs, rows and order, and Getting started. Part of the cockpit page: see index.js. */
+  // An item is a report (read) or an app (used), and may have a topic: a free label. The server says both, and where the numbers come
+  // from (r.data, cockpit-core/items.ts). «none» = an app without data: nothing about the age of its numbers applies.
+  function isApp(r: any) { return (r && r.type) === 'app'; }
+  function hasData(r: any) { return (r && r.data) !== 'none'; }
+  /** The topics in use among these items: [{ name, n }], A–Z. */
+  function topicsOf(items: any[]) {
+    var n: Dict = {};
+    items.forEach(function (r: any) { if (r.topic) n['=' + r.topic] = (n['=' + r.topic] || 0) + 1; });
+    return Object.keys(n).map(function (k) { return { name: k.slice(1), n: n[k] }; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'vi', { sensitivity: 'base', numeric: true }); });
   }
   // Which group, what the group is called, and group order — one small function per grouping. Order
   // (`uu`) decides which group sits on top: what needs attention comes first, not a mechanical A–Z.
   var GROUPINGS: Dict = {
-    // Reports first, then the other built-in kinds, then the kinds people added, by name.
-    loai: function (r: any) {
-      var kindInfo = kindOf(r), at = ['report', 'dashboard', 'analysis', 'tool'].indexOf(kindInfo.ma);
-      return { khoa: kindInfo.ma || 'z', ten: kindInfo.ten, uu: at >= 0 ? String(at) : '9' + String(kindInfo.ten || '').toLowerCase() };
-    },
+    // Not in the menu: how the All tab is divided while nobody groups it.
+    type: function (r: any) { return isApp(r) ? { khoa: 'app', ten: 'Apps', uu: '1' } : { khoa: 'report', ten: 'Reports', uu: '0' }; },
+    // `own`: the heading is a word of the people here, so it is not translated.
+    topic: function (r: any) { return r.topic ? { khoa: 't:' + r.topic, ten: r.topic, uu: '0' + r.topic.toLowerCase(), own: true } : { khoa: 'none', ten: 'No topic', uu: '1' }; },
     lich: function (r: any) {
       var t = scheduleState(r);
       var rank = { 'overdue, not run': '1', 'running': '2', 'queued': '2', 'not yet due': '3',
@@ -36,6 +29,7 @@
     },
     tuoi: function (r: any) {
       var n = ageDays(r.activePeriod), a = r.age;
+      if (!hasData(r)) return { khoa: 'n', ten: 'Without data', uu: '5' };
       // Monthly, weekly: «older than a week» is what they are; what matters is whether this is the latest one.
       if (a && a.every !== 'day' && n! > 2) return a.state === 'ok' ? { khoa: 'm', ten: 'Latest month or week', uu: '1' } : { khoa: 'd', ten: 'Older than a week', uu: '4' };
       if (n === null) return { khoa: 'x', ten: 'Never refreshed', uu: '0' };
@@ -51,19 +45,43 @@
   function setFolded(by: any, ds: any) {
     try { localStorage.setItem('dixi-nhom-gap.' + by, JSON.stringify(ds.slice(0, 40))); } catch (e) { /* ignore */ }
   }
+  // ── What a row (rowHtml) and the card of an app (appCard, apps.ts) have in common ──
+  function openHref(r: any) { return r.ready ? 'r/' + esc(r.id) + (r.snap ? '?period=' + esc(r.activePeriod) : '') + (r.canManage ? '#dixi-edit' : '') : ''; }
+  function errorBadge(r: any) { return '<span class="badge b-err" title="' + esc(r.error) + '">' + (friendlyError(r.error) ? 'No data access' : 'Error: ' + esc(r.error.slice(0, 70))) + '</span>'; }
+  // The source note must stay reachable, but it is long and only needed when someone wonders —
+  // hang it on the ⓘ next to the title, full text on hover. The full version is in the Manage panel.
+  function noteMark(r: any) { return r.ghiChu ? '<span class="r-info" title="' + esc(r.ghiChu) + '">i</span>' : ''; }
+  function periodSelect(r: any) {
+    return r.snap && hasData(r) && r.periods && r.periods.length ? '<select class="sel" data-period="' + esc(r.id) + '" title="Data period">' + periodPicker(r.periods, r.activePeriod) + '</select>' : '';
+  }
+  /** Secondary actions go into one button, so every row has the same height on the right. Print / PDF and the data as Excel are for EVERY
+   *  reader (15.12.2026: viewers had no way to reach them, they lived only in the Manage panel). Both follow the period picked on the row. */
+  function moreMenu(r: any) {
+    var busy = r.phase === 'dang-dung' || r.phase === 'cho-dung';
+    var openLink = r.ready ? '<a href="r/' + esc(r.id) + (r.snap ? '?period=' + esc(r.activePeriod) + '&' : '?') + 'print=1" id="print-' + esc(r.id) + '" target="_blank" rel="noopener"'
+        + ' title="Opens the report and the print dialog. Select Save as PDF to create a PDF file.">' + ic('doc') + 'Print / PDF</a>'
+        + (hasData(r) ? '<button data-xlsx="' + esc(r.id) + '" data-xperiod="' + esc(r.snap && r.activePeriod || '') + '" id="xl-' + esc(r.id) + '" title="Report data, one sheet per dataset">' + ic('download') + 'Download data (Excel)</button>' : '') : '';
+    var manageHtml = r.canManage ? (r.external
+          ? '<button data-upnew="' + esc(r.id) + '">' + ic('refresh') + 'Upload new version</button>'
+          : !hasData(r) ? '' : '<button data-refresh="' + esc(r.id) + '"' + (busy ? ' disabled' : '') + '>' + ic('refresh') + 'Refresh data</button>')
+        + '<button data-manage="' + esc(r.id) + '">' + ic('gear') + 'Manage</button>' : '';
+    if (!openLink && !manageHtml) return '';
+    return '<div class="more"><button class="btn" data-more="' + esc(r.id) + '" aria-expanded="false" title="More actions" aria-label="More actions for ' + esc(r.title) + '">' + ic('more') + '</button>'
+      + '<div class="more-menu" id="mm-' + esc(r.id) + '">' + openLink + manageHtml + '</div></div>';
+  }
   function rowHtml(r: any) {
     // Status badge shows ONLY when something is up: "Ready" stuck on every row
     // says nothing and just makes the row longer.
     var meta = ['<span class="rid">' + esc(codeOf(r.id)) + '</span>'];
-    var kindInfo = kindOf(r);
-    if (kindInfo.ma) meta.push('<span class="badge b-mute" title="Kind">' + esc(kindInfo.ten) + '</span>');
+    if (isApp(r)) meta.push('<span class="badge b-mute" title="Type">App</span>');
+    if (r.topic) meta.push('<span class="badge b-mute" title="Topic" translate="no">' + esc(r.topic) + '</span>');
     if (r.phase !== 'san-sang') meta.push(phaseBadge(r));
     if (r.isPreview) meta.push('<span class="badge b-warn" title="Not published">Draft</span>');
     var sender = r.isPreview && r.preview && r.preview.by || '';
     if (sender && sender.toLowerCase() !== String(S.data.me.email).toLowerCase()) meta.push('<span>Sent by <span translate="no">' + esc(sender) + '</span></span>');
     // "Manual upload" says exactly what to do to update it, while "built elsewhere"
     // only describes where it comes from — people browsing the list don't need that.
-    if (r.external) meta.push('<span class="badge b-brand" title="Updated by uploading a new file">Manual</span>');
+    if (r.external && hasData(r)) meta.push('<span class="badge b-brand" title="Updated by uploading a new file">Manual</span>');
     if (r.snap && !r.isPreview) meta.push('<span class="badge b-mute" title="Keeps a version of each period">Snapshots</span>');
     var sc = schedChip(r); if (sc) meta.push(sc);
     var lc = liveChip(r); if (lc) meta.push(lc);
@@ -74,56 +92,38 @@
     }
     if (r.approval && !r.error) meta.push('<span class="badge ' + (r.approval === 'approved' ? 'b-ok' : 'b-warn') + '">' + { you: 'Waiting for your approval', other: 'Waiting for approval', approved: 'Approved', changes: 'Changes requested' }[r.approval as 'you'] + '</span>');
     // Build duration is an admin concern — it is already in the Manage panel, so dropped here.
-    if (r.error) {
-      var friendly = friendlyError(r.error);
-      meta.push('<span class="badge b-err" title="' + esc(r.error) + '">' + (friendly ? 'No data access' : 'Error: ' + esc(r.error.slice(0, 70))) + '</span>');
-    }
+    if (r.error) meta.push(errorBadge(r));
 
-    var right = [ageBadge(r)];
-    if (r.snap && r.periods && r.periods.length) {
-      right.push('<select class="sel" data-period="' + esc(r.id) + '" title="Data period">'
-        + periodPicker(r.periods, r.activePeriod) + '</select>');
-    }
+    var right = [ageBadge(r), periodSelect(r)];
     // With no build yet, the left-hand badge already says so; don't repeat it.
-    if (r.ready) right.push('<a class="btn primary" id="open-' + esc(r.id) + '" href="r/' + esc(r.id) + (r.snap ? '?period=' + esc(r.activePeriod) : '') + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>');
+    if (r.ready) right.push('<a class="btn primary" id="open-' + esc(r.id) + '" href="' + openHref(r) + '" target="_blank" rel="noopener">Open</a>');
     // A draft whose last run failed has nothing to publish: the same place opens the reason.
     if (r.choKichHoat) right.push(r.error ? '<button class="btn" data-drafterr="' + esc(r.id) + '">View error</button>'
       : r.approval === 'changes' ? '<button class="btn" data-drafterr="' + esc(r.id) + '">Changes requested</button>'
       : r.approval === 'you' && !S.data.env.mayPackage ? '<button class="btn primary" data-drafterr="' + esc(r.id) + '">Review</button>'
       : !S.data.env.mayPackage ? '<span class="note">Waiting for an admin to publish</span>'
       : '<button class="btn primary" data-kichhoat="' + esc(r.id.replace(/-preview$/, '')) + '">Publish</button>');
-    // Secondary actions go into one button, so the right column has the same height on every row.
-    var busy = r.phase === 'dang-dung' || r.phase === 'cho-dung';
-    // Print / PDF and the data as Excel are for EVERY reader (15.12.2026: viewers had no way to reach them — they
-    // lived only in the Manage panel). Both follow the period picked on the row.
-    var openLink = r.ready ? '<a href="r/' + esc(r.id) + (r.snap ? '?period=' + esc(r.activePeriod) + '&' : '?') + 'print=1" id="print-' + esc(r.id) + '" target="_blank" rel="noopener"'
-        + ' title="Opens the report and the print dialog. Select Save as PDF to create a PDF file.">' + ic('doc') + 'Print / PDF</a>'
-        + '<button data-xlsx="' + esc(r.id) + '" data-xperiod="' + esc(r.snap && r.activePeriod || '') + '" id="xl-' + esc(r.id) + '" title="Report data, one sheet per dataset">' + ic('download') + 'Download data (Excel)</button>' : '';
-    var manageHtml = r.canManage ? (r.external
-          ? '<button data-upnew="' + esc(r.id) + '">' + ic('refresh') + 'Upload new version</button>'
-          : '<button data-refresh="' + esc(r.id) + '"' + (busy ? ' disabled' : '') + '>' + ic('refresh') + 'Refresh data</button>')
-        + '<button data-manage="' + esc(r.id) + '">' + ic('gear') + 'Manage</button>'
-        + (S.data.me.isAdmin && r.goDuoc && !r.isPreview ? '<button data-delreport="' + esc(r.id) + '">' + ic('trash') + 'Delete report…</button>' : '') : '';
-    if (openLink || manageHtml) {
-      right.push('<div class="more"><button class="btn" data-more="' + esc(r.id) + '" title="More actions" aria-label="More actions for ' + esc(r.title) + '">' + ic('more') + '</button>'
-        + '<div class="more-menu" id="mm-' + esc(r.id) + '">' + openLink + manageHtml + '</div></div>');
-    }
-    // The source note must stay reachable, but it is long and only needed when someone wonders —
-    // hang it on the ⓘ next to the title, full text on hover. The full version is in the Manage panel.
-    var info = r.ghiChu ? '<span class="r-info" title="' + esc(r.ghiChu) + '">i</span>' : '';
-    return '<div class="row"' + (r.canManage ? ' data-row="' + esc(r.id) + '" title="Click to manage"' : '') + '><div><div class="r-title">' + esc(r.title) + info + '</div><div class="r-meta">' + meta.join('') + '</div></div>'
+    right.push(moreMenu(r));
+    return '<div class="row"' + (r.canManage ? ' data-row="' + esc(r.id) + '" title="Click to manage"' : '') + '><div><div class="r-title">' + esc(r.title) + noteMark(r) + '</div><div class="r-meta">' + meta.join('') + '</div></div>'
       + '<div class="r-right">' + right.join('') + '</div></div>';
   }
+  /** What a person has to do something about comes first: it failed, its figures changed oddly, its data is late; then the rest. */
+  function attention(r: any) {
+    return r.error || r.approval === 'you' ? 0 : (r.look || []).length ? 1 : hasData(r) && (!r.age || r.age.late) ? 2 : 3;
+  }
   function sortRows(rows: any) {
-    var by = S.sort;
+    var by = S.sort, byName = function (a: any, b: any) { return String(a.title).localeCompare(String(b.title), 'vi', { sensitivity: 'base', numeric: true }); };
     return rows.slice().sort(function (a: any, b: any) {
+      // Apps are found by their place, like on a phone: among the ones that need nothing the order is the name, not the last upload.
+      if (by === 'attention') return attention(a) - attention(b) || (isApp(a) && isApp(b) ? byName(a, b) : (b.builtAt || 0) - (a.builtAt || 0));
       // localeCompare: 'p&l' and 'P&L' sort together, and accented letters sort in alphabet order.
-      if (by === 'name') return String(a.title).localeCompare(String(b.title), 'vi', { sensitivity: 'base', numeric: true });
+      if (by === 'name') return byName(a, b);
       // Sort by ma(id) — the SAME function that draws the label on screen. It used to sort by the technical key
       // (like `sales`, `006`), so the picker said «Report code» while the order shown was
       // A006 · A004 · A005 · A002 · A001. numeric:true puts A2 before A10.
       if (by === 'id') return codeOf(a.id).localeCompare(codeOf(b.id), 'vi', { numeric: true });
       if (by === 'fresh') return (b.builtAt || 0) - (a.builtAt || 0);
+      if (hasData(a) !== hasData(b)) return hasData(a) ? -1 : 1;              // no data, so not the oldest
       return String(a.builtFor || '') < String(b.builtFor || '') ? -1 : 1;    // oldest data first
     });
   }
@@ -141,7 +141,7 @@
     var rs = (d.reports || []).filter(function (r: any) { return !r.isPreview; });
     var isSample = function (r: any) { return /^sample-/.test(r.id); };
     var ownRows = rs.filter(function (r: any) { return !isSample(r); });
-    var canRefresh = ownRows.filter(function (r: any) { return !r.external; });       // an uploaded page has nothing to refresh
+    var canRefresh = ownRows.filter(function (r: any) { return !r.external && hasData(r); });       // an uploaded page or an app without data has nothing to refresh
     var steps = [
       { xong: rs.some(isSample) || ownRows.length > 0, ten: 'Explore sample reports', mo: 'Fictional data: three finished reports, one that refreshes and shows each person only their region, and sales data to explore.', nut: '<button class="btn sm" id="stSamples">Load samples</button>' },
       { xong: S.connN > 0, ten: 'Connect your data', mo: 'Databricks, BigQuery, Postgres, SQL Server, Snowflake, Google Sheets, Excel 365…', nut: '<button class="btn sm" data-go="conn">Open Connections</button>' },
@@ -184,117 +184,119 @@
     return 'Dixi is where your organization publishes its reports. No reports are shared with you yet. If you were sent a link to a report, open it to request access to that report.'
       + '<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input class="btn" id="askNote" maxlength="300" style="cursor:text;min-width:260px" placeholder="Which reports do you need? (optional)" aria-label="Which reports do you need? (optional)"><button class="btn primary" id="askGo">Request access</button></div>';
   }
+  /** The tabs of the Library are pages with an address (navigation.ts): All · Reports · Apps · Drafts. */
+  var LIBRARY: Dict = { catalog: 'All', reports: 'Reports', apps: 'Apps', preview: 'Drafts' };
+  function isLibrary(view: any) { return Object.hasOwn(LIBRARY, view); }
+  function inTab(view: any, r: any) { return view === 'preview' ? r.isPreview : !r.isPreview && (view === 'catalog' || (view === 'apps') === isApp(r)); }
+  /** Also by display code: typing «A004» must find it. */
+  function matches(r: any) {
+    if (S.topic && r.topic !== S.topic) return false;
+    return !S.q || (r.title + ' ' + r.id + ' ' + codeOf(r.id) + ' ' + (r.topic || '')).toLowerCase().indexOf(S.q) >= 0;
+  }
+  /** Draw a part of the page again without losing the keyboard: the button or link that had the focus gets it back. */
+  function redraw(box: any, html: string) {
+    var a: any = document.activeElement, key = '';
+    if (a && a !== box && box.contains(a)) ['id', 'data-go', 'data-more', 'data-nhom', 'data-period', 'data-manage', 'data-look'].some(function (k) { var v = a.getAttribute(k); if (v) key = '[' + k + '="' + CSS.escape(v) + '"]'; return !!v; });
+    box.innerHTML = html;
+    if (key && (a = box.querySelector(key))) a.focus({ preventScroll: true });
+  }
+  /** Reports are rows, apps are cards. In Drafts everything is a row: that is where a draft is checked and published. */
+  function itemsHtml(ds: any[]) {
+    var cards = S.view === 'preview' ? [] : ds.filter(isApp);
+    return ds.filter(function (r) { return cards.indexOf(r) < 0; }).map(rowHtml).join('') + (cards.length ? '<div class="app-cards">' + cards.map(appCard).join('') + '</div>' : '');
+  }
+  function drawTabs(items: any[]) {
+    var tabs = $('#catTabs'), n = function (view: any) { return items.filter(function (r) { return inTab(view, r); }).length; };
+    var shown = Object.keys(LIBRARY).filter(function (v) {
+      if (v === S.view || v === 'catalog') return true;
+      if (v === 'preview') return n(v) > 0;
+      // Nothing to divide while there is only one type. An admin sees the tabs all the same: they are the ones who add apps.
+      return S.data.me.isAdmin || (n('reports') > 0 && n('apps') > 0);
+    });
+    tabs.hidden = !items.length || shown.length < 2;
+    redraw(tabs, shown.map(function (v) {
+      return '<button data-go="' + v + '"' + (v === S.view ? ' aria-current="page"' : '') + (v === 'preview' ? ' title="Not published"' : '') + '>' + (v === 'catalog' ? 'All' : LIBRARY[v] + ' (' + n(v) + ')') + '</button>';
+    }).join(''));
+  }
+  /** Why the list is empty, and the way on. */
+  function emptyText(items: any[]) {
+    var d = S.data, adm = d.me.isAdmin, view = S.view;
+    if (view === 'preview' && !S.q && !S.topic) return 'No drafts.';
+    if (!items.length) return adm ? 'No reports yet. Add a report or build one with AI.' : emptyForNewcomer(d);
+    if (!S.q && !S.topic) {
+      if (view === 'apps') return adm ? 'No apps yet. An app is something people use, such as a calculator or a checklist.<div style="margin-top:12px"><button class="btn" data-addrep="app">＋ Add app</button></div>' : 'No apps are shared with you.';
+      if (view === 'catalog') return 'No published reports yet. Review and publish a report in Drafts.';
+      return 'No reports yet.';
+    }
+    var more = view === 'catalog' ? 0 : items.filter(function (r) { return inTab('catalog', r) && matches(r); }).length;
+    return (view === 'apps' ? 'No apps match.' : view === 'preview' ? 'No drafts match.' : adm || more ? 'No reports match.'
+      : 'No reports match. You see only the reports shared with you. If a colleague has one you need, ask for its link: opening it lets you request access.')
+      + (more ? '<div style="margin-top:12px"><button class="btn" data-go="catalog">' + (more === 1 ? 'Show 1 match in All' : 'Show ' + more + ' matches in All') + '</button></div>' : '');
+  }
   function renderCatalog() {
+    if (!isLibrary(S.view)) return;                   // redrawn when somebody comes back to it (go)
     renderStart(); renderAsks();
-    var d = S.data, q = S.q;
-    // The kind filter choice is remembered across visits — people who mostly view Analysis don't pick it again.
-    if (S.loai === undefined) {
-      try { S.loai = localStorage.getItem('dixi-loc-loai') || ''; } catch (x) { S.loai = ''; }
+    var d = S.data, items: any[] = d.reports || [];
+    // The topic filter is remembered across visits: people who mostly look at Sales don't pick it again.
+    if (S.topic === undefined) {
+      try { S.topic = localStorage.getItem('dixi-topic') || ''; } catch (x) { S.topic = ''; }
     }
     if (S.nhom === undefined) {
-      try {
-        var savedGrouping = localStorage.getItem('dixi-nhom-theo');
-        S.nhom = savedGrouping === null ? 'loai' : savedGrouping;     // never chosen → group by kind
-      } catch (x) { S.nhom = 'loai'; }
+      try { S.nhom = localStorage.getItem('dixi-nhom-theo') || ''; } catch (x) { S.nhom = ''; }
     }
-    var wantPreview = S.view === 'preview';
-    var wantTools = S.view === 'tools';
-    $('#catTitle').textContent = wantTools ? 'Tools' : 'Reports';
-    var noneYet = !(d.reports || []).length;         // nothing to group, sort or search: a new installation, or a person without access
-    if ($('#nhomTheo')) $('#nhomTheo').style.display = wantTools || noneYet ? 'none' : '';
-    // Sorting, «Sync from storage» and «Add report» belong to Reports: Tools reuses this view but has none of them.
-    if ($('#sort')) $('#sort').style.display = wantTools || noneYet ? 'none' : '';
-    if ($('#addRep')) $('#addRep').style.display = !wantTools && d.me.isAdmin ? '' : 'none';
-    if ($('#aiOpen')) $('#aiOpen').style.display = !wantTools && !d.me.isGuest ? '' : 'none';
-    if ($('#catMore')) $('#catMore').style.display = !wantTools && d.me.isAdmin && d.env.luuBen ? '' : 'none';
-    // Published | Drafts: a draft (preview) is a state of a report, so it is a tab here, not a menu item.
-    var draftCount = (d.reports || []).filter(function (r: any) { return r.isPreview; }).length;
-    var tabs = $('#catTabs');
-    if (tabs) {
-      tabs.hidden = wantTools || (!draftCount && !wantPreview);
-      tabs.innerHTML = '<button data-go="catalog" role="tab" aria-pressed="' + !wantPreview + '">Published</button>'
-        + '<button data-go="preview" role="tab" aria-pressed="' + wantPreview + '" title="Not published">Drafts (' + draftCount + ')</button>';
+    var by = Object.hasOwn(GROUPINGS, S.nhom) && S.nhom !== 'type' ? S.nhom : '';      // «by type» is what the tabs do now
+    var appsTab = S.view === 'apps';
+    // Nothing to group, sort or filter: a new installation, or a person without access.
+    $('#nhomTheo').style.display = $('#sort').style.display = items.length ? '' : 'none';
+    $('#nhomTheo').value = by;
+    $('#addRep').style.display = d.me.isAdmin ? '' : 'none';
+    $('#addRep').textContent = appsTab ? '＋ Add app' : '＋ Add report'; $('#addRep').dataset.addrep = appsTab ? 'app' : '';
+    $('#aiOpen').style.display = !d.me.isGuest ? '' : 'none';
+    $('#catMore').style.display = d.me.isAdmin && d.env.luuBen ? '' : 'none';
+    drawTabs(items);
+    // The topics to choose from are the ones in use among the items this person sees. The number is for the open tab.
+    var topics = topicsOf(items.filter(function (r) { return inTab('catalog', r); })), here = items.filter(function (r) { return inTab(S.view, r); });
+    if (S.topic && !topics.some(function (x) { return x.name === S.topic; })) S.topic = '';     // renamed or gone: an empty list nobody can explain
+    var sel = $('#topicSel'), options = '<option value="">All topics</option>' + topics.map(function (x) {
+      return '<option value="' + esc(x.name) + '" translate="no">' + esc(x.name) + ' (' + here.filter(function (r) { return r.topic === x.name; }).length + ')</option>';
+    }).join('');
+    if (S.topicsDrawn !== options) sel.innerHTML = S.topicsDrawn = options;
+    sel.value = S.topic || '';
+    sel.style.display = topics.length ? '' : 'none';
+
+    var rows = sortRows(here.filter(matches)), apps = S.view === 'preview' ? 0 : rows.filter(isApp).length, reports = rows.length - apps;
+    var late = rows.filter(function (r: any) { return hasData(r) && (!r.age || r.age.late); }).length, sub: string[] = [];
+    if (S.view === 'preview') sub.push(reports + (reports === 1 ? ' draft' : ' drafts'));
+    else {
+      if (!appsTab && (reports || !apps)) sub.push(reports + (reports === 1 ? ' report' : ' reports'));
+      if (appsTab || apps) sub.push(apps + (apps === 1 ? ' app' : ' apps'));
     }
-    // The kind list is built from the data itself, so adding a C-code later gets its own filter entry.
-    var all = (d.reports || []).filter(function (r: any) { return !r.isPreview && (!wantTools || isTool(r)); });
-    var kindList: any[] = [];
-    all.forEach(function (r: any) {
-      var kindInfo = kindOf(r);
-      if (kindInfo.ma && !kindList.some(function (x) { return x.ma === kindInfo.ma; })) kindList.push(kindInfo);
-    });
-    kindList.sort(function (a: any, b: any) { return a.ma < b.ma ? -1 : 1; });
-    var sel = $('#locLoai');
-    if (sel) {
-      var needsRedraw = sel.options.length !== kindList.length + 1;
-      if (needsRedraw) {
-        sel.innerHTML = '<option value="">All kinds</option>' + kindList.map(function (x) {
-          return '<option value="' + esc(x.ma) + '">' + esc(x.ten) + ' ('
-            + all.filter(function (r: any) { return kindOf(r).ma === x.ma; }).length + ')</option>';
-        }).join('');
-      }
-      sel.value = S.loai || '';
-      // With a single kind the filter just takes up space; Tools has one kind by definition.
-      sel.style.display = kindList.length > 1 && !wantTools ? '' : 'none';
-    }
-    var rows = sortRows((d.reports || []).filter(function (r: any) {
-      if (wantPreview !== !!r.isPreview) return false;
-      if (!wantPreview && wantTools && !isTool(r)) return false;
-      if (!wantTools && S.loai && kindOf(r).ma !== S.loai) return false;
-      // Also search by display code: typing «A004» must find it. Same slip as the sorting —
-      // v40 added the code where rows are drawn but forgot two other places that read the report identity.
-      return !q || (r.title + ' ' + r.id + ' ' + codeOf(r.id)).toLowerCase().indexOf(q) >= 0;
-    }));
-    var stale = rows.filter(function (r: any) { return !r.age || r.age.late; }).length;
-    // "keep the latest N periods" is already in the Manage panel; not repeated here.
-    var tools = wantTools && !q ? toolSan(d) : [];
-    // One big card per tool: icon, name, what it is for, how many things it holds, one main action.
-    // Every action button has the same size; the Builder opens in a new tab, said by its title, not by a wider label.
-    var toolsHtml = tools.length ? '<div class="tool-cards">' + tools.map(function (t) {
-      var buttons = t.href
-        ? '<a class="btn primary tc-go" href="' + esc(t.href) + '" target="_blank" rel="noopener" title="Opens in a new tab">Open</a>'
-        : '<button class="btn primary tc-go" data-go="' + t.view + '">Open</button>';
-      return '<div class="tool-card"' + (t.view ? ' data-go="' + t.view + '"' : '') + '>'
-        + '<div class="tc-ic">' + ic(t.icon) + '</div>'
-        + '<div class="tc-t">' + esc(t.ten) + '</div>'
-        + '<div class="tc-d">' + esc(t.moTa) + '</div>'
-        + '<div class="tc-f"><span class="tc-n">' + t.dem.map(esc).join(' · ') + '</span>' + buttons + '</div></div>';
-    }).join('') + '</div>'
-      + (rows.length ? '<h4 class="tool-h">Uploaded tools</h4>' : '') : '';
-    var total = rows.length + tools.length;
-    $('#catSub').textContent = total + (wantTools ? (total === 1 ? ' tool' : ' tools') : (rows.length === 1 ? ' report' : ' reports'))
-      + (S.loai && !wantTools ? ' · ' + kindName(S.loai) : '')
-      + (stale ? ' · ' + stale + ' with outdated data' : '');
-    var by = S.nhom && GROUPINGS[S.nhom] ? S.nhom : '';
-    var selN = $('#nhomTheo'); if (selN) selN.value = by;
-    if (wantTools) by = '';                          // Tools has no grouping control
-    // Tools: the cards stand on the page itself; uploaded tools keep the usual bordered list below them.
-    $('#list').classList.toggle('bare', wantTools && !!tools.length);
-    if (!rows.length && tools.length) {
-      $('#list').innerHTML = toolsHtml;
-    } else if (!rows.length) {
+    if (late) sub.push(late + ' with outdated data');
+    $('#catSub').innerHTML = sub.map(function (x) { return '<span>' + x + '</span>'; }).join(' · ');      // one span each, so that each is translated by itself
+    // Cards stand on the page itself, rows in the usual frame.
+    $('#list').classList.toggle('bare', appsTab && !by && rows.length > 0);
+    if (!rows.length) {
       // What is being typed in the request survives the redraw every ten seconds.
-      var typed = $('#askNote'); if (typed && noneYet && !d.asked) return;
-      $('#list').innerHTML = '<div class="empty">' + (wantPreview ? 'No drafts.' : wantTools ? 'No tools match.' : noneYet ? (d.me.isAdmin ? 'No reports yet. Add a report or build one with AI.'
-        : emptyForNewcomer(d)) : !S.q && !S.loai && !d.reports.some(function (r: any) { return !r.isPreview; }) ? 'No published reports yet. Review and publish a report in Drafts.' : d.me.isAdmin ? 'No reports match.' : 'No reports match. You see only the reports shared with you. If a colleague has one you need, ask for its link: opening it lets you request access.') + '</div>';
-    } else if (!by) {
-      $('#list').innerHTML = tools.length ? toolsHtml + '<div class="list">' + rows.map(rowHtml).join('') + '</div>' : rows.map(rowHtml).join('');
-    } else {
-      // Keep the sort order WITHIN each group: grouping only gathers rows, it does not reshuffle
-      // the order the person just picked.
-      var grouping = GROUPINGS[by], order: any[] = [], byGroup: Dict = {};
-      rows.forEach(function (r: any) {
-        var g = grouping(r);
-        if (!byGroup[g.khoa]) { byGroup[g.khoa] = { ten: g.ten, uu: g.uu, ds: [] }; order.push(g.khoa); }
-        byGroup[g.khoa].ds.push(r);
-      });
-      order.sort(function (a: any, b: any) { return String(byGroup[a].uu) < String(byGroup[b].uu) ? -1 : 1; });
-      var gap = foldedGroups(by);
-      $('#list').innerHTML = toolsHtml + order.map(function (k) {
-        var g = byGroup[k], isFolded = gap.indexOf(k) >= 0;
-        return '<button class="nh" type="button" data-nhom="' + esc(k) + '" aria-expanded="' + (isFolded ? 'false' : 'true') + '">'
-          + '<span class="mui">▾</span>' + esc(g.ten)
-          + '<span class="dem">' + g.ds.length + '</span></button>'
-          + (isFolded ? '' : g.ds.map(rowHtml).join(''));
-      }).join('');
+      if ($('#askNote') && !items.length && !d.asked) return;
+      return redraw($('#list'), '<div class="empty">' + emptyText(items) + '</div>');
     }
+    // Without a grouping the All tab still puts the reports above the apps, each under its heading.
+    var how = by || (apps && reports ? 'type' : '');
+    if (!how) return redraw($('#list'), itemsHtml(rows));
+    // Keep the sort order WITHIN each group: grouping only gathers rows, it does not reshuffle the order the person just picked.
+    var grouping = GROUPINGS[how], order: any[] = [], byGroup: Dict = {};
+    rows.forEach(function (r: any) {
+      var g = grouping(r);
+      if (!byGroup[g.khoa]) { byGroup[g.khoa] = { ten: g.ten, uu: g.uu, own: g.own, ds: [] }; order.push(g.khoa); }
+      byGroup[g.khoa].ds.push(r);
+    });
+    order.sort(function (a: any, b: any) { return String(byGroup[a].uu) < String(byGroup[b].uu) ? -1 : 1; });
+    var gap = foldedGroups(how);
+    redraw($('#list'), order.map(function (k) {
+      var g = byGroup[k], isFolded = gap.indexOf(k) >= 0;
+      return '<button class="nh" type="button" data-nhom="' + esc(k) + '" aria-expanded="' + (isFolded ? 'false' : 'true') + '">'
+        + '<span class="mui">▾</span>' + (g.own ? '<span translate="no">' + esc(g.ten) + '</span>' : esc(g.ten))
+        + '<span class="dem">' + g.ds.length + '</span></button>'
+        + (isFolded ? '' : itemsHtml(g.ds));
+    }).join(''));
   }

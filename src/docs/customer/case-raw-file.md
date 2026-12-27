@@ -81,7 +81,7 @@ The result is **39,879.60**. Write it down, it is your proof for later. (In some
 
 ## 6. Describe the report
 
-Open **Reports → Build with AI**, then **Start** under **Use any AI chat**. Paste this:
+Open **Library → Build with AI**, then **Start** under **Use any AI chat**. Paste this:
 
 ```text
 Who reads it, and when: Mia runs three coffee corners. Every Sunday she plans the shifts of next week.
@@ -140,7 +140,7 @@ Three sentences, and next week's plan is different. That is the test of a good r
 
 ## 9. Publish
 
-Open **Reports → Drafts**, click **Publish**, confirm the dates. Then **Share** it with the people who need it.
+Open **Library → Drafts**, click **Publish**, confirm the dates. Then **Share** it with the people who need it.
 
 Next month, upload the new export under **Data entry → Coffee orders** and click **Refresh data** in the **⋯** menu of the report. You do not need the AI again.
 

@@ -3,6 +3,7 @@
 import type { Dict } from '../types/core.js';
 import TZ = require('../lib/tz.js');
 import PERIOD = require('../reports/period.js');
+import { noQueries } from '../reports/appspec.js';
 import { ctx, books, writeJson, schedFile } from './books.js';
 import { specOf, isSnap } from './periods.js';
 
@@ -18,6 +19,7 @@ function intList(v: any, min: number, hi: number) {
   return [...new Set(out)].sort((a, b) => a - b);
 }
 const FREQ = ['daily', 'weekly', 'monthly'];
+const NEVER: Dict = { daily: { enabled: false } };
 const SCHED_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MAX_DATES = 200;
 /** Specific dates: only real calendar days ('2027-02-30' is dropped), deduplicated, sorted ascending, capped. */
@@ -43,7 +45,7 @@ function exactDates(v: any[]) {
  *  Still returns and still WRITES the old fields (enabled/freq/time/dows/doms/dow) so that on rollback
  *  an old build reading this schedule store still understands it — the first enabled rule becomes its schedule. */
 function scheduleOf(id: string) {
-  const s = books.sched[id] || {};
+  const s = noQueries(specOf(id)) ? NEVER : books.sched[id] || {};      // an app without queries has nothing to refresh
   const timeOr = (v: any, fallback: any) => (TIME_RE.test(String(v || '')) ? v : fallback);
   const baseTime = timeOr(s.time, ctx.REBUILD_AT);
   // Reading an old copy (only freq + time): the rule matching freq is enabled, the other two disabled.

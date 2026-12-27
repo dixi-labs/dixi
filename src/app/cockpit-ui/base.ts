@@ -3,7 +3,7 @@
   var $ = function (s: string): any { return document.querySelector(s); };
   var $$ = function (s: string): any[] { return [].slice.call(document.querySelectorAll(s)); };
   var esc = function (s: any) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c as '&']; }); };
-  var S: Dict = { data: null, cur: null, tab: 'data', q: '', viewers: [], view: 'catalog', sort: (function () { try { return localStorage.getItem('dixi-sort') || 'fresh'; } catch (e) { return 'fresh'; } })(), sig: '' };
+  var S: Dict = { data: null, cur: null, tab: 'data', q: '', viewers: [], view: 'catalog', sort: (function () { try { return localStorage.getItem('dixi-sort') || 'attention'; } catch (e) { return 'attention'; } })(), sig: '' };
 
   function toast(msg: any, err?: any) {
     var e = document.createElement('div');

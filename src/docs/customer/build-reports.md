@@ -3,6 +3,8 @@
 For people who **make** reports. You describe the report in words, an AI writes it, Dixi runs it and shows a preview, and you check the
 numbers before it is published. There is no formula language to learn, but you must know what the right number is.
 
+To build something people *use*, such as a calculator or a checklist, see *Add an app* in [user-guide.md](user-guide.md), Part 3.
+
 To practice with sample data and a ready answer to paste, follow [first-report.md](first-report.md).
 
 | Role | May |
@@ -14,7 +16,7 @@ To practice with sample data and a ready answer to paste, follow [first-report.m
 
 ## 1. Have the data ready
 
-- **To try right away:** an admin clicks **Load samples** in the **Get started** box of the **Reports** page. Dixi adds four sample
+- **To try right away:** an admin clicks **Load samples** in the **Get started** box of the **Library**. Dixi adds four sample
   reports, the table `sample_sales`, and the model **Harbor Lane sales** to open in **Explore**. All numbers are fictional.
 - **Your own data:** an admin connects the database, Google Sheets or Excel under **Connections**. See
   [connect-your-data.md](connect-your-data.md).
@@ -67,7 +69,7 @@ So far, only you and the admins see the report. Before it is published, check:
 - Which days does the data cover?
 - Is something counted that should be left out, such as test stores or canceled orders?
 
-An admin opens **Reports → Drafts**, clicks **Publish**, reads the dates of the data, ticks the confirmation and clicks **Publish**. If you
+An admin opens **Library → Drafts**, clicks **Publish**, reads the dates of the data, ticks the confirmation and clicks **Publish**. If you
 are an editor, the draft waits for an admin; afterwards you own the report.
 
 From now on Dixi refreshes the report on its schedule, without an AI. Change the time in the **Schedule** tab.
@@ -89,6 +91,7 @@ Click the row of the report and open the **Sharing** tab.
 
 > The report should be split by person, but there is no **Row-level security** box? **Do not share it yet.** This report shows all the data
 > to everybody. Open **Build with AI → Change a report**, write “each person sees only their own region”, and publish the new version.
+> If people already use the report, follow [add-row-security.md](add-row-security.md), so that nobody suddenly sees an empty page.
 
 A person who is added to the report but has no rule sees no numbers.
 

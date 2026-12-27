@@ -64,6 +64,7 @@ export = (server: Dict) => {
     // not from the build time — the same way the All reports page counts. ≤2 days green, ≤7 amber, older red.
     const today = vnDate();
     const ageLabel = (rid: string) => {
+      if (cockpit.dataOf(rid) === 'none') return null;         // an app without data has no age
       const k = (cockpit.activePeriod && cockpit.activePeriod(rid)) || '';
       if (!period.VER_RE.test(k)) return { lop: 'none', chu: 'No data' };
       const freshness = cockpit.freshOf(rid);                  // by the last day the source had, when it was measured
@@ -83,9 +84,9 @@ export = (server: Dict) => {
       const directUrl = `${baseId}r/${encodeURIComponent(rid)}`;
       const tt = ageLabel(rid);
       return `<a class="it${on ? ' on' : ''}" href="${esc(linkOf(rid))}" data-thang="${esc(directUrl)}"`
-        + ` title="${esc(titleOf(rid))} — ${esc(tt.chu)}"${on ? ' aria-current="page"' : ''}>`
-        + `<span class="ab" aria-hidden="true">${esc(initialsOf(rid))}<i class="dot d-${tt.lop}"></i></span>`
-        + `<span class="lb"><span class="nm">${esc(titleOf(rid))}</span><span class="tu"><i class="dot d-${tt.lop}"></i>${esc(tt.chu)}</span></span></a>`;
+        + ` title="${esc(titleOf(rid))}${tt ? ` — ${esc(tt.chu)}` : ''}"${on ? ' aria-current="page"' : ''}>`
+        + `<span class="ab" aria-hidden="true">${esc(initialsOf(rid))}${tt ? `<i class="dot d-${tt.lop}"></i>` : ''}</span>`
+        + `<span class="lb"><span class="nm">${esc(titleOf(rid))}</span>${tt ? `<span class="tu"><i class="dot d-${tt.lop}"></i>${esc(tt.chu)}</span>` : ''}</span></a>`;
     };
     // Unnamed groups print NO heading: workspaces with a single group (and every workspace created before
     // 30.11.2026) must look exactly as before, without an empty heading line appearing on its own.

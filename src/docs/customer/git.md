@@ -38,6 +38,9 @@ reports/
     spec.json
     queries/stores.sql
     builder/page.html       only for a report with an HTML page of its own
+  loan-calculator/          an app without data: "type": "app", "queries": [], "builder": "builder/app.html"
+    spec.json
+    builder/app.html
 ```
 
 Only `spec.json`, `queries/*.sql` and `builder/*.html` are sent. Any other file in `queries` or `builder` stops the push, and so
@@ -71,7 +74,7 @@ node dixi.mjs status sales               # what is published, what waits, who mu
 
 | Answer | Meaning |
 |---|---|
-| draft v7 made | The preview is being built. Open **Reports → Drafts** in Dixi, check it, and publish it |
+| draft v7 made | The preview is being built. Open **Library → Drafts** in Dixi, check it, and publish it |
 | no change | Dixi has the same files, published or in the waiting draft. Nothing is made |
 | WARNING, row-level security | The change removes a limit on the rows that people see. Also shown by `--dry-run`. The push is not refused: read it |
 | refused | The reason follows, with the file. The other reports are still sent |
@@ -196,7 +199,7 @@ A new report that reads a connection must say from which day to which day each r
 - `history`: `false` when the source cannot return an earlier date.
 - In the SQL: `col >= '{{from}}' AND col < '{{to}}'`; for DATE columns `{{from_date}}` and `{{to_date}}`.
 
-The easiest way to a first package is **Reports → Build with AI**. Publish the report, then `pull` it.
+The easiest way to a first package is **Library → Build with AI**. Publish the report, then `pull` it.
 
 ## Limits
 

@@ -104,15 +104,20 @@ translate exactly, it leaves out and tells you why.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  S[("Warehouse,<br>database, sheets")] -->|"read-only SQL,<br>on a schedule"| D
-  AI["Claude, ChatGPT,<br>your notebook"] -->|"draft over MCP"| R{"A person<br>publishes"}
-  R --> D["Dixi:<br>report, data, metrics"]
-  D --> F["Row filter<br>on the server"]
-  F --> N(["North sees North"])
-  F --> O(["South sees South"])
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.svg">
+  <img alt="How Dixi works: ask an AI, or lay out a dashboard with charts from Explore; the AI builds the draft; a person publishes; each reader sees only their own rows" src="docs/assets/how-it-works.svg">
+</picture>
+
+Three ways to start, and all of them end in a draft that a person publishes:
+
+- **Ask in words.** Tell Claude, ChatGPT or another AI what the report should show. A notebook or a script can send a draft too.
+- **Design it first.** In the **Dashboard Builder**, place the charts and note on each one which metric it shows. **Build with AI** hands the layout and the notes to
+  your AI, which asks about what is missing and writes the report.
+- **Explore first.** Build charts from your data in **Explore** and add them to a dashboard. **Make report draft** turns it into a report with real numbers, without AI.
+  Once it is published, an AI can take it further, like any other report.
+
+What is behind it:
 
 - **A report is text**: a `spec.json`, SQL files and an HTML page. You can [read, compare and restore](docs/report-structure.md) every version.
 - **One container.** One Node.js process that keeps its state in files; there is no database to run. That also sets

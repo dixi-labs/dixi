@@ -2,6 +2,33 @@
 
 Read this before every upgrade: what changed, and whether a backup is required first.
 
+## Next version (in progress, not released)
+
+**Before you upgrade:** take a backup. Report kinds become types and topics at the first start, and names with accents in the table of data scopes are
+rewritten in one form; an older version does not read the new list. There are no new settings. Update the Dixi plugin for Claude if you want it to build apps.
+
+**New**
+- **Reports and apps, with topics.** Every item is now a **Report** or an **App**, and may have a **Topic**. This replaces the report kinds. An uploaded app,
+  such as a calculator, no longer shows a data age, never counts as outdated, and has no **Data** or **Schedule** tab. The upgrade turns the
+  kind *Tool* into the type App, and every kind you added or renamed into a topic. *Report*, *Dashboard* and *Analysis* become the type Report,
+  so these labels are no longer in the list. The old kinds are kept in the data folder (`kinds.before-types.json`, `tags.before-types.json`).
+  Dixi does not guess apps from their names: an admin sets the type with **✎** in the management panel. See `user-guide.md`, Part 3.
+- **The Library takes the place of the Reports page.** Tabs: **All · Reports · Apps · Drafts**. Reports are rows, and what needs attention comes first: a
+  failed refresh, then figures to check, then late data. An app is a card with an icon and a color, chosen with **✎**; click the card to open it. Admins
+  add one with **Library → Apps → + Add app**. Links and bookmarks still work: `#reports` opens the tab Reports, and `#tools` opens the tab Apps. The page
+  *Tools* is gone; **Dashboard builder** and **Data entry** are in the menu. A start page set to *Tools* now opens Apps.
+- **An AI can build apps.** **Build with AI** has a third choice, **New app**, and a connected AI or git can send one too. In `spec.json` an app says
+  `"type": "app"`, may have an `"icon"` and a `"color"`, and may have no queries (`"queries": []`). It is a draft until a person publishes it, and
+  **Publish** warns when an app declares no data source. A report still needs 1 to 10 queries. See `user-guide.md`, *Add an app*.
+- **New guide: add row-level security to a report in use** (`add-row-security.md`), with a table for your database, a file to practice with, and what
+  changes for the people who read the report.
+
+**Fixed**
+- **Names with accents in row-level security.** A value such as “Café” or “Miền Bắc” can be stored in two ways that look the same; Excel files, Macs
+  and some databases differ here. A person whose row used one way saw no data of a report that used the other. Both are now the same value in
+  reports, Explore, share links and the list of levels. Existing rows are updated at the first start, and reports need no refresh. If your data holds
+  both ways, people now see the rows of both. Case, spaces and missing accents still make a different value.
+
 ## 1.3.1 — December 2026
 
 Fixes only: no new settings, and nothing to change after the upgrade. Coming from 1.2.1 or earlier? Read the notes of 1.3.0 too.

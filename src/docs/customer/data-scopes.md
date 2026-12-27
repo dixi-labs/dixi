@@ -7,6 +7,9 @@ database, or from all three.
 
 Permission to **open** a report is separate and is managed on the report's **Sharing** tab.
 
+Is the report already in use, and does everyone still see everything? [add-row-security.md](add-row-security.md) shows the whole way with an example,
+from an empty table in the database to the check that each person sees the right numbers.
+
 ![Data scopes: two groups see all data, three store managers see one region each](img/scopes.png)
 
 ## How a row works
@@ -19,7 +22,9 @@ Permission to **open** a report is separate and is managed on the report's **Sha
 
 - **Dimension** is the name a report uses for the column it limits rows by, for example `region`. It is not
   case-sensitive.
-- **Allowed values** must match the report's data exactly. Data scopes marks values that are not found in any report.
+- **Allowed values** must match the report's data: upper and lower case, spaces and accents count. Data scopes marks values that
+  are not found in any report. Some programs store an accented letter as one character, others as a letter and a separate mark. They look
+  the same, and Dixi treats them as the same value.
 - **Rows are cumulative.** North from your database and South added manually give access to North and South. To reduce
   access, remove or change the row that grants it.
 - **A person without a row sees no data.** Admins and the owners of a report see every row.
@@ -94,6 +99,11 @@ FROM   hr.employees
 WHERE  status = 'active';
 ```
 
+No such list in your database yet? [add-row-security.md](add-row-security.md#2-fill-in-the-table) has a table you can create, and what to write in each column.
+
+The sync reads only these three columns. Two things are different from a file: a row is for **one person**, not for a group, and Dixi reads **no end
+date**. If access ends on a day, keep that day in your table and leave out ended rows in the query: `WHERE valid_to IS NULL OR valid_to >= CURRENT_DATE`.
+
 For several dimensions, combine them with `UNION ALL`. A person with two regions has two rows. The value `*` grants access to
 all data.
 
@@ -139,7 +149,7 @@ Dashboard Builder. Only admins can open the page.
 | What you see | Why, and what to do |
 |---|---|
 | Somebody opens a report and sees no data | They have access to the report but no row here. Add one, or add their group |
-| Their row is there and they still see nothing | The value is written differently from the report's data, or the row has ended. **Dimensions** lists values that exist in no report; ended rows are under “Ended” |
+| Their row is there and they still see nothing | The value is written differently from the report's data (another case, an extra space, a missing accent), or the row has ended. **Dimensions** lists values that exist in no report; ended rows are under “Ended” |
 | Somebody sees more than you allowed | Rows add up. Another row, a group or `*` gives the rest: **Check a person** shows each source. Admins and report owners see every row |
 | You removed a row and it came back | It comes from your database. Remove it there, or change the query of the sync |
 | Dixi asks for an end date | The person is outside your organization. Set **Until**, one year at most |

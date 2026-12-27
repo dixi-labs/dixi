@@ -1,10 +1,15 @@
 /* A report → the side panel: Overview, Sharing, Schedule, History. Part of the cockpit page: see index.js. */
+  /** Tabs that have nothing to say about this item: an app without data has no Data tab, and no Schedule tab either unless an e-mail
+   *  delivery is set up for it. That one keeps running, so there has to be a place to see and stop it. */
+  function tabOff(r: any, t: string) { return !!r && !hasData(r) && (t === 'model' || (t === 'sched' && !r.mails)); }
   function selTab(t: any) {
     if (t === 'ver' || t === 'log') t = 'hist';   // old tab names (links, saved state) → History
+    var cur = rep(S.cur); if (tabOff(cur, t)) t = 'data';
     S.tab = t;
     $('#drawer').classList.toggle('wide', t === 'model'); $('#drawer').classList.toggle('full', t === 'model' && !!S.full);
     $('#dFull').hidden = t !== 'model'; $('#dFull').setAttribute('aria-pressed', String(!!S.full)); $('#dFull').title = S.full ? 'Exit full screen' : 'Full screen';
     $$('.tab').forEach(function (b) {
+      b.hidden = tabOff(cur, b.dataset.tab);
       b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false');
       var row = b.parentElement; if (b.dataset.tab === t && row) row.scrollLeft += b.getBoundingClientRect().left - row.getBoundingClientRect().left - 40;   // on a phone the tabs are wider than the screen
     });
@@ -37,13 +42,14 @@
     $('#dState').innerHTML = r.phase === 'san-sang' ? '' : phaseBadge(r);
     // One line: which period, how fresh, and who to ask. Size, raw data and peak memory are in the Log tab.
     var owners = (r.chu || []);
-    $('#dSub').innerHTML = (r.builtAt ? 'Period ' + esc(fmtD(r.activePeriod)) + ' · refreshed ' + esc(clock(r.builtAt)) + ' on ' + esc(fmtDM(vnISO(r.builtAt).slice(0, 10))) : 'Not refreshed') + ' · ' + (owners.length
+    var withData = hasData(r);
+    $('#dSub').innerHTML = (!withData && r.builtAt ? 'Updated ' + esc(clock(r.builtAt)) + ' on ' + esc(fmtDM(vnISO(r.builtAt).slice(0, 10))) : r.builtAt ? 'Period ' + esc(fmtD(r.activePeriod)) + ' · refreshed ' + esc(clock(r.builtAt)) + ' on ' + esc(fmtDM(vnISO(r.builtAt).slice(0, 10))) : 'Not refreshed') + ' · ' + (owners.length
       ? 'owner <b translate="no">' + owners.map(function (g: any) { return esc(g.kieu === 'nhom' ? groupName(g.id) : String(g.id).split('@')[0]); }).join(', ') + '</b>'
       : '<span class="badge b-warn">no owner</span>' + (r.canOwn ? ' <button class="lnk" id="toiLamChu" title="Assign yourself as the report owner">Assign to me</button>' : ''));
     // The A00x code is just a label for readers. The technical key CANNOT change and is what links, folders on the store and admin
     // commands use: whoever receives «A004 is broken» needs it. One click away, so it does not take a line of every report.
     $('#mm-drawer').innerHTML = '<button data-copytext="' + esc(r.id) + '" title="Used in links and admin commands">Copy technical key <code translate="no">' + esc(r.id) + '</code></button>'
-      + '<button data-copytext="' + esc(new URL('r/' + r.id, location.href).href) + '">Copy report link</button>';
+      + '<button data-copytext="' + esc(new URL('r/' + r.id, location.href).href) + '">' + (isApp(r) ? 'Copy app link' : 'Copy report link') + '</button>';
 
     // ── tab Data & periods
     // The estimate comes from `buildSec` of the latest build run — a REAL number, not a hard-coded
@@ -82,7 +88,10 @@
     // Manual reports take a pre-built .html file, app-built reports take a new CODE PACKAGE.
     var uploadDetails = '';
     var upCard = r.external
-      ? '<div class="card"><h3>Update this report</h3>'
+      ? !withData && !r.snap ? '<div class="card"><h3>Update this app</h3>'         // no data, so no period to ask for: the file counts from today
+        + '<div class="field"><label for="upFile">App file (.html)</label><input type="file" id="upFile" accept=".html,.htm"></div><input type="hidden" id="upPeriod" value="' + esc(d.env.today) + '">'
+        + '<p class="note">Replaces the current file.</p><div class="actions"><button class="btn primary" id="upBtn">Upload</button></div><div id="upBox">' + upBoxHtml() + '</div></div>'
+      : '<div class="card"><h3>Update this report</h3>'
         + '<div class="grid2"><div class="field"><label>Report file (.html)</label><input type="file" id="upFile" accept=".html,.htm"></div>'
         + '<div class="field"><label>Data period <span class="note">required</span></label>'
         + '<input type="date" id="upPeriod" value="' + esc(String((S.up && S.up.period) || (r.snap ? '' : d.env.today)).slice(0, 10)) + '">'
@@ -94,10 +103,10 @@
         + '<div id="upBox">' + upBoxHtml() + '</div>' + uploadDetails + '</div>'
       : !d.env.mayPackage ? '<div class="card"><h3>Update report package</h3><p class="note" style="margin:0">Only an admin can upload and publish a report package. '
         + 'With a connected AI you can send a change as a draft for an admin to publish.</p></div>'
-      : '<div class="card"><h3>Update report package</h3>'
-        + '<p class="note" style="margin-top:0">Upload a new package to change calculations or columns. Review the preview, then click Publish.</p>'
+      : '<div class="card"><h3>' + (isApp(r) ? 'Update app package' : 'Update report package') + '</h3>'
+        + '<p class="note" style="margin-top:0">' + (withData ? 'Upload a new package to change calculations or columns. Review the preview, then click Publish.' : 'Upload a new package to change the app. Review the preview, then click Publish.') + '</p>'
         + '<div class="actions" style="margin-bottom:0"><button class="btn primary" data-newpkg="' + esc(r.id) + '">Upload new package</button>'
-        + '<button class="btn" data-move="' + esc(r.id) + '" title="Compare its numbers with the report it replaces">Compare with the old report</button></div></div>';
+        + (withData ? '<button class="btn" data-move="' + esc(r.id) + '" title="Compare its numbers with the report it replaces">Compare with the old report</button>' : '') + '</div></div>';
 
     var liveVersion = '';
     if (r.versions) {
@@ -128,15 +137,18 @@
     // Take the report away: print / PDF and the data as Excel (the file this person may open — RLS included).
     var getHtml = r.ready && !r.isPreview
       ? '<div class="card"><h3>Export</h3><div class="actions" style="margin:0">'
-        + '<a class="btn" href="r/' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener">Open report</a>'
+        + '<a class="btn" href="r/' + encodeURIComponent(r.id) + '" target="_blank" rel="noopener">' + (isApp(r) ? 'Open app' : 'Open report') + '</a>'
         + '<a class="btn" href="r/' + encodeURIComponent(r.id) + '?print=1" target="_blank" rel="noopener" title="Opens the report and the print dialog. Select Save as PDF to create a PDF file.">Print / PDF</a>'
-        + '<button class="btn" type="button" data-xlsx="' + esc(r.id) + '" title="Report data, one sheet per dataset">Download data (Excel)</button>'
+        + (withData ? '<button class="btn" type="button" data-xlsx="' + esc(r.id) + '" title="Report data, one sheet per dataset">Download data (Excel)</button>' : '')
         + '</div></div>'
       : '';
     $('#paneData').innerHTML = activateBox + errorBox + getHtml + (r.external
-      ? '<div class="card"><h3>Data source</h3>'
+      ? '<div class="card"><h3>' + (withData ? 'Data source' : 'About') + '</h3>'
         + (r.ghiChu ? '<div class="callout"><b>Note:</b> ' + esc(r.ghiChu) + '</div>' : '')
       + '<div class="actions" style="margin-bottom:0"><button class="btn" id="suaExt">Edit name and note</button></div></div>'
+      // An app that is only its page: publishing or going back to a version builds it. The button is for a build that failed.
+      : !withData ? '<div class="card"><h3>Page</h3><p class="note" style="margin-top:0">Package version <b>' + esc(liveVersion || '—') + '</b>. This app declares no data source, so there is nothing to refresh.</p>'
+        + '<div class="actions" style="margin-bottom:0"><button class="btn" id="buildAgain"' + (runningKeys.length ? ' disabled' : '') + '>Build again</button></div></div>'
       : '<div class="card"><h3>Refresh data</h3>'
       + '<p class="note" style="margin-top:0">'
       + (r.buildSec
@@ -152,7 +164,8 @@
       + (runningKeys.length ? '<p class="note">Refreshing period ' + runningKeys.map(fmtD).join(', ')
         + '. You can refresh another period at the same time.</p>' : '')
       + '</div>')
-      + '<div class="card"><h3>' + (r.snap ? 'Periods <span class="note" style="text-transform:none;letter-spacing:0">last ' + d.env.maxPeriods + ' kept</span>' : 'Data') + '</h3>'
+      // An app without data keeps its files in History; the periods show here only while there is something to choose or to turn off.
+      + (!withData && !r.snap && (r.periods || []).length < 2 ? '' : '<div class="card"><h3>' + (r.snap ? 'Periods <span class="note" style="text-transform:none;letter-spacing:0">last ' + d.env.maxPeriods + ' kept</span>' : 'Data') + '</h3>'
       + (r.isPreview ? '' : '<label class="check"><input type="checkbox" id="snapOn"' + (r.snap ? ' checked' : '') + (r.canOwn ? '' : ' disabled') + '> <span><b>Snapshots</b>: keep a version of each period</span></label>'
         + '<p class="note">' + (r.snap ? 'One version per day, or one per run when several runs a day are scheduled (Schedule tab). Readers can choose a period.'
           : 'Off: a refresh replaces the data, and the report link always opens the latest.' + ((r.periods || []).length > 1 ? ' Earlier versions stay until you delete them.' : '')) + '</p>')
@@ -163,13 +176,13 @@
           return '<tr><td><b>' + esc(fmtD(x.date)) + '</b><div class="note">' + esc(x.text || ('refreshed ' + clock(x.builtAt) + ' ' + fmtDM(vnISO(x.builtAt).slice(0, 10)))) + '</div></td>'
             + '<td class="note">' + esc('replaced ' + clock(x.replacedAt) + ' ' + fmtDM(vnISO(x.replacedAt).slice(0, 10)) + (x.by ? ' by ' + x.by.split('@')[0] : '')) + (x.reason ? '<br>“' + esc(x.reason) + '”' : '') + '</td>'
             + '<td>' + (r.canOwn ? '<button class="btn sm" data-khoiphucky="' + esc(x.name) + '">Restore</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></details>' : '')
-      + '</div>'
+      + '</div>')
       + (r.coSo && !r.isPreview ? '<div class="card" id="soChay"><h3>Key figures by run</h3><p class="note">Loading…</p></div>' : '')
       + upCard + dropPreviewBox;
     if (r.coSo && !r.isPreview) drawRunLog(r);
     if ($('#rvBox')) drawReview(r);
 
-    drawModel(r);                       // Data model tab: fetched separately via /_datamodel, cached per (report, period)
+    if (withData) drawModel(r);                       // Data model tab: fetched separately via /_datamodel, cached per (report, period)
 
     // ── Version tab: code only
     if (r.versions) {
@@ -233,7 +246,7 @@
           + '</div></td></tr>';
       }).join('');
       $('#paneVer').innerHTML = '<div class="card"><h3>Uploaded files</h3>'
-        + '<p class="note" style="margin-top:0">One file per period. Upload new files in the <b>Overview</b> tab.</p>'
+        + '<p class="note" style="margin-top:0">' + (withData ? 'One file per period. ' : '') + 'Upload new files in the <b>Overview</b> tab.</p>'
         + (hrows
           ? '<div style="overflow-x:auto"><table class="t"><thead><tr><th>File</th><th></th></tr></thead><tbody>'
             + hrows + '</tbody></table></div>'
@@ -257,7 +270,7 @@
         + (l.enabled ? ' checked' : '') + '> <b>' + label + '</b></label><div class="luat-than">';
     };
     // A report uploaded by hand has nothing to refresh: say how it is updated instead of showing a schedule that never runs.
-    $('#paneSched').innerHTML = r.external ? '<div class="card"><h3>Schedule</h3><p class="note" style="margin:0">This report is updated by uploading a file, so there is nothing to refresh on a schedule. '
+    $('#paneSched').innerHTML = !withData ? '' : r.external ? '<div class="card"><h3>Schedule</h3><p class="note" style="margin:0">This report is updated by uploading a file, so there is nothing to refresh on a schedule. '
       + '<button class="lnk" type="button" data-manage="' + esc(r.id) + '">Upload a new period</button></p></div>' : '<div class="card"><h3>Schedule</h3>'
       + '<p class="note" style="margin-top:0">Currently: <b>' + esc(describeSchedule(sc)) + '</b>'
       + '<br>'
@@ -300,7 +313,7 @@
       window.DIXI_EMAIL.render(r.id, emBox);
     }
     // Alerts on a number (alerts.client.ts): admins, like the channels they use.
-    if (S.data.me.isAdmin && !r.isPreview && window.DIXI_ALERTS) {
+    if (S.data.me.isAdmin && !r.isPreview && withData && window.DIXI_ALERTS) {
       var alBox = document.createElement('div'); alBox.id = 'paneAlerts';
       $('#paneSched').appendChild(alBox);
       window.DIXI_ALERTS.render(r.id, alBox);

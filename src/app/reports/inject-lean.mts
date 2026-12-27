@@ -86,7 +86,9 @@ for (const inp of inputs) {
     jsonPaths.push(p);
   }
 }
-if (jsonPaths.length === 0) { log('ERR', 'No .json files to load'); process.exit(1); }
+// An app without queries (appspec.ts): the page is the whole report. Nothing is embedded, only the check of «Build with AI» is added.
+const NO_DATA = process.env.DIXI_NO_DATA === '1';
+if (jsonPaths.length === 0 && !NO_DATA) { log('ERR', 'No .json files to load'); process.exit(1); }
 
 // ── [memory-saving version] NO parsing: only record the files; data is compressed file by file at the embed step ──
 const parsed = jsonPaths.map(jp => ({ name: basename(jp), path: jp }));
@@ -137,8 +139,8 @@ const builderVersion = verMatch ? verMatch[1] : 'unknown';
 
 const hasIngestGz = /function\s+ingestInlineGz/.test(tmpl);
 const hasClassify = /function\s+classifyAndLoad/.test(tmpl);
-if (!hasIngestGz) { log('ERR', 'The memory-saving embedder needs a builder with ingestInlineGz()'); process.exit(3); }
-if (!hasIngestGz && !hasClassify) {
+if (!hasIngestGz && !NO_DATA) { log('ERR', 'The memory-saving embedder needs a builder with ingestInlineGz()'); process.exit(3); }
+if (!hasIngestGz && !hasClassify && !NO_DATA) {
   log('ERR', `Builder ${basename(TEMPLATE_FILE)} has neither ingestInlineGz() nor classifyAndLoad() — `
     + 'the injector does not know where to put the data.');
   log('ERR', 'How to fix: keep the file-loading function of the drag-and-drop area and name it classifyAndLoad(files), '
@@ -232,6 +234,11 @@ try {
   mkdirSync(outputDir, { recursive: true });
   const fd = openSync(outPath, 'w');
   const w = (str: string) => writeSync(fd, str, null, 'utf8');
+  if (NO_DATA) {
+    w(tmpl.slice(0, bi) + autoInit + '\n' + tmpl.slice(bi)); closeSync(fd);
+    log('OK', `Written: ${outPath} (${Math.round(statSync(outPath).size / 1024)} KB, no data)`);
+    process.exit(0);
+  }
   w(tmpl.slice(0, hi));
   w(periodTag);
   w('<script>\n' + `/* __INLINE_FILES_GZ__ — embedded by generate-report.mjs (template ${builderVersion}); array: each element is ONE gz+b64 file */\n` + 'var __INLINE_FILES_GZ__ = [');

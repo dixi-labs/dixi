@@ -63,6 +63,7 @@ export = (server: Dict) => {
     const period = String(url.searchParams.get('period') || '');
     if (!state[id] || id.endsWith('-preview')) return send(404, 'application/json', JSON.stringify({ error: 'No such report.' }));
     if (!cockpit.canView(user, id)) return send(403, 'application/json', JSON.stringify({ error: 'No access to this report.' }));
+    if (cockpit.dataOf(id) === 'none') return send(422, 'application/json', JSON.stringify({ error: 'This app has no data to export.' }));
     return fileForUser(user, id, period).then((f: any) => {
       if (!f) return send(404, 'application/json', JSON.stringify({ error: 'No file is available to you for this period.' }));
       const wb = exportx.workbookFor(f);
