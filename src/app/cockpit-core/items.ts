@@ -1,13 +1,15 @@
 // cockpit-core/items.ts — what an item of the Library is: a report (read) or an app (used), its topic, the look of an app, and where its numbers come from.
 
 import type { Dict } from '../types/core.js';
+import fs = require('node:fs');
 import path = require('node:path');
 import type { DataKind, ItemType } from '../types/items.js';
 import { ctx, books, writeJson, itemsFile, cleanTopic } from './books.js';
 import { baseIdOf } from './labels.js';
 import { ICONS, COLORS } from '../lib/appicons.js';
 import appspec = require('../reports/appspec.js');
-import { specOf } from './periods.js';
+import appnet = require('../lib/appnet.js');
+import { specOf, activePath } from './periods.js';
 import { scheduleOf } from './schedule.js';
 import { activateVersion, packageOf, pkgDirFor } from './packages.js';
 
@@ -62,12 +64,23 @@ function dataOf(id: string): DataKind {
 function save(id: string, change: Dict) {
   const g = baseIdOf(id), next = Object.assign({}, entry(id), { type: typeOf(id) }, change);
   for (const k of ['topic', 'icon', 'color']) if (!next[k]) delete next[k];
+  if (!(next.hosts || []).length) delete next.hosts;
   books.items = Object.assign({}, books.items, { [g]: next });
   writeJson(itemsFile(), books.items);
 }
 const setType = (id: string, type: ItemType) => save(id, { type });
 /** Only what differs from the look it has by itself is written down. */
 const setLook = (id: string, icon: string, color: string) => save(id, { icon, color: color === ownColor(id) ? '' : color });
+/** The addresses an admin allowed for this app (lib/appnet.ts). Only that list decides: a package cannot ask for one by itself. */
+const hostsOf = (id: string): string[] => (typeOf(id) === 'app' ? appnet.clean(entry(id).hosts || []).hosts : []);
+const setHosts = (id: string, hosts: string[]) => save(id, { hosts });
+/** What the browser is told about the page: nothing for a report, for an app that it may not talk to other addresses. */
+const netPolicy = (id: string): string => (typeOf(id) === 'app' ? appnet.policy(hostsOf(id)) : '');
+/** The addresses the page of this app uses and may not. */
+function blockedOf(id: string): string[] {
+  const f = typeOf(id) === 'app' ? activePath(id) : null;
+  try { return f && fs.statSync(f).size <= 16 * 1048576 ? appnet.blocked(fs.readFileSync(f, 'utf8'), hostsOf(id)) : []; } catch { return []; }
+}
 /** «sales» typed where others say «Sales» is the same topic: the spelling in use wins. */
 function setTopic(id: string, text: any) {
   const topic = cleanTopic(text), g = baseIdOf(id);
@@ -85,4 +98,4 @@ function renameTopic(from: string, to: any) {
   return ids.length;
 }
 
-export { TYPES, ICONS, COLORS, typeOf, topicOf, iconOf, colorOf, dataOf, setType, setTopic, setLook, renameTopic, publishVersion };
+export { TYPES, ICONS, COLORS, typeOf, topicOf, iconOf, colorOf, dataOf, setType, setTopic, setLook, renameTopic, hostsOf, setHosts, netPolicy, blockedOf, publishVersion };

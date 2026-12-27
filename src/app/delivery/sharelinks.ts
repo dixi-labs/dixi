@@ -194,10 +194,11 @@ function alreadySeen(it: Dict) {
     + `This data was refreshed on ${dataTime}, after this link was created.</div>\n`);
 }
 function sendFile(req: Req, res: Res, it: any, f: any) {
+  const net = ctx.cockpit.netPolicy(it.report);         // an app may not talk to other addresses (lib/appnet.ts)
   const head = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store',
     'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow', vary: 'accept-encoding',
     // Reports run in a sandbox (opaque origin) like the /r/ route — see SANDBOX_CSP in server.js.
-    'content-security-policy': `${res.getHeader('content-security-policy') || "frame-ancestors 'self'"}${isTrusted(it.report) ? '' : '; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms allow-modals'}` };
+    'content-security-policy': `${res.getHeader('content-security-policy') || "frame-ancestors 'self'"}${isTrusted(it.report) ? '' : (net ? '; ' + net : '') + '; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms allow-modals'}` };
   const fst = fs.statSync(f), countView = alreadySeen(it);
   const gz = `${f}.gz`;
   if (!countView && /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && brandmark.gzOk(gz, fst)) {

@@ -42,6 +42,9 @@ type is one word on the item (`cockpit-core/items.ts`), next to its topic, a fre
 - **Cost:** Dixi cannot look into an uploaded page. An uploaded app counts as one without data, and only an admin can say that it is an app.
 - **An app may have no queries, a report may not** (`reports/appspec.ts`). A report without a source would be numbers that nobody can check. For an app the
   person who publishes is told that it declares none.
+- **An app may not contact other addresses** (`lib/appnet.ts`), a report may. People type into an app, and its page could send that anywhere. The
+  header of the page tells the browser to refuse it; an admin allows single addresses. Reports keep loading a chart library from a CDN, as many
+  do. **Limit:** a link, or a script that opens another page, still works. The person sees that page open.
 
 ## AI proposes, a person publishes
 
@@ -73,7 +76,7 @@ The server uses the HTTP module of Node.js. The browser side is plain scripts, w
 
 - **Why:** fewer packages to update and to trust, and a report with charts stays small enough to e-mail.
 - **Cost:** each chart type is written by hand, so there are fewer of them than in tools built on a chart library.
-- **One set:** the Chart library, the Dashboard Builder and reports made with AI use the same charts (`page-kit/`), so what a person chooses is what
+- **One set:** the Chart gallery, the Dashboard Builder and reports made with AI use the same charts (`page-kit/`), so what a person chooses is what
   the report shows. Explore, and charts that come from it, still use `viz/`. See [Where it is going](architecture.md#where-it-is-going).
 
 ## TypeScript on the server, checked before it runs

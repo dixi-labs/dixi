@@ -8,7 +8,7 @@ Priorities change with feedback – comment in Discussions.
 - Semantic layer: metrics, dimensions, relationships
 - Explore: drag-and-drop analysis on the semantic layer, with calculated fields, comparisons over time and saved analyses
 - For analysts: median, percentiles and standard deviation, totals of totals, trend lines, cohorts, what-if parameters and forecasts
-- Chart library: 49 charts, with when to use each one
+- Chart gallery: 49 charts, with when to use each one
 - Company handbook: approved business rules, sent to every AI that builds reports
 - Row-level security per person and group, preview “view as”
 - MCP server for Claude, ChatGPT and other agents

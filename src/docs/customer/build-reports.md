@@ -52,7 +52,7 @@ Click **Next: choose the data**, name the report, select the connection and the 
 
 ![The preview appears in Dixi](img/first-report-preview.png)
 
-**You want a certain chart?** Open **Reports → Chart library** to see which one fits your question and what data it needs. Then write its name in
+**You want a certain chart?** Open **Content → Chart gallery** to see which one fits your question and what data it needs. Then write its name in
 **Requested change**, for example *show the complaints as a Pareto*. You can also ask for:
 
 - **one small chart per region** (or team, product, month), all on one scale: *show the revenue per month, one chart per region*;

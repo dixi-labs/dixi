@@ -8,7 +8,7 @@
  *  - Charts only DRAW. Metrics are defined once in the dashboard spec, never inside a chart.
  *  - Sample data is fictional («Harbor Lane Market»).
  *
- * Names, groups and the words «when to use it» come from the Chart library (chart-library/library.ts), and so do the charts
+ * Names, groups and the words «when to use it» come from the Chart gallery (chart-library/library.ts), and so do the charts
  * without a renderer here: page-kit/draw.ts draws them with the sample rows of the library, as a report draws them with its own.
  *
  * Works in the browser (window.DixiCharts; needs _charts/kit.js before it) and in Node (require) — the server reads the registry

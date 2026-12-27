@@ -168,11 +168,11 @@
   function renderNavGuest(d: any) {
     var all = d.reports || [], t = d.env.tools || {}, L = navLock;
     var viewSets = (d.bos || []).filter(function (b: any) { return (b.items || []).length; });
-    $('#nav').innerHTML = navGroup('Reports',
+    $('#nav').innerHTML = navGroup('Content',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)
         + navBtn('catalog', 'list', 'Library', all.length)
         + (t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : '')
-        + navBtn('charts', 'pie', 'Chart library', ''))
+        + navBtn('charts', 'pie', 'Chart gallery', ''))
       + navGroup('Data', L('conn', 'db', 'Connections') + navBtn('explore', 'explore', 'Explore', '') + L('entry', 'form', 'Data entry'))
       + navGroup('Automation', L('lich', 'cal', 'Schedules') + L('tele', 'send', 'Channels'))
       + navGroup('Sharing', L('people', 'person', 'People') + L('nhom', 'users', 'Groups') + L('shares', 'link', 'Share links'))
@@ -235,11 +235,11 @@
       S.exploreN = 0;
       fetch('_explore/sources').then(function (r) { return r.json(); }).then(function (j: any) { S.exploreN = (j.sources || []).length + (j.models || 0); if (S.exploreN) renderNav(); }).catch(function () {});
     }
-    $('#nav').innerHTML = navGroup('Reports',
+    $('#nav').innerHTML = navGroup('Content',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)
         + navBtn('catalog', 'list', 'Library', list)
         + (canEdit && t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : '')
-        + (canEdit ? navBtn('charts', 'pie', 'Chart library', '') : ''))
+        + (canEdit ? navBtn('charts', 'pie', 'Chart gallery', '') : ''))
       + navGroup('Data',
         // Connections: admins, and (DIXI_CONNECTIONS_BY) people who may add their team's connections.
         ((adm || (d.env.connBy === 'editors' && canEdit) || (d.env.connBy === 'everyone' && !d.me.isGuest)) ? navBtn('conn', 'db', 'Connections', '') : '')

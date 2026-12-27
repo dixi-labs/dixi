@@ -109,7 +109,7 @@ function files(DATA: string, ids: string[], list: Dict | null) {
   for (const id of Object.keys(codes)) if (taken.has(codes[id])) delete codes[id];         // a sample in the way gets the next free code
   for (const r of shown) {
     if (r.ma) codes[r.id] = r.ma;
-    items[r.id] = { type: r.type, topic: r.topic, ...(r.icon ? { icon: r.icon } : {}), ...(r.type === 'app' && r.color ? { color: r.color } : {}) };
+    items[r.id] = { type: r.type, topic: r.topic, ...(r.icon ? { icon: r.icon } : {}), ...(r.type === 'app' && r.color ? { color: r.color } : {}), ...(r.hosts ? { hosts: r.hosts } : {}) };
   }
   write('codes.json', codes); write('items.json', items);
   const now = Date.now(), day = (n: number) => tz.day(now - n * DAY);

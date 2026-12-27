@@ -1,4 +1,4 @@
-// chartlibrary.ts: the Chart library page: every chart a Dixi report can draw, with when to use it, how to read it and the data it
+// chartlibrary.ts: the Chart gallery page: every chart a Dixi report can draw, with when to use it, how to read it and the data it
 // needs (library.ts). The page draws the samples with the code that draws reports, so what somebody chooses is what they get.
 // Everybody who can sign in may look: the rows are made up, and nothing here writes.
 //

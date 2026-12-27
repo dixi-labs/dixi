@@ -550,7 +550,7 @@
         + '<div class="field"><label for="exTopic">Topic</label><input id="exTopic" list="exTopics" maxlength="40" autocomplete="off" placeholder="Select or enter a topic" value="' + esc(rx.topic || '') + '">'
         + '<datalist id="exTopics">' + topicsOf(S.data.reports || []).map(function (x) { return '<option value="' + esc(x.name) + '"></option>'; }).join('') + '</datalist>'
         + '<span class="note">For example Sales or Finance. Leave empty for none.</span></div></div>'
-        + lookPicker(rx)
+        + lookPicker(rx) + netField(rx)
         + (rx.external
           ? '<div class="field"><label>Source note</label><input id="exNote2" value="' + esc(rx.ghiChu || '') + '">'
             + '<span class="note">Shown as ⓘ next to the name.</span></div>'
@@ -568,7 +568,7 @@
         var body: Dict = { id: S.cur, title: String(($('#exTitle2') || {}).value || '').trim() };
         if ($('#exMa2')) body.ma = String($('#exMa2').value || '').trim();
         if ($('#exNote2')) body.note = String($('#exNote2').value || '').trim();
-        var look = chosenLook();
+        var look = chosenLook(), hosts = String($('#exHosts').value || '').trim();
         var topic = $('#exTopic') ? String($('#exTopic').value || '').trim() : null, type = $('#exType') ? $('#exType').value : '';
         var oldReport = rep(S.cur) || {};
         var newHeap = $('#exHeap') ? Math.round(Number($('#exHeap').value) || 0) : null;
@@ -586,11 +586,13 @@
             if (topic !== null && topic !== (oldReport.topic || '')) next.topic = topic;
             if (type && type !== (oldReport.type || 'report')) next.type = type;
             if (type === 'app' && (look.icon !== (oldReport.icon || '') || look.color !== oldReport.color)) { next.icon = look.icon; next.color = look.color; }
-            return Object.keys(next).length > 1 ? post('_item', next).then(function () { return j; }) : j;
+            if (type === 'app' && S.data.me.isAdmin && hosts !== (oldReport.hosts || []).join(', ')) next.hosts = hosts;
+            return Object.keys(next).length > 1 ? post('_item', next).then(function () { if (next.type === 'app') tellBlocked(body.id); return j; }) : j;
           })
           .then(function (j: any) { toast(j.message || 'Saved.'); return load(); })
           .catch(function (err: any) { toast(err.message, true); });
       }, 'Save');
+      if (isApp(rx)) askBlocked(rx.id).then(function (list: any[]) { if (list.length && $('#exBlocked')) $('#exBlocked').innerHTML = 'Blocked now: <b translate="no">' + esc(list.join(', ')) + '</b>'; });
       return paintLook();
     }
     if (t!.id === 'syncBtn') {

@@ -66,6 +66,7 @@ An app is a package too, with the same draft, review, versions and access. One t
 ```
 
 - The page is one self-contained HTML file. It runs in the sandbox of a report: no cookies, no storage, no request to Dixi.
+- The browser refuses its requests to other addresses, except those an admin allowed in Dixi. A package cannot ask for one in `spec.json`. In the code: `src/app/lib/appnet.ts`.
 - Without queries there is nothing to refresh: no schedule, no data age, no **Data** tab. `page`, `model`, `period`, `rls`, `log` and `suggest` are refused.
 - With queries it is refreshed like a report.
 - The names of the icons and colors are in `src/app/lib/appicons.ts`; the checks are in `src/app/reports/appspec.ts`.

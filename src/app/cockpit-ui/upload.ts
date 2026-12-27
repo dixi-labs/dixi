@@ -319,6 +319,7 @@
       AR.dangGui = false;
       $('#ar').classList.remove('on'); document.body.style.overflow = '';
       toast((!AR.app && j && j.message) || 'Added ' + id.toUpperCase() + '.');
+      if (AR.app) tellBlocked(id);
       S.sig = ''; return load();
     };
     var failed = function (e: any) {
@@ -435,6 +436,7 @@
       if (!j) return;
       set({ phase: 'xong', pct: 100, bytes: (j && j.bytes) || f.size, at: new Date().toTimeString().slice(0, 5), msg: '' });
       toast(j.message || 'File received.');
+      if (isApp(rep(id) || {})) tellBlocked(id);
       if (inp) inp.value = '';
       S.sig = '';                              // force a fresh status fetch
       return load();

@@ -8,7 +8,7 @@ import PERIOD = require('../reports/period.js');
 import { ctx, books } from './books.js';
 import { emptyTrash, trashOf } from './library.js';
 import { codeOf, assignMissingCodes } from './labels.js';
-import { typeOf, topicOf, iconOf, colorOf, dataOf } from './items.js';
+import { typeOf, topicOf, iconOf, colorOf, dataOf, hostsOf } from './items.js';
 import {
   DOMAIN_TEN, profileOf, startOf, ROLE_NAMES, listGroups, inGroup, grantsOf, roleText, canView, canEdit, runTextFor, canOwn, mayDraft, draftOwner, ownersOf, visibleReports, grantsMarkOf,
   hasVisited, visitorList,
@@ -62,6 +62,7 @@ function snapshot(user: User) {
     };
     out.vaiText = (ROLE_NAMES as Dict)[out.vai] || '';
     if (out.type === 'app' || out.canManage) { out.icon = iconOf(r.id); out.color = colorOf(r.id); }        // of a report: what it would look like as an app, for the ✎ dialog
+    if (out.type === 'app' && hostsOf(r.id).length) out.hosts = hostsOf(r.id);
     if (r.preview && out.canManage) out.mayDiscard = admin || [senderOf(baseId), draftOwner(baseId)].includes(me);
     if (out.choKichHoat && out.canManage && ctx.review) { try { out.approval = ctx.review.badge(baseId, user); } catch { out.approval = 'other'; } }
     // Old or not depends on how often the report comes (age.js); a draft is judged like the report it will be. An app without data has no age.

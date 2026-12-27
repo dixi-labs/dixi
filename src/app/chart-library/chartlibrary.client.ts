@@ -1,4 +1,4 @@
-// chartlibrary.client.ts: the Chart library page (server side: chartlibrary.ts). It helps to choose a chart: the charts in groups by
+// chartlibrary.client.ts: the Chart gallery page (server side: chartlibrary.ts). It helps to choose a chart: the charts in groups by
 // what they are for, and one chart open with when to use it, how to read it and the data it needs.
 // The pictures are no pictures: DixiChart draws them from the sample rows, as it draws a report, each in a shadow root with the
 // look of a report page.
@@ -164,7 +164,7 @@
     el.innerHTML = '<p class="note">Loading…</p>';
     Promise.all([fetch('_charts/kit.css').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }), script('_charts/kit.js')])
       .then(function (a: any) { S.css = a[0]; L = window.DixiLibrary; draw(); })
-      .catch(function () { el.innerHTML = '<p class="note">The chart library could not be loaded. Reload the page to try again.</p>'; });
+      .catch(function () { el.innerHTML = '<p class="note">The chart gallery could not be loaded. Reload the page to try again.</p>'; });
   }
   window.DIXI_CHARTS = { render: render };
 })();

@@ -1,6 +1,7 @@
 // server-routes/report.ts — the report itself: /r/<id>, its live status and the Excel download.
 
 import type { Dict, User } from '../types/core.js';
+import crypto = require('node:crypto');
 import fs = require('node:fs');
 import path = require('node:path');
 import cockpit = require('../cockpit.js');
@@ -109,7 +110,9 @@ export = (server: Dict) => {
     if (!url.searchParams.has('frame') && live.wants(m[1], String(url.searchParams.get('period') || ''))) {
       return send(200, 'text/html; charset=utf-8', live.framePage(m[1], { search: url.search, edit: cockpit.canEdit(user, m[1].replace(/-preview$/, '')) }));
     }
-    if (canSandbox(m[1])) res.setHeader('content-security-policy', `${res.getHeader('content-security-policy')}; ${SANDBOX_CSP}`);
+    // An app may not talk to other addresses either (lib/appnet.ts).
+    const net = canSandbox(m[1]) ? cockpit.netPolicy(m[1]) : '';
+    if (canSandbox(m[1])) res.setHeader('content-security-policy', `${res.getHeader('content-security-policy')}; ${net ? net + '; ' : ''}${SANDBOX_CSP}`);
     // Direct queries (live.js): fetch today's numbers again when the copy is older than the ttl, then serve as usual.
     // ?refresh=1 skips the ttl (not more than once per 10 s); the live frame uses /_live/<id>?force=1 for its button.
     const serve = () => {
@@ -170,7 +173,7 @@ export = (server: Dict) => {
         // Reports are 17–42 MB. They used to be served raw + no-store: every reopen downloaded
         // all those bytes again. Now: ETag by (size, modification time) so the next time returns 304, and use the
         // precompressed copy if there is one (compressed in the background after the first open, see ensureGz — never blocks someone waiting).
-        const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${brandmark.on() ? '-b2' : '-2'}"`;   // the tail after the file, with or without the badge
+        const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${brandmark.on() ? '-b2' : '-2'}${net ? '-n' + crypto.createHash('sha256').update(net).digest('hex').slice(0, 8) : ''}"`;   // the tail after the file, with or without the badge; and a copy kept by a browser follows what the app may reach
         const cacheHdr = 'private, max-age=0, must-revalidate';
         const t0 = Date.now();
         const period = wantedPeriod;
