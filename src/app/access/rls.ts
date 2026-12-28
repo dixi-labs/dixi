@@ -166,7 +166,8 @@ function weakens(id: string, dir: any, spec?: any, was?: any) {         // spec:
   if (!current && !rules) return null;
   const next = spec ? cfgFromSpec(spec) : cfgFromDir(dir);
   if (!next) return { off: true, opened: [] as any[], dropped: [] as any[], rules };
-  const opened = current ? next.public.filter((k: any) => Object.prototype.hasOwnProperty.call(current.datasets, k)) : [], dropped: any[] = [];
+  // Also a dataset that did not exist before: nothing says that its rows are not the limited ones under another name.
+  const opened = current ? next.public.filter((k: any) => !(current.public || []).includes(k)) : [], dropped: any[] = [];
   if (current) for (const d of current.dimensions) {
     // Limited by a level below (region → its stores) is stricter, not looser.
     const now = (o: Dict) => Object.keys(o).some((x) => o[x] !== false && (x === dk(d) || scopes.up(x).includes(dk(d))));
@@ -179,7 +180,7 @@ function weakens(id: string, dir: any, spec?: any, was?: any) {         // spec:
 const weakensText = (w: Dict) => (w.off
   ? 'The published report limits the rows each user can see. This package has no "rls" block: everyone who can open the report would see all rows.'
   : w.dropped.length ? `Rows are currently limited by ${w.dropped.join(', ')}. This package no longer uses that limit: people would see more rows than they do today.`
-  : `Rows of ${w.opened.join(', ')} are currently limited per user. This package makes them public: everyone who can open the report would see all of them.`);
+  : `The published report limits the rows each user can see. This package declares ${w.opened.join(', ')} as public: everyone who can open the report would see all of its rows.`);
 /** Switch row-level security off for good: an owner confirmed it. */
 function turnOff(id: string, by: string) {
   const base = baseIdOf(id);
@@ -476,6 +477,11 @@ function labelOf(sc: Exclude<Scope, null>, id: string) {
   const short = ps.map(([n, v]) => `${html(n)} ${v.length > 3 ? `${html(v.slice(0, 2).join(', '))} +${v.length - 2}` : html(v.join(', '))}`).join(' · ');
   return `${css}<details id="dixiScope"><summary><b>Your data:</b> ${short}</summary><div>The numbers on this page cover these rows only.${ps.map(([n, v]) => `<p><b>${html(n)}</b>: ${html(v.slice(0, 300).join(', '))}${v.length > 300 ? ' …' : ''}</p>`).join('')}</div></details>`;
 }
+/** The waiting draft was sent by somebody who sees every row of this report. */
+function draftFromFull(base: string) {
+  const by = ctx.cockpit.approvals ? ctx.cockpit.approvals.senderOf(base) : '';
+  return !!by && scopeFor({ email: by } as User, base) === null;
+}
 const building = new Map();   // view path → Promise
 /** Path of a report file holding only the rows of `scope` in period `d`, building it on first request.
  *  Resolves null when the period has no kept data (caller must then refuse — never fall back to the full file). */
@@ -483,6 +489,9 @@ function view(id: string, d: any, scope: Scope): Promise<string | null> {
   if (!d || !hasData(id, d)) return Promise.resolve(null);
   // People with view access may open a preview too: one that shows more than the published report waits for the owner.
   if (id !== baseIdOf(id) && weakens(id, pkgDirOf(ctx.REPORTS.find((x: Dict) => x.id === id)))) return Promise.resolve(null);
+  // The column that limits the rows is made by the SQL of the draft: «'North' AS region» gives every row to whoever sees North. So the draft of
+  // somebody who is limited themselves is opened only by people who see all rows, until it is published.
+  if (id !== baseIdOf(id) && !draftFromFull(baseIdOf(id))) return Promise.resolve(null);
   const dir = rlsDir(id, d);
   const meta = metaOf(id, d), values = meta && fit(scope, meta.cfg, id);
   if (!values || !scope) return Promise.resolve(null);   // cannot be filtered by this scope; «everything» is never asked here

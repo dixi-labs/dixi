@@ -50,7 +50,7 @@ const secretKey = () => (process.env.DIXI_SECRET_KEY ? crypto.createHash('sha256
 function encrypt(s: string) {
   const k = secretKey();
   const raw = Buffer.from(String(s));
-  if (!k) return { plain: raw.toString('base64') };
+  if (!k) throw new Error('Set DIXI_SECRET_KEY in .env first (for example: openssl rand -hex 32) and restart Dixi. Without it, this would be stored unencrypted.');
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', k, iv);
   const ct = Buffer.concat([c.update(raw), c.final()]);

@@ -25,7 +25,9 @@
 		request_body {
 			max_size 8MB
 		}
-		reverse_proxy app:8080
+		reverse_proxy app:8080 {
+			header_up X-Real-IP {remote_host}
+		}
 	}
 	handle {
 		# Who this is comes ONLY from Dixi's session cookie (app/access/signin.js) — strip any identity header the user sends.
@@ -34,6 +36,7 @@
 		request_header -X-Dixi-Sig
 		request_header X-Dixi-Signin form
 		reverse_proxy app:8080 {
+			header_up X-Real-IP {remote_host}
 			header_up X-Dixi-Proxy-Secret {env.DIXI_PROXY_SECRET}
 		}
 	}

@@ -76,7 +76,7 @@ export = {
   init, api, page, snapshot,
   emailOk: (e: any) => access.DOMAIN_OK_RE.test(mail(e)),
   askedAccess: requests.stateFor,                  // the «No access» page: did this person already ask?
-  canView, canEdit, seesReason, runTextFor, canOwn, roleText, visibleReports, setAcl, BOOKS, applyBooks, inTrash, markReady, externalList, setExternal,
+  canView, canOpen: access.canOpen, canEdit, seesReason, runTextFor, canOwn, roleText, visibleReports, setAcl, BOOKS, applyBooks, inTrash, markReady, externalList, setExternal,
   reportsBookList, setReportsBook, pkgDirFor, restorePkg, receivePackage, samePackage: packages.sameAs, codeInUse: labels.codeInUse,
   mayDraft: access.mayDraft, editsAny: access.editsAny, draftRefused: packages.draftRefused, tellDraft: packages.tellDraft,
   /** Withdraw a draft: an admin, whoever sent it, and the owner of a new report that was never published. */
@@ -89,6 +89,7 @@ export = {
   // Members of a group with a member list (e-mail recipients); a group defined by an e-mail domain has none to list.
   groupEmails: (gid: string | number) => (books.groupBook[gid] && books.groupBook[gid].loai !== 'quyTac' ? (books.groupBook[gid].emails || []).slice() : []),
   grantsOf,                                         // access list of a report (rls.js: whom the shared table reaches)
+  lastVisit: (e: string) => Number((books.visits[mail(e)] || {} as Dict).lan) || 0,
   actAs: access.actAs,                           // records that this person was here today
   visitorList,                                   // people who have signed in — rls.js pre-warms their views
   pendingList: () => Object.keys(books.pendingPkg).map((id) => Object.assign({ id }, books.pendingPkg[id])),

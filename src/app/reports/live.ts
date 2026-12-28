@@ -22,6 +22,7 @@ import zlib = require('node:zlib');
 import crypto = require('node:crypto');
 import { spawn } from 'node:child_process';
 import P = require('./period.js');
+import queryspec = require('./queryspec.js');
 import children = require('../lib/children.js');
 import TZ = require('../lib/tz.js');
 
@@ -481,7 +482,7 @@ async function refresh(id: string, cfg: Dict) {
       try {
         const connEnv = await ctx.envFor(q.connection);
         connEnv.DIXI_REPORT_TITLE = String(r.title || r.id);
-        connEnv.DIXI_QUERY = JSON.stringify(Object.assign({}, q, q.file ? { sqlFile: path.join(pkg, q.file) } : {}));
+        connEnv.DIXI_QUERY = queryspec.forChild(q, pkg);
         if (P.declared(spec)) connEnv.DIXI_VARS = JSON.stringify(P.vars(P.range(spec, q, today, t0)));
         connEnv.DIXI_PERIOD_TZ = P.tzOf(spec);
         connEnv.DIXI_RANGE_FILE = path.join(work, 'range', `${q.label}.json`);

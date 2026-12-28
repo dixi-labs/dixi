@@ -66,7 +66,7 @@ function runPython(args: any, timeoutMs: number | undefined) {
   return children.run(children.PAGE, () => new Promise<any>((resolve) => {
     let p;
     try {
-      p = spawn(PY, args, { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { DECK_WORK_DIR: path.join(ctx.WORK, '_deck') }) });
+      p = spawn(PY, args, { stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign(Object.fromEntries(['PATH', 'HOME', 'LANG', 'TMPDIR', 'TEMP', 'SYSTEMROOT', 'PYTHONPATH'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])), { DECK_WORK_DIR: path.join(ctx.WORK, '_deck') })      /* never the whole environment: it holds the keys of Dixi */ });
     } catch (e) {
       return resolve({ code: -1, out: '', err: String((e && e.message) || e), missing: true });
     }

@@ -6,7 +6,28 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
-## Next version (not released yet)
+## 1.5.2 — 28 December 2026
+
+**This version closes security holes. Upgrade soon**, above all when people who are not admins have the Editor role. The details follow once
+installations had time to upgrade.
+
+**Before you upgrade**
+- **Editors change queries only on connections they may use.** An editor who sends a changed report as a draft may change the page, the texts and the dates of any
+  report they edit. New or changed SQL needs the connection to be shared with them (**Connections → Share**). If your editors change SQL, share the connections first.
+- **AI connections end when nobody uses Dixi behind them.** A token for Claude, ChatGPT or `dixi.mjs` stops when its person has not opened Dixi for 90 days, and at once
+  when they are removed from `users.caddy` or an admin clicks **People → Revoke access**. Change the 90 days with `DIXI_AI_IDLE_DAYS`.
+- **`DIXI_SECRET_KEY` is required to save a connection, a bot or a channel.** `install.sh` sets it since the first version. What is stored already keeps working.
+- **Replace `docker-compose.yml` and the files in `deploy/`** with those of the new package, as in every upgrade. The containers now run with a read-only file system
+  and without privileges. Dixi writes only to its data folder.
+- “Sign in with Databricks” works with addresses of Databricks. For a workspace under your own domain, set `DIXI_DBX_OAUTH_HOSTS`.
+
+**Security**
+- A package can no longer tell the server which file or statement a query runs: only the files of the package count. SQL is checked the way each database reads it.
+- Drafts are not shown to people without an account. The draft of an editor who sees only some rows is shown to people who see all of them.
+- Connections of people who are not admins cannot reach your internal network, whatever the address looks like or redirects to.
+- Access can be given only to the allowed email domains, also by e-mail schedule. A schedule stops when the person who made it may no longer edit the report.
+- Viewers and guests no longer receive the addresses of the people who work on a report.
+- Text cells that start like a formula are exported to CSV as text.
 
 **Changed**
 - **The guides are sorted by task.** The long *user guide* and *Connecting your data* are now short pages, each about one thing: explore, choose a chart, share, refresh,

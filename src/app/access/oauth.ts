@@ -131,9 +131,13 @@ function handlePublic(req: Req, res: Res, url: URL) {
       }
       loadClients();
       if (clients.items.length >= MAX_CLIENTS) {
-        // Make room by dropping the clients unused for longest (DCR registers one per fresh connection).
-        clients.items.sort((a, c) => (c.lastUsed || c.created) - (a.lastUsed || a.created));
-        clients.items = clients.items.slice(0, MAX_CLIENTS - 50);
+        // Make room (DCR registers one per fresh connection). Anybody may register, so clients nobody ever connected go first, the oldest of them;
+        // a client with a live connection is never dropped for a newcomer: 500 anonymous registrations used to disconnect every AI app.
+        const live = new Set(ctx.mcp.book.read().filter((t: Dict) => t.clientId && !t.revoked && Date.now() < t.expires).map((t: Dict) => t.clientId));
+        const spare = clients.items.filter((x) => !live.has(x.client_id)).sort((a, c) => (a.lastUsed || 0) - (c.lastUsed || 0) || a.created - c.created);
+        const drop = new Set(spare.slice(0, clients.items.length - MAX_CLIENTS + 50));
+        clients.items = clients.items.filter((x) => !drop.has(x));
+        if (clients.items.length >= MAX_CLIENTS * 2) return oauthError(res, 503, 'temporarily_unavailable', 'Too many connected apps on this Dixi. An admin can disconnect some of them.');
       }
       const c = { client_id: 'dc_' + crypto.randomBytes(12).toString('base64url'), client_name: String(b.client_name || 'MCP client').replace(/[\u0000-\u001f<>]/g, '').slice(0, 80),
         redirect_uris: uris, created: Date.now(), lastUsed: 0 };
@@ -164,11 +168,11 @@ function handlePublic(req: Req, res: Res, url: URL) {
   return false;
 }
 
-function capToken(c: any, email: string, scope: any, days: number, family?: string | undefined, refreshExpires?: any) {
+function capToken(c: any, email: string, scope: any, days: number, family?: string | undefined, refreshExpires?: any, since?: number) {
   const book = ctx.mcp.book;
   book.read();
   const fam = family || ('f' + crypto.randomBytes(6).toString('hex'));
-  const base = { email, scope, clientId: c.client_id, clientName: c.client_name, family: fam, name: c.client_name };
+  const base = { email, scope, clientId: c.client_id, clientName: c.client_name, family: fam, name: c.client_name, since: since || Date.now() };
   const access = book.add(Object.assign({ kind: 'access', expires: Date.now() + ACCESS_TTL }, base));
   const refresh = book.add(Object.assign({ kind: 'refresh', expires: refreshExpires || Date.now() + days * 86400e3, days }, base));
   book.save();
@@ -209,10 +213,11 @@ function token(req: Req, res: Res, b: Dict) {
       return oauthError(res, 400, 'invalid_grant', 'Refresh token was already used. The connection has been closed; connect again.');
     }
     if (!t || t.revoked || Date.now() > t.expires || t.clientId !== c.client_id) return oauthError(res, 400, 'invalid_grant', 'Refresh token is invalid, revoked or expired.');
+    if (book.gone(t)) return oauthError(res, 400, 'invalid_grant', 'This person no longer uses Dixi, or has not opened it for a long time. Sign in to Dixi, then connect again.');
     // Rotate: the old refresh token dies in the same response that hands out the new one.
     t.revoked = Date.now(); t.revokedBy = 'rotated';
     book.save();                       // persist the revocation BEFORE anything re-reads the book from disk
-    const out = capToken(c, t.email, t.scope, t.days, t.family, t.expires);
+    const out = capToken(c, t.email, t.scope, t.days, t.family, t.expires, t.since || t.created);
     try { saveClients(); } catch (e) { /* best effort */ }
     return json(res, 200, out);
   }

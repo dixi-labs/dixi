@@ -6,7 +6,7 @@ import type { Dict, User } from '../types/core.js';
 import { mail, readBody, failed } from '../lib/http-util.js';
 import { books, ctx, EMAIL_RE } from '../cockpit-core/books.js';
 import {
-  ORG_, DOMAIN_TEN, grantsOf, isExpired, accessOf, canOwn, ownersOf, setGrants, grantsMarkOf, setAcl, hasVisited, DOMAIN_OK_RE,
+  outsiderIn, ORG_, DOMAIN_TEN, grantsOf, isExpired, accessOf, canOwn, ownersOf, setGrants, grantsMarkOf, setAcl, hasVisited, DOMAIN_OK_RE,
 } from '../cockpit-core/access.js';
 import { refusal } from '../cockpit-core/limits.js';
 
@@ -85,6 +85,8 @@ export = () => {
             v: grantsMark,
           });
         }
+        const outside = outsiderIn(id, ds);
+        if (outside) return json(422, { error: `${outside} is not an address at ${DOMAIN_TEN}. An admin sets the allowed domains (DIXI_EMAIL_DOMAINS).` });
         // The most important gate: a save that makes the report dark for everyone must be
         // confirmed by a person. On 19.11.2026 two reports lost view access for 12 minutes because a save
         // sent an empty list and nobody was asked a single question.
@@ -134,6 +136,8 @@ export = () => {
         // Same rule as /_grants: no route may silently turn off view access to a whole
         // report. No button calls this route anymore, but it is still alive.
         const newViewers = Array.isArray(b.viewers) ? b.viewers : [];
+        const outside = outsiderIn(id, newViewers.map((e: any) => ({ kieu: 'nguoi', id: e })));
+        if (outside) return json(422, { error: `${outside} is not an address at ${DOMAIN_TEN}.` });
         if (!b.public && !newViewers.length && !grantsOf(id).some((g) => g.vai !== 'xem') && !b.xacNhanToi) {
           return json(422, {
             error: 'After saving, only admins can open this report. Confirm to continue.',

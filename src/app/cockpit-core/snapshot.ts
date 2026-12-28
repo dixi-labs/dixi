@@ -60,6 +60,11 @@ function snapshot(user: User) {
       canManage: canEdit(user, baseId),
       canOwn: canOwn(user, baseId),
     };
+    // Addresses of the people behind a report are for those who work on it, not for viewers or public guests.
+    if (!out.canManage) {
+      out.periods = out.periods.map((x: Dict) => Object.assign({}, x, { nguon: '', by: '', lock: x.lock ? Object.assign({}, x.lock, { by: '' }) : null }));
+      if (out.preview) out.preview = Object.assign({}, out.preview, { by: '' });
+    }
     out.vaiText = (ROLE_NAMES as Dict)[out.vai] || '';
     if (out.type === 'app' || out.canManage) { out.icon = iconOf(r.id); out.color = colorOf(r.id); }        // of a report: what it would look like as an app, for the ✎ dialog
     if (out.type === 'app' && hostsOf(r.id).length) out.hosts = hostsOf(r.id);
@@ -154,7 +159,7 @@ function snapshot(user: User) {
     // from the menu with no way left to fix it.
     bos: listSets(user)
       .filter((b) => admin || b.items.length)
-      .map((b) => (admin ? b : Object.assign({}, b, { nhomAll: undefined, itemsAll: undefined, soTat: undefined }))),
+      .map((b) => (admin ? b : Object.assign({}, b, { by: undefined, nhomAll: undefined, itemsAll: undefined, soTat: undefined }))),
     reports,
   };
 }

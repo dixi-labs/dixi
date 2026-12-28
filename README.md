@@ -32,7 +32,7 @@
 ## Quick start
 
 ```bash
-git clone --branch v1.5.1 https://github.com/dixi-labs/dixi.git
+git clone --branch v1.5.2 https://github.com/dixi-labs/dixi.git
 cd dixi/src
 ./install.sh --local
 ```

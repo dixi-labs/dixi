@@ -20,7 +20,7 @@ import children = require('../lib/children.js');
 import ledger = require('../lib/ledger.js');
 import crypto = require('node:crypto');
 import zlib = require('node:zlib');
-import { guard } from '../query/sqltext.js';
+import SQLT = require('../query/sqltext.js');
 import connectors = require('../datasources/connectors');   // same module instance server.js initialised
 import explore = require('../explore/explore.js');      // idem — schema browsing and guarded queries (Explore's own rules)
 import SQLQ = require('../query/sql.js');
@@ -140,6 +140,15 @@ function api(req: Req, res: Res, url: URL, user: User) {
 
 // ── per-call permission ───────────────────────────────────────────────────────
 class ToolError extends Error { constructor(msg: string | undefined) { super(msg); this.tool = true; } }
+/** An AI connection lives as long as the person: not after they were taken off the list of users (sign-in with a password), and not when they have
+ *  not opened Dixi for DIXI_AI_IDLE_DAYS (90; 0 = no limit) — with single sign-on Dixi is not told that somebody left. */
+const IDLE_DAYS = process.env.DIXI_AI_IDLE_DAYS === undefined || process.env.DIXI_AI_IDLE_DAYS === '' ? 90 : Math.max(0, Number(process.env.DIXI_AI_IDLE_DAYS) || 0);
+function gone(t: Dict) {
+  if (ctx.userLeft && ctx.userLeft(t.email)) return true;
+  if (!IDLE_DAYS) return false;
+  const seen = ctx.cockpit.lastVisit ? ctx.cockpit.lastVisit(t.email) : 0, since = t.since || t.created || 0;
+  return Date.now() - Math.max(seen, since) > IDLE_DAYS * 86400000;
+}
 function tokenOf(raw: string | null) {
   if (!raw) return null;
   loadBook();
@@ -147,6 +156,7 @@ function tokenOf(raw: string | null) {
   const t = tokenBook.tokens.find((x) => x.hash.length === h.length && crypto.timingSafeEqual(Buffer.from(x.hash), Buffer.from(h)));
   if (!t || t.revoked || Date.now() > t.expires) return null;
   if (t.kind === 'refresh') return null;          // a refresh token only buys new access tokens at /oauth/token
+  if (gone(t)) return null;
   return t;
 }
 /** Shared token book for oauth.js (OAuth access / refresh tokens live in the same book as personal tokens). */
@@ -164,6 +174,15 @@ const book = {
     const raw = (entry.kind === 'refresh' ? 'dixr_' : 'dixi_') + crypto.randomBytes(30).toString('base64url');
     tokenBook.tokens.push(Object.assign({ id: 't' + crypto.randomBytes(5).toString('hex'), hash: hash(raw), created: Date.now(), lastUsed: 0, calls: 0, reports: [] as any[] }, entry));
     return raw;
+  },
+  gone,
+  /** Every token of one person (People → Revoke access). Returns how many were still alive. */
+  revokePerson(email: string, by: string) {
+    loadBook();
+    let n = 0;
+    for (const t of tokenBook.tokens) if (t.email === email && !t.revoked) { if (Date.now() < t.expires) n++; t.revoked = Date.now(); t.revokedBy = by; }
+    if (n) { saveBook(); audit({ email, event: 'token_revoked', by, count: n }); }
+    return n;
   },
   revokeFamily(family: any, by: string) {
     let n = 0;
@@ -385,12 +404,17 @@ function getPackage(call: Dict, a: Dict) {
       : 'Send the whole edited set back with propose_change. It becomes a preview; a person clicks Publish.' }, ctx.handbook.forFiles(call.user, files));
 }
 
-function lintSql(text: any, file: any) {
-  const t = String(text).replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ').trim().replace(/;\s*$/, '');
-  if (/;\s*\S/.test(t)) throw new ToolError(`${file}: one statement per file.`);
-  if (!/^(select|with)\b/i.test(t)) throw new ToolError(`${file}: only SELECT / WITH queries are allowed.`);
-  const m = t.match(/\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|exec|execute|call|copy|put|commit|rollback|into)\b/i);
-  if (m) throw new ToolError(`${file}: "${m[1].toUpperCase()}" is not allowed — reports only read.`);
+const SQL_TYPE = (id: string) => connectors.typeOf(id);
+const SQL_MAX = 100000;
+const WRITES = /^(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|exec|execute|call|copy|put|commit|rollback|into)$/i;
+/** types = the kinds of source this file is sent to; [] = no query uses it yet, or the connection does not exist here. */
+function lintSql(text: any, file: any, types: string[]) {
+  // Read with the reader of the engine and never with a pattern over the whole text: 240 KB of «/* » held up every request for 12 seconds.
+  if (String(text).length > SQL_MAX) throw new ToolError(`${file}: over ${SQL_MAX / 1000} KB of SQL. Shorten the query or put the logic into a view at the source.`);
+  for (const t of types.length ? types : ['']) {
+    const no = SQLT.onlyReads(String(text), t, WRITES) || (t ? SQLT.guard(String(text), t, WRITES) || SQLT.unfinished(String(text), t) : null);
+    if (no) throw new ToolError(`${file}: ${no.message}`);
+  }
 }
 /** Checks shared by propose_change and create_report: allowed paths, read-only SQL, a valid spec.json whose builder
  *  is one of the sent files. Returns { files, spec } — the caller applies its own connection and memory rules. */
@@ -400,16 +424,15 @@ function checkFiles(raw: any) {
   for (const f of files) {
     if (!f || typeof f.path !== 'string' || typeof f.content !== 'string') throw new ToolError('Each file needs "path" and "content" (text).');
     if (!SENDABLE.test(f.path)) throw new ToolError(`"${f.path}" is not accepted through AI. Allowed: spec.json, queries/*.sql, builder/*.html.`);
-    if (f.path.endsWith('.sql')) lintSql(f.content, f.path);
   }
   let spec;
   try { spec = JSON.parse(files.find((f) => f.path === 'spec.json').content.replace(/^\uFEFF/, '')); }
   catch (e) { throw new ToolError('spec.json is missing or not valid JSON.'); }
+  // Only reads, and no function that opens files of the database server or reaches other systems (query/sqltext.js, as for models).
+  for (const f of files) if (f.path.endsWith('.sql')) {
+    lintSql(f.content, f.path, [...new Set<string>((Array.isArray(spec.queries) ? spec.queries : []).filter((q: Dict) => q && q.file === f.path && connectors.has(q.connection)).map((q: Dict) => SQL_TYPE(q.connection)))]);
+  }
   for (const q of spec.queries || []) {
-    // The same list as for models (query/sqltext.js): functions that read files of the database server or reach other systems.
-    const sql = q && typeof q.file === 'string' && q.connection && connectors.has(q.connection) ? files.find((f) => f.path === q.file) : null;
-    const no = sql ? guard(sql.content, connectors.typeOf(q.connection), null) : null;
-    if (no) throw new ToolError(`${sql.path}: ${no.message}`);
     if (q && typeof q.file === 'string' && !q.file.endsWith('.sql')) throw new ToolError(`Query "${q.label}" points to ${q.file}: through AI only .sql files (or "range"/"path" queries) are allowed.`);
   }
   // The builder named in spec.json must be one of the sent builder files — never a path out of the package.
@@ -429,6 +452,17 @@ function checkPeriod(files: any[], spec: Dict, before: any) {
 const writeSpec = (files: any[], spec: any) => { files.find((f: Dict) => f.path === 'spec.json').content = JSON.stringify(spec, null, 1); };
 const isBuildingPreview = (id: string) => { const pv = ctx.state[`${id}-preview`]; return !!(pv && ['dang-dung', 'cho-dung'].includes(pv.phase)); };
 
+/** What a package asks of each connection: the SQL, or the range / path / spreadsheet. The line ends and the spaces at the end say nothing. */
+function questionsOf(spec: Dict | null, files: Dict[]) {
+  const out = new Map<string, { label: string; text: string }[]>();
+  for (const q of (spec && Array.isArray(spec.queries) ? spec.queries : [])) {
+    if (!q || !q.connection) continue;
+    const f = typeof q.file === 'string' ? files.find((x) => x.path === q.file) : null;
+    const text = typeof q.file === 'string' ? `sql:${f ? String(f.content).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim() : '\u0000' + q.file}` : JSON.stringify([q.range, q.path, q.spreadsheetId].map((x) => (x === undefined ? null : x)));
+    out.set(q.connection, (out.get(q.connection) || []).concat([{ label: String(q.label), text }]));
+  }
+  return out;
+}
 function proposeChange(call: Dict, a: Dict) {
   canScope(call, 'edit');
   const r = reportOrNew(call, a.report, 'edit');
@@ -443,6 +477,14 @@ function proposeChange(call: Dict, a: Dict) {
   const before = liveSpec(r);
   const allowedConns = new Set<any>(((before && before.queries) || []).map((q: Dict) => q && q.connection).filter(Boolean));
   const newConns = [...new Set<any>((spec.queries || []).map((q: Dict) => q && q.connection).filter(Boolean))].filter((c) => !allowedConns.has(c));
+  // …and only with the questions the published package asks, unless this person may use the connection themselves: the preview shows the answer,
+  // and the account of a connection usually reads more than this one report shows (28.12.2026).
+  const asks = questionsOf(before, filesIn(ctx.cockpit.activePkgDir({ id: r.id })) || []);
+  for (const [c, list] of questionsOf(spec, files)) {
+    if (!allowedConns.has(c) || connectors.canUse(call.user, c)) continue;
+    const other = list.find((x) => !(asks.get(c) || []).some((y) => y.text === x.text));
+    if (other) throw new ToolError(`Query "${other.label}" is new or changed, and connection "${c}" is not shared with you. You can change the page, the texts and the dates of this report. To change its queries, ask the owner of the connection or an admin to share it with you (Connections → Share).`);
+  }
   if (newConns.length && !ctx.isAdmin(call.user)) throw new ToolError(`Connection(s) ${newConns.join(', ')} are not used by this report today. Only an admin can connect a report to a new data source — ask one in Dixi.`);
   // Trusted reports run without the sandbox, so their page code is never taken from Claude.
   if (ctx.isTrusted && ctx.isTrusted(r.id) && files.some((f) => f.path.startsWith('builder/'))) throw new ToolError(`${r.id} is a trusted report (runs without the sandbox): its builder page can only be changed by an admin in Dixi.`);
@@ -477,6 +519,7 @@ const NEW_PER_DAY = 5;                  // new reports per token per day
 const createdToday = new Map();            // "tokenId|date" → count
 const resent = new Map();                  // versions of one waiting draft, per day (countUse)
 const hasGroups = (call: Dict) => !!(call.token.reports && call.token.reports.length);
+const needAll = (call: Dict) => { if (hasGroups(call)) throw new ToolError('This token is limited to some reports; dashboards need a token for all of Dixi (Account → AI access).'); };
 const specOfFiles = (files: any[] | null): Dict | null => { try { return JSON.parse(files!.find((f: Dict) => f.path === 'spec.json').content.replace(/^\uFEFF/, '')); } catch { return null; } };
 function isNewPending(id: string) {
   return !ctx.REPORTS.some((x: Dict) => x.id === id) && ctx.REPORTS.some((x: Dict) => x.id === `${id}-preview`) && awaitingReview(id);
@@ -1113,19 +1156,19 @@ const TOOLS: Tool[] = [
     description: 'The Chart gallery of Dixi: every chart a declared "page" or a dashboard can draw, with when to use it, when not, and the data it needs. Call it BEFORE you choose a chart for a report or a dashboard. Without arguments: all of them. "query" or "group": fewer. "id": one chart with how people read it, its columns, example rows and a "page" block to start from.',
     inputSchema: S({ query: { type: 'string', description: 'What the person asks or calls it, e.g. "trend", "share", "target", "pie", "80/20", "year over year".' }, group: { type: 'string', description: 'Single value, Compare, Over time, Part of whole, Change and flow, Relationship, Distribution, Places and plans or Detail.' },
       id: { type: 'string', description: 'A chart of the list, e.g. "pareto".' } }), annotations: { readOnlyHint: true, openWorldHint: false } },
-  { name: 'list_dashboards', scope: 'read', fn: (c: Dict) => ctx.dashboards.mcp.list(c.user), title: 'List dashboards',
+  { name: 'list_dashboards', scope: 'read', fn: (c: Dict) => (needAll(c), ctx.dashboards.mcp.list(c.user)), title: 'List dashboards',
     description: 'Dashboards this person can open in the builder, with their code (DB-0001…), versions and the status of the latest one (draft / sent / built).',
     inputSchema: S({}), annotations: { readOnlyHint: true, openWorldHint: false } },
-  { name: 'get_version', scope: 'read', fn: (c: Dict, a: any) => ctx.dashboards.mcp.get(c.user, a), title: 'Get a dashboard version',
+  { name: 'get_version', scope: 'read', fn: (c: Dict, a: any) => (needAll(c), ctx.dashboards.mcp.get(c.user, a)), title: 'Get a dashboard version',
     description: 'The layout (spec) of one version: charts, sizes and metric notes, plus the charts still missing a metric (ask the person about those — do not guess). Pass for_build: true when you are about to build a report from it: the version is then marked «sent to AI».',
     inputSchema: S({ dashboard: { type: 'string', description: 'Dashboard code, e.g. DB-0012.' }, version: { type: 'integer', minimum: 1, description: 'Omit for the current version.' },
       for_build: { type: 'boolean' } }, ['dashboard']), annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-  { name: 'save_version', scope: 'edit', fn: (c: Dict, a: any) => ctx.dashboards.mcp.save(c.user, a), title: 'Save a dashboard version',
+  { name: 'save_version', scope: 'edit', fn: (c: Dict, a: any) => (needAll(c), ctx.dashboards.mcp.save(c.user, a)), title: 'Save a dashboard version',
     description: 'Save a layout as a NEW version (never overwrites). Omit "dashboard" to create a new dashboard (e.g. from a template). spec = { "format": "dixi-dashboard", "name", "blocks": [ { "chart": <type id from search_charts>, "title", "w": 1–12, "h": px, "meta": { "metric", "by", "filter", "format", "note" } } ] }. The note says what changed.',
     inputSchema: S({ dashboard: { type: 'string', description: 'Dashboard code. Omit to create a new dashboard.' }, spec: { type: 'object' },
       note: { type: 'string', description: 'What changed — shown in the version history.' } }, ['spec', 'note']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } },
-  { name: 'set_dashboard_status', scope: 'edit', fn: (c: Dict, a: any) => ctx.dashboards.mcp.status(c.user, a), title: 'Set a dashboard version status',
+  { name: 'set_dashboard_status', scope: 'edit', fn: (c: Dict, a: any) => (needAll(c), ctx.dashboards.mcp.status(c.user, a)), title: 'Set a dashboard version status',
     description: 'Mark a version draft, sent (handed to AI) or built. «built» needs the code of the report made from it (e.g. A004) — the version then links to that report.',
     inputSchema: S({ dashboard: { type: 'string' }, version: { type: 'integer', minimum: 1 }, status: { type: 'string', enum: ['draft', 'sent', 'built'] },
       report: { type: 'string', description: 'Report code, required for "built".' } }, ['dashboard', 'status']),

@@ -106,6 +106,12 @@ function roleText(user: User, id: string): Role | 'admin' | '' {
 }
 const levelOf = (v: Role | 'admin' | '') => (v === 'admin' ? 9 : LEVEL_OF[v] || 0);
 function canView(user: User, id: string) { return levelOf(roleText(user, id)) >= 1; }
+/** May open this report or this draft (id with «-preview»). A draft follows its report, but never for people without an account: nobody
+ *  has published it yet, or answered whether it holds personal data. */
+function canOpen(user: User, id: string) {
+  const base = String(id).replace(/-preview$/, '');
+  return canView(user, base) && (base === id || !(ctx.isGuest && ctx.isGuest(user)));
+}
 function canEdit(user: User, id: string) { return levelOf(roleText(user, id)) >= 2; }
 /** May read WHY a run failed, and its log: whoever can edit the report and sees all of its rows. Reason and log quote the source (names of
  *  files, columns, values), and row rules limit editors too (rls.js scopeFor). `id` of a preview: its own package may add the rules. `counts` = rls.counts(), for a whole list. */
@@ -152,8 +158,14 @@ function setOwnerIfNone(id: string, email: string) {
   ctx.note(id, `${e} is the report owner (creator)`);
   return true;
 }
-function visibleReports(user: User) { return ctx.REPORTS.filter((r: Dict) => canView(user, r.preview ? r.id.replace(/-preview$/, '') : r.id)); }
+function visibleReports(user: User) { return ctx.REPORTS.filter((r: Dict) => canOpen(user, r.id)); }
 
+/** Addresses of `next` outside the allowed domains (DIXI_EMAIL_DOMAINS) that did not have access before: the first one, or ''. */
+function outsiderIn(id: string, next: any[]) {
+  const had = new Set(grantsOf(id).filter((g) => g.kieu === 'nguoi').map((g) => mail(g.id)));
+  const g = (next || []).find((x) => x && x.kieu === 'nguoi' && EMAIL_RE.test(mail(x.id)) && !had.has(mail(x.id)) && !DOMAIN_OK_RE.test(mail(x.id)));
+  return g ? mail(g.id) : '';
+}
 /** Save a report's access list. Always keeps acl.json in sync so the backup export
  *  button and old builds can still read it. */
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -265,6 +277,6 @@ function editorList() {
 
 export {
   EMAIL_OK_SRC, DOMAIN_OK_SRC, EXAMPLE_DOMAIN, DOMAIN_TEN, ORG_, LEVEL_OF, ROLE_NAMES, listGroups, inGroup, grantsOf, isExpired, accessOf, roleText,
-  canView, canEdit, seesReason, runTextFor, canOwn, editsAny, mayDraft, draftOwner, ownersOf, setOwnerIfNone, visibleReports, setGrants, grantsMarkOf, setAcl, actAs, hasVisited, DOMAIN_OK_RE,
+  canView, canOpen, outsiderIn, canEdit, seesReason, runTextFor, canOwn, editsAny, mayDraft, draftOwner, ownersOf, setOwnerIfNone, visibleReports, setGrants, grantsMarkOf, setAcl, actAs, hasVisited, DOMAIN_OK_RE,
   addedAdminsList, visitorList, editorList, START_PAGES, profileOf, startOf,
 };

@@ -123,11 +123,14 @@ export = () => {
           if (g.emails.length !== before) droppedGroups.push(g.ten || gid);
         }
         if (droppedGroups.length) writeJson(groupsFile(), books.groupBook);
+        // Claude, ChatGPT and other AI apps of this person: they sign in with a token of their own, not through the sign-in page.
+        const ai = ctx.revokeTokens ? ctx.revokeTokens(em, mail(user.email)) : 0;
         console.log(`[cockpit] ${user.email} revoked ${em}: ${go.length} report(s), ${droppedGroups.length} group(s), kept ${keep.length} (only owner)`);
         const parts: any[] = [];
         parts.push(go.length ? `Removed from ${go.length} report${go.length === 1 ? '' : 's'}` : 'No direct access to remove');
         if (droppedGroups.length) parts.push(`removed from group${droppedGroups.length === 1 ? '' : 's'} ${droppedGroups.join(', ')}`);
-        json(200, { ok: true, removed: go, groups: droppedGroups, kept: keep.map((id) => codeOf(id) || id.toUpperCase()),
+        if (ai) parts.push(`${ai} AI connection${ai === 1 ? '' : 's'} closed`);
+        json(200, { ok: true, ai, removed: go, groups: droppedGroups, kept: keep.map((id) => codeOf(id) || id.toUpperCase()),
           message: parts.join('; ') + '.' + (keep.length ? ` Access to ${keep.map((id) => codeOf(id) || id.toUpperCase()).join(', ')} is unchanged because this person is the only owner. Assign another owner first.` : '') });
       }).catch((e) => json(500, { error: String((e && e.message) || e) }));
       return true;

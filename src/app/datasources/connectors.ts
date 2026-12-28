@@ -253,10 +253,10 @@ async function saToken(saRaw: string) {
   if (c && c.exp > Date.now() + 60_000) return c.tok;
   const now = Math.floor(Date.now() / 1000);
   const b64 = (o: Dict) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const aud = sa.token_uri || 'https://oauth2.googleapis.com/token';
+  const aud = process.env.DIXI_GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';      // never sa.token_uri: whoever pastes the key would choose the address
   const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: sa.client_email, scope: SHEETS_WRITE, aud, iat: now, exp: now + 3600 })}`;
   const sig = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url');
-  const r = await fetch(aud, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  const r = await fetch(aud, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.access_token) throw new Error(`Google token: ${j.error_description || j.error || 'HTTP ' + r.status}`);
@@ -507,6 +507,8 @@ function saveConnection(b: Dict, user: User) {
   const r = prepare(b);
   if (typeof r === 'string') return r;
   const { id, type, cu: existing, config, secret, name } = r;
+  // What was stored before the key was required may stay as it is: sharing such a connection must still work.
+  if (!secretKey() && Object.keys(secret).length && !(existing && isDeepStrictEqual(decrypt(existing.secret), secret))) return 'Set DIXI_SECRET_KEY in .env first (for example: openssl rand -hex 32) and restart Dixi. Without it, the password would be stored unencrypted.';
   const it = existing || { id, type, by: user.email, at: Date.now(), owner: mail(user.email), byAdmin: ctx.isAdmin(user) };
   if (Array.isArray(b.dung)) it.dung = cleanUsers(b.dung);
   const tested = draftTests.get(fingerprint(r));

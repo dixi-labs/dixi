@@ -22,6 +22,7 @@ import lineage = require('../query/lineage.js');
 import sources = require('./sources.js');
 import draftreview = require('./draftreview.js');
 import period = require('./period.js');
+import queryspec = require('./queryspec.js');
 import alerts = require('../delivery/alerts.js');
 import runlog = require('./runlog.js');
 
@@ -361,7 +362,7 @@ export = (server: Dict) => {
         }
         const logDefs = (spec.log || []).filter((x: Dict) => x.query === q.label);
         if (noScript && logDefs.length) connEnv.DIXI_LOG = JSON.stringify(logDefs);
-        if (noScript) connEnv.DIXI_QUERY = JSON.stringify(Object.assign({}, q, q.file ? { sqlFile: path.join(pkg, q.file) } : {}));
+        if (noScript) connEnv.DIXI_QUERY = queryspec.forChild(q, pkg);
         const proc = run(r.id, runDate, command,
           noScript ? pkg : path.join(pkg, path.dirname(q.file)), childEnv(Object.assign(connEnv, { OUT_DIR: json, QCACHE_DIR: path.join(dir, 'qq'),
             QCACHE_GLOBAL_DIR: QCACHE_GLOBAL, QCACHE_FREEZE_BEFORE: freezeTime(periodDay),

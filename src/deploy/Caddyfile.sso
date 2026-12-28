@@ -22,7 +22,9 @@
 		request_body {
 			max_size 8MB
 		}
-		reverse_proxy app:8080
+		reverse_proxy app:8080 {
+			header_up X-Real-IP {remote_host}
+		}
 	}
 	# Dixi's sign-in page in your branding (app/access/signin.js): its button starts oauth2-proxy. Also /_signout → oauth2-proxy's.
 	@signin path /_signin /_signout /_i18n.js
@@ -33,6 +35,7 @@
 		request_header -X-Dixi-Sig
 		request_header X-Dixi-Signin sso
 		reverse_proxy app:8080 {
+			header_up X-Real-IP {remote_host}
 			header_up X-Dixi-Proxy-Secret {env.DIXI_PROXY_SECRET}
 		}
 	}
@@ -51,6 +54,7 @@
 		}
 		request_header X-Dixi-Signin sso
 		reverse_proxy app:8080 {
+			header_up X-Real-IP {remote_host}
 			header_up X-Dixi-Proxy-Secret {env.DIXI_PROXY_SECRET}
 		}
 	}

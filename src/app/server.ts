@@ -22,6 +22,8 @@ import path = require('node:path');
 import urlModule = require('node:url');
 const PRELOAD = urlModule.pathToFileURL(path.join(__dirname, 'preload.mjs')).href;
 import cockpit = require('./cockpit.js');   // cockpit UI + data periods / package versions / permissions
+import signin = require('./access/signin.js');
+import queryspec = require('./reports/queryspec.js');
 import deck = require('./deck/deck.js');         // PPTX export: receives images from the builder → python-pptx assembles them
 import dbx = require('./datasources/dbx.js');           // talks to Databricks from the main process (volume write-permission probe)
 import datamodel = require('./reports/datamodel.js'); // reads «what data the report contains» (data model)
@@ -155,6 +157,7 @@ function applyRenames(text: any) {
  *  A missing connection makes the build fail with an error naming the connection. */
 function queryError(q: Dict, seen: any) {
   if (!q || !/^[a-z0-9_-]{1,20}$/i.test(String(q.label || ''))) return 'spec.json: each query needs a short label (a–z, 0–9, _ -, max 20).';
+  const own = queryspec.refused(q); if (own) return own;
   if (q.connection !== undefined && !/^[a-z0-9][a-z0-9-]{1,39}$/.test(String(q.connection))) return `spec.json: connection "${String(q.connection).slice(0, 40)}" is not valid.`;
   if (typeof q.file === 'string') {
     if (!/^queries\/[A-Za-z0-9._-]+\.(mjs|sql)$/.test(q.file) || !seen.has(q.file)) return `spec.json: query ${q.label} must point to a queries/*.mjs or queries/*.sql file in the package.`;
@@ -324,7 +327,7 @@ cockpit.init({
   createSampleModel: (user: User, model: Dict) => models.createOnce(user, model),                                                   // …and the model Explore opens it with
   ROOT, WORK, REPORTS, state, PHASE, esc, vnDate, vnStamp, REBUILD_AT, ADMINS, building, BOOT_AT, live,
   isAdmin: userIsAdmin, isGuest: isGuest, slotsToday: (id: string) => slotsToday(id), runlog, backfill, pinned: (id: string) => sharelinks.pinned(id),
-  mailsOf: (id: string) => email.countOf(id),
+  mailsOf: (id: string) => email.countOf(id), revokeTokens: (email: string, by: string) => mcp.book.revokePerson(email, by),
   notifyMail: (to: any, message: any) => { email.notify(to, message).catch((e) => console.log('[email] notice:', e.message)); },
   // Which extra tools (Data entry, builder, catalog) this person sees in the menu — datasets.js decides.
   // The Builder for the guest too (live demo): they build in the browser; dashboards.js refuses every save of a guest.
@@ -464,7 +467,7 @@ datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin:
   sheetConnections: () => connectors.sheetConnections(), sheetAppend: connectors.sheetAppend,
   // Asked before a column is removed: the reports and models that read it (sources.js).
   usersOf: (code: any, cols: any) => sources.usersOfColumns(code, cols) });
-mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics, handbook, compare, review: draftreview });
+mcp.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), userLeft: signin.left, cockpit, rls, REPORTS, state, isAdmin: userIsAdmin, isGuest: isGuest, isTrusted: isTrusted, note, checkPackage, enqueue, datamodel, dashboards, models, runlog, backfill, sources, metrics, handbook, compare, review: draftreview });
 compare.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpit, REPORTS, rls, note, parseFile: datasets.readFile });
 oauth.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), mcp, isGuest: isGuest });
 runlog.init({ WORK });
@@ -519,7 +522,7 @@ telegram.init({
 usage.init({ cockpit, state, isAdmin: userIsAdmin, reports: () => REPORTS, shareNames: () => sharelinks.names() });
 email.init({
   DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest,
-  canEdit: (u: any, id: string) => cockpit.canEdit(u, id), canView: (u: any, id: string) => cockpit.canView(u, id),
+  canEdit: (u: any, id: string) => cockpit.canEdit(u, id), canView: (u: any, id: string) => cockpit.canView(u, id), emailOk: (e: any) => cockpit.emailOk(e), knownTo: (id: string, e: string) => cockpit.grantsOf(id).some((g: Dict) => g.kieu === 'nguoi' && String(g.id).toLowerCase() === e),
   groups: () => cockpit.listGroups(), members: (gid: any) => cockpit.groupEmails(gid),
   exists: (id: string) => !!state[id] && !String(id).endsWith('-preview'), rlsOn: (id: string) => rls.isOn(id),
   filePath: (id: string) => cockpit.activePath(id), periodOf: (id: string) => cockpit.activePeriod(id), isSnap: (id: string) => cockpit.isSnap(id), codeOf: (id: string) => cockpit.codeOf(id),
@@ -588,7 +591,15 @@ const store = storeModule({
   WORK, REPORTS, vnStamp, state, newState, note, addReportFromStore, BOOT_AT, isAdminUser,
 });
 
-const server = http.createServer((req: Req, res: Res) => {
+/** An address nobody can read («/f/%FF», «//») or a route that throws: this request gets an answer, and the others are not touched. */
+const guarded = (f: (req: Req, res: Res) => any) => (req: Req, res: Res) => {
+  try { return f(req, res); } catch (e) {
+    const bad = e instanceof URIError || (e as Dict).code === 'ERR_INVALID_URL';
+    if (!bad) console.log(`[http] ${req.method} ${String(req.url).split('?')[0].slice(0, 120)}: ${e.stack || e.message}`);
+    if (!res.headersSent) { res.writeHead(bad ? 400 : 500, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ error: bad ? 'This address is not valid.' : 'Internal error in Dixi.' })); } else res.destroy();
+  }
+};
+const server = http.createServer(guarded((req: Req, res: Res) => {
   const url = new URL(req.url!, 'http://x');
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('referrer-policy', 'same-origin');
@@ -631,7 +642,7 @@ const server = http.createServer((req: Req, res: Res) => {
   })) return;
   if (!isGuest(user)) cockpit.actAs(user);           // «Last signed in»: also for people who only ever open the link of a report
   answer(req, res, url, user);
-});
+}));
 /** Everything a signed-in person (or the guest) asks for. */
 function answer(req: Req, res: Res, url: URL, user: User) {
   // Installed extensions get the request first, for signed-in people only (docs/extensions.md → onRequest). No extension: no-op.
@@ -653,9 +664,9 @@ function answer(req: Req, res: Res, url: URL, user: User) {
   // Uses the same canView function as the /r/<id> route, including the rule that a preview follows
   // the permissions of the original report — two places that disagree will sooner or later disagree on permissions.
   if (req.method === 'GET' && url.pathname === '/_status') {
-    const viewable = REPORTS.filter((r: Dict) => cockpit.canView(user, r.id.replace(/-preview$/, '')));
+    const viewable = REPORTS.filter((r: Dict) => cockpit.canOpen(user, r.id));
     return send(200, 'application/json', JSON.stringify(Object.fromEntries(
-      viewable.map((r: Dict) => [r.id, { ...cockpit.runTextFor(user, r.id, state[r.id]), log: undefined, title: r.title, preview: r.preview || undefined }]),
+      viewable.map((r: Dict) => [r.id, { ...cockpit.runTextFor(user, r.id, state[r.id]), log: undefined, title: r.title, preview: r.preview ? (cockpit.canEdit(user, r.id.replace(/-preview$/, '')) ? r.preview : Object.assign({}, r.preview, { by: '' })) : undefined }]),
     )));
   }
   // The pages below live in server-routes/.
