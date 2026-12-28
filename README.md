@@ -110,5 +110,5 @@ reads `https://usedixi.com/version.json` to look for a new version; it sends not
 - [Release notes](src/docs/customer/release-notes.md) · [Report a vulnerability](SECURITY.md)
 - [Contributing](CONTRIBUTING.md): connectors, templates, translations and docs are welcome.
 
-Dixi is built and maintained by **Khoa Nguyen** as an independent project. Everything you need to run it for your own team is in this repository,
+Dixi is built and maintained by **[Khoa Nguyen](https://www.linkedin.com/in/nguy%E1%BB%85n-khoa-288957134/)** as an independent project. Everything you need to run it for your own team is in this repository,
 under the [GNU AGPL-3.0](LICENSE). Managed hosting and a commercial license are planned. The name and the logo are [trademarks](TRADEMARK.md).
