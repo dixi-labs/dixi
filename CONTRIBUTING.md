@@ -1,6 +1,6 @@
 # Contributing to Dixi
 
-Thanks for helping! This guide gets you from clone to pull request.
+Thanks for helping! This guide takes you from clone to pull request.
 
 ## Ground rules
 
