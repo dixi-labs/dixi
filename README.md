@@ -7,8 +7,8 @@
 <h3 align="center">BI after drag-and-drop.</h3>
 
 <p align="center">
-  Describe a report, draw it, write it in SQL or compute it in a notebook. The result is one thing:<br>
-  a report in plain text that refreshes itself, explains its numbers and shows each person only their own rows.
+  Open-source, self-hosted BI. AI builds the report, or you explore the data and build it yourself.<br>
+  You publish it as one link that stays up to date and shows each person only their own rows.
 </p>
 
 <p align="center">
@@ -29,6 +29,41 @@
   <img src="docs/assets/demo.gif" alt="Describe a report, preview what the AI wrote, publish it, choose who sees which rows; two managers open the same link and see different numbers" width="860">
 </p>
 
+## What makes Dixi different
+
+|  | A classic BI tool, usually | **Dixi** |
+|---|---|---|
+| Who builds the report | You, visual by visual, or the vendor's own AI | **Any AI you choose**: Claude, ChatGPT or another [MCP](docs/mcp.md) client. Or you, by hand |
+| What it can look like | The visuals of that tool | **Any web page**: the layout, charts and text you ask for |
+| Before a change goes live | Somebody saves, and readers see it | **A draft with the old and new numbers side by side.** [A person publishes](src/docs/customer/publish-a-report.md) |
+| One meaning per metric | Shared definitions | Shared definitions, and [a report that calculates a certified metric differently](src/docs/customer/metrics-catalog.md) **is flagged before it is published** |
+| Is the number still right? | Somebody notices that it is not | **Checked every night** against [figures you enter from your closed books](src/docs/customer/reference-figures.md) |
+| Last month's report | Shows today's data | **Can be kept and locked** [as it was reported](src/docs/customer/refresh-a-report.md#keep-earlier-versions-snapshots) |
+| 500 people open it | Queries for each view, often a license for each person | **One run for everyone.** A scheduled report sends no query when it is opened, and there is no fee per reader |
+| What you own | A file that needs that tool | **Text**: SQL, JSON and HTML, [in git](src/docs/customer/git.md) if you like |
+
+## And what you expect from a BI tool
+
+- **[Explore](src/docs/customer/explore-data.md).** Drag fields, or ask in words, to build a chart. Drill down, compare, add calculated fields, cohorts and forecasts.
+  Save the analysis, share it, or turn a dashboard of charts into a report without AI.
+- **[Row-level security](src/docs/customer/data-scopes.md).** One table says who sees which rows, for every report and model that uses it. Add people and groups by hand, upload an Excel
+  file, or sync the table from your own database every day. Rows are removed on the server, before the page is sent.
+- **[Workspaces](src/docs/customer/share-a-report.md#workspaces).** Put many reports behind one link, with a menu grouped by team or topic. Each person finds only the reports shared with them.
+- **[Sharing](src/docs/customer/share-a-report.md).** Give people or groups a role: viewer, editor or owner. Links for people without an account expire and can be revoked.
+- **[Refreshes and alerts](src/docs/customer/schedule-a-report.md).** Dixi runs the queries on a schedule, without AI. It sends reports by email and alerts to Slack,
+  Teams and Telegram.
+- **[Your data sources](src/docs/customer/connect-your-data.md).** BigQuery, Databricks, Snowflake, PostgreSQL, MySQL, SQL Server, Oracle, ClickHouse, Trino, Redshift and Athena (both beta),
+  Google Sheets, Excel 365, and CSV, Parquet and JSON files, also on S3 and Google Cloud Storage. No database? [Collect data](src/docs/customer/data-entry.md) with uploads and forms.
+
+| Explore your data | Decide who sees which rows |
+|:---:|:---:|
+| <a href="src/docs/customer/img/explore.png"><img src="src/docs/customer/img/explore.png" alt="Explore: fields on the left, the chart in the middle, chart types on the right" width="410"></a> | <a href="src/docs/customer/img/scopes.png"><img src="src/docs/customer/img/scopes.png" alt="Data scopes: groups see all data, store managers see one region; add access by hand, from a file or from a database" width="410"></a> |
+| **Many reports behind one link** | **See what changes before you publish** |
+| <a href="src/docs/customer/img/workspace.png"><img src="src/docs/customer/img/workspace.png" alt="A workspace: four reports in two groups in the menu, one of them open" width="410"></a> | <a href="src/docs/customer/img/publish-changes.png"><img src="src/docs/customer/img/publish-changes.png" alt="The Publish dialog: the changed filter, and published numbers next to those of the draft" width="410"></a> |
+
+Dixi is young, and younger than the classic tools for deep analysis: [the vision](docs/vision.md#where-we-are) says what works today and what is missing.
+Those gaps are the best places to help.
+
 ## Quick start
 
 ```bash
@@ -43,65 +78,6 @@ installer prints. **Load samples** adds four reports of a fictional retailer. Th
 
 Needs Docker with Compose v2 and `bash` (Linux, macOS, or Windows with WSL or Git Bash). For a server: [docs/install.md](docs/install.md).
 
-## What we are building
-
-A report starts from a question. AI does most of the building, and the people who work with data keep the tools they need to check it, change it and go
-deeper. Dixi is open source and self-hosted, works with any AI, and is not finished: [the vision](docs/vision.md) says what works today and what is
-missing. Those gaps are the best places to help.
-
-## What you get
-
-**Each reader gets only their rows.** Rows are removed on the server, before the page is sent, so nobody finds other people's numbers in
-the source of the page.
-
-<img src="src/docs/customer/img/first-report-two-people.png" alt="The same link opened by the managers of North and South: different stores and different numbers" width="720">
-
-**AI proposes, a person publishes.** Connect Claude, ChatGPT or any [MCP](docs/mcp.md) client, or paste a brief into any chat. A report arrives as
-a draft. Publish shows what changed, with the old numbers next to the new ones.
-
-<img src="src/docs/customer/img/publish-changes.png" alt="The Publish dialog: the changed filter, and published numbers next to those of the draft" width="720">
-
-**One link that stays up to date.** Dixi runs the queries on a schedule, without the AI. It reads BigQuery, Databricks, Snowflake, PostgreSQL,
-MySQL, SQL Server, Oracle, ClickHouse, Redshift, Athena, Trino, Google Sheets, Excel 365, and CSV, Parquet and JSON files, also on S3 and Google Cloud Storage.
-
-**One definition per metric.** The AI reads your certified metrics instead of guessing, and a report that calculates one differently is flagged.
-
-<img src="src/docs/customer/img/metrics.png" alt="The metric catalog" width="720">
-
-Also included: Explore for drag-and-drop analysis, alerts in Slack, Teams and Telegram, and
-[moving a report](src/docs/customer/move-a-report.md) from Power BI, Tableau, Looker or Excel with its numbers compared.
-
-## For data people
-
-**Your notebook gets the same rows as you do.** The data behind a report is one call away, and Dixi applies row-level security before it answers:
-
-```python
-from dixi import Dixi                                  # examples/python/dixi.py, standard library only
-
-sales = pd.DataFrame(Dixi(url, my_token).rows("sample-sales", "main.json"))      # 648 rows, three regions
-north = pd.DataFrame(Dixi(url, north_token).rows("sample-sales", "main.json"))   # 216 rows, only North
-```
-
-[The notebook](examples/python/report-data-in-pandas.ipynb) goes on to test three simple forecasts and sends the best one back as a draft report.
-
-**Numbers are recalculated, not trusted.** Try it on a report with three planted mistakes. It needs only Python, not Dixi:
-
-```console
-$ git clone https://github.com/dixi-labs/dixi.git && cd dixi
-$ python skills/report-check/scripts/check_report.py examples/broken-report
-
-PROBLEMS: fix these
-  - Query “sales”: one region is written in 2 ways
-      “North” / “north”. It is split into separate groups.
-  - Card: Orders shows 20,919
-      The data gives 19,919.
-  - Card: Refund rate, change shows +0.29 pts
-      The data gives -0.0029.
-```
-
-**dbt stays the source.** Dixi [imports](src/docs/customer/metrics-catalog.md#7-import-from-dbt) tables, keys and metrics from `manifest.json`. What it cannot
-translate exactly, it leaves out and tells you why.
-
 ## How it works
 
 <picture>
@@ -109,37 +85,18 @@ translate exactly, it leaves out and tells you why.
   <img alt="How Dixi works: ask an AI, or lay out a dashboard with charts from Explore; the AI builds the draft; a person publishes; each reader sees only their own rows" src="docs/assets/how-it-works.svg">
 </picture>
 
-Three ways to start, and all of them end in a draft that a person publishes:
-
-- **Ask in words.** Tell Claude, ChatGPT or another AI what the report should show. A notebook or a script can send a draft too.
-- **Design it first.** In the **Dashboard Builder**, place the charts and note on each one which metric it shows. **Build with AI** hands the layout and the notes to
-  your AI, which asks about what is missing and writes the report.
-- **Explore first.** Build charts from your data in **Explore** and add them to a dashboard. **Make report draft** turns it into a report with real numbers, without AI.
-  **Continue with AI** hands that draft to your AI, which reads the charts and the notes you wrote on them, and sends the next version of the draft.
-
-What is behind it:
-
 - **A report is text**: a `spec.json`, SQL files and an HTML page. You can [read, compare and restore](docs/report-structure.md) every version.
-- **One container.** One Node.js process that keeps its state in files; there is no database to run. That also sets
+- **One container, no database to run.** One Node.js process that keeps its state in files. That also sets
   [the limits](docs/architecture.md#how-far-it-goes): one server, no cluster.
-- **Six runtime dependencies**: four database drivers, DuckDB for files, and the Anthropic SDK. TypeScript, no web framework.
-- **About 700 tests**, many of them against a real server on an empty folder. CI also installs Dixi with Docker and runs the notebook.
+- **Few parts.** TypeScript, no web framework, six runtime dependencies and about 700 tests.
+  [Which file to open for what](docs/architecture.md#want-to-change-something-open-this-file).
 
-New to the code? [Which file to open for what](docs/architecture.md#want-to-change-something-open-this-file).
+## For data people
 
-## How it compares
-
-|                                  | Files by chat or email | Classic BI tool  | Text-to-SQL        | **Dixi**             |
-|----------------------------------|------------------------|------------------|--------------------|----------------------|
-| Report built by AI               | yes                    | limited          | charts and answers | **full HTML report** |
-| One permanent link               | no                     | yes              | varies             | **yes**              |
-| Shared metric definitions        | no                     | yes              | varies             | **yes**              |
-| Each reader sees only their rows | no                     | yes              | varies             | **yes**              |
-| Cost per extra reader            | none                   | often a licence  | varies             | **none**             |
-| Runs on your servers             | –                      | varies           | varies             | **yes**              |
-
-For analysts, Explore has models, calculated fields, medians and percentiles, totals of totals, trend lines, cohorts, what-if parameters, forecasts and
-saved analyses. It is younger than the classic tools: [the vision](docs/vision.md#where-we-are) lists what is still missing.
+- **Notebooks.** [A small Python client](examples/python) reads the data behind a report, with row-level security applied, and can send a report back as a draft.
+- **dbt.** Dixi [imports](src/docs/customer/metrics-catalog.md#7-import-from-dbt) tables, keys and metrics from `manifest.json`. What it cannot translate exactly, it leaves out and tells you why.
+- **Coming from another tool?** [Rebuild a report](src/docs/customer/move-a-report.md) from Power BI, Tableau, Looker or Excel and compare every number with the old one.
+- **[Three free report skills](skills)** teach your AI to agree on numbers, build the page and check it against the data. MIT licensed, they work without Dixi.
 
 ## Where your data goes
 
@@ -150,7 +107,6 @@ reads `https://usedixi.com/version.json` to look for a new version; it sends not
 ## More
 
 - [Examples](examples) · [Architecture](docs/architecture.md) · [Design decisions](docs/decisions.md) · [What is inside a report](docs/report-structure.md) · [Extensions](docs/extensions.md) · [Roadmap](ROADMAP.md) · [Vision](docs/vision.md)
-- [Three free report skills](skills) for your AI, MIT licensed; they work without Dixi.
 - [Release notes](src/docs/customer/release-notes.md) · [Report a vulnerability](SECURITY.md)
 - [Contributing](CONTRIBUTING.md): connectors, templates, translations and docs are welcome.
 
