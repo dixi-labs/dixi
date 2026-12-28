@@ -82,9 +82,9 @@ function scopeOf(user: User, m: any): Values {
 // ── checking a definition ───────────────────────────────────────────────────────────────────────
 const WRITES = /\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|exec|execute|call|copy|put|commit|rollback|into)\b/i;
 function lintSql(text: any, t: string) {
+  if (String(text || '').length > 20000) throw new Error('The SQL exceeds the limit of 20,000 characters.');
   const bare = String(text || '').replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ').trim().replace(/;\s*$/, '');
   if (!bare) throw new Error('Enter the SELECT statement that defines this model.');
-  if (String(text).length > 20000) throw new Error('The SQL exceeds the limit of 20,000 characters.');
   if (!/^(select|with)\b/i.test(bare)) throw new Error('Only a SELECT (or WITH … SELECT) can define a model.');
   if (t === 'sqlserver' && /^with\b/i.test(bare)) throw new Error('SQL Server does not support WITH in a subquery. Use a single SELECT, or create a view at the source.');
   const g = X.guard(text, t, WRITES) || X.unfinished(text, t); if (g) throw Object.assign(new Error(g.message), { at: g.at });       // the same, read like this engine reads it
@@ -203,7 +203,7 @@ function isPublic(user: User, m: any, raw?: any) {
   // Groups and formulas may name values of the row-level-security column this person may not see. Views name a field, never its formula.
   // The same for the order and the colours of values: a limited person gets them with each answer, for its rows only (lookOf).
   const open = !scope && !(raw && m.rls && m.rls.column), seen = (c: any) => (scope ? hide.calc(c, { model: m, column: m.rls.column, scope }).calc : c);
-  const o = { id: m.id, name: m.name, description: m.description || '', version: m.version, owner: m.owner, updated: m.updated, canManage: managed,
+  const o = { id: m.id, name: m.name, description: m.description || '', version: m.version, owner: isGuest(user) ? '' : m.owner, updated: m.updated, canManage: managed,
     dateFilter: m.dateFilter || '', allowExport: m.allowExport !== false, spots: m.spots !== false, rls: !!(m.rls && m.rls.column), guest: !!m.guest,
     fields: m.columns.filter((c: Dict) => !c.hidden).map((c: Dict) => Object.assign({ name: c.name, label: c.label, type: c.type, role: c.role, agg: c.agg, format: c.format, description: c.description, drill: c.drill, table: c.t || undefined, fact: c.fact, time: c.time }, LOOK.seen(c, open))),
     tables: [{ alias: '', label: FX.has(m) ? m.factLabel : m.name }].concat((m.joins || []).map((j: Dict) => ({ alias: j.alias, label: j.label })), (m.facts || []).map((f: Dict) => ({ alias: f.alias, label: f.label, fact: true }))),
@@ -491,7 +491,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
   const email = mail(user.email);
   if (req.method === 'GET' && taken === 'list') {
     const ds = book.items.filter((m) => !m.deletedAt && build(user, m)).map((m) => {
-      const o: Dict = { id: m.id, name: m.name, description: m.description || '', owner: m.owner, updated: m.updated, version: m.version, canManage: canManage(user, m),
+      const o: Dict = { id: m.id, name: m.name, description: m.description || '', owner: isGuest(user) ? '' : m.owner, updated: m.updated, version: m.version, canManage: canManage(user, m),
         fields: m.columns.filter((c: Dict) => !c.hidden).length, rls: !!(m.rls && m.rls.column), guest: !!m.guest };
       if (o.canManage) { o.conn = m.source.conn; o.connName = ((ctx.connectors.listFor(user) || []).find((s: Dict) => s.id === m.source.conn) || {} as Dict).name || m.source.conn;
         o.proposals = (m.calcs || []).filter((c: Dict) => c.status === 'proposed').length; }

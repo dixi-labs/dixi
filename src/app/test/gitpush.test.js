@@ -129,9 +129,12 @@ test('pull: the published files, never over work that is not committed; Dixi cha
 test("somebody else's draft is not overwritten silently", async () => {
   const q = ok(await call('/_cockpit')).reports.find((x) => x.id === 'sales');
   ok(await post('/_grants', { id: 'sales', ds: q.quyen.concat([[EDITOR, 'sua'], [VIEWER, 'xem']].map(([id, vai]) => ({ kieu: 'nguoi', id, vai, den: '' }))), v: q.quyenV }));
+  const published = file('reports/sales/queries/main.sql');
   file('reports/sales/queries/main.sql', SQL.replace('SUM(amount)', 'SUM(amount) + 1')); commit('Plus one'); assert.equal((await dixi(['push', 'reports', '--wait'])).code, 0);
   file('reports/sales/queries/main.sql', SQL.replace('SUM(amount)', 'SUM(amount) + 2')); commit('Plus two');
-  let r = await dixi(['push', 'reports'], { as: EDITOR }); assert.equal(r.code, 1); assert.match(r.out, /Draft v4 by admin waits for review.*--replace/); assert.equal((await review(ADMIN)).v, 'v4');
+  let r = await dixi(['push', 'reports'], { as: EDITOR }); assert.equal(r.code, 1); assert.match(r.out, /connection "dixi" is not shared with you/, 'SQL on a connection the editor may not use');
+  file('reports/sales/queries/main.sql', published); file('reports/sales/spec.json', JSON.stringify({ ...SPEC, title: 'Sales by an editor' })); commit('Another title');
+  r = await dixi(['push', 'reports'], { as: EDITOR }); assert.equal(r.code, 1); assert.match(r.out, /Draft v4 by admin waits for review.*--replace/); assert.equal((await review(ADMIN)).v, 'v4');
   r = await dixi(['push', 'reports', '--dry-run'], { as: EDITOR }); assert.equal(r.code, 0); assert.match(r.out, /Draft v4 by admin waits: a push would need --replace/);
   r = await dixi(['push', 'reports', '--replace', '--wait'], { as: EDITOR }); assert.equal(r.code, 0, r.out); assert.match(r.out, /takes the place of draft v4 by admin/);
   assert.deepEqual([(await review(ADMIN)).v, (await review(ADMIN)).sender], ['v5', 'editor']);

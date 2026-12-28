@@ -52,6 +52,16 @@ function userExists(name: string) {
   return dsCache.names.has(name);
 }
 
+/** This person was taken off the list of users (sign-in with a password). false whenever the list does not decide: single sign-on, no list, an empty one. */
+function left(email: string) {
+  if (!/^(basic)?$/.test(String(process.env.DIXI_AUTH || '').trim().toLowerCase())) return false;
+  const e = String(email || '').toLowerCase(), at = e.lastIndexOf('@');
+  if (at < 1 || userExists(e) || !dsCache.names || !dsCache.names.size) return false;
+  const own = String(process.env.DIXI_BASIC_DOMAIN || 'local').trim().toLowerCase().replace(/^@/, '');
+  for (const n of dsCache.names) { const x = String(n).toLowerCase(); if (x === e || (!x.includes('@') && `${x}@${own}` === e)) return false; }
+  return true;
+}
+
 // ── session cookie: base64url(JSON {u, exp}) . HMAC ─────────────────────────────────────────────────────────────────
 const sign = (p: any) => crypto.createHmac('sha256', KEY).update(p).digest('base64url');
 function cookieOf(req: Req) {
@@ -248,4 +258,4 @@ function askSignIn(req: Req, res: Res) {
   res.end();
 }
 
-export { init, handle, user, isOpenPath as MO, askSignIn, safeReturn, providerOf, COOKIE };
+export { init, handle, user, left, isOpenPath as MO, askSignIn, safeReturn, providerOf, COOKIE };

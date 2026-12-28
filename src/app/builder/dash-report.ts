@@ -43,6 +43,17 @@ function pubOf(m: Dict) {
     fields: m.columns.filter((c: Dict) => !c.hidden).map((c: Dict) => ({ name: c.name, label: c.label, type: c.type, role: c.role, agg: c.agg, format: c.format, drill: c.drill })),
     calcs: (m.calcs || []).filter((c: Dict) => c.status === 'approved' || c.status === 'proposed').map((c: Dict) => ({ name: c.name, expr: c.expr, def: c.def, format: c.format, status: c.status })) };
 }
+/** The page is a file people keep: it carries the formulas its charts use, not proposals nobody approved. With row-level security it carries no other
+ *  formula at all, because a formula may name values («North») its reader is not given. */
+function usedCalcs(pub: Dict, blocks: Dict[], limited: boolean) {
+  let text = JSON.stringify(blocks.map((b) => b.view.state)).toLowerCase();
+  const keep = new Set<string>();
+  for (let more = true; more;) {
+    more = false;
+    for (const c of pub.calcs) if (!keep.has(c.name) && text.includes(JSON.stringify(String(c.name)).slice(1, -1).toLowerCase())) { keep.add(c.name); text += ' ' + JSON.stringify([c.expr, c.def]).toLowerCase(); more = true; }
+  }
+  return Object.assign({}, pub, { calcs: pub.calcs.filter((c: Dict) => keep.has(c.name) || (!limited && c.status === 'approved')) });
+}
 /** The numbers of one model's charts for spec.json «model»: the page already calculates with these very formulas (grain.js). */
 function figures(pub: Dict, g: Dict, blocks: any, label: string, scopeOut: Dict) {
   const lab = (n: any) => (pub.fields.find((f: Dict) => f.name === n) || {} as Dict).label || n;
@@ -131,7 +142,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
     const nd = g.dims.filter((x) => (m.columns.find((y: Dict) => y.name === x.col) || {} as Dict).type === 'date' && [undefined, '', 'day', 'month'].includes(x.level));
     const dateCols = nd.find((x) => x.col === m.dateFilter) || nd[0];
     queries.push(Object.assign({ label, connection: m.source.conn, file: `queries/${label}.sql` }, dateCols && /^[A-Za-z_][\w .-]{0,63}$/.test(dateCols.name) ? { time: dateCols.name } : {}));
-    lay[label] = { model: pub, extraDims: P.extra, rows };
+    lay[label] = { model: usedCalcs(pub, mine, !!rc), extraDims: P.extra, rows };
     m.columns.forEach((c: Dict) => { const x = !c.hidden && (c.order || c.colors) && g.dims.find((y: Dict) => y.col === c.name && !y.level && !y.row); if (x) (look[label] = look[label] || {})[c.name] = { in: x.name, order: c.order, colors: c.colors }; });      // in: its name in the data file
     for (const b of mine.filter((x: Dict) => x.view.state.mark === 'areas')) {
       const S = W.norm(b.view.state), P1 = W.plans(W.fields(pub, S), S); if (P1) g.rewrite(P1.plan.spec).dims.forEach((x: Dict) => named.push([String(b.view.state.map), { s: label, c: x.col }]));
@@ -150,7 +161,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
   const block = { scope: scopeOut.scope, columns: scopeOut.columns, metrics: scopeOut.metrics, visuals: scopeOut.visuals };
   if (scopeOut.metrics.length && !RM.check(Object.assign({}, spec, { model: block }))) spec.model = block; else scopeOut.info = {};
   if (rls) spec.rls = { dimension: String(rls.shared || rls.column).replace(/[^A-Za-z0-9_ -]/g, '_').slice(0, 40) || 'scope', datasets: rls.dims, public: queries.map((q) => q.label).filter((l) => !rls.dims[l]) };
-  const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(), by: String(user.email || ''),
+  const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(),
     models: lay, blocks: sp.blocks.map((b: Dict) => ({ id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, note: b.chart === 'note' ? (b.meta || {} as Dict).note || '' : undefined,
       info: scopeOut.info[b.id],
       view: b.view && b.view.state ? { model: b.view.model, state: b.view.state } : undefined,

@@ -137,9 +137,10 @@ test('files on Google Cloud Storage: a service account, the same tables', async 
     json(a, { items: all.slice(from, from + 5).map((k) => ({ name: k, size: String(size(FILES[k])), etag: tag(FILES[k]), generation: '1' })), ...(from + 5 < all.length ? { nextPageToken: String(from + 5) } : {}) });
   });
   process.env.DIXI_GCS_URL = `http://127.0.0.1:${port}`;
-  const c = { id: 'g', type: 'files', config: { provider: 'gcs', bucket: 'shop', prefix: 'lake/', _cache: path.join(work, 'gcs') }, secret: { serviceAccountJson: JSON.stringify({ client_email: 'a@b.iam', private_key: privateKey, token_uri: `http://127.0.0.1:${port}/token` }) } };
+  process.env.DIXI_GOOGLE_TOKEN_URL = `http://127.0.0.1:${port}/token`;      // never the address in the key
+  const c = { id: 'g', type: 'files', config: { provider: 'gcs', bucket: 'shop', prefix: 'lake/', _cache: path.join(work, 'gcs') }, secret: { serviceAccountJson: JSON.stringify({ client_email: 'a@b.iam', private_key: privateKey, token_uri: `http://127.0.0.1:${port}/chosen-by-the-key` }) } };
   assert.deepEqual((await run(c, { sql: 'SELECT store, SUM(qty) AS q FROM orders GROUP BY 1 ORDER BY 1' })).rows, [{ store: 'S1', q: 11 }, { store: 'S2', q: 7 }]);
-  delete process.env.DIXI_GCS_URL;
+  delete process.env.DIXI_GCS_URL; delete process.env.DIXI_GOOGLE_TOKEN_URL;
 });
 
 test('Oracle: a table changed a moment ago (ORA-01466) is asked again in a new read-only transaction, any other error is not', async (t) => {

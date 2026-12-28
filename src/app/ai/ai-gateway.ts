@@ -17,6 +17,7 @@ import path = require('node:path');
 import ledger = require('../lib/ledger.js');
 import { encrypt, decrypt } from '../datasources/connectors.js';
 import { mail } from '../lib/http-util.js';
+import { isPrivate } from '../lib/private-net.js';
 
 const PROVIDERS: Dict = { claude: { name: 'Claude', url: 'https://api.anthropic.com' }, openai: { name: 'OpenAI', url: 'https://api.openai.com/v1' }, compatible: { name: 'OpenAI-compatible', url: '' } };
 /** Dollars per million tokens in and out, list prices of December 2026. An admin can enter others. */
@@ -48,7 +49,6 @@ const effortOf = (model: any) => !!((book.models || []).find((m: Dict) => m.id =
 const on = () => !book.off && !!book.ask && !!active() && !!active()!.model;
 
 const own = () => String(process.env.DIXI_AI_HOSTS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
-const isPrivate = (ip: string) => (net.isIPv6(ip) ? /^(::1?$|f[cde]|::ffff:)/i.test(ip) : /^(0|10|127)\.|^169\.254\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip));
 /** → '' when Dixi may call this address, otherwise why not. */
 async function checkUrl(text: any) {
   let u; try { u = new URL(text); } catch (e) { return 'Enter the full address, for example https://ai.example.com/v1.'; }

@@ -9,13 +9,17 @@ See what a viewer, an editor, an owner and an admin may do, before you give some
 | | Viewer | Editor | Report owner | Admin |
 |---|---|---|---|---|
 | Open, filter and print the report, within their rows | Yes | Yes | Yes | Yes |
-| See the waiting draft of a changed report, within their rows | Yes | Yes | Yes | Yes |
+| See the waiting draft of a changed report, within their rows ¹ | Yes | Yes | Yes | Yes |
 | Refresh, schedule, add a new period | | Yes | Yes | Yes |
-| Send a changed report as a draft | | Yes | Yes | Yes |
+| Send a changed report as a draft: page, texts, dates | | Yes | Yes | Yes |
+| Change its SQL or read other data | | With the right to use the connection | With the right to use the connection | Yes |
 | Share the report, rename it, replace a past period | | | Yes | Yes |
 | Publish a draft | | | | Yes |
 
 A person gets a role by name, through a group, or through **General access** for everyone at the organization. A role can end on a date.
+
+¹ Not people without an account. When the sender sees only some rows of the report, the draft is open only to people who see all of them: the draft decides which
+rows belong to whom, and nobody has checked it yet.
 
 The draft of a **new** report is seen only by its sender and the admins, until it is published.
 

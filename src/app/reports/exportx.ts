@@ -17,6 +17,7 @@ const MAX_ROWS = 200000;           // rows per sheet
 const MAX_CELLS = 4000000;         // whole workbook
 
 /** Datasets embedded in a built report file: [{ name, columns:[names], rows:[[values]] }]. [] when there are none. */
+const MAX_DATA = 150 * 1048576;
 function datasets(file: any) {
   const st = fs.statSync(file);
   if (st.size > MAX_FILE) throw new Error(`The report file (${Math.round(st.size / 1048576)} MB) is too large to export. Use Explore to filter the data.`);
@@ -24,6 +25,7 @@ function datasets(file: any) {
   const i = html.indexOf('var __INLINE_FILES_GZ__ = [');
   if (i < 0) return [];
   const out: any[] = [];
+  let left = MAX_DATA;                                     // a few hundred KB can unpack to a gigabyte
   let p = html.indexOf('[', i) + 1;
   for (;;) {
     const a = html.indexOf('"', p);
@@ -33,7 +35,8 @@ function datasets(file: any) {
     const b = html.indexOf('"', a + 1);
     if (b < 0) break;
     let doc;
-    try { doc = JSON.parse(zlib.gunzipSync(Buffer.from(html.slice(a + 1, b), 'base64')).toString('utf8')); } catch (e) { p = b + 1; continue; }
+    try { const raw = zlib.gunzipSync(Buffer.from(html.slice(a + 1, b), 'base64'), { maxOutputLength: Math.max(1, left) }); left -= raw.length; doc = JSON.parse(raw.toString('utf8')); }
+    catch (e) { if ((e as Dict).code === 'ERR_BUFFER_TOO_LARGE') throw new Error('The data of this report is too large to export. Use Explore to filter the data.'); p = b + 1; continue; }
     p = b + 1;
     const d = doc && doc.data;
     const rows = Array.isArray(d) ? d : d && Array.isArray(d.rows) ? d.rows : null;

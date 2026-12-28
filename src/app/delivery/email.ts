@@ -165,6 +165,7 @@ function nextTime(j: Dict) {
 }
 
 // ── sending ──────────────────────────────────────────────────────────────────────────────────────
+const mayGet = (e: string, report: string) => !ctx.emailOk || ctx.emailOk(e) || (ctx.knownTo && ctx.knownTo(report, e));
 /** People who receive a job now: expand groups, keep only people who can view the report. */
 function recipientsOf(j: Dict) {
   const ai = new Set<any>();
@@ -173,7 +174,8 @@ function recipientsOf(j: Dict) {
     else ai.add(mail(g.id));
   }
   const ok: any = [], skipped: any[] = [];
-  for (const e of ai) (e && ctx.canView({ email: e }, j.report) ? ok : skipped).push(e);
+  // «Everyone» on a report means everyone here: an address outside the allowed domains gets mail only when the report was shared with it by name.
+  for (const e of ai) (e && ctx.canView({ email: e }, j.report) && mayGet(e, j.report) ? ok : skipped).push(e);
   return { ok: ok.slice(0, MAX_TO), bo: skipped };
 }
 const escH = (s: string | null) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Dict<string>)[c]);
@@ -182,6 +184,8 @@ async function send(j: any, reason: string, onlyTo?: string | undefined) {
   if (!c) return { ok: false, error: 'Email is not set up on this server. An admin must set DIXI_SMTP_HOST and DIXI_SMTP_FROM in .env.' };
   if (sending.has(j.id)) return { ok: false, error: 'A send is already in progress.' };
   if (!ctx.exists(j.report)) return { ok: false, error: 'The report no longer exists.' };
+  // Whoever set this up may have left, or lost the right to change the report: then it stops until somebody with that right saves it again.
+  if (!onlyTo && j.by && !ctx.canEdit({ email: j.by }, j.report)) return recordResult(j, { ok: false, error: `${j.by} set this up and can no longer edit the report. Open the schedule and save it again.` }, reason, Date.now());
   sending.add(j.id);
   const t0 = Date.now();
   try {
@@ -276,7 +280,7 @@ function prepare(b: Dict, user: User) {
   const groupIds = new Set<any>((ctx.groups() || []).map((g: Dict) => g.id));
   for (const g of (Array.isArray(b.to) ? b.to : []).slice(0, MAX_TO)) {
     if (g && g.kieu === 'nhom') { if (groupIds.has(String(g.id))) to.push({ kieu: 'nhom', id: String(g.id) }); else return `No such group: ${String(g.id).slice(0, 40)}`; }
-    else { const e = mail(g && g.id); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return `Not an email address: ${String(g && g.id).slice(0, 60)}`; to.push({ kieu: 'nguoi', id: e }); }
+    else { const e = mail(g && g.id); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return `Not an email address: ${String(g && g.id).slice(0, 60)}`; if (!mayGet(e, report)) return `${e} is outside the email domains allowed here. Share the report with this address first.`; to.push({ kieu: 'nguoi', id: e }); }
   }
   if (!to.length) return 'Add at least one recipient.';
   const repeat = ['refresh', 'daily', 'weekdays', 'weekly', 'monthly'].includes(b.repeat) ? b.repeat : 'refresh';

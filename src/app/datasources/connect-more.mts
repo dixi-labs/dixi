@@ -42,6 +42,7 @@ function call(url: string, o: Dict): Promise<{ status: number; headers: Dict; te
 function base(c: Dict, name: string, secure: number, plain: number) {
   const k = c.config, host = String(k.host || '').trim().replace(/^https?:\/\//i, '').replace(/[/?#].*$/, '');
   if (!host) throw new Error(`${name}: host is required.`);
+  if (/[@\s]/.test(host)) throw new Error(`${name}: the host must not contain a user name. Enter it in its own field.`);
   const off = String(k.sslMode || 'verify-full').toLowerCase() === 'disable', has = /:\d+$/.test(host);
   return { url: `${off ? 'http' : 'https'}://${host}${has ? '' : ':' + (Number(k.port) || (off ? plain : secure))}`, verify: String(k.sslMode || 'verify-full').toLowerCase() !== 'require' };
 }

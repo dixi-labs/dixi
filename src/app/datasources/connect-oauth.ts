@@ -27,6 +27,13 @@ const msAuthority = () => env('DIXI_MS_AUTHORITY', 'https://login.microsoftonlin
 const graphUrl = () => env('DIXI_GRAPH_URL', 'https://graph.microsoft.com/v1.0').replace(/\/+$/, '');
 const dbxHost = (config: Dict) => String((config && config.host) || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
 
+/** «Sign in with Databricks» sends the client secret of this installation to the host of the connection, and an editor types that host. So: only
+ *  Databricks itself, and what an admin adds in DIXI_DBX_OAUTH_HOSTS (names or endings, separated by commas). */
+function dbxHostOk(host: string) {
+  const h = String(host || '').toLowerCase();
+  if (/^[a-z0-9.-]+\.(azuredatabricks\.net|cloud\.databricks\.com|gcp\.databricks\.com|databricks\.azure\.(us|cn)|cloud\.databricks\.us)$/.test(h)) return true;
+  return env('DIXI_DBX_OAUTH_HOSTS').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean).some((x) => h === x || (x.startsWith('.') && h.endsWith(x)));
+}
 /** Which provider signs in for which connection type. */
 const PROVIDER_OF: Dict = { excel365: 'microsoft', gsheet: 'google', bigquery: 'google', databricks: 'databricks' };
 const PROVIDER_NAME: Dict = { microsoft: 'Microsoft', google: 'Google', databricks: 'Databricks' };
@@ -53,10 +60,10 @@ function provider(type: any, config: Dict) {
       extra: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' } };
   }
   if (p === 'databricks') {
-    const host = dbxHost(config);
+    const typed = dbxHost(config), host = dbxHostOk(typed) ? typed : '';
     return { id: p, name: 'Databricks', clientId: env('DIXI_DBX_OAUTH_CLIENT_ID'), clientSecret: env('DIXI_DBX_OAUTH_CLIENT_SECRET'),
       publicOk: true, authUrl: host ? `https://${host}/oidc/v1/authorize` : '', tokenUrl: host ? `https://${host}/oidc/v1/token` : '',
-      scope: 'all-apis offline_access', basicAuth: true, host };
+      scope: 'all-apis offline_access', basicAuth: true, host };        // no host = no address to send the secret to
   }
   return null;
 }
@@ -77,6 +84,7 @@ function cleanUp() { const now = Date.now(); for (const [k, v] of pending) if (v
 function startSignIn({ id, type, config, email, base }: Dict) {
   const pv = provider(type, config);
   if (!pv) return { error: 'This connection type does not support sign-in.' };
+  if (pv.id === 'databricks' && dbxHost(config) && !pv.host) return { error: `"${dbxHost(config).slice(0, 80)}" is not an address of Databricks. For a workspace under its own domain, an admin adds it to DIXI_DBX_OAUTH_HOSTS in .env.` };
   if (!configured(pv)) return { error: `${pv.name} sign-in is not configured on this server. An administrator must register an OAuth app and set ${pv.id === 'microsoft' ? 'DIXI_MS_CLIENT_ID / DIXI_MS_CLIENT_SECRET' : pv.id === 'google' ? 'DIXI_GOOGLE_CLIENT_ID / DIXI_GOOGLE_CLIENT_SECRET' : 'DIXI_DBX_OAUTH_CLIENT_ID'} (see docs/customer/sign-in-connections.md).` };
   let b;
   try { b = new URL(String(base || '')); } catch (e) { return { error: 'Invalid page address.' }; }

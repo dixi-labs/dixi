@@ -51,7 +51,7 @@ export = (server: Dict) => {
   // Live frame status (live.js): fetches today's numbers again when the copy is older than the ttl (force = the frame's
   // Refresh button), then says when it last checked and when the data last changed. Same view rule as /r/<id>.
   function liveStatus({ url, user, send }: any, mLive: string[]) {
-    if (!cockpit.canView(user, mLive[1].replace(/-preview$/, ''))) return send(403, 'application/json', JSON.stringify({ error: 'No access to this report.' }));
+    if (!cockpit.canOpen(user, mLive[1])) return send(403, 'application/json', JSON.stringify({ error: 'No access to this report.' }));
     return live.ensureFresh(mLive[1], { force: url.searchParams.has('force') })
       .then(() => { const s = live.status(mLive[1]); send(200, 'application/json', JSON.stringify(s.ttl ? cockpit.runTextFor(user, mLive[1], s) : s)); })
       .catch((e) => send(500, 'application/json', JSON.stringify({ error: String(e.message || e).slice(0, 200) })));
@@ -95,7 +95,7 @@ export = (server: Dict) => {
   // /r/<id>: who may open it, which file they get (all rows, or only theirs) and how it travels (304, gzip).
   function openReport({ req, res, url, user, send }: any, m: any[]) {
     // View permission: a preview uses the original report's permissions.
-    if (!cockpit.canView(user, m[1].replace(/-preview$/, ''))) return send(403, 'text/html; charset=utf-8', page('No access', noAccess(user, m[1].replace(/-preview$/, '')), 0));
+    if (!cockpit.canOpen(user, m[1])) return send(403, 'text/html; charset=utf-8', page('No access', noAccess(user, m[1].replace(/-preview$/, '')), 0));
     // A link from when this report still kept that period: it now has one copy, the latest, and an address without a period.
     const asked = String(url.searchParams.get('period') || '');
     if (asked && !cockpit.isSnap(m[1]) && cockpit.activePeriod(m[1]) && [cockpit.activePeriod(m[1]), ''].includes(cockpit.resolveKey(m[1], asked))) {

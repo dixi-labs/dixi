@@ -57,6 +57,8 @@ function parseSaKey(raw: string | Dict): Dict {
 
 // ── Google: service account → access token (JWT RS256) ───────────────────────
 const _gTok = new Map();
+// Always Google's own address. The pasted key names one too (token_uri), but whoever pastes the key would choose where this server sends a request.
+const googleTokenUrl = () => process.env.DIXI_GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 async function googleToken(saRaw: any, scope: string) {
   const sa = parseSaKey(saRaw);
   const key = `${sa.client_email}|${scope}`;
@@ -65,11 +67,11 @@ async function googleToken(saRaw: any, scope: string) {
   const now = Math.floor(Date.now() / 1000);
   const b64 = (o: Dict) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
-    iss: sa.client_email, scope, aud: sa.token_uri || 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
+    iss: sa.client_email, scope, aud: googleTokenUrl(), iat: now, exp: now + 3600,
   })}`;
   const sig = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url');
-  const res = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  const res = await fetch(googleTokenUrl(), {
+    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` }),
   });
   const j = await readJson(res, 'Google token');
@@ -98,11 +100,12 @@ async function queryDatabricks(c: Dict, req: Dict) {
   if (!req.sql) throw new Error('Databricks: SQL is empty.');
   const host = String(c.config.host || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
   if (!host || !c.config.warehouseId) throw new Error('Databricks: host and SQL warehouse ID are required.');
+  const statement = readOnlySql(req.sql, 'Databricks');
   const tok = await dbxToken({ ...c, config: { ...c.config, host } });
   const H = { authorization: `Bearer ${tok}`, 'content-type': 'application/json' };
   let st = await readJson(await fetch(`https://${host}/api/2.0/sql/statements`, {
     method: 'POST', headers: H,
-    body: JSON.stringify({ statement: req.sql, warehouse_id: c.config.warehouseId, wait_timeout: '50s',
+    body: JSON.stringify({ statement, warehouse_id: c.config.warehouseId, wait_timeout: '50s',
       on_wait_timeout: 'CONTINUE', disposition: 'EXTERNAL_LINKS', format: 'JSON_ARRAY',
       ...(c.config.catalog ? { catalog: c.config.catalog } : {}), ...(c.config.schema ? { schema: c.config.schema } : {}) }),
   }), 'Databricks');
@@ -370,8 +373,16 @@ async function queryMySql(c: Dict, req: Dict) {
 // WITHOUT a ; (INSERT … COMMIT is valid), so just wrapping in a transaction and then ROLLBACK is not enough.
 // The guard: strip strings, bracketed names and comments, then accept only statements starting with SELECT/WITH that
 // contain no write keyword. It may wrongly block a rare read statement — accepted; safer than letting one through.
+/** Databricks has no read-only transaction. A shorter list: its reports were written before there was one. */
+const DBX_WRITES = /^(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|copy|call|execute|optimize|vacuum|restore|refresh|msck)$/i;
 const WRITE_WORDS = /\b(insert|update|delete|merge|upsert|drop|alter|create|truncate|rename|grant|revoke|deny|exec|execute|call|commit|rollback|begin|use|declare|set|into|put|copy|remove|undrop|backup|restore|kill|shutdown|dbcc|bulk|openrowset|opendatasource|openquery|writetext|updatetext|disable|enable|waitfor|xp_\w+|sp_\w+|system\$\w+)\b/i;
+const X = createRequire(import.meta.url)('../query/sqltext.js');
+const TYPE_OF: Dict<string> = { 'SQL Server': 'sqlserver', Snowflake: 'snowflake', 'Dixi tables': 'dixi', Files: 'duckdb', ClickHouse: 'clickhouse', Trino: 'trino', Athena: 'trino', Oracle: 'oracle', Databricks: 'databricks' };
 function readOnlySql(sql: any, name: string) {
+  // First as this engine reads it: a comment inside a comment, a \' or a q'[…]' hides words from the pattern below (28.12.2026).
+  const no = X.onlyReads(String(sql), TYPE_OF[name] || '', name === 'Databricks' ? DBX_WRITES : WRITE_WORDS);
+  if (no) throw new Error(`${name}: ${no.message}`);
+  if (name === 'Databricks') return String(sql).trim().replace(/;\s*$/, '');
   const t = stripLastSemicolon(sql);
   const bare = t.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\[(?:[^\]]|\]\])*\]|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
   if (!/^\s*(select|with)\b/i.test(bare)) throw new Error(`${name}: only SELECT / WITH queries are allowed.`);
@@ -628,30 +639,26 @@ initMore(HELPERS); initFiles(HELPERS);
 // A connection added by a team (not an admin) must not reach the Dixi server's own network: localhost services,
 // other containers, the cloud metadata address. The engine sets DIXI_BLOCK_PRIVATE=1 for those connections; every
 // address the host name resolves to is checked before connecting.
-function isPrivateAddress(ip: string) {
-  const v = String(ip || '').toLowerCase().replace(/^::ffff:/, '');
-  if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(v)) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(v)) return true;
-  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(v)) return true;      // carrier-grade NAT
-  if (v === '::1' || v === '::' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)) return true;
-  return false;
-}
+// This first look gives the clear sentence; lib/private-net.ts, installed by preload.mts, then checks every socket (redirects, links a server
+// sends, a name that answers differently the second time).
+const NETWORK = createRequire(import.meta.url)('../lib/private-net.js');
+const WITH_HOST = ['http', 'postgres', 'mysql', 'sqlserver', 'databricks', 'redshift', 'clickhouse', 'oracle', 'trino', 'snowflake'];
 function hostOf(c: Dict, req: Dict) {
   const k = c.config || {};
-  if (c.type === 'http') { try { return new URL(String(k.url || req.url || '')).hostname; } catch { return ''; } }
-  if (c.type === 'files' && k.endpoint) return String(k.endpoint).replace(/^https?:\/\//i, '').split(/[/:]/)[0];
-  if (['postgres', 'mysql', 'sqlserver', 'databricks', 'redshift', 'clickhouse', 'oracle', 'trino'].includes(c.type)) return String(k.host || '').replace(/^https?:\/\//, '').split(/[/:]/)[0];
-  if (c.type === 'snowflake') return String(k.host || (k.account ? `${k.account}.snowflakecomputing.com` : '')).replace(/^https?:\/\//, '').split(/[/:]/)[0];
-  return '';
+  if (c.type === 'http') return NETWORK.hostIn(k.url || req.url);
+  if (c.type === 'files') return k.endpoint ? NETWORK.hostIn(k.endpoint) : null;
+  if (c.type === 'snowflake') return NETWORK.hostIn(k.host || (k.account ? `${k.account}.snowflakecomputing.com` : ''));
+  return WITH_HOST.includes(c.type) ? NETWORK.hostIn(k.host) : null;      // null: the address is not typed by a person
 }
 async function blockPrivate(c: any, req: Dict) {
   if (process.env.DIXI_BLOCK_PRIVATE !== '1') return;
   const host = hostOf(c, req);
-  if (!host) return;
+  if (host === null) return;
+  if (!host) throw new Error('The host of this connection cannot be read. Enter a name such as db.example.com, without a user name in it.');
   const { lookup } = await import('node:dns/promises');
   let ds: any[] = [];
-  try { ds = await lookup(host.replace(/^\[|\]$/g, ''), { all: true }); } catch (e) { throw new Error(`Host "${host}" cannot be resolved.`); }
-  if (ds.some((d) => isPrivateAddress(d.address))) throw new Error(`Host "${host}" is on a private network. Only an admin can add connections to private addresses.`);
+  try { ds = await lookup(host, { all: true }); } catch (e) { throw new Error(`Host "${host}" cannot be resolved.`); }
+  if (!ds.length || ds.some((d) => NETWORK.isPrivate(d.address))) throw new Error(`Host "${host}" is on a private network. Only an admin can add connections to private addresses.`);
 }
 
 /** conn = { id, type, config, secret }; req = { sql } | { range } | { path } …; opts.testMs = a connection test may stop early (folder). */

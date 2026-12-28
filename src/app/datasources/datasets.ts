@@ -53,6 +53,7 @@ const batchId = () => crypto.randomBytes(4).toString('hex').toUpperCase();
 let ctx: any = null;          // { DATA, isAdmin, isGuest, groups(), inGroup(gid, email) }
 let book: Dict = { items: [] as any[] };
 let db: any = null;
+const PENDING_BYTES = 40 * 1048576;
 const pending = new Map(); // token → { code, by, fileName, buf, data, at }
 
 // Client scripts are plain files read once: no template-literal escaping to get wrong.
@@ -646,7 +647,10 @@ function columnsInUse(code: any, removed: any) {
     needColumns: true, columns: cols, usedBy: users };
 }
 // ── API ─────────────────────────────────────────────────────────────────────────
-const csvO = (v: any) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+/** A text that starts like a formula runs in the Excel of whoever opens the file, and a public form lets anybody write one. A ' in front keeps it a text;
+ *  numbers and phone numbers (+84 …) stay as they are. */
+const noFormula = (v: any) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) && !/^[+-]?[\d\s.,()%-]+$/.test(v) ? "'" + v : v);
+const csvO = (x: any) => { const v = noFormula(x), s = v === null || v === undefined ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 /** The newest file this item accepted, while it is kept: the sample for its cleaning steps. */
 function lastFile(code: any) {
   const r = openDb().prepare("SELECT file, file_name FROM _dixi_uploads WHERE code=? AND file <> '' AND status IN ('SUCCESS','UNDONE') ORDER BY at DESC LIMIT 1").get(code);
@@ -848,6 +852,10 @@ function api(req: Req, res: Res, url: URL, user: User) {
         return json(200, { ok: false, errors: result.errors, errorCount: result.errorCount, warnings: result.warnings, prep });
       }
       const token = crypto.randomBytes(16).toString('hex');
+      // One check per person and table, and a ceiling for all of them: each holds its whole file until it is confirmed.
+      for (const [k, x] of pending) if (x.by === by && x.code === d.code) pending.delete(k);
+      let held = buf.length; for (const x of pending.values()) held += x.buf.length;
+      for (const [k, x] of pending) { if (held <= PENDING_BYTES) break; held -= x.buf.length; pending.delete(k); }
       pending.set(token, { code: d.code, by, fileName, buf, data: result.data, at: Date.now(), prep: prep && prep.v, shape: shapeOf(d) });
       return json(200, { ok: true, token, rowCount: result.data.length, mode: d.mode, warnings: result.warnings, prep,
         existing: rowCount(d.code), preview: { columns: d.columns.map((c: Dict) => c.name), rows: result.data.slice(0, 10) } });
@@ -1031,7 +1039,7 @@ div{background:#fff;border:1px solid #e3e1f2;border-radius:14px;padding:28px 32p
 /** /f/<token> — public form page (GET) and submission (POST). Runs BEFORE sign-in, like share links. */
 function serveLink(req: Req, res: Res, url: URL) {
   if (url.pathname.endsWith('/_i18n.js')) return false;
-  const token = decodeURIComponent(url.pathname.slice(3).replace(/\/+$/, ''));
+  let token = ''; try { token = decodeURIComponent(url.pathname.slice(3).replace(/\/+$/, '')); } catch (e) { /* not an address of a form: unknown below */ }
   const now = Date.now();
   const l = LINK_TOKEN_RE.test(token) ? dsLinks().find((x) => x.token === token) : null;
   const st = l ? linkState(l, now) : 'none';

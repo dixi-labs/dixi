@@ -102,6 +102,7 @@ How to register the apps: [sign-in-connections.md](sign-in-connections.md).
 | `DIXI_MS_AUTHORITY`, `DIXI_GRAPH_URL` | public cloud | Addresses of a national cloud |
 | `DIXI_GOOGLE_CLIENT_ID`, `DIXI_GOOGLE_CLIENT_SECRET` | | “Sign in with Google” |
 | `DIXI_DBX_OAUTH_CLIENT_ID`, `DIXI_DBX_OAUTH_CLIENT_SECRET` | | “Sign in with Databricks” |
+| `DIXI_DBX_OAUTH_HOSTS` | | Workspaces under your own domain that may use it, e.g. `data.example.com,.lake.example.com`. Addresses of Databricks need no entry |
 | `DIXI_FOLDER_MAX_FILES`, `DIXI_FOLDER_MAX_MB` | `500`, `500` | The most files and megabytes one folder in [SharePoint](connect-excel-365.md) may hold |
 | `DIXI_FILES_MAX_MB` | `2048` | The most megabytes one query may load from [S3 or Google Cloud Storage](connect-s3-files.md) |
 | `DIXI_FILES_MAX_FILES` | `10000` | The most files below the folder of such a connection |
@@ -127,6 +128,7 @@ What the memory limit means for people: [install.md](install.md#2-requirements).
 
 | Setting | Default | What it does |
 |---|---|---|
+| `DIXI_AI_IDLE_DAYS` | `90` | An AI connection stops when its person has not opened Dixi for this many days. `0` = no limit |
 | `DIXI_MCP` | `1` | `0` turns off the connection for Claude, ChatGPT and other AI apps |
 | `DIXI_OAUTH_REDIRECT_HOSTS` | `claude.ai,` `claude.com,` `chatgpt.com` | Web addresses an AI app may return to after a person signs in. Setting it replaces the default |
 | `DIXI_AI_PROVIDER`, `DIXI_AI_KEY`, `DIXI_AI_MODEL` | | The [AI assistant](ai-assistant.md) beside reports. Usually set in the browser; these lines win |

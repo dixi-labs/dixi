@@ -106,6 +106,11 @@ function tokens(sql: any, type: string): Token[] {
     }
     if (c === "'" || (c === '"' && DQ_TEXT[type])) {
       var before = T[T.length - 1], prefix = before && before.b === i && /^[wk]$/.test(before.k) ? before.v.toUpperCase() : '';
+      // Oracle: q'[it's]' is one text, whatever sign it chose; nothing in it ends it but that sign and a quotation mark.
+      if (type === 'oracle' && c === "'" && (prefix === 'Q' || prefix === 'NQ') && i + 1 < n) {
+        var close = ({ '[': ']', '(': ')', '{': '}', '<': '>' } as Dict<string>)[sql[i + 1]] || sql[i + 1];
+        i = find(close + "'", i + 2); add('s'); continue;
+      }
       // Postgres joins texts that follow each other on new lines and reads the later ones like the first: E'a' ⏎ '\''.
       for (e = T.length - 1; e >= 0 && T[e].k === 'c';) e--;
       var raw = type === 'databricks' && prefix === 'R', esc = type === 'postgres' ? prefix === 'E' || (e >= 0 && !!T[e].esc) : type === 'duckdb' ? prefix === 'E' : !!BACKSLASH[type] && !raw;
@@ -183,6 +188,7 @@ function guard(sql: string, type: string, words?: RegExp | null) {
     if (sign(t, ';')) done = true;
     if (sign(t, ')') && M[i] < 0) return { message: 'This closing bracket has no opening bracket.', at: t.a };
     if ((t.k === 'w' || t.k === 'k') && words && words.test(t.v)) return { message: '"' + t.v.toUpperCase() + '" is not allowed. Models are read-only.', at: t.a };
+    if (type === 'oracle' && (t.k === 'w' || t.k === 'k') && /^(function|procedure|pragma)$/i.test(t.v)) return { message: '"' + t.v.toUpperCase() + '" is not allowed: only a plain SELECT can be used.', at: t.a };
     // The packages of Oracle that reach files, other machines or the jobs of the database: utl_http.request(…), dbms_scheduler…
     if (type === 'oracle' && /[wq]/.test(t.k) && /^(utl_|dbms_(?!lob$|random$))/i.test(t.v)) return { message: 'The package "' + t.v + '" is not allowed: it can reach files or other systems.', at: t.a };
     if (REFUSED[type] && /[wkq]/.test(t.k)) {
@@ -192,6 +198,22 @@ function guard(sql: string, type: string, words?: RegExp | null) {
     }
   }
   return null;
+}
+/** One plain SELECT / WITH without a word of `words`, read the way the engine reads it: { message, at } or null. Without the lists of functions above:
+ *  this also runs before every refresh, on SQL an admin wrote (datasources/dixi-connect.mts). */
+function onlyReads(sql: string, type: string, words: RegExp) {
+  var T = tokens(sql, type), done = false, first = true;
+  for (var i = 0; i < T.length; i++) {
+    var t = T[i];
+    if (t.open) return { message: 'A quotation mark or a comment is not closed.', at: t.a };
+    if (t.k === 'c') continue;
+    if (done) return { message: 'Use one SQL statement per query.', at: t.a };
+    if (sign(t, ';')) { done = true; continue; }
+    if (first && !is(t, ' SELECT WITH ')) return { message: 'only SELECT / WITH queries are allowed.', at: t.a };
+    first = false;
+    if ((t.k === 'w' || t.k === 'k') && words.test(t.v)) return { message: '"' + t.v.toUpperCase() + '" is not allowed. Only read queries are supported.', at: t.a };
+  }
+  return first ? { message: 'SQL is empty.', at: 0 } : null;
 }
 /** What is not finished: an open text, comment or bracket. { message, at } or null. */
 function unfinished(sql: string, type: string) {
@@ -421,5 +443,5 @@ function errorAt(err: any, sql: string, before: string, type: string) {
   return p >= 0 && p <= sql.length ? { message: said.trim() || text, at: p } : { message: text };
 }
 
-export = { tokens, vocabulary, quoteName, bracketAt, body, guard, unfinished, hasClause, tablesAt, complete,
+export = { tokens, vocabulary, quoteName, bracketAt, body, guard, onlyReads, unfinished, hasClause, tablesAt, complete,
   locate, rank, indent, comment, errorAt };

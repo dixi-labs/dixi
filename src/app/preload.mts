@@ -8,8 +8,16 @@
 
 import type { Dict } from './types/core.js';
 import './datasources/proxy-fetch.mjs';
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+
+// The connection of somebody who is not an admin: no socket of this process may reach the network Dixi stands in.
+if (process.env.DIXI_BLOCK_PRIVATE === '1') {
+  let proxy: string[] = [];
+  try { const p = new URL(process.env.HTTPS_PROXY || process.env.https_proxy || ''); proxy = [`${p.hostname}:${p.port || 80}`.toLowerCase()]; } catch { /* no proxy */ }
+  createRequire(import.meta.url)('./lib/private-net.js').install(proxy);
+}
 
 // Outside the sandbox (no HTTPS_PROXY) Node's native fetch has no timeout: one result-chunk download whose network drops
 // midway hangs the whole process forever (seen 17/11/2026 when measuring locally). Set a 5-minute limit on each call that has no
