@@ -65,6 +65,8 @@ name, then choose who belongs to it:
 
 A workspace puts several reports behind one link, with a menu. Reports can be in more than one.
 
+![A workspace: four reports in two groups in the menu, one of them open](img/workspace.png)
+
 1. **Workspaces → ＋ New workspace** (admins). Enter a name.
 2. **＋ Add group** makes a heading in the menu, such as *Sales*. **＋ Add report** puts reports under it. Drag a row, or press ↑ and ↓, to reorder.
    **Menu preview** shows what people will see.
