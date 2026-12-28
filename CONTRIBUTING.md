@@ -71,7 +71,9 @@ Look for issues labelled `good first issue` or `help wanted`.
 2. Add or update tests; run `npm run check` and `npm test` in `src/app/`.
 3. Keep PRs focused – one change per PR.
 4. Describe *what* and *why*; add screenshots for UI changes.
-5. Sign the Contributor License Agreement when the bot asks (once). See [CLA.md](CLA.md).
+5. Sign the [Contributor License Agreement](CLA.md) when the bot asks. You sign once, with your GitHub account, and you keep your
+   copyright. We cannot merge a pull request until everyone who wrote part of it has signed.
+6. Say where any code you did not write yourself comes from, and under which license.
 
 ## Commit messages
 
