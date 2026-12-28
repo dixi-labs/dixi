@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Describe a report, preview what the AI wrote, publish it, choose who sees which rows; two managers open the same link and see different numbers" width="860">
+  <img src="docs/assets/demo.gif" alt="Tell your AI what you need and it builds the whole report; trace every number to its table; see what changes before it goes live; share it with people, groups, guest links and workspaces; two managers open the same link and see their own rows; or explore the data yourself" width="860">
 </p>
 
 ## What makes Dixi different
