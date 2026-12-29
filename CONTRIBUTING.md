@@ -55,6 +55,9 @@ docs/               documentation
 **Not sure where to start?** [docs/architecture.md](docs/architecture.md#want-to-change-something-open-this-file) lists which file to open for
 each screen and feature.
 
+**Working with an AI assistant?** [AGENTS.md](AGENTS.md) holds the code style and the rules it should follow. Claude Code, Codex, Cursor and others
+read it by themselves. It is just as useful if you write the code yourself.
+
 ## Good places to start
 
 - **A new connector** – `src/app/datasources/dixi-connect.mts` reads the source, `src/app/datasources/connectors.ts` holds its settings form.
