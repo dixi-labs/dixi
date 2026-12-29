@@ -9,17 +9,13 @@
 <h3 align="center">BI after drag-and-drop.</h3>
 
 <p align="center">
-  Open-source, self-hosted BI. AI builds the report, or you explore the data and build it yourself.<br>
-  You publish it as one link that stays up to date and shows each person only their own rows.
+  Open-source, self-hosted BI. Build reports with AI or by hand.<br>
+  Share one link that stays up to date. Each person sees only their own rows.
 </p>
 
 <p align="center">
-  <a href="https://usedixi.com/app/"><img src="docs/assets/button-demo.svg" alt="Open the live demo" height="48"></a>
-  <a href="https://github.com/dixi-labs/dixi"><img src="docs/assets/button-star.svg" alt="Star Dixi on GitHub" height="48"></a>
-</p>
-
-<p align="center">
-  The demo needs no sign-up. If you like Dixi, press <b>☆ Star</b> at the top of this page: it helps other people find it.
+  <a href="https://usedixi.com/app/"><img src="docs/assets/button-demo.svg" alt="Live demo" height="32"></a>
+  <a href="https://github.com/dixi-labs/dixi"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/button-star-dark.svg"><img src="docs/assets/button-star.svg" alt="Star on GitHub" height="32"></picture></a>
 </p>
 
 <p align="center">

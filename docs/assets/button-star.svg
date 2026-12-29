@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="244" height="48" viewBox="-6 0 244 48" role="img" aria-label="Star Dixi on GitHub">
-  <rect x=".75" y=".75" width="230.5" height="46.5" rx="8.5" fill="#21262D" stroke="#6E7681" stroke-width="1.5"/>
-  <path d="M31 13.6l3.2 6.6 7.2 1-5.2 5.1 1.2 7.2-6.4-3.4-6.4 3.4 1.2-7.2-5.2-5.1 7.2-1z" fill="#E3B341"/>
-  <text x="52" y="30" textLength="156" lengthAdjust="spacingAndGlyphs" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="17" font-weight="600" fill="#fff">Star Dixi on GitHub</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="155" height="32" viewBox="-4 0 155 32" role="img" aria-label="Star on GitHub">
+  <rect x=".5" y=".5" width="146" height="31" rx="6" fill="#F6F8FA" stroke="#D1D9E0"/>
+  <path d="M20 8.4l2.35 4.76 5.25.76-3.8 3.7.9 5.23L20 20.38l-4.7 2.47.9-5.23-3.8-3.7 5.25-.76z" fill="#D4A72C"/>
+  <text x="35" y="21" textLength="98" lengthAdjust="spacingAndGlyphs" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#25292E">Star on GitHub</text>
 </svg>
