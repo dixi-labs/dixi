@@ -1,3 +1,5 @@
+<a id="readme-top"></a>
+
 <p align="center">
   <img src="docs/assets/logo.png" alt="Dixi" width="88">
 </p>
@@ -12,7 +14,16 @@
 </p>
 
 <p align="center">
-  <a href="https://usedixi.com"><b>Live demo</b></a> &nbsp;·&nbsp;
+  <a href="https://usedixi.com/app/"><img src="docs/assets/button-demo.svg" alt="Open the live demo" height="48"></a>
+  <a href="https://github.com/dixi-labs/dixi"><img src="docs/assets/button-star.svg" alt="Star Dixi on GitHub" height="48"></a>
+</p>
+
+<p align="center">
+  The demo needs no sign-up. If you like Dixi, press <b>☆ Star</b> at the top of this page: it helps other people find it.
+</p>
+
+<p align="center">
+  <a href="https://usedixi.com"><b>usedixi.com</b></a> &nbsp;·&nbsp;
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
   <a href="https://usedixi.com/docs/"><b>Docs</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/dixi-labs/dixi/discussions"><b>Discussions</b></a>
@@ -112,3 +123,16 @@ reads `https://usedixi.com/version.json` to look for a new version; it sends not
 
 Dixi is built and maintained by **[Khoa Nguyen](https://www.linkedin.com/in/nguy%E1%BB%85n-khoa-288957134/)** as an independent project. Everything you need to run it for your own team is in this repository,
 under the [GNU AGPL-3.0](LICENSE). Managed hosting and a commercial license are planned. The name and the logo are [trademarks](TRADEMARK.md).
+
+---
+
+<p align="center">
+  <b>If Dixi saved you time, <a href="https://github.com/dixi-labs/dixi">star the repo</a> ⭐. It helps other people find it.</b>
+</p>
+
+<p align="center">
+  <a href="https://usedixi.com/app/"><b>Open the live demo</b></a> &nbsp;·&nbsp;
+  <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/dixi-labs/dixi/discussions"><b>Ask a question</b></a> &nbsp;·&nbsp;
+  <a href="#readme-top"><b>Back to top</b></a>
+</p>
