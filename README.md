@@ -10,12 +10,12 @@
 
 <p align="center">
   Open-source, self-hosted BI. Build reports with AI or by hand.<br>
-  Share one link that stays up to date. Each person sees only their own rows.
+  Share one live link where each person sees only their own rows.
 </p>
 
 <p align="center">
-  <a href="https://usedixi.com/app/"><img src="docs/assets/button-demo.svg" alt="Live demo" height="32"></a>
-  <a href="https://github.com/dixi-labs/dixi"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/button-star-dark.svg"><img src="docs/assets/button-star.svg" alt="Star on GitHub" height="32"></picture></a>
+  <a href="https://usedixi.com/app/"><img src="docs/assets/live-demo.svg" alt="Live demo" height="32"></a>
+  <a href="https://github.com/dixi-labs/dixi"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/star-dark.svg"><img src="docs/assets/star.svg" alt="Star on GitHub" height="32"></picture></a>
 </p>
 
 <p align="center">
