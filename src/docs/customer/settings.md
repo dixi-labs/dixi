@@ -32,10 +32,17 @@ Look up every setting that is made on the server, as environment variables in th
 
 | Setting | What it does |
 |---|---|
-| `DIXI_SECRET_KEY` | Encrypts the passwords of connections. **Keep a copy outside the server.** If it is lost or changed, every connection password must be entered again |
+| `DIXI_SECRET_KEY` | Encrypts what Dixi has to store: passwords and sign-ins of connections, tokens of Telegram bots, addresses of Slack and Teams channels, the key of your AI provider, and share links. **Keep a copy outside the server.** If it is lost or changed, the passwords, tokens, addresses and the AI key must be entered again. Share links keep working, but cannot be copied again |
 | `DIXI_PROXY_SECRET` | Proves to Dixi that a request comes from your sign-in proxy. Without it, another program on the server could pretend to be a user |
 
 `install.sh` creates both. To make one yourself: `openssl rand -hex 32`.
+
+Two more names appear in the code. Most installations never set them:
+
+| Name | What it does |
+|---|---|
+| `DIXI_IDENTITY_KEY` | Signs who the viewer is, between the sign-in part of Dixi and the rest. Dixi makes a new one at every start and never stores it. Do not set it: a value in `.env` is replaced |
+| `DATABRICKS_CLIENT_SECRET` | With `DATABRICKS_HOST` and `DATABRICKS_CLIENT_ID`: signs in to Databricks as a service principal. Only for report packages with their own query code, and for keeping copies of reports on a Databricks volume (`DBX_VOLUME`). Query code in such a package can read it, so give the service principal read access only to what reports need. Connections you add in Dixi do not use it: they store their own sign-in |
 
 ## Sign-in
 

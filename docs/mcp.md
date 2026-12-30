@@ -51,6 +51,20 @@ what each chart shows, what people wrote on it, and a `page` block to start from
 
 Rights are checked on every call: when a person loses access to a report, the next call fails. Every call is logged.
 
+## Secrets on the server
+
+An AI client never gets a secret of the server: `list_connections` returns names and types, no passwords. The MCP server is part of Dixi, not a separate
+program, so it needs no secrets of its own. A scanner that reads the code finds four that Dixi uses:
+
+| Name | What it is for | Who sets it |
+|---|---|---|
+| `DIXI_SECRET_KEY` | Encrypts what Dixi stores: connection passwords, bot tokens, the key of your AI provider | `install.sh` |
+| `DIXI_PROXY_SECRET` | Proves that a request comes from your sign-in proxy | `install.sh` |
+| `DIXI_IDENTITY_KEY` | Signs who the viewer is, inside Dixi | Dixi, new at every start |
+| `DATABRICKS_CLIENT_SECRET` | Signs in to Databricks as a service principal. Optional | You, only if you need it |
+
+More about each: [Settings in .env](../src/docs/customer/settings.md#secrets).
+
 ## Limits
 
 | | |
