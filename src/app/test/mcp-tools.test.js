@@ -65,15 +65,12 @@ test.after(() => { if (child) child.kill('SIGKILL'); try { fs.rmSync(work, { rec
 
 // ── hints ───────────────────────────────────────────────────────────────────────────────────────
 const HINTS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'];
-// These three also give a report or a dashboard its code (A001, DB-0001) when it has none yet. Until it is decided what to call
-// that, they keep the two hints they had.
-const OPEN = ['get_report', 'list_dashboards', 'list_reports'];
 
 test('every tool says what a call can do', async () => {
   const { tools } = await rpc(token.admin, 'tools/list');
   assert.ok(tools.length >= 34, tools.length + ' tools');
-  const missing = tools.filter((t) => HINTS.some((h) => typeof (t.annotations || {})[h] !== 'boolean')).map((t) => t.name).sort();
-  assert.deepEqual(missing, OPEN);
+  const missing = tools.filter((t) => HINTS.some((h) => typeof (t.annotations || {})[h] !== 'boolean')).map((t) => t.name);
+  assert.deepEqual(missing, []);
   for (const t of tools) if (t.annotations.readOnlyHint) assert.notEqual(t.annotations.destructiveHint, true, t.name + ' only reads');
 });
 
@@ -155,6 +152,34 @@ test('query_connection: names and totals of a breakdown', async () => {
   const m = await ask({ group_by: [{ column: 'day', bucket: 'month' }], measures: [{ fn: 'sum', column: 'amount' }], filters: [{ column: 'region', op: 'in', values: ['North'] }] });
   assert.deepEqual(m.rows, [0, 1, 2].map((n) => ({ day_month: `2026-0${n + 1}-01`, sum_amount: sumOf((i) => i % 2 && i % 3 === n) })));
   assert.equal(m.total.sum_amount, sumOf((i) => i % 2), 'the total follows the filter');
+});
+
+test('query_connection: a request it cannot follow is refused, not answered with another number', async () => {
+  const count = [{ fn: 'count' }], by = (filter) => ({ measures: count, filters: [Object.assign({ column: 'region' }, filter)] });
+  await no([
+    [by({ op: 'in', value: 'North' }), /"in" on "region" needs "values"/],                      // was: the total of all rows
+    [by({ op: 'notin', values: [] }), /needs "values"/],
+    [by({ op: 'gte', values: ['North'] }), /"gte" on "region" needs a "value"/],
+    [by({ op: 'contains', value: '' }), /needs a "value"/],
+    [{ measures: [{ fn: 'median', column: 'amount' }] }, /Measure "median" is not known/],       // was: a count called median_amount
+    [{ measures: [{ column: 'amount' }] }, /needs "fn"/],
+    [{ measures: [{ fn: 'sum' }] }, /"sum" needs a "column"/],
+    [{ group_by: [{ column: 'day', bucket: 'week' }] }, /Bucket "week" is not known/],           // was: days called day_week
+    [{ group_by: [{ column: 'store', bucket: 'month' }] }, /"store" is not a date column/],
+    [{ group_by: ['region', 'day', 'store', 'amount'].map((column) => ({ column })) }, /At most 3 in "group_by"/],
+    [{ measures: count, filters: Array(31).fill({ column: 'amount', op: 'gte', value: 1 }) }, /At most 30 in "filters"/],
+    [by({ op: 'in', values: Array.from({ length: 501 }, (_, i) => 'R' + i) }), /at most 500/],
+    [{ measures: count, sort: 'down' }, /Sort "down" is not known/],
+    [{ mode: 'raw' }, /Mode "raw" is not known/],
+    [{ group_by: [{ column: 'store' }], top: 'ten' }, /"top" must be a whole number/]]);
+});
+
+test('query_connection: zero is a value, and "top" keeps the largest', async () => {
+  const [zero, text] = await Promise.all([{ column: 'amount', op: 'lte', value: 0 }, { column: 'store', op: 'contains', value: 0 }].map((f) => ask({ measures: [{ fn: 'count' }], filters: [f] })));
+  const withZero = Array.from({ length: STORES }, (_, i) => 'S' + i).filter((s) => s.includes('0')).length;
+  assert.deepEqual([zero.rows[0].count_rows, text.rows[0].count_rows], [0, withZero]);
+  const top = await ask({ group_by: [{ column: 'store' }], measures: [{ fn: 'sum', column: 'amount' }], sort: 'desc', top: 2 });
+  assert.deepEqual(top.rows, [{ store: `S${STORES - 1}`, sum_amount: STORES }, { store: `S${STORES - 2}`, sum_amount: STORES - 1 }]);
 });
 
 // ── templates and dashboards ────────────────────────────────────────────────────────────────────
