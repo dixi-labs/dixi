@@ -77,6 +77,7 @@ A saved view is an **analysis**. It opens on any device from the **Analyses** ta
 - **CSV** downloads the numbers.
 - **Add to dashboard** puts the view on a dashboard, which shows live numbers. In **View** mode, click a chart to filter the others, or click **↓** to
   drill down.
+- A dashboard can have [filters for its readers and several pages](build-reports.md#let-readers-choose-the-period-the-region).
 - **Make a report of a dashboard:** Dashboard Builder → **Versions** → **Make report draft** (admins, and editors who own the models it uses). The report
   holds the numbers the charts need, so readers can filter and drill down too. An admin publishes it. To let an AI improve the draft first, see
   [Start from charts you made yourself](build-reports.md#start-from-charts-you-made-yourself).

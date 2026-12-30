@@ -24,6 +24,7 @@ import G = require('../query/grain.js');
 import FX = require('../query/facts.js');
 import W = require('../viz/view.js');
 import PARAMS = require('../viz/params.js');
+import FILTERS = require('../viz/filters.js');
 import M = require('../query/metric.js');
 import RM = require('../reports/reportmodel.js');
 import LOOK = require('../query/look.js');
@@ -60,7 +61,7 @@ function figures(pub: Dict, g: Dict, blocks: any, label: string, scopeOut: Dict)
   g.dims.forEach((d: Dict) => { scopeOut.columns[d.name] = { label: (d.label || lab(d.col)) + (d.level ? ` (${d.level})` : ''), use: 'filter' }; });
   g.measures.forEach((m: Dict) => { scopeOut.columns[m.name] = { label: m.col ? `${m.label || (m.row ? 'Calculated value' : lab(m.col))} (${({ sum: 'sum', cnt: 'count', min: 'lowest', max: 'highest' } as Dict)[m.fn] || m.fn})` : 'Number of rows' }; });
   // filters every chart of this model shares are applied at the source: readers should know which rows are left out
-  (g.pushed || []).forEach((f: Dict) => {
+  (g.pushed || []).filter((f: Dict) => !(g.reach || []).includes(f)).forEach((f: Dict) => {
     const x = filterText(f, lab); if (x && !scopeOut.scope.includes(x) && scopeOut.scope.length < 10) scopeOut.scope.push(x);
   });
   for (const b of blocks) {
@@ -90,6 +91,8 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
   if (!vb.length) throw fail('No chart in this version uses a model. Add charts from Explore ("Add to dashboard"). Charts with sample values have no data to publish.');
   const ids = [...new Set<any>(vb.map((b: Dict) => b.view.model))];
   if (ids.length > 10) throw fail('A report can read at most 10 models. This dashboard uses ' + ids.length + '.');
+  // The filters of the page that stand on a model of this report; one on a model none of its charts uses has nothing to filter.
+  const flt = sp.blocks.filter((b: Dict) => b.chart === 'filter').map((b: Dict) => { const f = FILTERS.clean(b.filter); if (f) f.on = f.on.filter((x) => ids.includes(x.model)); return f && f.on.length ? { id: b.id, title: b.title, page: b.page, filter: f } : null; }).filter(Boolean);
   const admin = ctx.isAdmin(user);
   const files: any[] = [], queries: any[] = [], lay: Dict = {}, look: Dict = {}, info: any[] = [], scopeOut = { scope: [] as any[], columns: {} as Dict, metrics: [] as any[], visuals: {} as Dict, info: {} as Dict };
   let rls = null;
@@ -116,10 +119,10 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
       const Q1 = plan(pubOf(whole), [b], ''); let one; try { one = Q1.specs.every((s) => FX.onlyMain(whole, s)); } catch (e) { throw fail(`Model "${m.name}": "${b.title || 'Untitled'}": ${e.message}`); }
       if (!one) throw fail(`"${b.title || 'Untitled'}" uses a further fact table of the model "${m.name}". A report made from a dashboard can read only "${m.factLabel}" of this model. Remove it from this version to make the report. The chart keeps working in a dashboard.`);
     }
-    const P = plan(pub, mine, rc);
+    const P = plan(pub, mine, rc, flt);
     if (P.errors.length) throw fail(`Model "${m.name}": ${P.errors.join(' ')}`);
     let g;
-    try { g = G.design(pub, P.specs, { extraDims: P.extra }); } catch (e) { throw fail(`Model "${m.name}": ${e.message}`); }
+    try { g = G.design(pub, P.specs, { extraDims: P.extra, reach: P.reach }); } catch (e) { throw fail(`Model "${m.name}": ${e.message}`); }
     const src = G.sourceSpec(g), t = ctx.connectors.typeOf(m.source.conn), k = ctx.connectors.configOf(m.source.conn);
     let c;
     try { c = Q.compileView(t, k, m, src.spec, { scope: null, grain: true, names: src.names, relPh: true, utcMin: ctx.models.utcMin ? ctx.models.utcMin() : 0 }); }
@@ -147,6 +150,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
     for (const b of mine.filter((x: Dict) => x.view.state.mark === 'areas')) {
       const S = W.norm(b.view.state), P1 = W.plans(W.fields(pub, S), S); if (P1) g.rewrite(P1.plan.spec).dims.forEach((x: Dict) => named.push([String(b.view.state.map), { s: label, c: x.col }]));
     }
+    for (const f of flt) { const col = f.filter.kind === 'period' && FILTERS.colOn(f.filter, m.id), x = col && `${(pub.fields.find((y: Dict) => y.name === col) || {} as Dict).label || col}: this year and ${f.filter.back} before it. Readers choose the period.`; if (x && P.reach.includes(col) && !scopeOut.scope.includes(x)) scopeOut.scope.push(x); }
     try { figures(pub, g, mine, label, scopeOut); } catch (e) { /* the report works without the descriptions */ }
     info.push({ name: m.name, rows, label });
     if (rc) {
@@ -161,9 +165,10 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
   const block = { scope: scopeOut.scope, columns: scopeOut.columns, metrics: scopeOut.metrics, visuals: scopeOut.visuals };
   if (scopeOut.metrics.length && !RM.check(Object.assign({}, spec, { model: block }))) spec.model = block; else scopeOut.info = {};
   if (rls) spec.rls = { dimension: String(rls.shared || rls.column).replace(/[^A-Za-z0-9_ -]/g, '_').slice(0, 40) || 'scope', datasets: rls.dims, public: queries.map((q) => q.label).filter((l) => !rls.dims[l]) };
-  const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(),
+  const pages = FILTERS.pages(sp.pages);
+  const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(), pages: pages.length ? pages : undefined,
     models: lay, blocks: sp.blocks.map((b: Dict) => ({ id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, note: b.chart === 'note' ? (b.meta || {} as Dict).note || '' : undefined,
-      info: scopeOut.info[b.id],
+      info: scopeOut.info[b.id], page: pages.length ? b.page : undefined, nofilter: b.nofilter || undefined, filter: (flt.find((f: Dict) => f.id === b.id) || {} as Dict).filter,
       view: b.view && b.view.state ? { model: b.view.model, state: b.view.state } : undefined,
       label: b.view ? Object.keys(lay).find((l) => lay[l].model.id === b.view.model) : undefined })) };
   files.push({ path: 'spec.json', content: JSON.stringify(spec, null, 2) });
@@ -175,7 +180,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
 function page(layout: Dict, look: any, maps: any) {
   const rd = (...p: string[]) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/<\/script/gi, '<\\/script');
   const V = (require('../viz/viz.js') as typeof import('../viz/viz.js'));
-  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), COHORT: rd('query', 'cohort.js'), COHORTCHART: rd('viz', 'retention.js'), TREND: rd('viz', 'trend.js'), FORECAST: rd('viz', 'forecast.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), PARAMS: rd('viz', 'params.js'), LAYOUTJS: rd('builder', 'layout.js'),
+  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), COHORT: rd('query', 'cohort.js'), COHORTCHART: rd('viz', 'retention.js'), TIMELINE: rd('viz', 'timeline.js'), FILTERS: rd('viz', 'filters.js'), TREND: rd('viz', 'trend.js'), FORECAST: rd('viz', 'forecast.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), PARAMS: rd('viz', 'params.js'), LAYOUTJS: rd('builder', 'layout.js'),
     BOARD: rd('viz', 'board.js'), CSS: V.CSS, LAYOUT: JSON.stringify(layout).replace(/</g, '\\u003c'), TITLE: String(layout.title).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Dict<string>)[c]) };
   // The template itself is read as is — only what goes INSIDE its <script> tags is escaped.
   return fs.readFileSync(path.join(__dirname, '..', 'viz', 'report.html'), 'utf8').replace(/\/\*@(\w+)@\*\/|@@(\w+)@@/g, (all, a, b) => { const k = a || b; return k in parts ? parts[k] : all; });

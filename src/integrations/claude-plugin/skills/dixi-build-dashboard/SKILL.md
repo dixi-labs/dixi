@@ -23,6 +23,8 @@ If the person already made a report draft from the dashboard (`list_reports` →
 1. `get_authoring_guide` once per conversation (package format, the `page` and `model` blocks, SQL placeholders).
 2. `get_version` with the code (e.g. `dashboard: "DB-0012", version: 3`) and `for_build: true`. This marks the
    version «sent to AI» so the team sees it is being built. The answer has `page`: the layout as a declared page to start from.
+   A version can have pages (`pages`, and `page` of a block: 0 = every page) and real filters (`filter` of a block: its field and what it opens
+   with). Such a dashboard is already a complete report: say that **Make report draft** in the Builder makes it without you, and continue that draft.
 3. **Charts without a metric (`missingMetric`)**: ask the user, one short list — which metric each one shows,
    or keep it without one. Do not invent metrics. Header, filter and note blocks need none.
    No dashboard version? Agree the 3–5 questions and the audience with the user, pick a layout with

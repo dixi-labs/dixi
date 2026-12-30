@@ -1,8 +1,9 @@
-/* Dixi dashboard layout — two pure functions shared by the builder, the downloaded .html, the reference report of the
+/* Dixi dashboard layout — pure functions shared by the builder, the downloaded .html, the reference report of the
  * skill dixi-build-dashboard, and the tests. Works in the browser (window.DixiLayout) and in Node.
  *
  * check(template)       → [] when a layout meets the quality bar, else plain-English problems (rules below).
  * fit(blocks, width)    → how the same 12-column layout reflows at a given page width (laptop / tablet / phone).
+ * place() and fill()    → for the Builder: where a dropped block goes without a hole in a row, and widths that fill a row.
  *
  * check() is the bar every template in app/builder/templates/ must pass (test/templates.test.js), and what an AI
  * is told to follow when it lays out a dashboard (skill dixi-build-dashboard, references/layout-standard.md).
@@ -29,6 +30,26 @@ function rows(blocks: any) {
     cur.push(b); used += w;
   });
   if (cur.length) out.push(cur);
+  return out;
+}
+
+/** Where a block goes when it is dropped at `at` among the others. A place where it breaks no row up stays; else it goes above
+ *  or below the row it would break up, on the side that was pointed at. */
+function place(rest: any[], b: any, at: number, after?: boolean): number {
+  var R = rows(rest), broken = function (k: number) {
+    var list = rest.slice(); list.splice(k, 0, b); var N = rows(list);
+    return R.filter(function (r) { return N.filter(function (n) { return r.some(function (x: any) { return n.indexOf(x) >= 0; }); }).length > 1; });
+  };
+  var bad = broken(at); if (!bad.length) return at;
+  var start = rest.indexOf(bad[0][0]), end = start + bad[0].length, sides = after ? [end, start] : [start, end];
+  var best = broken(sides[1]).length < broken(sides[0]).length ? sides[1] : sides[0];
+  return (at === start || at === end) && broken(best).length >= bad.length ? at : best;
+}
+/** The widths that make one row 12 columns wide, in the proportion they have now; no block gets narrower. */
+function fill(row: any[]): number[] {
+  var w = row.map(function (b) { return Math.max(1, Math.min(12, +b.w || 1)); }), used = w.reduce(function (s, x) { return s + x; }, 0); if (used >= 12) return w;
+  var want = w.map(function (x) { return x * 12 / used; }), out = want.map(Math.floor), left = 12 - out.reduce(function (s, x) { return s + x; }, 0);
+  want.map(function (x, i) { return { i: i, r: x - out[i] }; }).sort(function (a, b) { return b.r - a.r || a.i - b.i; }).slice(0, left).forEach(function (x) { out[x.i]++; });
   return out;
 }
 
@@ -85,7 +106,8 @@ function check(t: any) {
 }
 
 /* ── fit: one layout, three screens ─────────────────────────────────────
- * Breakpoints go by the width the dashboard really has (its container), not by the device:
+ * Breakpoints go by the width the dashboard really has (its container), not by the device
+ * (the Builder in Edit mode keeps the 12 columns down to EDIT_MIN):
  *   ≥ 1100 px  laptop / desktop   12 columns — the layout exactly as drawn
  *   640–1099   tablet             6 columns  — a chart keeps at least half the width (≈ 320 px), KPI cards 2–3 a line
  *   < 640      phone              2 columns  — charts take the full width, KPI cards and filters 2 a line
@@ -102,8 +124,10 @@ function breakpoint(width: any) {
   if (width >= 640) return { name: 'tablet', cols: 6 };
   return { name: 'phone', cols: 2 };
 }
-function fit(blocks: any, width: any) {
-  var bp = breakpoint(width), C = bp.cols, out: any[] = [];
+/** Editing needs the drawn 12 columns: a width that is changed must be the width on the screen. Below this it would be too narrow to see. */
+var EDIT_MIN = 700;
+function fit(blocks: any, width: any, editing?: boolean) {
+  var bp = editing && width >= EDIT_MIN ? { name: 'laptop', cols: 12 } : breakpoint(width), C = bp.cols, out: any[] = [];
   if (C === 12) return { bp: bp.name, cols: 12, blocks: blocks.map(function (b: any) { return { span: Math.max(1, Math.min(12, +b.w || 12)), h: +b.h }; }) };
   var minOf = function (b: any) { return SMALL[b.chart] ? (C === 6 ? 2 : 1) : (C === 6 ? 3 : 2); };
   var spanOf = function (b: any) { var w = +b.w || 12; return b.chart === 'header' || w >= 6 ? C : Math.min(C, Math.max(minOf(b), Math.round(w * C / 12))); };
@@ -134,4 +158,4 @@ function fit(blocks: any, width: any) {
   return { bp: bp.name, cols: C, blocks: out };
 }
 
-export = { check: check, fit: fit, rows: rows, breakpoint: breakpoint, GROUPS: GROUPS };
+export = { EDIT_MIN: EDIT_MIN, check: check, fit: fit, rows: rows, place: place, fill: fill, breakpoint: breakpoint, GROUPS: GROUPS };

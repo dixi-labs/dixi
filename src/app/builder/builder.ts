@@ -10,9 +10,9 @@
   'use strict';
   var C = window.DixiCharts;
   var $ = function (s: string): any { return document.querySelector(s); };
-  var esc = C.esc;
+  var esc = C.esc, FL = window.DixiFilters;
   var API = '../_dash/';
-  var HMIN = 80, HMAX = 920, HSTEP = 8, HBTN = 40;   // height snaps to 8 px; the ▲▼ buttons move 40 px
+  var HMIN = 80, HMAX = 920, HSTEP = 8;   // height snaps to 8 px
 
   var S: Dict = {
     id: '',            // dashboard id on the server ('' = not saved yet)
@@ -21,17 +21,22 @@
     canEdit: true,
     name: '',
     blocks: [],
+    pages: [],         // names of the pages; none = one page without tabs
+    page: 1,           // the page on the screen
     dirty: false,
     view: false,
     openMeta: '',      // block id whose metric panel is open
+    sel: '',           // block id that the keys work on; a new chart goes after it
   };
   var seq = 1;
   var newId = function () { return 'b' + Date.now().toString(36) + (seq++); };
 
   /* ── helpers ─────────────────────────────────────────────────────────── */
-  function toast(msg: any, err?: boolean) {
-    var t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : '');
-    clearTimeout((toast as any).t); (toast as any).t = setTimeout(function () { t.className = 'toast'; }, err ? 6000 : 3000);
+  /** back: the message is about a step that its Undo button takes back. */
+  function toast(msg: any, err?: boolean, back?: boolean) {
+    var t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : '') + (back ? ' back' : '');
+    if (back) { var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Undo'; b.onclick = function () { step(-1); }; t.appendChild(b); }
+    clearTimeout((toast as any).t); (toast as any).t = setTimeout(function () { t.className = 'toast'; }, err || back ? 6000 : 3000);
   }
   function api(path: string, body?: any) {
     var o = body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {};
@@ -48,21 +53,64 @@
     return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
   function spec() {
-    return {
-      format: 'dixi-dashboard', version: 1, name: S.name,
-      blocks: S.blocks.map(function (b: any) {
-        var o: Dict = { id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, meta: b.meta || {} };
-        if (b.view) o.view = b.view;   // a view from Explore travels with its block
-        return o;
-      }),
-    };
+    var o: Dict = { format: 'dixi-dashboard', version: 1, name: S.name };
+    if (S.pages.length) o.pages = S.pages;
+    o.blocks = S.blocks.map(function (b: any) { return more(b, { id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, meta: b.meta || {} }); });
+    return o;
+  }
+  /** What only some blocks have: a view from Explore, the field of a filter, its page, standing outside the filters. */
+  function more(b: any, o: Dict) {
+    ['view', 'filter', 'page', 'nofilter'].forEach(function (k) { if (b[k] !== undefined && b[k] !== null && b[k] !== false) o[k] = b[k]; });
+    return o;
   }
   function draftKey() { return 'dixi-builder-draft:' + (S.id || 'new'); }
-  function markDirty() {
-    S.dirty = true;
-    try { localStorage.setItem(draftKey(), JSON.stringify({ at: Date.now(), from: S.n, spec: spec() })); } catch (e) { /* full or blocked */ }
-    status();
+  /** The dashboard changed. field: typing in one field, or holding one slider, is one step of Undo. */
+  function markDirty(field?: string) {
+    S.dirty = true; remember(field);
+    if ($('#toast').classList.contains('back')) $('#toast').className = 'toast';      // its Undo would take back this change, not the one it names
+    keepDraft(); status();
   }
+  function keepDraft() { try { localStorage.setItem(draftKey(), JSON.stringify({ at: Date.now(), from: S.n, spec: spec() })); } catch (e) { /* full or blocked */ } }
+
+  /* ── undo and redo ─────────────────────────────────────────────────────
+   * Each step keeps the whole dashboard as text, so whatever markDirty() is called for can be taken back. */
+  var STEPS = 100, PAST: string[] = [], NEXT: string[] = [], NOW = '', FIELD = '';
+  function remember(field?: string) {
+    var was = NOW; NOW = JSON.stringify(spec());
+    if (NOW === was) return;
+    if (!field || field !== FIELD) { PAST.push(was); if (PAST.length > STEPS) PAST.shift(); }
+    FIELD = field || ''; NEXT = []; steps();
+  }
+  /** A dashboard that was opened starts with no steps. */
+  function forget() { PAST = []; NEXT = []; FIELD = ''; NOW = JSON.stringify(spec()); steps(); }
+  function steps() { $('#btnUndo').disabled = !PAST.length; $('#btnRedo').disabled = !NEXT.length; $('#btnUndo').hidden = $('#btnRedo').hidden = S.view; }
+  function step(way: number) {
+    var from = way < 0 ? PAST : NEXT, to = way < 0 ? NEXT : PAST; if (!from.length || S.view || DG || RS) return;
+    var was = places();
+    to.push(NOW); NOW = from.pop()!; FIELD = ''; put(JSON.parse(NOW)); S.dirty = true; $('#toast').className = 'toast'; keepDraft(); draw(); steps(); glide(was);
+  }
+  /** Put a remembered dashboard on the screen. A block that did not change stays the same object; the page opens where something did. */
+  function put(sp: any) {
+    var was: Dict = {}, looks = function (b: any) { return JSON.stringify([b.filter, b.view && b.view.state && b.view.state.locals]); }, reset = false;
+    S.blocks.forEach(function (b: any) { was[b.id] = b; });
+    var one = function (b: any) { return JSON.stringify(more(b, { id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, meta: b.meta || {} })); };
+    var moved: any[] = sp.blocks.filter(function (b: any) { return !was[b.id] || one(was[b.id]) !== one(b); });
+    moved.forEach(function (b: any) { if (looks(b) !== (was[b.id] ? looks(was[b.id]) : '[null,null]')) reset = true; });
+    S.blocks = sp.blocks.map(function (b: any) { return moved.indexOf(b) < 0 ? was[b.id] : b; });
+    S.name = sp.name; $('#dashName').value = S.name; S.pages = sp.pages || []; S.page = Math.max(1, Math.min(S.page, S.pages.length));
+    var at = moved.length && FL ? FL.pageOf(moved[0], S.pages.length) : 0; if (at && !shown().some(function (b: any) { return moved.indexOf(b) >= 0; })) S.page = at;
+    if (!S.blocks.some(function (b: any) { return b.id === S.openMeta; })) S.openMeta = '';
+    if (moved.length) S.sel = moved[0].id; else if (!S.blocks.some(function (b: any) { return b.id === S.sel; })) S.sel = '';
+    if (reset && board) { board.reset(); DREW = {}; FILTERS = ''; }                 // the board remembers what was chosen in a filter and on a slider
+  }
+  /** A field with letters in it has the browser's own undo. */
+  function writing(e: any) { return !!e && (e.tagName === 'TEXTAREA' || e.isContentEditable || (e.tagName === 'INPUT' && !/^(checkbox|radio|range|button)$/.test(e.type))); }
+  document.addEventListener('keydown', function (e) {
+    var k = e.key.toLowerCase(); if (!(e.ctrlKey || e.metaKey) || e.altKey || (k !== 'z' && k !== 'y')) return;
+    if (S.view || writing(document.activeElement) || document.querySelector('dialog[open]')) return;
+    e.preventDefault(); step(k === 'y' || e.shiftKey ? 1 : -1);
+  });
+  document.addEventListener('focusout', function () { FIELD = ''; });
   function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (e) { /* ignore */ } }
   function status() {
     var s = $('#status');
@@ -77,14 +125,15 @@
   }
   function load(sp: any) {
     S.name = sp.name || '';
+    var ids: Dict = {};
     S.blocks = (sp.blocks || []).filter(function (b: any) { return C.byId[b.chart]; }).map(function (b: any) {
-      var o: Dict = { id: b.id || newId(), chart: b.chart, title: b.title || '', w: clampW(b.w), h: clampH(b.h), meta: b.meta || {} };
-      if (b.view) o.view = b.view;
-      return o;
+      var id = b.id && !ids[b.id] ? b.id : newId(); ids[id] = 1;
+      return more(b, { id: id, chart: b.chart, title: b.title || '', w: clampW(b.w), h: clampH(b.h), meta: b.meta || {} });
     });
+    S.pages = FL ? FL.pages(sp.pages) : []; S.page = 1;
     $('#dashName').value = S.name; if (board) board.reset();
-    S.openMeta = '';
-    draw();
+    S.openMeta = ''; S.sel = ''; forget(); $('#grid').textContent = '';
+    drawAll();
   }
   var clampW = function (w: any) { return Math.max(1, Math.min(12, Math.round(+w || 6))); };
   var clampH = function (h: any) { return Math.max(HMIN, Math.min(HMAX, Math.round((+h || 280) / HSTEP) * HSTEP)); };
@@ -96,80 +145,237 @@
   var HOOK: Dict = { ready: null };
 
   /* ── drawing ─────────────────────────────────────────────────────────── */
+  /** The blocks on the screen: those of the open page and those of every page. */
+  function shown() { return S.pages.length ? S.blocks.filter(function (b: any) { var p = FL.pageOf(b, S.pages.length); return !p || p === S.page; }) : S.blocks; }
+  /** Each block keeps its element, by id: only what changed is touched, so the focus, the scrolling and a chart that is there stay. */
   function draw() {
-    var g = $('#grid');
-    $('#empty').hidden = S.blocks.length > 0;
-    g.innerHTML = S.blocks.map(function (b: any, i: any) {
-      var t = C.byId[b.chart], need = b.chart !== 'note';
-      var info = C.describe(b);
-      var infoCls = info ? 'has' : (need ? 'miss' : '');
-      var infoTip = info || (need ? 'No metric. Click to add one.' : 'Metric notes');
-      return '<section class="blk" data-i="' + i + '" style="grid-column:span ' + b.w + ';height:' + b.h + 'px">'
-        + '<div class="hd">'
-        + '<span class="grip" draggable="true" title="Drag to move" aria-hidden="true">⠿</span>'
-        + '<input class="ttl" data-ttl="' + i + '" value="' + esc(b.title) + '" placeholder="' + esc(t.label) + '" data-empty="' + (b.title ? 0 : 1) + '" aria-label="Chart title">'
-        + '<span class="kind">' + esc(t.label) + (b.view && b.view.state ? ' · live' : '') + '</span>'
-        + (b.view && b.view.state && LIVE && !b.view.q ? '<a class="btn sm" href="' + esc(exploreLink(b)) + '" target="_blank" rel="noopener" title="Open this chart in Explore (requires Build access to its model)">Explore</a>' : '')
-        + '<button class="info ' + infoCls + '" data-info="' + i + '" title="' + esc(infoTip) + '" aria-label="Metric notes">ⓘ</button>'
-        + '<span class="ctl">'
-        + '<button class="btn sm" data-w="' + i + ':-1" title="Narrower"' + (b.w <= 1 ? ' disabled' : '') + '>◀</button>'
-        + '<span class="sz">' + b.w + '/12</span>'
-        + '<button class="btn sm" data-w="' + i + ':1" title="Wider"' + (b.w >= 12 ? ' disabled' : '') + '>▶</button>'
-        + '<button class="btn sm" data-h="' + i + ':-1" title="Shorter"' + (b.h <= HMIN ? ' disabled' : '') + '>▲</button>'
-        + '<span class="sz">' + b.h + 'px</span>'
-        + '<button class="btn sm" data-h="' + i + ':1" title="Taller"' + (b.h >= HMAX ? ' disabled' : '') + '>▼</button>'
-        + '<button class="btn sm" data-type="' + i + '" title="Change chart type">⇄</button>'
-        + '<span class="gap"></span>'
-        + '<button class="btn sm danger" data-del="' + i + '" title="Remove this chart" aria-label="Remove this chart">✕</button>'
-        + '</span></div>'
-        + '<div class="bd" data-bd="' + i + '"></div>'
-        + '<span class="rs rs-e" data-rs="e" title="Drag to resize" aria-hidden="true"></span>'
-        + '<span class="rs rs-s" data-rs="s" title="Drag to resize" aria-hidden="true"></span>'
-        + '<span class="rs rs-se" data-rs="se" title="Drag to resize" aria-hidden="true"></span>'
-        + (S.openMeta === b.id && !S.view ? metaPanel(b, i) : '')
-        + '</section>';
-    }).join('');
+    var g = $('#grid'), on = shown(), back = keepFocus(on), els: Dict = {}, pk = JSON.stringify([S.pages, S.page, S.view, !S.blocks.length]);
+    $('#empty').hidden = on.length > 0;
+    if (FL && pk !== PAGES) { PAGES = pk; drawPages(); }
+    cards().forEach(function (el) { if (on.some(function (b: any) { return b.id === el.dataset.id; })) els[el.dataset.id] = el; else { el.remove(); delete DREW[el.dataset.id]; } });
+    on.forEach(function (b: any, k: number) {
+      var el = els[b.id] || build(b); dress(el, b);
+      if (g.children[k + 1] === el) g.appendChild(g.children[k]);       // the one that is here went further down: move that one only
+      if (g.children[k] !== el) g.insertBefore(el, g.children[k] || null);
+    });
     paint();
-    status();
+    status(); back();
     if (HOOK.drawn) HOOK.drawn();
   }
+  var PAGES = '', DREW: Dict = {}, FILTERS = '';      // DREW: by block, what its picture was drawn from and at what size
+  /** Draw every picture again: the dashboard, the models or the mode is another one. */
+  function drawAll() { PAGES = FILTERS = ''; DREW = {}; draw(); }
+  function build(b: any) {
+    var el = document.createElement('section'); el.className = 'blk'; el.dataset.id = b.id;
+    el.innerHTML = '<div class="hd">'
+      + '<span class="grip" title="Drag to move" aria-hidden="true">⠿</span>'
+      + '<input class="ttl" data-ttl="1" aria-label="Chart title">'
+      + '<span class="about"></span>'
+      + '<button class="info" data-info="1" aria-label="Metric notes">ⓘ</button>'
+      + tools()
+      + '</div>'
+      + '<div class="bd"></div>'
+      + '<span class="rs rs-e" data-rs="e" title="Drag to resize" aria-hidden="true"></span>'
+      + '<span class="rs rs-s" data-rs="s" title="Drag to resize" aria-hidden="true"></span>'
+      + '<span class="rs rs-se" data-rs="se" title="Drag to resize" aria-hidden="true"></span>';
+    return el;
+  }
+  /** Everything of a block but its picture, as it is now. */
+  function dress(el: any, b: any) {
+    var i = S.blocks.indexOf(b), t = C.byId[b.chart], q = function (s: string): any { return el.querySelector(s); }, ttl = q('.ttl'), info = q('.info');
+    var html = function (at: any, h: string) { if (at.was !== h) { at.was = h; at.innerHTML = h; } };
+    el.dataset.i = i; el.classList.toggle('sel', S.sel === b.id && !S.view);
+    if (S.view) el.removeAttribute('tabindex'); else el.tabIndex = 0;
+    el.setAttribute('role', 'group'); el.setAttribute('aria-label', nameOf(b));
+    if (ttl.value !== b.title) ttl.value = b.title; ttl.placeholder = t.label; ttl.dataset.empty = b.title ? 0 : 1;
+    html(q('.about'), '<span class="kind">' + esc(t.label) + (b.view && b.view.state || b.filter ? ' · live' : '') + (S.pages.length && b.page === 0 && !S.view ? ' · every page' : '') + '</span>'
+      + (b.view && b.view.state && LIVE && !b.view.q ? '<a class="btn sm" href="' + esc(exploreLink(b)) + '" target="_blank" rel="noopener" title="Open this chart in Explore (requires Build access to its model)">Explore</a>' : ''));
+    var need = b.chart !== 'note' && !b.filter && b.chart !== 'header', said = C.describe(b);
+    info.className = 'info ' + (said ? 'has' : need ? 'miss' : '');
+    info.title = said || (b.chart === 'filter' && FL ? (b.filter ? 'Settings of this filter' : 'Select the field of this filter') : need ? 'No metric. Click to add one.' : 'Metric notes');
+    var name = WIDTHS.filter(function (x) { return x[0] === b.w; })[0]; q('.wv').textContent = name ? name[1] : b.w + '/12';
+    [].forEach.call(el.querySelectorAll('[data-width]'), function (x: any) { x.setAttribute('aria-checked', String(+x.dataset.width === b.w)); });
+    q('[data-fill]').disabled = rowOf(b).reduce(function (s: number, x: any) { return s + x.w; }, 0) >= 12;
+    var m = q('.meta'), h = S.openMeta === b.id && !S.view ? metaPanel(b, i) : '';
+    if (!h) { if (m) m.remove(); return; }
+    if (!m) { m = document.createElement('div'); m.className = 'meta'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Metric notes'); el.appendChild(m); }
+    html(m, h);
+  }
+  function nameOf(b: any): string { return b.title || C.byId[b.chart].label; }
+  /** The control that has the focus gets it back when its part of the page was written again or moved. */
+  function keepFocus(on: any[]) {
+    var a: any = document.activeElement, el = a && a.closest('#grid > .blk'); if (!el || !on.some(function (b: any) { return b.id === el.dataset.id; })) return function () { /* nothing to give back */ };
+    var k = [].filter.call(a.attributes, function (x: any) { return /^data-/.test(x.name); })[0] as any, text = writing(a), from = text && a.selectionStart, to = text && a.selectionEnd;
+    return function () {
+      if (document.activeElement === a) return;
+      var now = card(el.dataset.id), at: any = a.isConnected ? a : now && a !== el && k && now.querySelector('[' + k.name + '="' + CSS.escape(k.value) + '"]'); if (!at) return;
+      at.focus({ preventScroll: true }); if (text && at.setSelectionRange) at.setSelectionRange(from, to);
+    };
+  }
+  var WIDTHS: [number, string][] = [[3, '1/4'], [4, '1/3'], [6, '1/2'], [8, '2/3'], [12, 'Full']];
+  /** The toolbar of a block: width, fill the row, duplicate, change type, remove. Fine sizes are for the handles.
+   *  Every button keeps its place: a second click must meet the same one. */
+  function tools() {
+    return '<span class="ctl"><span class="size">'
+      + '<button class="btn sm" data-wm="1" aria-haspopup="menu" aria-expanded="false" title="Width of this chart"><span class="wv"></span> ▾</button>'
+      + '<span class="wmenu" role="menu" aria-label="Width" hidden>' + WIDTHS.map(function (x) { return '<button role="menuitemradio" data-width="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</span>'
+      + '<button class="btn sm" data-fill="1" title="Spread the widths of this row over 12 columns">Fill row</button></span>'
+      + '<button class="btn sm" data-dup="1" title="Duplicate this chart" aria-label="Duplicate this chart">⧉</button>'
+      + '<button class="btn sm" data-type="1" title="Change chart type" aria-label="Change chart type">⇄</button>'
+      + '<button class="btn sm danger" data-del="1" title="Remove this chart" aria-label="Remove this chart">✕</button></span>';
+  }
+  /** The blocks that share a row with this one, as the 12 columns place them. */
+  function rowOf(b: any): any[] { return window.DixiLayout.rows(shown()).filter(function (r: any) { return r.indexOf(b) >= 0; })[0] || [b]; }
   function metaPanel(b: any, i: number) {
     var m = b.meta || {}, f = function (k: string, label: string, ph: string, area?: boolean) {
       return '<label class="fld">' + label + (area
         ? '<textarea data-meta="' + i + ':' + k + '" placeholder="' + esc(ph) + '">' + esc(m[k] || '') + '</textarea>'
         : '<input data-meta="' + i + ':' + k + '" value="' + esc(m[k] || '') + '" placeholder="' + esc(ph) + '">') + '</label>';
     };
-    return '<div class="meta" role="dialog" aria-label="Metric notes"><h4>Chart definition</h4>'
-      + (b.chart === 'note' ? f('note', 'Text', 'Commentary shown in the block', true)
+    return '<h4>Chart definition</h4>'
+      + extras(b, i)
+      + (b.chart === 'filter' && FL ? '' : b.chart === 'note' ? f('note', 'Text', 'Commentary shown in the block', true)
         : HOOK.panel && HOOK.panel(b, i) ? HOOK.panel(b, i)
         : f('metric', 'Metric', 'e.g. Net sales = SUM(net_amount)')
           + f('by', 'Broken down by', 'e.g. Region > Store')
           + f('filter', 'Filter', 'e.g. Year = this year, excluding B2B')
           + f('format', 'Format', 'e.g. $ compact, 1 decimal')
           + f('note', 'Note', 'Additional information for the report author', true))
-      + '<div style="text-align:right"><button class="btn sm" data-info="' + i + '">Done</button></div></div>';
+      + '<div style="text-align:right"><button class="btn sm" data-info="1">Done</button></div>';
   }
-  /** Render chart bodies at their real size (measured, so text never stretches). */
+  /* ── what a block does on the page: its page, its filter, the look of a big number (viz/filters.ts) ── */
+  function choices(attr: string, val: any, list: [any, string, any?][]) {
+    return '<select ' + attr + '>' + list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(val) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>';
+  }
+  function extras(b: any, i: number) {
+    if (!FL) return '';
+    var out = '', fld = function (label: string, ctl: string) { return '<label class="fld">' + label + ctl + '</label>'; }, tick = function (attr: string, on: any, label: string) { return '<label class="tick"><input type="checkbox" ' + attr + (on ? ' checked' : '') + '><span>' + label + '</span></label>'; };
+    if (S.pages.length) out += fld('Page', choices('data-x="' + i + ':page"', FL.pageOf(b, S.pages.length), ([[0, 'Every page']] as [any, string][]).concat(S.pages.map(function (n: string, k: number) { return [k + 1, window.DixiViz ? window.DixiViz.own(n) : n]; }))));
+    if (b.chart === 'filter') out += filterPanel(b, i, fld);
+    var k = b.view && b.view.state && b.chart === 'kpi' && MODELS[b.view.model] ? b.view.state.kpi || {} : null;
+    if (k) {
+      out += fld('Compare with', choices('data-x="' + i + ':cmp"', k.cmp || '', [['', 'No comparison'], ['ly', 'Same period last year'], ['pp', 'Previous period']])) + tick('data-x="' + i + ':line"', k.line, 'Show the trend line');
+      if (k.cmp) { var F = window.DixiView.fields(MODELS[b.view.model], b.view.state); window.DixiView.pills(b.view.state).filter(function (p: any) { return window.DixiView.isM(F, p); }).forEach(function (p: any) { out += tick('data-x="' + i + ':down:' + esc(p.f) + '"', k.down && k.down[p.f], window.DixiView.pname(F, p) + ': lower is better'); }); }
+    }
+    if (b.view && S.blocks.some(function (x: any) { return x.filter; })) out += tick('data-x="' + i + ':nofilter"', b.nofilter, 'Ignore the filters of the page');
+    return out;
+  }
+  /** The models of the charts on this dashboard, those a filter can work on. */
+  function usedModels() { var seen: Dict = {}; return S.blocks.filter(function (b: any) { return b.view && b.view.state && !seen[b.view.model] && (seen[b.view.model] = 1); }).map(function (b: any) { return { id: b.view.model, name: (MODELS[b.view.model] || {}).name || b.view.modelName || b.view.model }; }); }
+  function filterPanel(b: any, i: number, fld: (label: string, ctl: string) => string) {
+    var ms = usedModels(), W = window.DixiView, f = b.filter;
+    if (!ms.length) return '<p class="note">A filter works on charts of a model. Add one from Explore first ("Add to dashboard").</p>';
+    if (ms.some(function (m: any) { return !MODELS[m.id] && MLOAD[m.id] !== 'x'; })) { Promise.all(ms.map(function (m: any) { return model(m.id); })).then(function () { if (S.openMeta === b.id) draw(); }); return '<p class="note">Loading…</p>'; }
+    ms = ms.filter(function (m: any) { return MODELS[m.id]; });
+    var first = f && ms.filter(function (m: any) { return m.id === f.on[0].model; })[0], own = window.DixiViz.own;
+    var opts = '<option value="">Select a field…</option>' + ms.map(function (m: any) {
+      return '<optgroup label="' + esc(m.name) + '">' + FL.usable(W.fields(MODELS[m.id], null)).map(function (x: any) { var v = m.id + '|' + x.col; return '<option value="' + esc(v) + '"' + (first && f.on[0].model + '|' + f.on[0].col === v ? ' selected' : '') + '>' + esc(own(x.label)) + (x.type === 'date' ? ' (date)' : '') + '</option>'; }).join('') + '</optgroup>';
+    }).join('');
+    var out = fld('Field', '<select data-x="' + i + ':field">' + opts + '</select>'); if (!first) return out;
+    var like = W.fields(MODELS[first.id], null)['c:' + f.on[0].col];
+    ms.filter(function (m: any) { return m !== first; }).forEach(function (m: any) {
+      out += fld('Same field in "' + own(m.name) + '"', choices('data-x="' + i + ':on:' + esc(m.id) + '"', FL.colOn(f, m.id), ([['', 'Not filtered']] as [any, string][]).concat(FL.usable(W.fields(MODELS[m.id], null)).filter(function (x: any) { return like && x.type === like.type; }).map(function (x: any) { return [x.col, own(x.label)]; }))));
+    });
+    if (f.kind === 'period') out += fld('Earliest period in a report', choices('data-x="' + i + ':back"', FL.back(f), FL.BACK.map(function (n: number) { return [n, n === 1 ? 'Last year' : n + ' years back']; })))
+      + '<p class="note">The period chosen on the page replaces the period of each chart.</p>';
+    return out + '<p class="note">What is selected now is what the page opens with.</p>';
+  }
+  $('#grid').addEventListener('change', function (e: any) {
+    var x = e.target.dataset && e.target.dataset.x; if (!x) return;
+    var p = x.split(':'), b = S.blocks[+p[0]], v = e.target.type === 'checkbox' ? e.target.checked : e.target.value, rest = p.slice(2).join(':'), st = b.view && b.view.state, k = st && (st.kpi = Object.assign({}, st.kpi));
+    if (p[1] === 'page') b.page = +v;
+    else if (p[1] === 'nofilter') b.nofilter = v;
+    else if (p[1] === 'cmp') k.cmp = v;
+    else if (p[1] === 'line') k.line = v;
+    else if (p[1] === 'down') { k.down = Object.assign({}, k.down); if (v) k.down[rest] = 1; else delete k.down[rest]; }
+    else if (p[1] === 'back') b.filter.back = +v;
+    else if (p[1] === 'on') { b.filter.on = b.filter.on.filter(function (o: any) { return o.model !== rest; }); if (v) b.filter.on.push({ model: rest, modelName: MODELS[rest].name, col: v }); }
+    else if (p[1] === 'field') setField(b, v);
+    if (st && !(k.cmp || k.line)) delete st.kpi;
+    markDirty(); draw();
+  });
+  /** The field of a filter, and the same field in the other models of the dashboard as a proposal. */
+  function setField(b: any, v: string) {
+    if (!v) { delete b.filter; return; }
+    var at = v.indexOf('|'), mid = v.slice(0, at), col = v.slice(at + 1), W = window.DixiView, f = W.fields(MODELS[mid], null)['c:' + col], was = b.filter;
+    var on = [{ model: mid, modelName: MODELS[mid].name, col: col }];
+    usedModels().forEach(function (m: any) { if (m.id === mid || !MODELS[m.id]) return; var t = FL.twin(W.fields(MODELS[m.id], null), f); if (t) on.push({ model: m.id, modelName: m.name, col: t }); });
+    b.filter = FL.clean({ kind: f.type === 'date' ? 'period' : 'list', on: on, back: was && was.back }); if (board) board.forget(b.id);
+    if (!b.title || b.auto) { b.title = f.label; b.auto = true; }
+  }
+
+  /* ── pages ── */
+  function drawPages() {
+    var el = $('#pages'), n = S.pages.length; el.hidden = !n && (S.view || !S.blocks.length); if (el.hidden) return;
+    el.innerHTML = '<div class="dxt" role="tablist" aria-label="Pages"></div>' + (S.view ? '' : '<span class="pgs">'
+      + (n ? '<button class="btn sm" data-pg="name" title="Rename this page">Rename</button><button class="btn sm" data-pg="left" title="Move this page left" aria-label="Move this page left"' + (S.page < 2 ? ' disabled' : '') + '>◀</button><button class="btn sm" data-pg="right" title="Move this page right" aria-label="Move this page right"' + (S.page >= n ? ' disabled' : '') + '>▶</button><button class="btn sm danger" data-pg="del" title="Remove this page" aria-label="Remove this page">✕</button>' : '')
+      + '<button class="btn sm" data-pg="add"' + (n >= FL.MAX_PAGES ? ' disabled' : '') + '>＋ Add page</button></span>');
+    FL.tabs(el.firstChild, S.pages, function () { return S.page; }, function (k: number) { S.page = k; S.openMeta = ''; draw(); });
+  }
+  function renamePage() {
+    var t = document.querySelector('#pages [aria-selected=true]') as any, i = S.page - 1; if (!t) return;
+    var inp = document.createElement('input'); inp.className = 'pgname'; inp.maxLength = 40; inp.value = S.pages[i]; inp.setAttribute('aria-label', 'Page name');
+    var done = function (keep: boolean) { if (!inp.isConnected) return; var v = inp.value.trim(); inp.onblur = null; if (keep && v && v !== S.pages[i]) { S.pages[i] = v; markDirty(); } drawPages(); };
+    inp.onblur = function () { done(true); }; inp.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+    t.replaceWith(inp); inp.focus(); inp.select();
+  }
+  $('#pages').addEventListener('dblclick', function (e: any) { if (!S.view && e.target.closest('[aria-selected=true]')) renamePage(); });
+  $('#pages').addEventListener('click', function (e: any) {
+    var t = e.target.closest('[data-pg]'), n = S.pages.length, p = S.page; if (!t) return;
+    var swap = function (q: number) { var x = S.pages[p - 1]; S.pages[p - 1] = S.pages[q - 1]; S.pages[q - 1] = x; S.blocks.forEach(function (b: any) { var at = FL.pageOf(b, n); if (at === p) b.page = q; else if (at === q) b.page = p; }); S.page = q; };
+    if (t.dataset.pg === 'name') return renamePage();
+    if (t.dataset.pg === 'add') {
+      // The first pages: the title and the filters that are there stay in sight on both.
+      if (!n) { S.pages = ['Page 1']; S.blocks.forEach(function (b: any) { b.page = b.chart === 'header' || b.chart === 'filter' ? 0 : 1; }); }
+      S.pages.push('Page ' + (S.pages.length + 1)); S.page = S.pages.length; S.openMeta = ''; markDirty(); draw(); return renamePage();
+    }
+    if (t.dataset.pg === 'left') swap(p - 1);
+    if (t.dataset.pg === 'right') swap(p + 1);
+    if (t.dataset.pg === 'del') {
+      var to = p > 1 ? p - 1 : 2, k = S.blocks.filter(function (b: any) { return FL.pageOf(b, n) === p; }).length;
+      if (!confirm('Remove the page "' + S.pages[p - 1] + '"?' + (k ? ' Its charts (' + k + ') move to "' + S.pages[to - 1] + '".' : ''))) return;
+      S.blocks.forEach(function (b: any) { var at = FL.pageOf(b, n); if (at === p) at = to; b.page = at > p ? at - 1 : at; });
+      S.pages.splice(p - 1, 1); S.page = Math.max(1, p - 1);
+      if (S.pages.length < 2) { S.pages = []; S.page = 1; S.blocks.forEach(function (b: any) { delete b.page; }); }
+    }
+    S.openMeta = ''; markDirty(); draw();
+  });
   /** Reflow the 12-column layout for the width the grid really has (laptop 12 · tablet 6 · phone 2 columns,
-   *  builder/layout.ts). The saved spec never changes: w / h stay as drawn for a laptop. */
+   *  builder/layout.ts). While editing, 12 columns down to 700 px. The saved spec never changes: w / h stay as drawn. */
   function applyLayout() {
-    var g = $('#grid'), f = window.DixiLayout.fit(S.blocks, g.clientWidth);
+    var g = $('#grid'), on = shown(), f = window.DixiLayout.fit(on, g.clientWidth, !S.view);
     g.style.gridTemplateColumns = 'repeat(' + f.cols + ',minmax(0,1fr))';
-    g.dataset.bp = f.bp; document.body.dataset.bp = f.bp;
+    g.dataset.bp = f.bp; document.body.dataset.bp = f.bp; $('#narrow').hidden = S.view || f.cols === 12 || !on.length;
     [].forEach.call(g.querySelectorAll(':scope > .blk'), function (el: any) {
-      var x = f.blocks[+el.dataset.i]; if (!x || el.classList.contains('resizing')) return;
+      var x = f.blocks[on.indexOf(S.blocks[+el.dataset.i])]; if (!x || el.classList.contains('resizing')) return;
       el.style.gridColumn = 'span ' + x.span; el.style.height = x.h + 'px';
     });
   }
+  /** Draw the pictures that changed, at their real size (measured, so text never stretches). */
   function paint() {
     applyLayout();
-    [].forEach.call(document.querySelectorAll('[data-bd]'), function (el: any) {
-      var b = S.blocks[+el.dataset.bd];
-      if (!b) return;
-      if (b.view && b.view.state && LIVE) return live(el, b);
-      el.innerHTML = C.renderBlock(b, el.clientWidth - 20, el.clientHeight - 12);
+    var fs = shown().filter(function (b: any) { return b.filter; }), key = JSON.stringify(fs.map(function (f: any) { return [f.id, f.title, asked(f.filter)]; }));
+    if (board && key !== FILTERS) { FILTERS = key; DREW = {}; board.setFilters(fs); }      // the filters work on every chart
+    cards().forEach(function (el) {
+      var b = S.blocks[+el.dataset.i], bd = el.querySelector('.bd'), had = DREW[b.id], size = bd.clientWidth + 'x' + bd.clientHeight;
+      var from = JSON.stringify([b.chart, b.title, b.meta, b.view, asked(b.filter), b.nofilter, b.page]);
+      DREW[b.id] = { from: from, size: size };
+      if (!had || had.from !== from) picture(b, bd); else if (had.size !== size) resized(b, bd);
     });
     if (board) board.controls();                       // the sliders of a chart that was removed go with it
+  }
+  /** A filter without what is chosen in it: the board knows that by itself. */
+  function asked(f: any) { return f && Object.assign({}, f, { start: 0 }); }
+  function picture(b: any, el: any) {
+    el.classList.remove('flt');
+    if (b.view && b.view.state && LIVE) return live(el, b);
+    if (b.filter && LIVE) { el.classList.add('flt'); Promise.all(b.filter.on.map(function (x: any) { return model(x.model); })).then(function () { if (el.isConnected) board.draw(el, b); }); return; }
+    el.removeAttribute('data-dxb'); el.innerHTML = C.renderBlock(b, el.clientWidth - 20, el.clientHeight - 12);
+  }
+  /** The same picture at another size: a live chart draws the answer it has, never the sample rows. */
+  function resized(b: any, el: any) {
+    if (b.view && b.view.state && LIVE) { board.repaint(b.id); return; }
+    if (!(b.filter && LIVE)) picture(b, el);
   }
 
   /* ── charts from Explore draw their data (v4, A3) ─────────────────────
@@ -202,7 +408,18 @@
       onParam: function (name: any, expr: any) {
         if (S.view) return; var n = 0;
         S.blocks.forEach(function (b: any) { ((b.view && b.view.state && b.view.state.locals) || []).forEach(function (c: any) { if (c.param && c.name.toLowerCase() === name.toLowerCase() && c.expr !== expr) { c.expr = expr; n++; } }); });
-        if (n) markDirty();
+        if (n) markDirty('slider:' + name);
+      },
+      // The same for a filter: what is chosen while editing is what the page opens with.
+      onFilter: function (id: string, choice: any) { if (S.view) return; var b = S.blocks.filter(function (x: any) { return x.id === id; })[0]; if (b && b.filter) { b.filter.start = choice; markDirty('choice:' + id); } },
+      values: function (mid: string, col: string) {
+        var own = HOOK.run && HOOK.run(mid, { dims: [{ col: col }], measures: [{ fn: 'count' }], filters: [] }), k = mid + '||' + col, m = MODELS[mid], first = function (rows: any[]) { return rows.map(function (r) { return r[0]; }); };
+        if (own) return Promise.resolve(own).then(first);
+        if (!QCACHE[k]) QCACHE[k] = queued(function () {
+          return fetch('../_models/values', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: mid, col: col, spec: { filters: m && m.dateFilter ? [{ col: m.dateFilter, op: 'rel', rel: 'l12', back: 12 }] : [] } }) })
+            .then(function (r) { return r.json().then(function (j: any) { if (!r.ok) { var e: any = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; } return first(j.rows || []); }); });
+        }).catch(function (e: any) { delete QCACHE[k]; throw e; });
+        return QCACHE[k];
       }
     });
     board.controls($('#xparams'));
@@ -224,14 +441,19 @@
     });
   }
   function next() { while (RUNNING < 2 && WAITING.length) WAITING.shift()(); }
-  function live(el: any, b: any) {
-    var mid = b.view.model;
-    if (MODELS[mid] || MLOAD[mid] === 'x') return board.draw(el, b);
+  /** The public form of a model, once; the promise ends without it when it is gone or not shared. */
+  function model(mid: any) {
+    if (MODELS[mid] || MLOAD[mid] === 'x') return Promise.resolve();
     if (!MLOAD[mid]) MLOAD[mid] = Promise.resolve(HOOK.ready).then(function () { return HOOK.model && HOOK.model(mid); })
       .then(function (own: any) { return own ? { model: own } : fetch('../_models/get?id=' + encodeURIComponent(mid)).then(function (r) { return r.json(); }); })
       .then(function (j: any) { if (j && j.model) MODELS[mid] = j.model; else MLOAD[mid] = 'x'; }, function () { MLOAD[mid] = 'x'; });
+    return Promise.resolve(MLOAD[mid]);
+  }
+  function live(el: any, b: any) {
+    var mid = b.view.model;
+    if (MODELS[mid] || MLOAD[mid] === 'x') return board.draw(el, b);
     el.innerHTML = '<div class="dxb-msg">Loading…</div>';
-    Promise.resolve(MLOAD[mid]).then(function () { if (el.isConnected) board.draw(el, b); });
+    model(mid).then(function () { if (el.isConnected) board.draw(el, b); });
   }
   function exploreLink(b: any) {
     try { return '../#explore=' + btoa(unescape(encodeURIComponent(JSON.stringify({ v: 2, m: b.view.model, s: b.view.state })))); } catch (e) { return ''; }
@@ -241,31 +463,126 @@
 
   /* ── editing events ──────────────────────────────────────────────────── */
   $('#grid').addEventListener('click', function (e: any) {
+    var s = e.target.closest('.dx-filter'), at = s && +s.closest('.blk').dataset.i;      // a filter without a field: choose one
+    if (s && !S.view && FL && S.openMeta !== S.blocks[at].id) { S.openMeta = S.blocks[at].id; return draw(); }
     var t = e.target.closest('button'); if (!t) return;
-    var d = t.dataset, p;
-    if (d.w) { p = d.w.split(':'); S.blocks[+p[0]].w = clampW(S.blocks[+p[0]].w + +p[1]); markDirty(); return draw(); }
-    if (d.h) { p = d.h.split(':'); S.blocks[+p[0]].h = clampH(S.blocks[+p[0]].h + HBTN * +p[1]); markDirty(); return draw(); }
+    var d = t.dataset;
+    var i = +t.closest('.blk').dataset.i, me = S.blocks[i];
+    if (d.wm) return widthMenu(t, true);
+    if (d.width) { me.w = +d.width; markDirty(); closeWidths(); redraw(); if (!e.detail) card(me.id).querySelector('[data-wm]').focus({ preventScroll: true }); return; }
+    if (d.dup) return duplicate(me);
+    if (d.fill) { var row = rowOf(me), ws = window.DixiLayout.fill(row); row.forEach(function (x: any, k: number) { x.w = ws[k]; }); markDirty(); return redraw(); }
     if (d.del) {
-      var b = S.blocks[+d.del];
-      if (!confirm('Remove "' + (b.title || C.byId[b.chart].label) + '" from this dashboard?')) return;
-      S.blocks.splice(+d.del, 1); markDirty(); return draw();
+      return remove(me, !e.detail);
     }
     if (d.info !== undefined) {
-      var bb = S.blocks[+d.info];
+      var bb = me;
       if (S.view) return toast(C.describe(bb) || 'No metric for this chart.');
       S.openMeta = S.openMeta === bb.id ? '' : bb.id; return draw();
     }
-    if (d.type !== undefined) return openTypes(+d.type);
+    if (d.type) return openTypes(i);
+  });
+  /** Draw after a step on one block: the others glide, and the toolbar under the pointer stays where it is until the pointer goes away. */
+  var HOLD: any = null, AT = { x: 0, y: 0 };
+  function redraw() {
+    var was = places(), bar: any = document.querySelector('.ctl:hover'), id = bar && bar.closest('.blk').dataset.id, at = bar && bar.getBoundingClientRect();
+    draw(); if (id) delete was[id]; glide(was);
+    var on = S.sel && card(S.sel); if (on && S.sel !== id) seat(on);
+    var el = id && card(id); if (!el) return;
+    HOLD = { left: at.left, right: at.right, top: at.top, low: Math.max(at.bottom, AT.y) + 12 }; bar.classList.add('held');
+    var r = el.getBoundingClientRect(); bar.style.left = at.left - r.left - el.clientLeft + 'px'; bar.style.top = at.top - r.top - el.clientTop + 'px';
+  }
+  function duplicate(b: any) {
+    var c = JSON.parse(JSON.stringify(b)), on = shown().slice(); c.id = newId();
+    settle(c, on, window.DixiLayout.place(on, c, on.indexOf(b) + 1, true)); markDirty(); redraw(); return c;
+  }
+  /** keys: the focus goes to the block that comes next, so that one can go on with the keys. */
+  function remove(b: any, keys?: boolean) {
+    var on = shown(), i = on.indexOf(b), next = on[i + 1] || on[i - 1];
+    S.blocks.splice(S.blocks.indexOf(b), 1); if (S.sel === b.id) S.sel = ''; markDirty(); redraw();
+    if (keys && next) pick(next, true);
+    toast('Removed "' + nameOf(b) + '".', false, true);
+  }
+
+  /* ── a selected block, and the keys ───────────────────────────────────
+   * Arrows move it, Shift and the arrows change its size, Delete removes it, Ctrl+D duplicates it; #say tells a screen reader
+   * what came of it. */
+  var KEYH = 40, sayT: any = null;
+  function say(text: string) { clearTimeout(sayT); $('#say').textContent = ''; sayT = setTimeout(function () { $('#say').textContent = text; }, 60); }
+  function pick(b: any, focus?: boolean) {
+    S.sel = b ? b.id : ''; cards().forEach(function (el) { el.classList.toggle('sel', el.dataset.id === S.sel); });
+    if (b && focus) card(b.id).focus({ preventScroll: true });
+  }
+  $('#main').addEventListener('pointerdown', function (e: any) {
+    if (S.view || e.target.closest('.meta')) return;
+    var el = e.target.closest('#grid > .blk'); if (!el) { if (!e.target.closest('button,input,select')) pick(null); return; }
+    pick(S.blocks[+el.dataset.i]);
+  });
+  $('#grid').addEventListener('focusin', function (e: any) { if (!S.view && !RS && !DG) pick(S.blocks[+e.target.closest('.blk').dataset.i]); });
+  function place(b: any) { var on = shown(), R = window.DixiLayout.rows(on), r = R.findIndex(function (x: any) { return x.indexOf(b) >= 0; }); return nameOf(b) + ': ' + (on.indexOf(b) + 1) + ' of ' + on.length + ', row ' + (r + 1); }
+  function show(b: any) { var el = card(b.id), r = el.getBoundingClientRect(), top = $('.bar').getBoundingClientRect().bottom + 40; if (r.top < top || r.bottom > window.innerHeight) window.scrollBy(0, r.top < top || r.height > window.innerHeight - top ? r.top - top : r.bottom - window.innerHeight + 12); }
+  /** The next place in that direction that breaks no row up: one further left or right, or in the row above or below. */
+  function moveKey(b: any, key: string) {
+    var on = shown(), at0 = on.indexOf(b), rest = on.filter(function (x: any) { return x !== b; }), L = window.DixiLayout, back = key === 'ArrowLeft' || key === 'ArrowUp', to: number[] = [], k;
+    var whole = function (n: number) { return L.place(rest, b, n, !back) === n; };
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      var R = L.rows(on), r = R.findIndex(function (x: any) { return x.indexOf(b) >= 0; }), goal = R[r + (back ? -1 : 1)]; if (!goal) return say(place(b));
+      var first = rest.indexOf(goal[0]), n = Math.min(R[r].indexOf(b), goal.length); to = back ? [first + n, first] : [first + n, first + goal.length];
+    } else for (k = at0 + (back ? -1 : 1); k >= 0 && k <= rest.length; k += back ? -1 : 1) to.push(k);
+    to = to.filter(function (n) { return n !== at0 && n >= 0; }); if (!to.length) return say(place(b));
+    settle(b, rest, to.filter(whole)[0] === undefined ? to[0] : to.filter(whole)[0]); markDirty(); redraw(); show(b); say(place(b));
+  }
+  function sizeKey(b: any, key: string) {
+    var wide = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0, w = clampW(b.w + wide), h = wide ? b.h : clampH(b.h + (key === 'ArrowDown' ? KEYH : -KEYH));
+    if (colPx().cols < 12) return toast('Widths are edited on a wider window');
+    if (w !== b.w || h !== b.h) { b.w = w; b.h = h; markDirty(); redraw(); }
+    say(nameOf(b) + ': ' + b.w + ' of 12 columns, ' + b.h + ' pixels high');
+  }
+  document.addEventListener('keydown', function (e: any) {
+    var b = S.blocks.filter(function (x: any) { return x.id === S.sel; })[0], a: any = document.activeElement; if (!b || S.view || DG || RS || e.altKey || e.defaultPrevented) return;
+    if (document.querySelector('dialog[open]') || (a !== document.body && !a.closest('#grid')) || a.closest('.meta') || writing(a) || a.tagName === 'SELECT') return;
+    var ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && e.key.toLowerCase() === 'd') { var c = duplicate(b); pick(c, true); show(c); say(place(c)); }
+    else if (ctrl) return;
+    else if (/^Arrow/.test(e.key)) (e.shiftKey ? sizeKey : moveKey)(b, e.key);
+    else if (e.key === 'Delete' || e.key === 'Backspace') remove(b, true);
+    else if (e.key === 'Escape' && a !== document.body && a.classList.contains('blk')) { a.blur(); pick(null); } else return;
+    e.preventDefault();
+  });
+  /* The toolbar stands above its block. Where the window ends it moves in: under the header, so that the title and ⓘ stay free. */
+  function seat(el: any) {
+    var bar = el.querySelector('.ctl'); if (!bar || S.view || bar.classList.contains('held')) return;
+    var r = el.getBoundingClientRect(), h = bar.offsetHeight, low = r.top - h < $('.bar').getBoundingClientRect().bottom;
+    bar.style.top = (low ? Math.max(el.querySelector('.hd').offsetHeight, $('.bar').getBoundingClientRect().bottom + 6 - r.top) : 2 - h) + 'px';
+    bar.style.left = Math.max(12 - r.left, Math.min(8, document.documentElement.clientWidth - 12 - bar.offsetWidth - r.left)) + 'px';
+  }
+  ['pointerover', 'focusin'].forEach(function (n) { $('#grid').addEventListener(n, function (e: any) { var el = e.target.closest('.blk'); if (el) seat(el); }); });
+  document.addEventListener('pointermove', function (e: any) {
+    AT.x = e.clientX; AT.y = e.clientY; if (!HOLD || (e.target.closest && e.target.closest('.ctl.held')) || (AT.x > HOLD.left - 12 && AT.x < HOLD.right + 12 && AT.y > HOLD.top - 12 && AT.y < HOLD.low)) return;
+    HOLD = null; [].forEach.call(document.querySelectorAll('.ctl.held'), function (bar: any) { bar.classList.remove('held'); });
+  });
+  /** Open or close the widths; the arrow keys go through them. */
+  function widthMenu(btn: any, on: boolean) {
+    var m = btn.nextElementSibling, open = on && m.hidden; closeWidths(); if (!open) return;
+    m.hidden = false; btn.setAttribute('aria-expanded', 'true'); (m.querySelector('[aria-checked=true]') || m.firstChild).focus({ preventScroll: true });
+  }
+  function closeWidths() { [].forEach.call(document.querySelectorAll('.wmenu:not([hidden])'), function (m: any) { m.hidden = true; m.previousElementSibling.setAttribute('aria-expanded', 'false'); }); }
+  document.addEventListener('click', function (e: any) { if (!e.target.closest('.size')) closeWidths(); });
+  $('#grid').addEventListener('keydown', function (e: any) {
+    var m = e.target.closest('.wmenu'), all: any[] = m ? [].slice.call(m.children) : [], way = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!m) return;
+    if (way) all[(all.indexOf(e.target) + way + all.length) % all.length].focus();
+    else if (e.key === 'Escape') { closeWidths(); m.previousElementSibling.focus(); } else return;
+    e.preventDefault(); e.stopPropagation();
   });
   $('#grid').addEventListener('input', function (e: any) {
     var t = e.target, d = t.dataset;
-    if (d.ttl !== undefined) { S.blocks[+d.ttl].title = t.value; t.dataset.empty = t.value ? 0 : 1; markDirty(); }
+    if (d.ttl) { var me = S.blocks[+t.closest('.blk').dataset.i]; me.title = t.value; delete me.auto; t.dataset.empty = t.value ? 0 : 1; markDirty('title:' + me.id); }
     if (d.meta) {
       var p = d.meta.split(':'), b = S.blocks[+p[0]];
-      b.meta = b.meta || {}; b.meta[p[1]] = t.value; markDirty();
-      var btn: any = document.querySelector('[data-info="' + p[0] + '"].info');
+      b.meta = b.meta || {}; b.meta[p[1]] = t.value; markDirty(p[1] + ':' + b.id);
+      var btn: any = t.closest('.blk').querySelector('.info');
       if (btn) { var inf = C.describe(b); btn.className = 'info ' + (inf ? 'has' : (b.chart !== 'note' ? 'miss' : '')); btn.title = inf || btn.title; }
-      if (b.chart === 'note') { var bd = document.querySelector('[data-bd="' + p[0] + '"]'); if (bd) bd.innerHTML = C.renderBlock(b, bd.clientWidth - 20, bd.clientHeight - 12); }
+      if (b.chart === 'note') picture(b, t.closest('.blk').querySelector('.bd'));
     }
   });
   /* ── resize by dragging an edge or the corner ─────────────────────────
@@ -287,12 +604,12 @@
   $('#grid').addEventListener('pointerdown', function (e: any) {
     var h = e.target.closest('[data-rs]'); if (!h || S.view || e.button !== 0) return;
     var blk = h.closest('.blk'), i = +blk.dataset.i, b = S.blocks[i], c = colPx();
-    if (c.cols < 12) return;                                   // narrow screens stack blocks: resize on a wide screen
+    if (c.cols < 12) return;                                   // narrow screens stack blocks: the handles are hidden there
     e.preventDefault(); h.setPointerCapture(e.pointerId);
     var r = blk.getBoundingClientRect();
     RS = { blk: blk, i: i, b: b, mode: h.dataset.rs, x0: e.clientX, y0: e.clientY, w0: r.width, h0: r.height, c: c,
       left: blk.offsetLeft, maxW: $('#grid').clientWidth - blk.offsetLeft, mates: rowMates(blk).map(function (x: any) { return S.blocks[+x.dataset.i].h; }),
-      w: b.w, h: b.h, raf: 0, bd: blk.querySelector('[data-bd]') };
+      w: b.w, h: b.h, raf: 0, rest: 0, bd: blk.querySelector('.bd') };
     var gh = document.createElement('div'); gh.className = 'rs-ghost'; $('#grid').appendChild(gh); RS.ghost = gh;
     var tag = document.createElement('div'); tag.className = 'rs-tag'; blk.appendChild(tag); RS.tag = tag;
     blk.classList.add('resizing'); document.body.classList.add('is-resizing');
@@ -315,8 +632,8 @@
     gs.width = Math.min(spanPx(w, c), $('#grid').clientWidth - RS.left) + 'px'; gs.height = h + 'px';
     RS.tag.textContent = w + '/12 · ' + h + 'px';
     if (!RS.raf) RS.raf = requestAnimationFrame(function () {
-      if (!RS) return; RS.raf = 0;
-      RS.bd.innerHTML = C.renderBlock(RS.b, RS.bd.clientWidth - 20, RS.bd.clientHeight - 12);
+      if (!RS) return; RS.raf = 0; var t = performance.now(); if (t < RS.rest) return;
+      resized(RS.b, RS.bd); var took = performance.now() - t; if (took > 8) RS.rest = performance.now() + took * 3;      // a heavy chart is drawn less often; the block still follows the pointer
     });
   }
   function rsEnd() {
@@ -331,7 +648,8 @@
     setTimeout(function () {
       r.blk.classList.remove('resizing', 'snap');
       r.b.w = r.w; r.b.h = r.h;
-      if (changed) { markDirty(); draw(); } else { r.blk.style.width = ''; r.blk.style.height = r.b.h + 'px'; paint(); }
+      r.blk.style.width = ''; DREW[r.b.id].size = '';
+      if (changed) { markDirty(); redraw(); } else { r.blk.style.height = r.b.h + 'px'; paint(); }
     }, 130);
   }
   document.addEventListener('pointermove', rsMove);
@@ -342,33 +660,100 @@
     RS.w = RS.b.w; RS.h = RS.b.h; rsEnd();
   });
 
-  // drag to reorder: drop on a block = insert before it; drop past the last block = move to the end
-  var from = -1;
-  $('#grid').addEventListener('dragstart', function (e: any) {
-    var blk = e.target.closest('.blk'); if (!blk || S.view) return;
-    from = +blk.dataset.i; blk.classList.add('drag');
-    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(from)); e.dataTransfer.setDragImage(blk, 20, 20); } catch (x) { /* old browsers */ }
+  /* ── move by dragging the header ──────────────────────────────────────
+   * With pointer events, as resizing: a mouse and a pen start after 4 px, a finger after a long press (a short one scrolls
+   * the page; on the grip it starts at once). A light copy follows the pointer and a line shows where the block will stand:
+   * left half of a block = before it, right half = after it, below the last row = at the end. A row that it would break up
+   * stays whole: the block goes above or below it (builder/layout.ts, place). */
+  var DG: any = null, LONG = 350, calm = function () { return matchMedia('(prefers-reduced-motion: reduce)').matches; };
+  function cards(): any[] { return [].slice.call(document.querySelectorAll('#grid > .blk')); }
+  function card(id: string) { return cards().filter(function (el) { return el.dataset.id === id; })[0]; }
+  /** Where the blocks are now, so that they glide from there to where the next draw puts them. */
+  function places() { var o: Dict = {}; cards().forEach(function (el) { o[el.dataset.id] = el.getBoundingClientRect(); }); return o; }
+  function glide(was: Dict) {
+    if (calm()) return;
+    cards().forEach(function (el) {
+      var a = was[el.dataset.id], b = el.getBoundingClientRect(); if (!a || (Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1)) return;
+      el.animate([{ transform: 'translate(' + (a.left - b.left) + 'px,' + (a.top - b.top) + 'px)' }, { transform: 'none' }], { duration: 150, easing: 'ease-out' });
+    });
+  }
+  $('#grid').addEventListener('pointerdown', function (e: any) {
+    var hd = e.target.closest('.hd'); if (!hd || S.view || DG || e.button !== 0 || e.target.closest('input,button,a,.ctl')) return;
+    var blk = hd.closest('.blk');
+    DG = { pid: e.pointerId, blk: blk, b: S.blocks[+blk.dataset.i], x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, wait: e.pointerType !== 'mouse' && !e.target.closest('.grip') };
+    if (DG.wait) DG.timer = setTimeout(function () { if (DG) { DG.wait = false; lift(); } }, LONG);
   });
-  $('#grid').addEventListener('dragover', function (e: any) {
-    if (from < 0) return;
-    var blk = e.target.closest('.blk'); e.preventDefault();
-    [].forEach.call(document.querySelectorAll('.blk.over'), function (x: any) { if (x !== blk) x.classList.remove('over'); });
-    if (blk && +blk.dataset.i !== from) blk.classList.add('over');
+  document.addEventListener('pointermove', function (e: any) {
+    if (!DG || e.pointerId !== DG.pid) return;
+    DG.x = e.clientX; DG.y = e.clientY; if (DG.on) return;
+    var far = Math.max(Math.abs(DG.x - DG.x0), Math.abs(DG.y - DG.y0));
+    if (DG.wait) { if (far > 10) land(false); } else if (far >= 4) lift();
   });
-  $('#grid').addEventListener('drop', function (e: any) {
-    if (from < 0) return;
-    e.preventDefault();
-    var blk = e.target.closest('.blk'), to = blk ? +blk.dataset.i : S.blocks.length;
-    var b = S.blocks.splice(from, 1)[0];
-    if (to > from) to -= 1;
-    S.blocks.splice(to, 0, b);
-    from = -1; markDirty(); draw();
-  });
-  $('#grid').addEventListener('dragend', function () {
-    from = -1;
-    [].forEach.call(document.querySelectorAll('.drag,.over'), function (x: any) { x.classList.remove('drag', 'over'); });
-  });
-  $('#dashName').addEventListener('input', function (this: any) { S.name = this.value; markDirty(); });
+  document.addEventListener('pointerup', function (e: any) { if (DG && e.pointerId === DG.pid) land(true); });
+  document.addEventListener('pointercancel', function (e: any) { if (DG && e.pointerId === DG.pid) land(false); });
+  window.addEventListener('blur', function () { if (DG) land(false); });
+  // A finger that holds a block must not scroll the page or open the menu of the browser.
+  document.addEventListener('touchmove', function (e) { if (DG && DG.on) e.preventDefault(); }, { passive: false });
+  $('#grid').addEventListener('contextmenu', function (e: any) { if (DG && !e.target.closest('input')) e.preventDefault(); });
+  function lift() {
+    var d = DG, r = d.blk.getBoundingClientRect(), g = $('#grid'), G = g.getBoundingClientRect(), row: any = null;
+    d.on = true; d.gap = parseFloat(getComputedStyle(g).columnGap) || 12;
+    // the picture does not change while a block is held: measure it once, from the corner of the grid
+    d.all = cards().map(function (el) {
+      var q = el.getBoundingClientRect(), it: Dict = { b: S.blocks[+el.dataset.i], l: q.left - G.left, t: q.top - G.top, w: q.width };
+      if (!row || Math.abs(row.t - it.t) > 2) row = { t: it.t, end: 0 };
+      row.end = Math.max(row.end, it.t + q.height); it.row = row; return it;
+    });
+    d.rest = shown().filter(function (b: any) { return b !== d.b; }); d.at0 = d.at = shown().indexOf(d.b);
+    var c = d.copy = d.blk.cloneNode(true); c.className = 'blk copy'; c.setAttribute('aria-hidden', 'true'); c.querySelector('.ttl').value = d.b.title;
+    [].forEach.call(c.querySelectorAll('.ctl,.rs,.meta'), function (x: any) { x.remove(); });
+    d.scale = Math.min(1, 360 / r.width, 240 / r.height); d.dx = (d.x0 - r.left) * d.scale; d.dy = (d.y0 - r.top) * d.scale;
+    c.style.cssText = 'width:' + r.width + 'px;height:' + r.height + 'px'; document.body.appendChild(c);
+    d.line = document.createElement('div'); d.line.className = 'dline'; d.line.hidden = true; g.appendChild(d.line);
+    d.blk.classList.add('drag'); document.body.classList.add('is-moving');
+    follow();
+  }
+  /** Every frame while a block is held: the copy under the pointer, the page scrolling near an edge, the line. */
+  function follow() {
+    var d = DG; if (!d || !d.on) return;
+    d.raf = requestAnimationFrame(follow);
+    d.copy.style.transform = 'translate(' + (d.x - d.dx) + 'px,' + (d.y - d.dy) + 'px) scale(' + d.scale + ')';
+    var top = Math.max(0, $('.bar').getBoundingClientRect().bottom) + 50, low = window.innerHeight - 60;
+    var by = d.y < top ? d.y - top : d.y > low ? d.y - low : 0; if (by) window.scrollBy(0, Math.max(-18, Math.min(18, by / 3)));
+    d.at = aim(d); line(d);
+  }
+  /** The place among the other blocks that the pointer is on. */
+  function aim(d: any) {
+    var G = $('#grid').getBoundingClientRect(), x = d.x - G.left, y = d.y - G.top;
+    var row = d.all.filter(function (it: any) { return y < it.row.end + d.gap / 2; })[0]; if (!row) return d.rest.length;
+    var mates = d.all.filter(function (it: any) { return it.row === row.row; }), on = mates.filter(function (it: any) { return x < it.l + it.w + d.gap / 2; })[0] || mates[mates.length - 1];
+    if (on.b === d.b) return d.at0;
+    var after = x > on.l + on.w / 2; return window.DixiLayout.place(d.rest, d.b, d.rest.indexOf(on.b) + (after ? 1 : 0), after);
+  }
+  /** Upright beside the block it will share a row with, lying between two rows when it gets a row of its own. */
+  function line(d: any) {
+    d.line.hidden = d.at === d.at0; if (d.line.hidden) return;
+    var of = function (b: any) { return d.all.filter(function (it: any) { return it.b === b; })[0]; }, prev = of(d.rest[d.at - 1]), next = of(d.rest[d.at]);
+    var list = d.rest.slice(), wide = $('#grid').clientWidth, s = d.line.style, beside: any; list.splice(d.at, 0, d.b);
+    if (colPx().cols < 12) beside = (prev || next).w < wide * 0.9 && (prev || next);      // reflowed for a narrow window
+    else { var mine = window.DixiLayout.rows(list).filter(function (r: any) { return r.indexOf(d.b) >= 0; })[0]; beside = prev && mine.indexOf(prev.b) >= 0 ? prev : next && mine.indexOf(next.b) >= 0 && next; }
+    var x = beside && (beside === prev ? prev.l + prev.w + d.gap / 2 : next.l - d.gap / 2), y = beside ? beside.row.t : prev ? prev.row.end + d.gap / 2 - 2 : next.row.t - d.gap / 2 - 2;
+    s.left = (beside ? x - 2 : 0) + 'px'; s.top = y + 'px'; s.width = beside ? '4px' : wide + 'px'; s.height = beside ? beside.row.end - beside.row.t + 'px' : '4px';
+  }
+  function land(keep: boolean) {
+    var d = DG; DG = null; clearTimeout(d.timer); if (!d.on) return;
+    var was = places(), c = d.copy.getBoundingClientRect(); was[d.b.id] = c;      // it glides from where the copy was let go
+    cancelAnimationFrame(d.raf); d.copy.remove(); d.line.remove(); d.blk.classList.remove('drag'); document.body.classList.remove('is-moving');
+    if (keep && d.at !== d.at0) { settle(d.b, d.rest, d.at); markDirty(); draw(); say(place(d.b)); }
+    glide(was);
+  }
+  /** Put a block at a place among the others on the screen; blocks of other pages keep theirs. */
+  function settle(b: any, rest: any[], at: number) {
+    var i = S.blocks.indexOf(b); if (i >= 0) S.blocks.splice(i, 1);
+    S.blocks.splice(rest[at] ? S.blocks.indexOf(rest[at]) : at ? S.blocks.indexOf(rest[at - 1]) + 1 : S.blocks.length, 0, b);
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && DG) land(false); });
+  $('#dashName').addEventListener('input', function (this: any) { S.name = this.value; markDirty('name'); });
 
   /* ── chart type pickers ──────────────────────────────────────────────── */
   function typeCards(attr: string) {
@@ -459,9 +844,14 @@
     var b = e.target.closest('[data-add]'); if (!b) return;
     var t = C.byId[b.dataset.add];
     var blk: Dict = { id: newId(), chart: t.id, title: '', w: t.size.w, h: t.size.h, meta: {} };
-    S.blocks.push(blk); if (HOOK.added) HOOK.added(blk); S.openMeta = t.id === 'note' || (blk.view && blk.view.q) ? blk.id : '';
-    $('#dlgAdd').close(); markDirty(); draw();
-    var last = document.querySelector('.blk:last-child'); if (last) last.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (S.pages.length) blk.page = t.id === 'filter' || t.id === 'header' ? 0 : S.page;
+    // After the selected block, or at the end. A filter goes next to the others, under the header: that is where people look for it.
+    var on = shown().slice(), sel = on.findIndex(function (b: any) { return b.id === S.sel; }), at = S.blocks.length;
+    if (t.id === 'filter') { at = 0; S.blocks.forEach(function (b: any, i: number) { if (b.chart === 'header' && !at || b.chart === 'filter') at = i + 1; }); S.blocks.splice(at, 0, blk); }
+    else settle(blk, on, sel < 0 ? on.length : window.DixiLayout.place(on, blk, sel + 1, true));
+    if (HOOK.added) HOOK.added(blk); S.openMeta = t.id === 'note' || (t.id === 'filter' && FL) || (blk.view && blk.view.q) ? blk.id : '';
+    $('#dlgAdd').close(); markDirty(); redraw(); pick(blk, true); say(place(blk));
+    var last = card(blk.id); last.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' }); last.classList.add('new'); setTimeout(function () { last.classList.remove('new'); }, 1200);
   });
   var typeFor = -1;
   function openTypes(i: number) {
@@ -471,8 +861,8 @@
   }
   $('#typeList').addEventListener('click', function (e: any) {
     var b = e.target.closest('[data-to]'); if (!b || typeFor < 0) return;
-    S.blocks[typeFor].chart = b.dataset.to; if (HOOK.added) HOOK.added(S.blocks[typeFor]);
-    $('#dlgType').close(); markDirty(); draw();
+    S.blocks[typeFor].chart = b.dataset.to; if (b.dataset.to !== 'filter') delete S.blocks[typeFor].filter; if (HOOK.added) HOOK.added(S.blocks[typeFor]);
+    $('#dlgType').close(); markDirty(); redraw();
   });
 
   /* ── view mode ───────────────────────────────────────────────────────── */
@@ -481,13 +871,14 @@
     document.body.className = v ? 'view' : 'edit';
     $('#btnMode').textContent = v ? 'Edit' : 'View';
     if (board) { board.setInteractive(v); board.chips($('#xchips')); }
-    draw();
+    steps(); drawAll();
   }
+  $('#btnUndo').onclick = function () { step(-1); }; $('#btnRedo').onclick = function () { step(1); };
   $('#btnMode').onclick = function () { setView(!S.view); };
 
   /* ── save / versions ─────────────────────────────────────────────────── */
   function missing() {
-    return S.blocks.filter(function (b: any) { return b.chart !== 'note' && !(b.meta && b.meta.metric); }).length;
+    return S.blocks.filter(function (b: any) { return ['note', 'header', 'filter'].indexOf(b.chart) < 0 && !(b.meta && b.meta.metric); }).length;
   }
   function openSave() {
     if (S.guest) return toast('Live demo: saving is available in your own installation of Dixi. The draft is stored in this browser.', true);
@@ -723,7 +1114,7 @@
     if (j.templatesUrl) return loadTemplateSite(j.templatesUrl, j.guest);
   }).catch(function () { /* the list opens later anyway */ });
   function loadTemplateSite(url: any, guest: any) {
-    Object.assign(HOOK, { url: url, query: QUERY, guest: guest, S: S, charts: C, load: load, draw: draw, markDirty: markDirty, toast: toast, newId: newId, openAdd: openAdd });
+    Object.assign(HOOK, { url: url, query: QUERY, guest: guest, S: S, charts: C, load: load, draw: drawAll, markDirty: markDirty, toast: toast, newId: newId, openAdd: openAdd });
     window.DIXI_BUILDER = HOOK;
     var add = function (src: string) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.body.appendChild(s); }); };
     return add('../_models/grain.js').then(function () { return add(url + 'assets/core.js'); }).then(function () { return add(url + 'assets/builder.js'); });

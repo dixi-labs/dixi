@@ -11,23 +11,32 @@ import type { Dict } from '../types/core.js';
 import E = require('../query/engine.js');
 import G = require('../query/grain.js');
 import W = require('../viz/view.js');
+import FILTERS = require('../viz/filters.js');
 import RP = require('../reports/reportpage.js');
 
 const FILE = 'builder/report.html';
 
-/** What the page and the server both work out from the blocks of one model: their specs and the extra grain columns. */
-function plan(pub: Dict, blocks: any[], rlsCol: string) {
+/** What the page and the server both work out from the blocks of one model: their specs and the extra grain columns. filters: the blocks a
+ *  reader sets: their fields join the data, and a chart whose period one of them moves asks for all the periods it can move to (reach). */
+function plan(pub: Dict, blocks: any[], rlsCol: string, filters: any[] = []) {
   const specs: any[] = [], extra: any[] = [], errors: any[] = [];
   for (const b of blocks) {
     try {
-      const S = W.norm(b.view.state), F = W.fields(pub, S), P = W.plans(F, S);
+      const S = W.norm(b.view.state), F = W.fields(pub, S), all = FILTERS.wide(filters, b, F, S), P = W.plans(F, S, all);
       if (!P) { errors.push(`"${b.title || 'Untitled'}" is an empty view.`); continue; }
       specs.push(P.plan.spec); if (P.plan2) specs.push(P.plan2.spec);
       W.DRAW.forEach((s) => S.sh[s].forEach((p: Dict) => { const f = (F as Dict)[p.f]; if (f && f.role === 'd' && f.drill && (F as Dict)[f.drill]) extra.push({ col: (F as Dict)[f.drill].col }); }));
     } catch (e) { errors.push(`"${b.title || 'Untitled'}": ${e.message}`); }
   }
   if (rlsCol) extra.push({ col: rlsCol });
-  return { specs, extra, errors };
+  const F: Dict = W.fields(pub, null);
+  for (const f of filters.filter((x) => FILTERS.colOn(x.filter, pub.id))) {
+    const col = FILTERS.colOn(f.filter, pub.id), c = F['c:' + col], period = f.filter.kind === 'period', name = f.title || (c && c.label) || col;
+    if (!c || c.role !== 'd') { errors.push(`The filter "${name}" uses a field that is no longer in the model. Select another field, or remove the filter.`); continue; }
+    if (period !== (c.type === 'date')) { errors.push(`The filter "${name}": the type of its field was changed. Select the field again.`); continue; }
+    if (blocks.some((b) => FILTERS.split([f], b).on.length)) extra.push(period ? { col, level: 'day' } : { col });
+  }
+  return { specs, extra, reach: FILTERS.dates(filters, blocks), errors };
 }
 /** A filter in words, for people and for an AI: «Region is North, South». '' = nothing to say. */
 function filterText(f: Dict, lab: (name: any) => string) {
@@ -68,11 +77,11 @@ function outline(files: any[], notes?: any[]) {
   const grain: Dict = {}, blocks: any[] = [], page: any[] = [], missing: any[] = [];
   for (const label of Object.keys(L.models)) {
     const m = L.models[label];
-    try { grain[label] = G.design(m.model, plan(m.model, L.blocks.filter((b: Dict) => b.view && b.label === label), '').specs, { extraDims: m.extraDims || [] }); } catch { /* the charts are still listed */ }
+    try { const P = plan(m.model, L.blocks.filter((b: Dict) => b.view && b.label === label), '', L.blocks.filter((b: Dict) => b.filter)); grain[label] = G.design(m.model, P.specs, { extraDims: m.extraDims || [], reach: P.reach }); } catch { /* the charts are still listed */ }
   }
   for (const b of L.blocks) {
     const title = String(b.title || ''), wrote = (notes || []).find((n: Dict) => String(n.id) === String(b.id)), asked = wrote && wrote.asked;
-    if (b.chart === 'header' || b.chart === 'filter') { if (b.chart === 'filter') blocks.push(Object.assign({ title, chart: 'filter' }, asked ? { asked } : {})); continue; }
+    if (b.chart === 'header' || b.chart === 'filter') { if (b.chart === 'filter') blocks.push(Object.assign({ title, chart: 'filter' }, b.filter ? { readers_choose: b.filter.kind === 'period' ? 'a period' : 'values', columns: b.filter.on.map((x: Dict) => x.col) } : {}, asked ? { asked } : {})); continue; }
     if (b.chart === 'note') { blocks.push({ title, chart: 'note', text: b.note || '' }); if (b.note || title) page.push(Object.assign({ chart: 'note', title: title || undefined, text: String(b.note || title).slice(0, 2000) }, size(b))); continue; }
     if (!b.view) { blocks.push(Object.assign({ title, chart: b.chart, no_data: true }, asked ? { asked } : {})); missing.push(title || b.chart); continue; }
     const x: Dict = { title, chart: b.chart }, vis = visuals[String(b.id)] || {}, g = grain[b.label], pub = L.models[b.label] && L.models[b.label].model;

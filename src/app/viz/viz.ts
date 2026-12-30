@@ -9,12 +9,12 @@
  *       pill = { id, kind: 'd'|'m', label, level?, fmt?: 'number'|'money'|'pct', calc?: 'run'|'pct'|'diff'|'pdiff'|'rank', sort? }
  *     groups: [{ v: { pillId: value }, m: { pillId: number }, n?: rows }]
  *     mark: 'auto'|'bar'|'line'|'area'|'circle'|'square'|'text'|'pie'|'treemap'|'box'|'map'|'dual'|'funnel'|'sunburst'|'areas'|
- *           'waterfall'|'steps'|'bullet'|'gauge' (steps.js; 'funnel' is the funnel plot, 'steps' the conversion funnel), labels: bool, fit: 'width'|'entire'|'standard',
+ *           'cohort' (retention.js)|'gantt' (timeline.js)|'waterfall'|'steps'|'bullet'|'gauge' (steps.js; 'funnel' is the funnel plot, 'steps' the conversion funnel), labels: bool, fit: 'width'|'entire'|'standard',
  *     totals: bool, grand?: { m: { pillId: number }, byCol?: { colKey: { pillId: number } } }, analytics: [{ t, v? }],
  *     today?, from? (ISO days: which periods are not finished, for control limits), shapes? (areas of a filled map: marks.js),
  *     width, height, domains?: { pillId: [values in colour order] } }
  * Output — { html, type, label, marks: [group], nMarks, legend }. Marks carry data-k="<index into marks>".
- * Browser: window.DixiViz (needs window.DixiQuery, window.DixiLook, window.DixiMarks, window.DixiSteps, window.DixiTrend and window.DixiForecast). Node: require('./viz/viz.js'). */
+ * Browser: window.DixiViz (needs window.DixiQuery, window.DixiLook, window.DixiMarks, window.DixiSteps, window.DixiCohortChart, window.DixiTimeline, window.DixiTrend and window.DixiForecast). Node: require('./viz/viz.js'). */
 import type { Forecast, Axis, Category, DrawContext, Drawing, Fit, Group, Shelves, TrendX, Value, ViewModel, VizPill } from '../types/view.js';
 import type { Dict } from '../types/core.js';
 interface TextOptions { size?: number; ink?: any; anchor?: string; weight?: number; fill?: string; halo?: any; rot?: number }
@@ -23,6 +23,7 @@ import L = require('../query/look.js');
 import X = require('./marks.js');
 import Y = require('./steps.js');
 import O = require('./retention.js');
+import N = require('./timeline.js');
 import R = require('./trend.js');
 import F = require('./forecast.js');
 
@@ -86,7 +87,7 @@ function cmpOf(p?: VizPill | null) { return L.comparer(p && p.order); }
 function resolve(vm: ViewModel) {
   var sh = vm.shelves, all = ([] as VizPill[]).concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail);
   if (!all.length) return 'empty';
-  if (['pie', 'treemap', 'box', 'map', 'dual', 'funnel', 'sunburst', 'areas', 'waterfall', 'steps', 'bullet', 'gauge', 'cohort'].indexOf(vm.mark) >= 0) return vm.mark;
+  if (['pie', 'treemap', 'box', 'map', 'dual', 'funnel', 'sunburst', 'areas', 'waterfall', 'steps', 'bullet', 'gauge', 'cohort', 'gantt'].indexOf(vm.mark) >= 0) return vm.mark;
   if (vm.mark === 'text' || vm.mark === 'square') return 'table';
   var cM = sh.cols.filter(isM), rM = sh.rows.filter(isM);
   if (cM.length && rM.length) return 'scatter';
@@ -116,6 +117,7 @@ function render(vm: ViewModel) {
   else if (type === 'map') out = drawMap(ctx);
   else if (type === 'dual') out = drawDual(ctx);
   else if (type === 'cohort') out = O.cohort(ctx, kit);
+  else if (type === 'gantt') out = N.gantt(ctx, kit);
   else if ((Y as Dict)[type]) out = (Y as Dict)[type](ctx, kit);
   else if ((X as Dict)[type]) out = (X as Dict)[type](ctx, kit);
   else if (type === 'kpi') out = drawKpi(ctx);
@@ -604,7 +606,39 @@ function drawKpi(ctx: DrawContext) {
   tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
   ctx.nMarks = ctx.ms.length;
   var k = ctx.mark(g);
+  if (ctx.vm.kpi) return drawNumbers(ctx, g, k);
   return { html: '<div class="vz-kpis">' + ctx.ms.map(function (m) { return '<div class="vz-kpi" data-k="' + k + '"><div class="l">' + esc(head(m)) + '</div><div class="v">' + fmtV(ctx.val(g, m), pfmt(m)) + '</div></div>'; }).join('') + '</div>', label: 'Big number' };
+}
+
+/** Big numbers with what they are next to another period, and their line over time. Up is an arrow and a sign first, a colour second;
+ *  a percentage changes by points, not by percent. The period that is not over is a dashed end of the line. */
+function drawNumbers(ctx: DrawContext, g: Group, k: number): Drawing {
+  var vm = ctx.vm, K = vm.kpi!, n = ctx.ms.length, flat1 = (vm.height || 400) < 200, W = Math.max(110, (vm.width || 600) - (flat1 ? 0 : 20)), per = Math.max(1, Math.min(n, Math.floor((W + 12) / 212))), lines = Math.ceil(n / per), tight = flat1, bare1 = n === 1 && tight;
+  var cw = Math.floor((W - 12 * (per - 1)) / per) - 1, padX = bare1 ? 0 : tight ? 16 : 20, inner = cw - 2 * padX - (bare1 ? 0 : 2), used = (tight ? 0 : 14) + (bare1 ? 0 : 38) + (tight ? 32 : 40) + (K.cmp ? 20 : 0), tall = Math.max(24, Math.min(120, (vm.height || 400) / lines - used - (tight ? 10 : 34)));
+  var than = K.cmp === 'ly' ? 'a year ago' : 'previous period', by = (vm.grand && vm.grand.byCol) || {}, days = Object.keys(by).map(function (x) { return { d: JSON.parse(x)[0], m: by[x] }; }).filter(function (x) { return !!x.d; }).sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+  g.tip = [];
+  var cards = ctx.ms.map(function (m) {
+    var v = ctx.val(g, m), f = pfmt(m), h = '<div class="vz-kpi" data-k="' + k + '" style="width:' + cw + 'px">' + (bare1 ? '' : '<div class="l">' + esc(head(m)) + '</div>') + '<div class="v">' + fmtV(v, f) + '</div>';
+    if (K.cmp && !m.calc && !m.change && !m.carry) {
+      var was = g.m[m.id + '~was'], none = was === null || was === undefined || v === null || v === undefined, d = none ? 0 : v - was!, pts = f === 'pct', no = none || (!pts && !was);
+      var t = pts ? (Math.abs(d) * 100).toFixed(1) + ' points' : fmtV(Math.abs(was ? d / Math.abs(was) : 0), 'pct'), flat = !no && Number((pts ? d * 100 : was ? d / Math.abs(was) * 100 : 0).toFixed(1)) === 0, good = (d > 0) === !K.down[m.id];
+      h += '<div class="d"' + (K.note ? ' title="' + esc(bare(note(K.note))) + '"' : '') + '>' + (no ? '<span>' + esc(part(K.why || (none ? 'No figure for the ' + than : 'Nothing in the ' + than).replace(/(for|in) the a year/, 'a year'))) + '</span>'
+        : '<b class="' + (flat ? '' : good ? 'vz-good' : 'vz-bad') + '">' + (flat ? '= ' : d > 0 ? '▲ +' : '▼ −') + esc(part(t)) + '</b> <span>' + esc(part('vs ' + than)) + '</span>') + '</div>';
+      if (!none) g.tip!.push([part(part(head(m)) + ' · ' + part(than)), fmtV(was, f)]);
+    }
+    return h + (K.line && !m.calc && !m.change && !m.carry ? spark(days.map(function (x) { return { d: x.d, v: x.m[m.id] }; }), inner, tall, K.level, vm.today) : '') + '</div>';
+  });
+  return { html: '<div class="vz-kpis' + (tight ? ' tight' : '') + (bare1 ? ' one' : '') + '">' + cards.join('') + '</div>', label: 'Big number' };
+}
+/** The line under a number: no axis, its last value a dot. It shows a course, not sizes, so it does not start at 0. */
+function spark(pts: { d: string; v: number | null | undefined }[], w: number, h: number, level?: string, today?: string) {
+  var p = pts.filter(function (x) { return x.v !== null && x.v !== undefined && isFinite(x.v); }) as { d: string; v: number }[]; if (p.length < 2) return '';
+  var at = function (d: string) { return Date.parse(d + 'T00:00:00Z'); }, a = at(p[0].d), z = at(p[p.length - 1].d), vs = p.map(function (x) { return x.v; }), lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs), last = p[p.length - 1];
+  var X = function (d: string) { return 3 + (w - 8) * (at(d) - a) / (z - a); }, Y = function (v: number) { return hi === lo ? h / 2 : 4 + (h - 8) * (1 - (v - lo) / (hi - lo)); }, xy = p.map(function (x) { return X(x.d).toFixed(1) + ',' + Y(x.v).toFixed(1); });
+  var open = !!today && Q.shiftLevel(last.d, level, 1) > today, solid = open ? xy.slice(0, -1) : xy, line = function (l: string[], more: string) { return l.length > 1 ? '<path d="M' + l.join('L') + '" fill="none" stroke="var(--brand,#4C3FE0)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"' + more + '/>' : ''; };
+  var words = Q.levelLabel(p[0].d, level) + ' – ' + Q.levelLabel(last.d, level);
+  return '<svg class="vz-spark" width="' + w + '" height="' + h.toFixed(0) + '" role="img" aria-label="' + esc(words) + '"><title>' + esc(words) + '</title><path d="M' + xy.join('L') + 'L' + X(last.d).toFixed(1) + ',' + h.toFixed(0) + 'L' + X(p[0].d).toFixed(1) + ',' + h.toFixed(0) + 'Z" fill="var(--brand,#4C3FE0)" fill-opacity=".08"/>'
+    + line(solid, '') + (open ? line(xy.slice(-2), ' stroke-dasharray="3 4"') : '') + '<circle cx="' + X(last.d).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="3" fill="' + (open ? 'var(--surface,#fff)' : 'var(--brand,#4C3FE0)') + '" stroke="var(--brand,#4C3FE0)" stroke-width="1.5"/></svg>';
 }
 
 function drawTable(ctx: DrawContext) {
@@ -678,7 +712,8 @@ var CSS = '.vz text{font-family:inherit}.vz-ink{fill:var(--text,#16123F)}.vz-mu{
   + '.vz-xt{border-collapse:collapse;font-size:12.5px}.vz-xt th,.vz-xt td{border:1px solid var(--line,#e3e6ef);padding:4px 9px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}'
   + '.vz-xt th{background:var(--surface-2,#f8f9fc);font-weight:600;text-align:center}.vz-xt .rh{text-align:left;font-weight:600;background:var(--surface-2,#fbfbfe)}.vz-xt tr.tot td{font-weight:700;border-top:2px solid var(--line,#e3e6ef)}'
   + '.vz-co .top td{font-weight:700;border-bottom:2px solid var(--line,#e3e6ef)}.vz-co .vz-open{font-style:italic}.vz-xt td[data-k]{cursor:pointer}.vz-co td[data-k]{cursor:default}.vz-co th.vz-later{text-align:left}.vz-xt td[data-k]:hover{outline:2px solid var(--brand,#4C3FE0);outline-offset:-2px}'
-  + '.vz-kpis{display:flex;gap:16px;flex-wrap:wrap;padding:12px 4px}.vz-kpi{border:1px solid var(--line,#e3e6ef);border-radius:10px;padding:16px 20px;min-width:180px;cursor:pointer}'
-  + '.vz-kpi .l{color:var(--muted,#7a849c);font-size:12px}.vz-kpi .v{font-size:30px;font-weight:800;margin-top:4px}.vz-empty,.vz-note{color:var(--muted,#7a849c);padding:12px 2px;font-size:12.5px}';
+  + '.vz-kpis{display:flex;gap:16px;flex-wrap:wrap;padding:12px 4px}.vz-kpi{box-sizing:border-box;border:1px solid var(--line,#e3e6ef);border-radius:10px;padding:16px 20px;min-width:180px;cursor:pointer}'
+  + '.vz-kpi .l{color:var(--muted,#7a849c);font-size:12px}.vz-kpi .v{font-size:30px;font-weight:800;margin-top:4px}.vz-kpi .d{font-size:12.5px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vz-kpi .d span{color:var(--muted,#6b7590)}.vz-good{color:var(--good,#12805c)}.vz-bad{color:var(--bad,#c2372f)}.vz-spark{display:block;margin-top:6px}'
+  + '.vz-kpis.tight{padding:0;gap:12px}.vz-kpis.tight .vz-kpi{padding:0 16px;min-width:0}.vz-kpis.tight .v{font-size:26px;line-height:32px;margin:0}.vz-kpis.one .vz-kpi{border:0;border-radius:0;padding:0}.vz-empty,.vz-note{color:var(--muted,#7a849c);padding:12px 2px;font-size:12.5px}';
 
 export = { VERSION: 1, COLORS, CSS, render, resolve, tooltip, squarify, boxOf, fmt: fmtV, pfmt, dimLabel, title, esc, own, part, bare, shown, said, note };

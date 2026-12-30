@@ -77,24 +77,37 @@ var KEY = function (f: any) { return JSON.stringify(f); };
 /**
  * model: public form ({ fields, calcs }); specs: compiler specs of every block (and totals / sub-questions) on it.
  * opts.extraDims: [{ col, level? }] kept in the grain whatever the blocks say (row-level security column, drill
- * levels, cross-filter fields). → { dims, measures, pushed, rewrite(spec) → jsSpec }
+ * levels, cross-filter fields).
+ * opts.reach: dates whose period the reader of the page sets (viz/filters.ts). Every chart then asks for a relative window on that date; the
+ * source is asked for one that holds them all, and the page cuts it. → { dims, measures, pushed, rewrite(spec) → jsSpec }
  */
 function design(model: Dict, specs: Spec[], opts?: Dict) {
   opts = opts || {};
   var field = fieldsOf(model), rows: Dict = {}, labels: Dict = {};                // rows: key of a calculated field → its formula
   // Charts that compare with another period need days, and days from before the window they show. Their date filter is then
   // applied in the browser; the source is asked for the same window, begun earlier.
-  var timed = specs.filter(function (sp) { return time() && time().has(sp); }), when: any = null, early = null;
+  var timed = specs.filter(function (sp) { return time() && time().has(sp); }), when: any = null, early: any = null, back = 0;
   var env = function (sp: Spec) { var res = resolverOf(model, sp.calcs); return { isDate: function (c: any) { try { return field(c, res).type === 'date'; } catch (e) { return false; } }, today: new Date() }; };
   if (timed.length) {
     when = field(time().dateOf(timed[0], env(timed[0])), resolverOf(model, timed[0].calcs)).key;
     timed.forEach(function (sp) { if (field(time().dateOf(sp, env(sp)), resolverOf(model, sp.calcs)).key !== when) throw new Error('The charts of this dashboard compare periods on two different date fields. Use one date field in all of them.'); });
-    var back = Math.max.apply(null, timed.map(function (sp) { return time().monthsBack(sp, env(sp)); }));
+    back = Math.max.apply(null, timed.map(function (sp) { return time().monthsBack(sp, env(sp)); }));
     var on = specs.map(function (sp) { return (sp.filters || []).filter(function (f) { return f.op !== 'top' && Q.PARTS.indexOf(f.level!) < 0 && safeKey(f, sp) === when; }); });
     var rels = on.map(function (fs) { return fs.filter(function (f) { return f.op === 'rel'; })[0]; });
     if (rels.every(function (f) { return f && f.rel === rels[0].rel; })) early = { col: when, op: 'rel', rel: rels[0].rel, back: back };
     else if (!rels.some(Boolean) && on.every(function (fs) { return time().windowOf(fs, new Date()).lo; })) early = { col: when, op: 'span', from: Q.addDate(on.map(function (fs) { return time().windowOf(fs, new Date()).lo; }).sort()[0], 'month', -back) };
   }
+  // The widest of the windows on a date the reader moves; null when a chart has none, and so needs all of it.
+  var START: Dict<number> = { l7d: 1, l30d: 1, l3: 2, l6: 5, l12: 11, mtd: 0, ty: 0, ly: 12 }, reach: Dict = {};          // months before January of this year in which a window can begin
+  (opts.reach || []).forEach(function (c: any) {
+    var key = field(c).key, most = 0, all = specs.length > 0 && specs.every(function (sp) {
+      if (sp.cohort) return false;
+      var own = (sp.filters || []).filter(function (f) { return f.op === 'rel' && safeKey(f, sp) === key; }).map(function (f) { return START[f.rel!] + (Number(f.back) || 0); });
+      if (own.length) most = Math.max(most, Math.min.apply(null, own)); return own.length > 0;
+    });
+    reach[key] = all ? { col: key, op: 'rel', rel: 'ty', back: most + (when === key ? back : 0) } : null;
+    if (when === key) early = null;
+  });
   if (early && early.col !== model.dateFilter && specs.some(function (sp) { return sp.cohort && field(sp.cohort.date, resolverOf(model, sp.calcs)).key === when; })) early = null;      // cohorts look for the first order in all rows
   /** Does a filter choose cohorts, and not rows (query/cohort.ts)? */
   function starts(f: any, sp: Spec) { if (!sp.cohort) return false; var d = safeKey({ col: sp.cohort.date }, sp); return d !== model.dateFilter && safeKey(f, sp) === d; }
@@ -103,11 +116,11 @@ function design(model: Dict, specs: Spec[], opts?: Dict) {
   var shared: any = null;
   specs.forEach(function (sp) {
     // (a filter on a field calculated per row stays in the browser: its name can mean something else in another chart)
-    var mine = (sp.filters || []).filter(function (f) { if (f.op === 'top' || starts(f, sp) || (when && Q.PARTS.indexOf(f.level!) < 0 && safeKey(f, sp) === when)) return false; try { return !field(f.col, resolverOf(model, sp.calcs)).row; } catch (e) { return true; } }).map(KEY);
+    var mine = (sp.filters || []).filter(function (f) { if (f.op === 'top' || starts(f, sp) || (Q.PARTS.indexOf(f.level!) < 0 && (when && safeKey(f, sp) === when || safeKey(f, sp) in reach))) return false; try { return !field(f.col, resolverOf(model, sp.calcs)).row; } catch (e) { return true; } }).map(KEY);
     shared = shared === null ? mine : shared.filter(function (k: any) { return mine.indexOf(k) >= 0; });
   });
   shared = shared || [];
-  var pushed = shared.map(function (k: any) { return JSON.parse(k); }).concat(early ? [early] : []);
+  var pushed = shared.map(function (k: any) { return JSON.parse(k); }).concat(early ? [early] : [], Object.keys(reach).map(function (k) { return reach[k]; }).filter(Boolean));
   var dims: Dict = {}, order: any[] = [], base: Dict = {}, border: any[] = [];
   // Year ⊃ quarter ⊃ month ⊃ day: one column at the finest level serves them all. Weeks cut across months, and weekdays, months of
   // the year and hours come round again: each is a column of its own, worked out by the source.
@@ -186,7 +199,7 @@ function design(model: Dict, specs: Spec[], opts?: Dict) {
   /** A filter from outside a block (a cross-filter) on the grain's columns; null when the grain does not hold it. */
   function has(col: any) { try { return field(col).key in dims; } catch (e) { return false; } }
   function filterOn(f: any) { return has(f.col) ? Object.assign({}, f, { col: dname(f.col) }) : null; }
-  return { dims: gDims, measures: gMeas, pushed: pushed, rewrite: rewrite, filterOn: filterOn, has: has, day: when ? named(when) : '',
+  return { dims: gDims, measures: gMeas, pushed: pushed, held: when ? reach[when] || null : null, reach: Object.keys(reach).map(function (k) { return reach[k]; }).filter(Boolean), nameOf: dname, rewrite: rewrite, filterOn: filterOn, has: has, day: when ? named(when) : '',
     astOf: function (m: Measure, calcs: any) { return measureAst(m, resolverOf(model, calcs), field); }, isDate: function (c: any, calcs: any) { try { return field(c, resolverOf(model, calcs)).type === 'date'; } catch (e) { return false; } } };
 }
 
@@ -230,9 +243,12 @@ function answer(rows: Row[], g: any, spec: Spec, today?: any) {
   var sp = Object.assign({}, spec, { filters: (spec.filters || []).map(function (f) { return f.op === 'top' ? { col: f.col, level: f.level, op: 'in', values: tops[i++].values } : f; }) });
   var day = today instanceof Date ? today.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10), asOf = '';
   rows.forEach(function (r) { var d = Q.isoDay(r[g.day]); if (d && d <= day && d > asOf) asOf = d; });
-  var p = T.plan(sp, { asOf: asOf || day, today: new Date(day + 'T00:00:00Z'), ast: function (m: Measure) { return g.astOf(m, sp.calcs); }, isDate: function (c: any) { return g.isDate(c, sp.calcs); } });
+  var held = g.held, from = held && Q.addDate(Q.relRange(held.rel, new Date(day + 'T00:00:00Z'))[0], 'month', -held.back);      // the first day the source was asked for
+  var p = T.plan(sp, { asOf: asOf || day, from: from, today: new Date(day + 'T00:00:00Z'), ast: function (m: Measure) { return g.astOf(m, sp.calcs); }, isDate: function (c: any) { return g.isDate(c, sp.calcs); } });
   var a = p.finish(p.asks.map(function (s) { return runJs(rows, g.rewrite(s), today); })), out: any = a.rows; out.note = a.note; return out;
 }
+/** The values of a field in the rows of a report, for the list of a filter. */
+function values(rows: Row[], g: any, col: string) { var k = g.nameOf(col), seen = new Set(); rows.forEach(function (r) { seen.add(r[k] === undefined ? null : r[k]); }); return Array.from(seen); }
 function runJs(data: Row[], js: any, today?: any) {
   var rows = withMade(data, js.made, today);
   var plain = js.filters.filter(function (f: any) { return f.op !== 'top'; }), tops = topValues(data, js, today);
@@ -251,4 +267,4 @@ function runJs(data: Row[], js: any, today?: any) {
   return out;
 }
 
-export = { design, sourceSpec, runJs, answer, resolverOf };
+export = { design, sourceSpec, runJs, answer, values, resolverOf };

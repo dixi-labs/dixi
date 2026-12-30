@@ -109,12 +109,17 @@ export interface Fit {
 /** The places of an axis as numbers, what one step of them is called, and whether they are periods. */
 export interface TrendX { why?: string; x?: (number | null)[]; unit?: string; time?: boolean }
 export interface ViewState {
-  sh: Record<Shelf, Pill[]>; mark: string; labels: boolean; fit: string; totals: boolean; an: Analytic[]; locals: Calc[]; map?: string;
+  sh: Record<Shelf, Pill[]>; mark: string; labels: boolean; fit: string; totals: boolean; an: Analytic[]; locals: Calc[]; map?: string; kpi?: KpiState;
   [more: string]: any;
 }
+/** What stands next to a big number: the same number of last year or of the period before, and its line over time.
+ *  date: the field of the line (none: the date the view filters on); down: fields of which less is better. */
+export interface KpiState { cmp?: string; line?: boolean; date?: string; down?: Dict }
+/** The same, ready to be drawn: down by pill; why = the comparison is asked for and cannot be made; note = what was compared. */
+export interface KpiView { cmp?: string; line?: boolean; level?: string; down: Dict; why?: string; note?: string }
 /** A question, and where the value of each pill sits in a row of the answer (di, mi; pi: the parts of running totals). */
 export interface Plan { spec: Spec; di: Dict<number>; mi: Dict<number>; pi: Dict<Dict<number>> }
-export interface Plans { cohort?: boolean; type: string; use: Pill[]; plan: Plan; plan2: Plan | null; colP: Pill[] | null }
+export interface Plans { cohort?: boolean; type: string; use: Pill[]; plan: Plan; plan2: Plan | null; colP: Pill[] | null; /** The level of the line of a big number; why there is no comparison. */ kpi?: { level?: string; why?: string } }
 
 /* ── what a chart is drawn from (viz/viz.ts) ────────────────────────────────────────────────── */
 /** One group of the answer: values and measures by pill; c = results of table calculations, parts = see RunParts. */
@@ -138,7 +143,7 @@ export interface Grand { m: Dict<number | null>; byCol?: Dict<Dict<number | null
 export interface Cut { from?: string | null; to?: string | null; level?: Level; vals?: Dict<number>; out?: boolean; top?: boolean }
 export interface ViewModel {
   shelves: Shelves; groups: Group[]; mark: string; labels?: boolean; fit?: string; totals?: boolean; analytics?: Analytic[];
-  grand?: Grand | null; today?: string; cuts?: Cut[]; shapes?: Shapes | null; width?: number; height?: number; minPanel?: number; domains?: Dict<Value[]>; cohort?: CohortView | null;
+  grand?: Grand | null; today?: string; cuts?: Cut[]; shapes?: Shapes | null; width?: number; height?: number; minPanel?: number; domains?: Dict<Value[]>; cohort?: CohortView | null; kpi?: KpiView | null;
 }
 /** What a drawing works with: the view, the marks handed out so far, and the colour of a value. */
 export interface DrawContext {

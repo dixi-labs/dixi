@@ -292,6 +292,7 @@ function page(user: User) {
 <script src="_models/steps.js"></script>
 <script src="_models/cohort.js"></script>
 <script src="_models/cohortchart.js"></script>
+<script src="_models/timeline.js"></script>
 <script src="_models/trend.js"></script>
 <script src="_models/forecast.js"></script>
 <script src="_models/viz.js"></script>

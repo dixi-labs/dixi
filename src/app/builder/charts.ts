@@ -213,9 +213,10 @@ function note(o: any, block: any) {
 /* ── the registry ──────────────────────────────────────────────────────── */
 /* ── layout blocks and more chart types (added for the template library) ── */
 function header(o: any, block: any) {
-  var tabs = String((block && block.meta && block.meta.note) || 'Overview · Details').split(/\s*[·|,]\s*/).filter(Boolean);
+  // The sample shows tabs; a header with a title shows those its note names. Real pages: spec.pages (viz/filters.ts).
+  var tabs = String((block && block.meta && block.meta.note) || (block && block.title ? '' : 'Overview · Details')).split(/\s*[·|,]\s*/).filter(Boolean);
   return '<div class="dx-hdr"><div class="dx-hdr-t">' + esc((block && block.title) || 'Dashboard title') + '</div>'
-    + '<div class="dx-tabs">' + tabs.map(function (t, i) { return '<span class="' + (i ? '' : 'on') + '">' + esc(t) + '</span>'; }).join('') + '</div></div>';
+    + (tabs.length ? '<div class="dx-tabs">' : '<div hidden>') + tabs.map(function (t, i) { return '<span class="' + (i ? '' : 'on') + '">' + esc(t) + '</span>'; }).join('') + '</div></div>';
 }
 function filter(o: any, block: any) {
   var label = (block && block.title) || 'Filter';

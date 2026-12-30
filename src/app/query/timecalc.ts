@@ -12,6 +12,7 @@
  *   plan(spec, env) → { asks: [spec…], finish(rows of each ask) → { rows, note } }
  *   env = { asOf: 'YYYY-MM-DD', today: Date, ast(measure) → its formula tree, isDate(col) → bool, main (default column),
  *           unit? (what is compared has one value per month…: windows move by whole ones, and asOf is the end of one),
+ *           from? (the first day of the data at hand, when it holds only a stretch: a period from before it is not compared),
  *           whole? (it is compared with figures by day: only periods that are over; asOf = the end of the last one that is) }
  * Browser: window.DixiTime (needs window.DixiQuery). Node: require('./query/timecalc.js'). */
 import type { Day, Dim, Measure, RunPart, Spec } from '../types/view.js';
@@ -81,7 +82,7 @@ function plan(spec: Spec, env: any) {
       if (f.op !== 'in' && f.op !== 'notin') return true;
       return (f.values || []).some(function (v) { return start(v, f.level || 'day') === start(d, f.level || 'day'); }) === (f.op === 'in'); }));
   };
-  var notes: any[] = [], asked: Dict = {}, calc = ms.map(function (m) {
+  var early = '', notes: any[] = [], asked: Dict = {}, calc = ms.map(function (m) {
     if (!m.cmp) return m.over ? along(m) : null;
     var k = (m.cmp.to === 'pp' ? 'pp' : 'ly') + (m.cmp.weekday ? 'w' : '');                    // value, difference and % of one comparison: one question
     return Object.assign({}, asked[k] || (asked[k] = compare(m)), { show: ['diff', 'pct'].indexOf(m.cmp.show!) >= 0 ? m.cmp.show : 'value' });
@@ -101,6 +102,7 @@ function plan(spec: Spec, env: any) {
         if (f.op === 'rel' || f.op === 'span') return span(col, back(windowOf([f], env.today).lo));
         return f;
       }).concat([span(col, null, lastBack)]), base);
+      if (!lv && env.from && back(win.lo) < env.from) return short();
       if (!over || (!lv && last !== hi)) note(last, lastBack);
       return { own: [a], key: function (r: any[]) { var d = dayOf(r); return keyAt(r, d && back(d)); }, from: function () { return a; },
         forward: function (r: any[]) { var d = dayOf(r); if (!d) return d; var x = wk ? plus(d, 364) : Q.addDate(d, 'year', 1); return back(x) === d && shown(x) ? x : undefined; } };
@@ -119,9 +121,12 @@ function plan(spec: Spec, env: any) {
     else if (env.unit && env.unit !== 'week') for (var y = win.lo; y <= (hi || last); y = Q.addDate(y, 'month', 1)) size++;             // whole months are counted in months, not in days
     var lo = size ? Q.addDate(win.lo, 'month', -size) : plus(win.lo, -(rel ? DAYS[rel.rel!] : days(win.lo, hi || last))), to = asFar(win.lo, last, lo, size);
     if (to >= win.lo) to = plus(win.lo, -1);
+    if (env.from && lo < env.from) return short();
     a = ask([span(col, lo, to)], base); if (hi && last !== hi) note(last, to);
     return { own: [a], key: function (r: any[]) { return keyAt(r, null); }, from: function () { return a; }, forward: function () { return null; } };
   }
+  /** Half of a period is no comparison: when the data at hand begins inside it, there is none. */
+  function short(): Dict { if (!early) early = 'The period to compare with begins before the data of this report (' + env.from + ').'; return { none: true, own: [] as number[], from: function () { return -1; }, key: function () { return ''; }, forward: function () { return undefined; } }; }
   /** The year so far, a moving average: from the parts that add up, over a window that starts early enough. */
   function along(m: Measure) {
     var o = m.over!, unit = UNIT[o.kind], n = Math.max(2, Math.min(60, Math.round(Number(o.n) || 3)));
@@ -179,6 +184,7 @@ function plan(spec: Spec, env: any) {
       var out = r.slice(), d = dayOf(r);
       calc.forEach(function (c, k) {
         if (!c) return;
+        if (c.none) { out[nd + k] = null; return; }
         if (c.along) { out[nd + k] = gets[k](keyAt(r, null), d); return; }
         if (late && d && start(d, lv) > last) { cut = true; out[nd + k] = null; return; }
         var i = c.from(r), row = fine !== undefined && !d ? null : at[i][c.key(r)], b = row ? num(row[nd + k]) : null, v = num(r[nd + k]);
@@ -190,6 +196,7 @@ function plan(spec: Spec, env: any) {
     });
     if (!spec.order) rows.sort(function (x: any, y: any) { for (var i = 0; i < nd; i++) { var q = Q.compare(x[i], y[i]); if (q) return q; } return 0; });
     var said = notes.map(function (x) { return x.t + x.b.join(' and ') + '.'; });
+    if (early) said.push(early);
     if (cut) said.push('Compared up to ' + Q.levelLabel(start(last, lv), lv) + '. The period after it is not over, and a table of this view has one value per ' + env.unit + '.');
     return { rows: rows, note: said.join(' ') };
   }

@@ -23,6 +23,7 @@ body{font-family:system-ui,'Segoe UI',sans-serif;background:#f5f6fa;color:#1d223
 .btn.primary:hover{filter:brightness(1.08);color:#fff}
 .btn.sm{height:26px;padding:0 8px;font-size:12px}
 .btn.danger:hover{border-color:#d64545;color:#d64545;background:#fdeeee}
+.btn.ico{font-size:17px;line-height:1}
 .btn:disabled{opacity:.35;cursor:default}
 .bar .btn{background:color-mix(in srgb,currentColor 8%,transparent);border-color:color-mix(in srgb,currentColor 20%,transparent);color:inherit}
 .bar .btn:hover{background:color-mix(in srgb,currentColor 16%,transparent);border-color:color-mix(in srgb,currentColor 36%,transparent);color:inherit}
@@ -36,7 +37,18 @@ main{padding:16px}
 #grid{position:relative}
 .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-items:start}
 .blk{position:relative;background:#fff;border:1px solid #e3e6ef;border-radius:12px;display:flex;flex-direction:column;min-width:0}
-.blk.drag{opacity:.4}
+.blk.sel{border-color:#4C3FE0;box-shadow:0 0 0 1px #4C3FE0}.blk:focus{outline:none}.blk:focus-visible{outline:3px solid #b9b2ff;outline-offset:1px}
+body.view .blk.sel{border-color:#e3e6ef;box-shadow:none}
+/* a chart that was just added */
+.blk.new{animation:fresh 1.1s ease-out}@keyframes fresh{0%,40%{box-shadow:0 0 0 4px #FF6A3D}100%{box-shadow:0 0 0 1px #4C3FE0}}
+.say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.blk.drag{opacity:.35}
+/* a block that is moved: its copy under the pointer, and the line where it will stand */
+.blk.copy{position:fixed;left:0;top:0;z-index:40;transform-origin:0 0;opacity:.82;pointer-events:none;box-shadow:0 16px 40px rgba(22,18,63,.28);border-color:#4C3FE0}
+.dline{position:absolute;z-index:14;border-radius:2px;background:#4C3FE0;pointer-events:none}
+body.is-moving{user-select:none;-webkit-user-select:none;cursor:grabbing}body.is-moving #grid *{cursor:grabbing!important}
+body.is-moving .blk .ctl{opacity:0!important}
+body.is-moving .dxb-tip,body.is-resizing .dxb-tip{display:none!important}
 /* resize handles: right edge, bottom edge, corner */
 .rs{position:absolute;z-index:6;touch-action:none}
 .rs-e{top:12px;right:-5px;bottom:12px;width:10px;cursor:ew-resize}
@@ -53,17 +65,28 @@ main{padding:16px}
 body.is-resizing{user-select:none}
 body.is-resizing .blk .ctl{opacity:0!important}
 body.view .rs{display:none}
-.blk.over{outline:2px dashed #4C3FE0;outline-offset:3px}
 .blk .hd{display:flex;align-items:center;gap:6px;padding:8px 10px 4px;min-height:36px}
-.blk .grip{cursor:grab;color:#a0a8bc;font-size:15px;user-select:none}
+body.edit .blk .hd{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.blk .grip{flex:none;display:grid;place-items:center;width:26px;height:26px;margin:0 -4px 0 -6px;border-radius:6px;color:#8b94ab;font-size:15px;touch-action:none}
+.blk .hd:hover .grip{background:#f0f1f7;color:#4a5675}
 .blk .ttl{flex:1;min-width:0;border:1px solid transparent;border-radius:6px;padding:3px 6px;font:inherit;font-weight:700;font-size:13.5px;color:#16123F;background:none}
+/* the title is as wide as its words: the rest of the header is there to drag */
+@supports(field-sizing:content){body.edit .hd .ttl{flex:0 1 auto;field-sizing:content;min-width:60px;margin-right:auto}}
 .blk .ttl:hover{border-color:#e3e6ef}
 .blk .ttl:focus{outline:none;border-color:#4C3FE0}
+.blk .about{display:contents}.about a.btn{line-height:24px;text-decoration:none}
 .blk .kind{font-size:11px;color:#7a849c;white-space:nowrap}
-.blk .ctl{position:absolute;top:-15px;right:10px;z-index:7;display:flex;align-items:center;gap:3px;padding:3px;background:#fff;border:1px solid #e3e6ef;border-radius:9px;box-shadow:0 4px 14px rgba(22,18,63,.10);flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 12px);opacity:0;pointer-events:none;transition:opacity .12s}
-.blk:hover .ctl,.blk:focus-within .ctl{opacity:1;pointer-events:auto}
-.blk .ctl .sz{font-size:11px;color:#7a849c;min-width:44px;text-align:center}
-.blk .ctl .gap{width:10px}
+/* a narrow block: the title keeps its words, the name of the chart type gives way */
+body.edit .blk .kind{flex:0 9999 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.blk .ctl{position:absolute;top:-32px;left:8px;z-index:8;display:flex;align-items:center;gap:3px;padding:3px;background:#fff;border:1px solid #d9deea;border-radius:9px;box-shadow:0 4px 14px rgba(22,18,63,.12);white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .12s;cursor:default}
+.blk:hover .ctl,.blk.sel .ctl,.blk:focus-within .ctl,.blk .ctl.held{opacity:1;pointer-events:auto}
+#grid:has(.blk:hover) .blk:not(:hover) .ctl:not(.held){opacity:0;pointer-events:none}
+.ctl .size{position:relative;display:flex;gap:3px}.ctl .wv{display:inline-block;min-width:32px;text-align:left}
+.wmenu{position:absolute;left:0;top:calc(100% + 5px);z-index:12;min-width:92px;padding:4px;background:#fff;border:1px solid #d9deea;border-radius:8px;box-shadow:0 10px 30px rgba(22,18,63,.18)}
+.wmenu button{display:block;width:100%;padding:6px 10px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;text-align:left;color:#24304a;cursor:pointer}
+.wmenu button:hover,.wmenu button:focus-visible{background:#EEEDFD;outline:none}.wmenu button[aria-checked=true]{color:#4C3FE0;font-weight:700}
+/* room for the toolbar of the first row, so that it does not cover the pages */
+body.edit #grid{margin-top:32px}
 .blk .info{border:0;background:none;color:#7a849c;font-size:14px;cursor:pointer;padding:2px 4px;border-radius:50%}
 .blk .info.has{color:#4C3FE0}
 .blk .info.miss{color:#e0a100}
@@ -73,6 +96,14 @@ body.view .rs{display:none}
 .fld{display:block;font-size:12px;font-weight:600;color:#4a5675;margin-bottom:8px}
 .fld input,.fld textarea{display:block;width:100%;margin-top:3px;padding:6px 8px;border:1px solid #d9deea;border-radius:6px;font:inherit;font-weight:400;color:#24304a}
 .fld textarea{min-height:54px;resize:vertical}
+.fld select{display:block;width:100%;margin-top:3px;padding:6px 8px;border:1px solid #d9deea;border-radius:6px;font:inherit;font-weight:400;color:#24304a;background:#fff}
+.tick{display:flex;gap:8px;align-items:center;font-size:12.5px;color:#24304a;margin-bottom:8px}.tick input{margin:0;flex:none;accent-color:#4C3FE0}
+.blk .meta .note{margin:0 0 8px}
+/* the pages of the dashboard (viz/filters.ts draws the tabs) */
+.pages{display:flex;align-items:flex-end;gap:10px;margin:0 0 12px}.pages[hidden]{display:none}.pages .dxt{flex:1;min-width:0;margin:0}.pgs{display:flex;gap:4px;flex:none;padding-bottom:4px;margin-left:auto}
+.pgname{font:inherit;font-weight:600;width:170px;padding:6px 10px;border:1px solid #4C3FE0;border-radius:6px;margin:0 4px 4px}
+.blk .bd.flt{padding:2px 10px 8px;overflow:visible}.dx-filter{cursor:pointer}
+@media(max-width:640px){.pages{flex-wrap:wrap}.pages .dxt{flex:1 1 100%}}
 .fld .req{font-weight:400;color:#d64545}
 .empty{max-width:520px;margin:12vh auto;text-align:center;color:#4a5675}
 .note{font-size:12.5px;color:#6b7590}
@@ -117,6 +148,8 @@ body.view .blk .ttl[data-empty="1"]{visibility:hidden}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#16123F;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50;max-width:90vw}
 .toast.on{opacity:1}
 .toast.err{background:#b53636}
+.toast button{margin-left:12px;border:0;background:none;color:#cfcaff;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}
+.toast.on.back{pointer-events:auto}
 /* shared chart styles (also inlined in downloads) */
 /* Charts of page-kit/draw.ts (as in page-kit/page.css, light): the builder shows them with sample rows. */
 .dxk{--card:#fff;--line:#e4e7ef;--grid:#eef0f5;--ink:#16123F;--t1:#1d2238;--t2:#5f6880;--t3:#6f7890;--brand:#4C3FE0;--brand-2:#8f86f0;--ly:#98a0b3;--track:#eef0f6;--other:#a3aabb;--good:#12805c;--bad:#c2372f;--c1:#4C3FE0;--c2:#f0612e;--c3:#1a9ab8;--c4:#c98a00;--c5:#c2418f;height:100%;overflow:hidden}
@@ -149,7 +182,8 @@ body.view .blk .ttl[data-empty="1"]{visibility:hidden}
 .dx-rank .v{font-variant-numeric:tabular-nums;color:#4a5675}
 .dx-note{font-size:13px;line-height:1.5;color:#4a5675;white-space:pre-wrap}
 /* the grid reflows in builder.js (layout.js → fit): 12 / 6 / 2 columns by the grid's own width */
-body[data-bp="tablet"] .rs,body[data-bp="phone"] .rs{display:none}
+body[data-bp="tablet"] .rs,body[data-bp="phone"] .rs,body[data-bp="tablet"] .ctl .size,body[data-bp="phone"] .ctl .size{display:none}
+#narrow{margin:0 0 10px}
 /* Narrow: the logo, the name and «⋯» on the first line, the other buttons below. No sideways scroll: it also cut the menu off. */
 @media(max-width:900px){.bar{flex-wrap:wrap;height:auto;padding:8px 12px}.bar .status,.bar .sep{display:none}.bar .name{flex:1 1 0;min-width:0;max-width:none}
 .bar .dd{order:1}.bar .grow{order:2;flex:1 0 100%}.bar .btn{order:3}.bar .dd .btn{order:0}main{padding:12px}}

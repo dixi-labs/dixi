@@ -193,10 +193,35 @@ function plans(F: Fields, S: ViewState, extra?: Filter[]): Plans | null {
     pl.spec.dims = [at, at]; pl.spec.cohort = { id: who, date: at.col, level: co.level }; pl.di = {};
     return { cohort: true, type: type, use: co.m ? [co.m] : [], plan: pl, plan2: null, colP: null };
   }
+  if (type === 'kpi' && S.kpi && (S.kpi.cmp || S.kpi.line)) return numbers(F, S, ps, type, extra);
   if (type === 'pie') { var D0 = S.sh.color.filter(function (p) { return !isM(F, p); })[0] || ps.filter(function (p) { return !isM(F, p); })[0]; use = ps.filter(function (p) { return isM(F, p) || p === D0; }); }
   var plan = specFor(F, S, use, extra), plan2 = null, colP = null;
   if (S.totals && type === 'table') { colP = S.sh.cols.filter(function (p) { return !isM(F, p); }); plan2 = specFor(F, S, colP.concat(ps.filter(function (p) { return isM(F, p); })), extra); }
   return { type: type, use: use, plan: plan, plan2: plan2, colP: colP };
+}
+/** Big numbers with the same number of another period next to them, and their line over time (a second question). */
+function numbers(F: Fields, S: ViewState, ps: Pill[], type: string, extra?: Filter[]): Plans {
+  var k = S.kpi!, ms = ps.filter(function (p) { return isM(F, p) && !p.cmp && !p.over && !p.calc; }), use = ps.slice(), plan = specFor(F, S, ps, extra), plan2 = null, colP: any = null, out: any = {};
+  var dates = Object.keys(F).filter(function (x) { return F[x].role === 'd' && F[x].type === 'date' && F[x].col && !F[x].row; }), on = function (key: string) { return plan.spec.filters.filter(function (f) { return f.col === F[key].col && Q.PARTS.indexOf(f.level!) < 0; }); };
+  var shown = dates.filter(function (x) { return on(x).length; });
+  if (k.cmp) {
+    if (!shown.some(function (x) { return time().windowOf(on(x), new Date()).lo; })) out.why = 'Add a date filter to compare.';
+    else { ms.forEach(function (p) { use.push(Object.assign({}, p, { id: p.id + '~was', cmp: { to: k.cmp, show: 'value' } })); }); plan = specFor(F, S, use, extra); }
+  }
+  if (k.line) {
+    var at = k.date && dates.indexOf(k.date) >= 0 ? k.date : shown[0] || dates[0];
+    if (at) { out.level = lineLevel(on(at)); colP = [{ id: '~t', f: at, level: out.level }]; plan2 = specFor(F, S, colP.concat(ms), extra); }
+  }
+  return { type: type, use: use, plan: plan, plan2: plan2, colP: colP, kpi: out };
+}
+/** The steps of that line: days for a period of three months or less, else months. Decided from the filters alone, never from the clock:
+ *  a report and the server that made its data must ask for the same thing. */
+function lineLevel(fs: Filter[]) {
+  return fs.some(function (f) {
+    if (f.op === 'rel') return !f.back && ['l7d', 'l30d', 'mtd', 'l3'].indexOf(f.rel!) >= 0;
+    if (f.op === 'in') return f.level !== 'year' && f.level !== 'quarter' && (f.values || []).length <= (f.level === 'month' ? 3 : f.level === 'week' ? 14 : 100);
+    return f.op === 'span' && !!f.from && !!f.to && (Date.parse(f.to) - Date.parse(f.from)) / 864e5 <= 100;
+  }) ? 'day' : 'month';
 }
 function toGroups(rows: AnswerRow[], plan: Plan, ps: Pill[]) {
   var nd = plan.spec.dims.length, val = function (r: AnswerRow, i: number) { var x = r[nd + i]; return x === null || x === undefined || x === '' ? null : Number(x); };
@@ -246,15 +271,19 @@ function cutsOf(F: Fields, S: ViewState, extra: Filter[] | undefined, day: strin
     if (!on(F[p.f])) return;
     if (p.rel) { var w = Q.relRange(p.rel, new Date(day + 'T00:00:00Z')); out.push({ from: w[0], to: w[1] }); } else if (p.top) out.push({ level: p.level || 'day', top: true }); else if (p.vals) list(p.level, p.vals, p.mode === 'out');
   });
-  (extra || []).forEach(function (x) { if (!x.def && x.values && ax.some(function (a) { return a.col === x.col; })) list(x.level, x.values, x.op === 'notin'); });
+  (extra || []).forEach(function (x) {
+    if (x.def || !ax.some(function (a) { return a.col === x.col; })) return;
+    if (x.values) list(x.level, x.values, x.op === 'notin'); else if (x.op === 'rel') { var w = Q.relRange(x.rel, new Date(day + 'T00:00:00Z')); out.push({ from: w[0], to: w[1] }); } else if (x.op === 'span') out.push({ from: x.from, to: x.to });
+  });
   return out;
 }
-/** opts: { today: ISO day (default: the clock of this computer), shapes: areas of a filled map, extra: filters from outside the view } */
+/** opts: { today: ISO day (default: the clock of this computer), shapes: areas of a filled map, extra: filters from outside the view, kpi: of its plans, note: of its answer } */
 function vm(F: Fields, S: ViewState, groups: Group[], width: number, height: number, opts?: Dict): ViewModel {
   var o = opts || {}, now = new Date(), day = o.today || new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   var sh = S.sh, P = function (a: Pill[]) { return a.map(function (p) { return vizPill(F, p); }); };
   var co: any = null; if (S.mark === 'cohort') { var c = cohortOf(F, S), cf = c.m && F[c.m.f]; co = { why: c.why, level: c.level, name: c.date && fname(F[c.date.f]), m: c.m && vizPill(F, c.m), zero: !!cf && (cf.rows || /^(count|countd)$/.test(c.m!.agg || cf.agg || '') || adds(F, c.m!)), num: !!(S.cohort && S.cohort.num), curve: !!(S.cohort && S.cohort.curve) }; }
-  return { cohort: co, shelves: { cols: P(sh.cols), rows: P(sh.rows), color: P(sh.color), size: P(sh.size), label: P(sh.label), tooltip: P(sh.tooltip), detail: P(sh.detail) },
+  var kpi: any = null; if (S.kpi && (S.kpi.cmp || S.kpi.line)) { kpi = Object.assign({ cmp: S.kpi.cmp, line: S.kpi.line, down: {}, note: o.note }, o.kpi); pills(S).forEach(function (p) { if (S.kpi!.down && S.kpi!.down[p.f]) kpi.down[p.id] = 1; }); }
+  return { cohort: co, kpi: kpi, shelves: { cols: P(sh.cols), rows: P(sh.rows), color: P(sh.color), size: P(sh.size), label: P(sh.label), tooltip: P(sh.tooltip), detail: P(sh.detail) },
     groups: groups, mark: S.mark, labels: S.labels, fit: S.fit, totals: S.totals, analytics: S.an, today: day, cuts: cutsOf(F, S, o.extra, day), shapes: o.shapes, width: width, height: height };
 }
 /** The filters of a view in words, for a picture of it: the values themselves, not only how many. Marked, as is the title. */
@@ -273,6 +302,7 @@ function filterText(F: Fields, p: Pill, most?: number) {
 }
 function title(F: Fields, S: ViewState) {
   if (S.mark === 'cohort') { var c = cohortOf(F, S); if (!c.why) return V.part((c.m ? V.part(fname(F[c.m.f]) + ' after the first ' + fname(F[c.date.f])) : V.part('Retention of ' + fname(F[c.id.f]))) + ' by ' + V.part(Q.LEVEL_NAME[c.level].toLowerCase())); }
+  if (S.mark === 'gantt') { var bars = S.sh.rows.filter(function (p) { return !isM(F, p) && !(F[p.f] && F[p.f].type === 'date'); }).map(function (p) { return fname(F[p.f]); }); if (bars.length) return V.part('Timeline of ' + V.part(bars.join(', '))); }
   var map = S.mark === 'map', part = V.part, m = (map ? S.sh.size.concat(S.sh.color) : S.sh.rows.concat(S.sh.cols)).filter(function (p) { return isM(F, p); }); if (!m.length && !map) m = pills(S).filter(function (p) { return isM(F, p); });
   var d = S.sh.rows.concat(S.sh.cols, S.sh.color, map || ['treemap', 'sunburst', 'funnel', 'areas', 'waterfall', 'steps', 'bullet', 'gauge'].indexOf(S.mark) >= 0 ? S.sh.detail : []).filter(function (p) { return !isM(F, p); });
   var names: any[] = []; m.forEach(function (p) { var n = (p.calc ? part(part(Q.CALCS[p.calc]) + ' of ' + fname(F[p.f])) : fname(F[p.f])) + (timeOf(p) ? ' ' + part(timeOf(p)) : ''); if (names.indexOf(n) < 0) names.push(n); });

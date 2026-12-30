@@ -15,6 +15,7 @@ the chart follows from it.
 | What moved the total from last year to this year | Waterfall |
 | Values against their targets | Bullet chart; gauge for one value |
 | How many are left at each step | Conversion funnel |
+| Which task runs when, and what is late | Timeline (Gantt) |
 | How many customers come back | Cohort retention |
 | How values spread, and which stand out | Box plot, histogram |
 | Do two numbers move together | Scatter plot |
@@ -55,6 +56,7 @@ Select the fields, then the chart in **Show Me**. The same charts are in the **M
 | **Gauge** | One value against its target, or a few | A measure, and its target as a second measure or as **Target line**. A field on Rows gives one dial for each of its values, at most 24. A percentage needs no target: the full dial is 100%. For more than a few values, a bullet chart is easier to compare. |
 | **Funnel plot** | Comparing a rate, such as returned orders, between stores of different size | The part on Rows, the whole on Columns, the stores on Detail. [More](find-trends.md#funnel-plot). Not the **Conversion funnel**, which shows the steps of a process. |
 | **Cohort retention** | How many customers come back after their first order | A date on Rows, who on Detail, such as a customer ID, and at most one measure. [More](#cohort-retention) |
+| **Timeline (Gantt)** | Which task runs when | The task on Rows; on Columns its start date, then its end date. A field on Color, such as the team. A percentage on Label shows how much is done. [More](#timeline) |
 | **Dual axis** | Two measures of different size, such as sales and orders | Two measures on Rows: columns on the left axis, a line on the right axis (points when Columns is not a date). Both axes have zero at the same height. Average and target lines belong to the left axis. |
 
 ### Waterfall
@@ -91,6 +93,23 @@ group order again 1, 2, 3… periods later. Click **Cohort ▾** next to the tit
 - At most 60 groups are shown, the latest ones. **CSV** holds one line for each group and period.
 - In a report the calculation runs on the data in the file, which then holds one row for each customer, period and other field of the dashboard.
   With many customers the file becomes large. The IDs are in the file too: for a report that goes to many people, check that they may see them.
+
+### Big number with a comparison
+
+Drop one or more measures on **Label**, add a date filter, and click **Big number ▾** next to the title:
+
+- **Compare with** the same period last year or the previous period. The change is a percentage; for a percentage such as a margin it is in points.
+- A period that is not over is compared with the same number of days, so a month that has just begun does not look like a fall.
+- **Trend line** draws the course of the number below it. The last piece is dashed while its month or day is not over.
+- **Lower is better** turns the colors around, for costs or returns.
+
+### Timeline
+
+- Select the task, the start date and the end date, then click **Timeline** in **Show Me**. The first date on Columns is the start.
+- The order is by start date, unless you sort the field on Rows. The dashed line is today.
+- A task with several rows runs from its first start to its last end. No percentage is shown then, because parts of a task do not add up to one.
+- A task without an end date is one day long. A task without a start date, or that ends before it starts, is not drawn; a note says how many.
+- The percentage needs a number field whose format is percent. The owner of the model sets it.
 
 ### Dual axis
 

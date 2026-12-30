@@ -13,24 +13,28 @@
  *                              kpiGrow?: bool (a block of big numbers grows to fit them) });
  *   b.draw(el, block)      el = the block body; block = { id, title, view: { model, state } }
  *   b.chips(el)            the cross-filter chips
+ *   b.setFilters(blocks)   the filter blocks on the page: b.draw draws them, and they work on the charts drawn with them
  *   b.controls(el)         the sliders of the parameters its charts use: one per name, for all of them (viz/params.ts)
  * Browser only: needs window.DixiQuery, DixiViz, DixiView. */
-import type { Calc, Fields, Filter, ViewState } from '../types/view.js';
+import type { Calc, Fields, Filter, Value, ViewState } from '../types/view.js';
 import type { Dict, Fn } from '../types/core.js';
 /** One chart of a dashboard, and what the page gives the board to work with (see above). */
-interface Block { id: string; title?: string; view: { model: string; state: any } }
-interface BoardOptions { models?: Dict; run: (model: string, spec: any) => Promise<any>; canDrill?: (model: string, col: any) => boolean; shapes?: Fn; today?: string; interactive?: boolean; onChange?: () => void; /** A parameter was set by hand: a page that keeps the dashboard keeps the value. */ onParam?: (name: string, expr: string) => void; kpiGrow?: boolean; noModel?: string }
+interface Block { id: string; title?: string; page?: number; nofilter?: boolean; filter?: any; view: { model: string; state: any } }
+interface BoardOptions { models?: Dict; run: (model: string, spec: any) => Promise<any>; canDrill?: (model: string, col: any) => boolean; shapes?: Fn; today?: string; interactive?: boolean; onChange?: () => void; /** A parameter was set by hand: a page that keeps the dashboard keeps the value. */ onParam?: (name: string, expr: string) => void; /** The values of a field, for the list of a filter. */ values?: (model: string, col: string) => any; /** A filter was set by hand. */ onFilter?: (id: string, choice: any) => void; kpiGrow?: boolean; noModel?: string }
 /** A cross-filter: what was clicked, in which block, on which model. */
 interface Cross { model: string; from: string; col: string; level?: string; def?: Calc; values: any[]; text: string }
 /** Everything the board remembers, by block: the drill steps, the answers, the elements, the blocks and the number of the last question. */
-interface Runtime { models: Dict; xf: Cross[]; drill: Dict<Dict<{ from: string; to: string }>>; res: Dict; els: Dict; blocks: Dict<Block>; seq: Dict<number>; interactive: boolean; /** The parameters of all charts, by name in small letters, and which charts use them. */ params: Dict<{ c: Calc; by: Dict<number> }> }
+interface Runtime { models: Dict; xf: Cross[]; drill: Dict<Dict<{ from: string; to: string }>>; res: Dict; els: Dict; blocks: Dict<Block>; seq: Dict<number>; interactive: boolean; /** The parameters of all charts, by name in small letters, and which charts use them. */ params: Dict<{ c: Calc; by: Dict<number> }>; /** The filters on the page (viz/filters.ts), and what the reader chose where that is not how the page opens. */ filters: any[]; chosen: Dict }
+import Q = require('../query/engine.js');
 import V = require('./viz.js');
 import W = require('./view.js');
 import P = require('./params.js');
+import FL = require('./filters.js');
 function esc(s: any) { return V.esc(s); }
 
 function create(o: BoardOptions) {
-  var B: Runtime = { models: o.models || {}, xf: [], drill: {}, res: {}, els: {}, blocks: {}, seq: {}, interactive: o.interactive !== false, params: {} };
+  var B: Runtime = { models: o.models || {}, xf: [], drill: {}, res: {}, els: {}, blocks: {}, seq: {}, interactive: o.interactive !== false, params: {}, filters: [], chosen: {} };
+  var fels: Dict = {}, VALS: Dict = {}, pop: any = null, HUES: Dict = {};
   var tip: any = null, ctl: any = null, later: any = null, frame = 0, shown = '', due: Dict<number> = {};
 
   function stateOf(block: Block) {
@@ -44,6 +48,62 @@ function create(o: BoardOptions) {
     var m = block.view.model;
     return B.xf.filter(function (x) { return x.model === m && x.from !== block.id; }).map(function (x) { var f: Filter = { col: x.col, op: 'in', values: x.values }; if (x.level) f.level = x.level; if (x.def) f.def = !x.def.uses ? x.def : Object.assign({}, x.def, { uses: x.def.uses.map(function (u: Calc) { var c = B.params[u.name.toLowerCase()]; return c ? { name: u.name, expr: c.c.expr } : u; }) }); return f; });
   }
+  /* ── the filters on the page ── */
+  var today = function () { return o.today || new Date().toISOString().slice(0, 10); };
+  var chosen = function (f: any) { return B.chosen[f.id] || f.filter.start || FL.choice(f.filter.kind, null); };
+  function fieldOf(f: any) { for (var i = 0; i < f.filter.on.length; i++) { var m = B.models[f.filter.on[i].model]; if (m) return W.fields(m, null as any)['c:' + f.filter.on[i].col]; } return undefined; }
+  function nameOf(f: any) { var x = fieldOf(f); return f.title ? V.own(f.title) : x ? W.fname(x) : V.part('Filter'); }
+  /** What the filters ask of a chart: its own period makes way for theirs. off = the ones it stands outside of. */
+  function asked(block: Block, F: Fields, S: ViewState) {
+    var x = FL.split(B.filters, block), fs: Filter[] = [], text: string[] = [];
+    x.on.forEach(function (y) { var c = chosen(y.f), q = FL.toFilter(y.f.filter, y.col, c, today()); if (y.f.filter.kind === 'period') FL.without(S, F, y.col); if (q) { fs.push(q); text.push(nameOf(y.f) + ': ' + FL.said(y.f.filter, c, fieldOf(y.f))); } });
+    return { fs: fs, text: text, off: x.off.filter(function (f) { return f.filter.kind === 'period' || (chosen(f).vals || []).length; }).map(nameOf) };
+  }
+  function setFilters(list: any[]) { close(); B.filters = list.filter(function (b) { return b.filter; }); fels = {}; }
+  function drawFilter(el: any, f: any) { fels[f.id] = el; el.innerHTML = FL.button(f.id, f.filter, chosen(f), nameOf(f), fieldOf(f)); }
+  var changed = function () { return B.filters.filter(function (f) { return B.chosen[f.id] && !FL.same(B.chosen[f.id], f.filter.start || FL.choice(f.filter.kind, null)); }); };
+  function choose(f: any, c: any, soon?: boolean) {
+    B.chosen[f.id] = c; if (o.onFilter) o.onFilter(f.id, c);
+    var b = fels[f.id] && fels[f.id].querySelector('.dxf-b'); if (b) { drawFilter(fels[f.id], f); if (pop && pop.f === f) fels[f.id].querySelector('.dxf-b').setAttribute('aria-expanded', 'true'); }
+    clearTimeout(pick); pick = setTimeout(function () { redrawAll(); }, soon ? 350 : 0);
+  }
+  var pick: any = null;
+  function close(back?: boolean) { if (!pop) return; var p = pop; pop = null; p.el.remove(); var b = fels[p.f.id] && fels[p.f.id].querySelector('.dxf-b'); if (b) { b.setAttribute('aria-expanded', 'false'); if (back) b.focus(); } }
+  function open(f: any, btn: any) {
+    if (pop && pop.f === f) return close(true); close();
+    var el = document.createElement('div'); el.className = 'dxf-p'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', V.bare(nameOf(f))); document.body.appendChild(el);
+    pop = { f: f, el: el, find: '' }; btn.setAttribute('aria-expanded', 'true');
+    if (f.filter.kind === 'list' && !VALS[f.id]) values(f).then(function (v) { VALS[f.id] = v; if (pop && pop.f === f) fill(true); });
+    fill(true);
+    el.addEventListener('input', function (e: any) { if (e.target.className === 'dxf-s') { pop.find = e.target.value; fill(false); var s: any = el.querySelector('.dxf-s'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } } });
+    el.addEventListener('change', function (e: any) {
+      var t = e.target, c = chosen(f), i = t.getAttribute('data-val');
+      if (t.hasAttribute('data-all')) { choose(f, { vals: [] }); return fill(false, '[data-all]'); }
+      if (i !== null) { var all = listed(f), v = all[+i], has = (c.vals || []).filter(function (x: any) { return String(x) !== String(v); }); choose(f, { vals: t.checked ? has.concat([v]) : has }, true); return fill(false, '[data-val="' + i + '"]'); }
+      if ((i = t.getAttribute('data-per')) !== null) choose(f, FL.periods(f.filter, today())[+i].c, true);
+    });
+    el.addEventListener('click', function (e: any) {
+      if (e.target.hasAttribute('data-custom')) { var a = (el.querySelector('[data-from]') as any).value, b = (el.querySelector('[data-to]') as any).value; if (a && b) { choose(f, FL.choice('period', { from: a, to: b })); close(true); } }
+      else if (e.detail && e.target.getAttribute('data-per') !== null) setTimeout(function () { close(true); }, 0);      // chosen with the mouse: done; with the arrow keys one goes on
+    });
+  }
+  /** The values as the panel numbers them: those of the data, then chosen ones that are not there now. */
+  function listed(f: any) { var all = (VALS[f.id] || []).slice(); (chosen(f).vals || []).forEach(function (v: Value) { if (!all.some(function (x: Value) { return String(x) === String(v); })) all.push(v); }); return all; }
+  function fill(first: boolean, focus?: string) {
+    if (!pop) return;
+    var f = pop.f, el = pop.el, old = el.querySelector('.dxf-l'), top = old ? old.scrollTop : 0;
+    el.innerHTML = FL.panel(f.filter, chosen(f), today(), VALS[f.id], fieldOf(f), pop.find);
+    var l = el.querySelector('.dxf-l'); if (l) l.scrollTop = top;
+    var b = fels[f.id] && fels[f.id].querySelector('.dxf-b'); if (b) { var r = b.getBoundingClientRect(); el.style.minWidth = Math.min(340, Math.max(220, r.width)) + 'px'; var h = el.offsetHeight; el.style.left = Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + 'px'; el.style.top = Math.max(8, r.bottom + 4 + h > innerHeight - 8 && r.top - h - 4 > 8 ? r.top - h - 4 : Math.min(r.bottom + 4, innerHeight - h - 8)) + 'px'; }
+    var on = focus ? el.querySelector(focus) : first ? el.querySelector('.dxf-s, input:checked, input') : null; if (on) on.focus({ preventScroll: true });
+  }
+  function values(f: any): Promise<any> {
+    var ask = f.filter.on.filter(function (x: any) { return B.models[x.model]; });
+    return Promise.all(ask.map(function (x: any) { return Promise.resolve(o.values ? o.values(x.model, x.col) : []); })).then(function (all) {
+      var seen: Dict = {}, out: Value[] = []; all.forEach(function (l) { l.forEach(function (v: Value) { var k = typeof v + v; if (!seen[k]) { seen[k] = 1; out.push(v); } }); }); return FL.sorted(out, fieldOf(f));
+    }).catch(function (e) { return { error: (e && e.message) || String(e) }; });
+  }
+
   /** The parameters this chart uses join the sliders of the page. The same name in two charts is one slider. */
   function join(block: Block, F: Fields, S: ViewState) {
     var use = P.used(F, S), names = use.map(function (c) { return c.name.toLowerCase(); });
@@ -74,7 +134,7 @@ function create(o: BoardOptions) {
     if (Object.keys(due).length) later = setTimeout(function () { moved(true); }, 250);
   }
   /** Another dashboard on the same page: nothing of the last one stays. */
-  function reset() { B.blocks = {}; B.els = {}; B.res = {}; B.drill = {}; B.xf = []; B.params = {}; due = {}; shown = ''; if (ctl) { ctl.innerHTML = ''; ctl.hidden = true; } chips(null); }
+  function reset() { B.blocks = {}; B.els = {}; B.res = {}; B.drill = {}; B.xf = []; B.params = {}; B.filters = []; B.chosen = {}; fels = {}; VALS = {}; HUES = {}; close(); due = {}; shown = ''; if (ctl) { ctl.innerHTML = ''; ctl.hidden = true; } chips(null); }
   /** Pills that can go one level down (or back up) their drill path. */
   function drillButtons(block: Block, F: Fields, S: ViewState) {
     var out: any[] = [], dr = B.drill[block.id] || {};
@@ -89,12 +149,14 @@ function create(o: BoardOptions) {
   }
 
   function draw(el: any, block: Block) {
+    if (block.filter) return drawFilter(el, block);
     B.els[block.id] = el; B.blocks[block.id] = block;
     el.setAttribute('data-dxb', block.id);
     var model = B.models[block.view && block.view.model];
     if (!model) { el.innerHTML = '<div class="dxb-msg">' + esc(o.noModel || 'The model of this chart is not available to you.') + '</div>'; return; }
     var S = stateOf(block), F = W.fields(model, S), A: any; join(block, F, S);
-    try { A = W.plans(F, S, extraFor(block)); } catch (e) { el.innerHTML = '<div class="dxb-msg err">' + esc(e.message) + '</div>'; return; }
+    var ask = asked(block, F, S), extra = ask.fs.concat(extraFor(block));
+    try { A = W.plans(F, S, extra); } catch (e) { el.innerHTML = '<div class="dxb-msg err">' + esc(e.message) + '</div>'; return; }
     if (!A) { el.innerHTML = '<div class="dxb-msg">This view is empty.</div>'; return; }
     var my = B.seq[block.id] = (B.seq[block.id] || 0) + 1;
     if (!el.innerHTML) el.innerHTML = '<div class="dxb-msg">Loading…</div>';
@@ -102,32 +164,41 @@ function create(o: BoardOptions) {
     Promise.all([o.run(block.view.model, one.ask), two ? o.run(block.view.model, two.ask) : null, S.mark === 'areas' && S.map ? Promise.resolve(o.shapes ? o.shapes(S.map) : null).catch(function (e) { return { error: e.message }; }) : undefined]).then(function (r) {
       if (B.seq[block.id] !== my) return;
       var a = W.answer(F, S, A, one.finish(r[0] || []), r[1] && two!.finish(r[1]));
-      B.res[block.id] = { needs: one.needs || !!two && two.needs, F: F, S: S, a: a, o: { today: o.today, extra: extraFor(block), shapes: r[2] === null ? { error: 'The map of this chart is not available here.' } : r[2] } };
+      B.res[block.id] = { needs: one.needs || !!two && two.needs, F: F, S: S, a: a, ask: ask, o: { today: o.today, extra: extra, kpi: A.kpi, note: a.note, shapes: r[2] === null ? { error: 'The map of this chart is not available here.' } : r[2] } };
       paint(block.id);
     }).catch(function (e) {
       if (B.seq[block.id] !== my) return;
       el.innerHTML = '<div class="dxb-msg err">' + esc((e && e.message) || e) + '</div>';
     });
   }
+  /** A value keeps its color when a filter leaves other values out: the order they were first seen in, by chart. */
+  function hues(id: string, v: any) {
+    var p = v.shelves.color.filter(function (x: any) { return x.kind === 'd'; })[0]; if (!p) return v;
+    var k = id + '|' + p.f + '|' + (p.level || ''), seen = HUES[k] || (HUES[k] = []), has: Dict = {}; seen.forEach(function (x: Value) { has[typeof x + x] = 1; });
+    v.groups.map(function (g: any) { return g.v[p.id]; }).filter(function (x: Value) { return !has[typeof x + x] && (has[typeof x + x] = 1); }).sort(Q.compare).forEach(function (x: Value) { seen.push(x); });
+    v.domains = {}; v.domains[p.id] = seen; return v;
+  }
   function paint(id: string) {
     var el = B.els[id], R = B.res[id], block = B.blocks[id];
     if (!el || !R) return;
+    // What a big number is compared with stands on the number itself; a chart outside a filter says so.
+    var said = [R.S.kpi && R.o.kpi ? '' : V.note(R.a.note), R.ask && R.ask.off.length ? V.bare('Not filtered by ' + R.ask.off.join(', ') + '.') : ''].filter(Boolean).join(' ');
     var top = drillButtons(block, R.F, R.S);
-    var probe = V.render(Object.assign(W.vm(R.F, R.S, R.a.groups, 600, 300, R.o), { grand: R.a.grand }));
+    var probe = V.render(hues(id, Object.assign(W.vm(R.F, R.S, R.a.groups, 600, 300, R.o), { grand: R.a.grand })));
     var hasTop = !!(top || probe.legend);
     var cs = getComputedStyle(el), px = function (k: string) { return parseFloat((cs as any)[k]) || 0; };
-    var w = Math.max(160, el.clientWidth - px('paddingLeft') - px('paddingRight') - 6), h = Math.max(90, el.clientHeight - px('paddingTop') - px('paddingBottom') - (hasTop ? 32 : 4) - (R.a.note ? 30 : 0));
-    var v = W.vm(R.F, R.S, R.a.groups, w, h, R.o); v.grand = R.a.grand; v.minPanel = 70;      // a card is small: low charts first, then scroll
+    var w = Math.max(160, el.clientWidth - px('paddingLeft') - px('paddingRight') - 6), h = Math.max(90, el.clientHeight - px('paddingTop') - px('paddingBottom') - (hasTop ? 32 : 4) - (said ? 30 : 0));
+    var v: any = hues(id, W.vm(R.F, R.S, R.a.groups, w, h, R.o)); v.grand = R.a.grand; v.minPanel = 70;      // a card is small: low charts first, then scroll
     var out = V.render(v);
     R.vm = v; R.marks = out.marks;
-    el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + (R.a.note ? '<div class="dxb-n" title="' + esc(V.note(R.a.note)) + '">' + esc(V.note(R.a.note)) + '</div>' : '') + '<div class="dxb-c" style="max-height:' + (h + 6) + 'px">' + out.html + '</div>'
+    el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + (said ? '<div class="dxb-n" title="' + esc(said) + '">' + esc(said) + '</div>' : '') + '<div class="dxb-c"' + (o.kpiGrow && out.type === 'kpi' ? '' : ' style="max-height:' + (h + 6) + 'px"') + '>' + out.html + '</div>'
       + (window.DixiPng && B.interactive && out.marks.length ? '<button class="dxb-png" data-png="' + esc(id) + '" title="Download as an image" aria-label="Download as an image">⤓</button>' : '');
     // Big numbers wrap onto more lines on a narrow screen: let their block grow instead of cutting cards off.
     if (o.kpiGrow && out.type === 'kpi') { var sec = el.closest('section'); if (sec) { sec.style.minHeight = sec.style.height; sec.style.height = 'auto'; } }
     var on = B.xf.filter(function (x) { return x.from === id; });
     if (on.length) el.classList.add('dxb-src'); else el.classList.remove('dxb-src');
   }
-  function redrawAll(model?: string) { Object.keys(B.blocks).forEach(function (id) { var b = B.blocks[id]; if (!model || (b.view && b.view.model === model)) draw(B.els[id], b); }); if (o.onChange) o.onChange(); }
+  function redrawAll(model?: string) { Object.keys(B.blocks).forEach(function (id) { var b = B.blocks[id]; if (B.els[id].isConnected !== false && (!model || (b.view && b.view.model === model))) draw(B.els[id], b); }); if (o.onChange) o.onChange(); }
 
   /** Click on a mark → cross-filter the other blocks of the same model on the mark's dimension values. */
   function clickMark(id: string, k: number) {
@@ -149,19 +220,24 @@ function create(o: BoardOptions) {
   }
   function chips(el: any) {
     if (!el) return;
-    el.innerHTML = B.xf.length ? '<span class="dxb-chl">Filtered by</span>' + B.xf.map(function (x, i) { return '<span class="dxb-chip">' + esc(x.text) + '<b data-xfrm="' + i + '" title="Remove">✕</b></span>'; }).join('') + '<button class="dxb-clear" data-xfclear="1">Clear</button>' : '';
-    el.hidden = !B.xf.length;
+    var moved = changed().length;
+    el.innerHTML = (B.xf.length ? '<span class="dxb-chl">Filtered by</span>' + B.xf.map(function (x, i) { return '<span class="dxb-chip">' + esc(x.text) + '<b data-xfrm="' + i + '" title="Remove">✕</b></span>'; }).join('') + '<button class="dxb-clear" data-xfclear="1">Clear</button>' : '') + (moved ? '<button class="dxb-clear" data-dxfreset="1">Reset filters</button>' : '');
+    el.hidden = !B.xf.length && !moved;
   }
 
   function image(id: string, btn: any) {
     var R = B.res[id], el = B.els[id], b = B.blocks[id]; if (!R || !el) return;
     var on = B.xf.filter(function (x) { return x.model === b.view.model && x.from !== id; }).map(function (x) { return x.text; });
-    window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || V.shown(W.title(R.F, R.S)), sub: W.filterTexts(R.F, R.S).concat(on, P.texts(P.used(R.F, R.S))), legend: el.querySelector('.vz-legend') }).catch(function (e: any) { btn.title = e.message; btn.textContent = '!'; });
+    window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || V.shown(W.title(R.F, R.S)), sub: W.filterTexts(R.F, R.S).concat(R.ask ? R.ask.text.map(V.bare) : [], on, P.texts(P.used(R.F, R.S))), legend: el.querySelector('.vz-legend') }).catch(function (e: any) { btn.title = e.message; btn.textContent = '!'; });
   }
   function onClick(e: any) {
     var t = e.target;
     var rm = t.closest && t.closest('[data-xfrm]');
     var im = t.closest && t.closest('[data-png]');
+    var fb = t.closest && t.closest('[data-dxf]'), ff = fb && B.filters.filter(function (f) { return f.id === fb.getAttribute('data-dxf'); })[0];
+    if (ff) return open(ff, fb);
+    if (pop && !pop.el.contains(t) && t.isConnected !== false) close();
+    if (t.closest && t.closest('[data-dxfreset]')) { B.chosen = {}; Object.keys(fels).forEach(function (id) { var f = B.filters.filter(function (x) { return x.id === id; })[0]; if (f) drawFilter(fels[id], f); }); redrawAll(); return; }
     if (im) return image(im.getAttribute('data-png'), im);
     if (rm) { var x = B.xf[+rm.getAttribute('data-xfrm')]; B.xf.splice(+rm.getAttribute('data-xfrm'), 1); redrawAll(x && x.model); return; }
     if (t.closest && t.closest('[data-xfclear]')) { B.xf = []; redrawAll(); return; }
@@ -186,13 +262,15 @@ function create(o: BoardOptions) {
     tip.style.left = x + 'px'; tip.style.top = y + 'px';
   }
   document.addEventListener('click', onClick);
+  document.addEventListener('keydown', function (e: any) { if (e.key === 'Escape' && pop) { e.stopPropagation(); close(true); } }, true);
+  window.addEventListener('resize', function () { close(); });
   document.addEventListener('mousemove', onMove);
   document.addEventListener('scroll', function () { if (tip) tip.style.display = 'none'; }, true);
 
-  return { draw: draw, repaint: paint, chips: chips, controls: controls, reset: reset, state: B, setInteractive: function (v: any) { B.interactive = !!v; if (!v && B.xf.length) { B.xf = []; redrawAll(); } } };
+  return { draw: draw, repaint: paint, chips: chips, controls: controls, setFilters: setFilters, forget: function (id: string) { delete B.chosen[id]; delete VALS[id]; }, reset: reset, state: B, setInteractive: function (v: any) { B.interactive = !!v; var was = B.xf.length || changed().length; B.chosen = {}; if (!v) B.xf = []; if (was) redrawAll(); } };
 }
 
-var CSS = P.CSS + '.dxb-ctl{margin:0 0 10px;padding:8px 12px;background:var(--surface,#fff);border:1px solid var(--line,#e3e6ef);border-radius:10px}[data-dxb]{position:relative}.dxb-png{position:absolute;right:4px;bottom:4px;width:26px;height:26px;padding:0;border:1px solid var(--line,#e3e6ef);border-radius:6px;background:var(--surface,#fff);color:var(--text,#16123F);cursor:pointer;opacity:0}[data-dxb]:hover .dxb-png,.dxb-png:focus{opacity:1}@media(hover:none){.dxb-png{opacity:.55}}@media print{.dxb-png{display:none}}.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}.dxb-n{font-size:11.5px;line-height:15px;max-height:30px;overflow:hidden;color:var(--muted,#7a849c)}'
+var CSS = P.CSS + FL.CSS + '.dxb-ctl{margin:0 0 10px;padding:8px 12px;background:var(--surface,#fff);border:1px solid var(--line,#e3e6ef);border-radius:10px}[data-dxb]{position:relative}.dxb-png{position:absolute;right:4px;bottom:4px;width:26px;height:26px;padding:0;border:1px solid var(--line,#e3e6ef);border-radius:6px;background:var(--surface,#fff);color:var(--text,#16123F);cursor:pointer;opacity:0}[data-dxb]:hover .dxb-png,.dxb-png:focus{opacity:1}@media(hover:none){.dxb-png{opacity:.55}}@media print{.dxb-png{display:none}}.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}.dxb-n{font-size:11.5px;line-height:15px;max-height:30px;overflow:hidden;color:var(--muted,#7a849c)}'
   + '.dxb-dr{font:inherit;font-size:11.5px;border:1px solid var(--line,#e3e6ef);background:var(--surface,#fff);color:var(--text,#16123F);border-radius:999px;padding:1px 9px;cursor:pointer}.dxb-dr:hover{border-color:var(--brand,#4C3FE0)}'
   + '.dxb-msg{color:var(--muted,#7a849c);font-size:12.5px;padding:10px 4px}.dxb-msg.err{color:var(--err,#c0392b)}'
   + '.dxb-src{box-shadow:inset 0 0 0 2px var(--brand-soft,#e4e1fc);border-radius:6px}'

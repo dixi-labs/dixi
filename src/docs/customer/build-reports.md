@@ -111,10 +111,42 @@ To go back, open the **History** tab and click **Use this version**.
 You do not have to begin with a sentence. Make the charts first, then let an AI finish the report:
 
 1. In **Explore**, make a chart and click **Add to dashboard**. Repeat for each chart. This needs a model of your data, see [create-a-model.md](create-a-model.md).
-2. Open **Dashboard builder**. Move and resize the charts. Click **ⓘ** on a chart and write in
+2. Open **Dashboard builder**. Move and resize the charts (see [below](#move-and-resize-the-charts)). Click **ⓘ** on a chart and write in
    its note what should still change, e.g. *compare with last year*.
 3. Click **Versions → Make report draft**. Dixi writes the queries, makes the page and shows a preview with real numbers. No AI is needed for this.
 4. Click **Continue with AI** in the message, or later on the page of the draft in **Library → Drafts**. Write what should change.
+
+### Move and resize the charts
+
+| To | With the mouse | With the keys, on the selected chart |
+|---|---|---|
+| Move a chart | Drag its header. The line shows where it will stand. On a phone or tablet, press and hold first. | Arrow keys |
+| Change its size | Drag its right or bottom edge, or the corner. Or choose a width in the toolbar above the chart. | **Shift** and the arrow keys |
+| Give a row its full width | **Fill row** in the toolbar | |
+| Duplicate or remove it | **⧉** or **✕** in the toolbar | **Ctrl+D**, **Delete** |
+| Take back a step | **↶** at the top | **Ctrl+Z**, and **Ctrl+Shift+Z** to do it again |
+
+- Click a chart to select it. **Add chart** puts the new one after it.
+- A chart that does not fit into a row goes above or below it, so the row stays whole.
+- Widths are edited in a window of about 730 pixels or wider. On a narrower one the charts stack, as on a phone.
+
+### Let readers choose the period, the region…
+
+**Dashboard builder → Add chart → Filter**, then select the **Field** in the panel that opens.
+
+- A **date** field gives periods: this year, last 12 months, a year, or from one day to another. **Earliest period in a report** says how many
+  earlier years the report carries: more years make a larger file.
+- Any **other** field gives a list with a search. Readers select one value or several.
+- What is selected when you save is what the page opens with. Readers go back to it with **Reset filters**.
+- The period of the filter **replaces** the period of each chart. A list is added to the filters the chart has already.
+- A filter works on what stands on its page. A filter on **Every page** works everywhere.
+- Charts of two models: select the matching field of the other model in the same panel. A chart that a filter cannot reach says *Not filtered by …*.
+- One chart should stay as it is, for example a total of the company? Click its **ⓘ** and tick **Ignore the filters of the page**.
+
+### Several pages
+
+Click **＋ Add page** above the charts. Readers see tabs. New charts go to the page that is open; click **ⓘ** on a chart to move it to another page, or to
+**Every page**. When you remove a page, its charts move to the page next to it.
 
 ![Build with AI: Change a report, with the draft Regional sales selected and a request for the AI](img/draft-continue.png)
 
@@ -131,6 +163,8 @@ dashboard again, and the changes of the AI are no longer in it. They stay in the
 | **No files found in this answer** | Part of the answer is missing. Copy it again with the **Copy** button of the chat. |
 | **The answer is cut off** | Write “Continue exactly where you stopped” in the chat, then paste both parts in order. |
 | A number is wrong | Write the right number and how it is calculated in **Requested change**. A rule for many reports belongs in **Catalog → Handbook**. |
+| A filter shows no field to select | The dashboard has no chart of a model yet. Add one from **Explore** first. |
+| **The period to compare with begins before the data of this report** | Click the date filter in the builder and choose an earlier **Earliest period in a report**, then make the draft again. |
 | A reader sees no numbers | There is no rule for this person, or its value does not match the data (`North` is not `north region`). |
 | The report is not refreshed | The **Activity** tab shows the reason. Admins also see it under **Health**. |
 

@@ -107,7 +107,7 @@
   function schedule() { clearTimeout(C.timer); C.timer = setTimeout(run, 220); }
   function vm(groups: any) {
     var cv = $('#xcCanvas', C.el);
-    return W.vm(C.F, C.S, groups, Math.max(320, (cv ? cv.clientWidth : 800) - 26), Math.max(240, (cv ? cv.clientHeight : 420) - 24 - (histField() || (C.res && C.res.note) ? 24 : 0)), { shapes: shapes() });
+    return W.vm(C.F, C.S, groups, Math.max(320, (cv ? cv.clientWidth : 800) - 26), Math.max(240, (cv ? cv.clientHeight : 420) - 24 - (histField() || (C.res && C.res.note) ? 24 : 0)), { shapes: shapes(), kpi: C.res && C.res.kpi, note: C.res && C.res.note });
   }
   /** The areas of a filled map: loaded once per map; until then, or when there are none, a sentence in place of the chart. */
   function shapes() {
@@ -147,7 +147,7 @@
     });
     function took1(r: any) {
       var j = r[0], rows = one.finish(j.rows), a = W.answer(C.F, C.S, P, rows, r[1] && two!.finish(r[1].rows));
-      C.res = { groups: a.groups, grand: a.grand, note: j.note, sql: j.sql, ms: j.ms, cached: j.cached, truncated: j.truncated, plan: P.plan, rows: rows };
+      C.res = { groups: a.groups, grand: a.grand, kpi: P.kpi, note: j.note, sql: j.sql, ms: j.ms, cached: j.cached, truncated: j.truncated, plan: P.plan, rows: rows };
       C.err = ''; C.busy = false; drawCanvas();
       if (C.after) { var then = C.after; C.after = null; then(); }
     }
@@ -319,7 +319,7 @@
       + '<button class="xc-addcalc" data-act="calc">＝ Create calculated field</button><button class="xc-addcalc" data-act="param" style="margin-top:0" title="A number that readers of this view can move to ask: what if">⇿ Create parameter</button>'
       + '<div class="xc-antitle">Analytics <span class="note">' + (byTouch() ? 'Tap to add' : 'Double-click, or drag onto the chart') + '</span></div><div class="xc-an" data-an="avg">┄ Average line</div><div class="xc-an" data-an="median">┄ Median line</div><div class="xc-an" data-an="const">┄ Target line</div><div class="xc-an" data-an="trend">⟋ Trend line</div><div class="xc-an" data-an="forecast" title="The next periods of a line by date, with the range they can lie in">⤳ Forecast</div><div class="xc-an" data-an="control" title="Individuals chart: mean ± 2.66 × the average difference between neighboring points">┇ Control limits</div></aside>'
       + '<aside class="xc-cards"><div class="xc-card"><h4>Filters</h4><div class="xc-drop" data-drop="filters" id="xcsh-filters"></div></div>'
-      + '<div class="xc-card"><h4>Marks</h4><select class="sel xc-mark" id="xcMark"><option value="auto">Automatic</option><option value="bar">Bar</option><option value="line">Line</option><option value="area">Area</option><option value="circle">Circle</option><option value="square">Square (highlight table)</option><option value="text">Text (table)</option><option value="pie">Pie</option><option value="treemap">Treemap</option><option value="box">Box plot</option><option value="map">Map</option><option value="dual">Dual axis</option><option value="funnel">Funnel plot</option><option value="sunburst">Sunburst</option><option value="areas">Filled map</option><option value="waterfall">Waterfall</option><option value="steps">Conversion funnel</option><option value="bullet">Bullet chart</option><option value="gauge">Gauge</option><option value="cohort">Cohort retention</option></select><select class="sel xc-mark" id="xcArea" aria-label="Map" title="Map" hidden></select>'
+      + '<div class="xc-card"><h4>Marks</h4><select class="sel xc-mark" id="xcMark"><option value="auto">Automatic</option><option value="bar">Bar</option><option value="line">Line</option><option value="area">Area</option><option value="circle">Circle</option><option value="square">Square (highlight table)</option><option value="text">Text (table)</option><option value="pie">Pie</option><option value="treemap">Treemap</option><option value="box">Box plot</option><option value="map">Map</option><option value="dual">Dual axis</option><option value="funnel">Funnel plot</option><option value="sunburst">Sunburst</option><option value="areas">Filled map</option><option value="waterfall">Waterfall</option><option value="steps">Conversion funnel</option><option value="bullet">Bullet chart</option><option value="gauge">Gauge</option><option value="cohort">Cohort retention</option><option value="gantt">Timeline (Gantt)</option></select><select class="sel xc-mark" id="xcArea" aria-label="Map" title="Map" hidden></select>'
       + ['color', 'size', 'label', 'detail', 'tooltip'].map(function (s) { return '<div class="xc-mrow"><label>' + { color: 'Color', size: 'Size', label: 'Label', detail: 'Detail', tooltip: 'Tooltip' }[s] + '</label><div class="xc-drop" data-drop="' + s + '" id="xcsh-' + s + '"></div></div>'; }).join('') + '</div></aside>'
       + '<section class="xc-work"><div class="xc-ask"><label for="xcAsk">✦ Ask</label><input id="xcAsk" autocomplete="off" placeholder="e.g. revenue by month last 12 months · top 5 stores by revenue · number of stores by region"><button data-act="ask" title="Convert the question into fields on the shelves">Apply</button></div><div class="xc-askout" id="xcAskOut" hidden></div>'
       + '<div class="xc-shelf"><label>Columns</label><div class="xc-drop" data-drop="cols" id="xcsh-cols"></div></div><div class="xc-shelf"><label>Rows</label><div class="xc-drop" data-drop="rows" id="xcsh-rows"></div></div><div id="xcParams" class="dxp-bar xc-params" hidden></div>'
@@ -407,6 +407,7 @@
     { id: 'bullet', name: 'Bullet chart', need: '1+ dimension, a measure and its target: a second measure, or a Target line', ok: function (c: any) { return c.d >= 1 && c.m >= 1 && (!!pair(c)[1] || aimed()); } },
     { id: 'gauge', name: 'Gauge', need: 'a measure and its target: a second measure, or a Target line', ok: function (c: any) { return c.m >= 1 && (!!pair(c)[1] || aimed() || C.F[pair(c)[0].f].fmt === 'pct'); } },
     { id: 'cohort', name: 'Cohort retention', need: 'a date and a field that says who, such as a customer ID', ok: function () { var d = cohortFields(); return d.dates.length > 0 && d.who.length > 0; } },
+    { id: 'gantt', name: 'Timeline', need: '1+ dimension and 2 dates: the start and the end', ok: function (c: any) { var t = c.fields.filter(function (f: any) { return C.F[f].type === 'date'; }).length; return t >= 2 && c.d > t; } },
   ];
   function cohortFields() { var d = Object.keys(C.F).filter(function (k) { var f = C.F[k]; return f.role === 'd' && !f.fact && !f.bin; }); return { dates: d.filter(function (k) { return C.F[k].type === 'date'; }), who: d.filter(function (k) { return C.F[k].type !== 'date'; }) }; }
   function aimed() { return C.S.an.some(function (a: any) { return a.t === 'const'; }); }
@@ -422,10 +423,10 @@
   function smCounts() {
     var fs: Dict = {}; viewPills().forEach(function (p: any) { fs[p.f] = 1; }); Object.keys(C.sel).forEach(function (k) { if (C.sel[k] && C.F[k]) fs[k] = 1; });
     var a = Object.keys(fs).filter(function (k) { return C.F[k]; });
-    return { d: a.filter(function (k) { return C.F[k].role === 'd'; }).length, m: a.filter(function (k) { return C.F[k].role === 'm'; }).length, date: a.some(function (k) { return C.F[k].role === 'd' && C.F[k].type === 'date'; }), fields: a };
+    return { d: a.filter(function (k) { return C.F[k].role === 'd'; }).length, m: a.filter(function (k) { return C.F[k].role === 'm'; }).length, date: a.some(function (k) { return C.F[k].role === 'd' && C.F[k].type === 'date'; }), dates: a.filter(function (k) { return C.F[k].role === 'd' && C.F[k].type === 'date'; }).length, fields: a };
   }
-  function recommend(c: any) { if (c.date && c.m) return 'line'; if (c.d && c.m) return 'hbar'; if (c.m >= 2) return 'scatter'; if (c.m) return 'kpi'; if (c.d) return 'text'; return ''; }
-  var CURMAP: Record<string, string> = { Bars: 'hbar', Columns: 'vbar', Line: 'line', Area: 'area', Scatter: 'scatter', Pie: 'pie', Treemap: 'treemap', 'Box plot': 'box', Map: 'map', 'Dual axis': 'dual', 'Text table': 'text', 'Highlight table': 'heat', 'Big number': 'kpi', Circle: 'vbar', 'Funnel plot': 'funnel', Waterfall: 'waterfall', 'Conversion funnel': 'steps', 'Bullet chart': 'bullet', Gauge: 'gauge', 'Cohort retention': 'cohort', Sunburst: 'sunburst', 'Filled map': 'areas' };
+  function recommend(c: any) { if (c.dates === 2 && c.d > 2) return 'gantt'; if (c.date && c.m) return 'line'; if (c.d && c.m) return 'hbar'; if (c.m >= 2) return 'scatter'; if (c.m) return 'kpi'; if (c.d) return 'text'; return ''; }
+  var CURMAP: Record<string, string> = { Bars: 'hbar', Columns: 'vbar', Line: 'line', Area: 'area', Scatter: 'scatter', Pie: 'pie', Treemap: 'treemap', 'Box plot': 'box', Map: 'map', 'Dual axis': 'dual', 'Text table': 'text', 'Highlight table': 'heat', 'Big number': 'kpi', Circle: 'vbar', 'Funnel plot': 'funnel', Waterfall: 'waterfall', 'Conversion funnel': 'steps', 'Bullet chart': 'bullet', Gauge: 'gauge', Timeline: 'gantt', 'Cohort retention': 'cohort', Sunburst: 'sunburst', 'Filled map': 'areas' };
   function drawRight() {
     var h = '', fp = C.S.sh.filters.filter(function (p: any) { return !p.hidden; });
     if (fp.length) h += '<div class="xc-sect"><h3>Filters<span>' + fp.length + '</span></h3>' + fp.map(filterCard).join('') + '</div>';
@@ -487,6 +488,7 @@
     if (!C.res) { if (!C.busy) schedule(); cv.innerHTML = cv.innerHTML || '<div class="xc-empty"><div class="note">Running…</div></div>'; drawStatus(); return; }
     var size = head.offsetHeight, v, o: any, paint = function () { cv.innerHTML = ''; v = vm(C.res.groups); v.grand = C.res.grand; o = V.render(v); };       // empty: scroll bars of the last chart would count
     paint();
+    if (o.type === 'kpi') anchips = '<span class="xc-anchip"><button data-kpi title="Compare with another period, show the trend" aria-haspopup="menu">Big number ▾</button></span>';
     head.innerHTML = '<span class="xc-title">' + esc(viewTitle()) + '</span>' + anchips + '<span style="flex:1"></span>' + o.legend;
     if (head.offsetHeight !== size) paint();         // a legend on two lines leaves less room for the chart
     C.MK = o.marks; C.nMarks = o.nMarks; C.lastLabel = o.label;
@@ -543,6 +545,10 @@
       case 'steps': if (D.length) { sh.rows = [nd[0] || D[0]]; sh.cols = [M[0]]; } else sh.rows = M; mark = 'steps'; break;
       case 'bullet': case 'gauge': var goal = pair(c); sh.rows = D; sh.cols = goal[1] && !(aimed() && !goal[2]) ? goal.slice(0, 2) : [goal[0]]; mark = id; break;
       case 'cohort': if (CO.LEVELS.indexOf(dt.level) < 0) dt.level = 'month'; sh.rows = [dt]; sh.detail = nd; sh.color = M; mark = id; break;
+      // The start and the end by their names, when these say it the other way round; a field more gives the colors, a percentage how far it is.
+      case 'gantt': var two = D.filter(function (p) { return C.F[p.f].type === 'date'; }).slice(0, 2), named = function (p: any, re: RegExp) { return re.test(C.F[p.f].label); };
+        if (named(two[0], /end|finish|due|deliver|complet/i) && !named(two[1], /end|finish|due|deliver|complet/i)) two.reverse(); two.forEach(function (p) { p.level = 'day'; });
+        nd = D.filter(function (p) { return C.F[p.f].type !== 'date'; }); sh.rows = [nd[0]]; sh.cols = two; sh.color = nd.slice(1, 2); sh.label = M.filter(function (p) { return W.fmtOf(C.F[p.f], p) === 'pct'; }).slice(0, 1); mark = id; break;
       case 'areas': sh.detail = [nd[0] || D[0]]; sh.color = [M[0]]; mark = 'areas'; break;
     }
     if (id === 'kpi' && D.length) { sh.label = M; sh.rows = []; mark = 'auto'; }
@@ -946,12 +952,19 @@
     showMenu(x, y, [{ label: 'Percent of the first period', on: !o.num, act: set({ num: undefined }) }, { label: 'Numbers', on: !!o.num, act: set({ num: true }) }, { sep: 1 }, { label: 'Table', on: !o.curve, act: set({ curve: undefined }) }, { label: 'Curves', on: !!o.curve, act: set({ curve: true }) }, { sep: 1 }]
       .concat(co.date ? CO.LEVELS.map(function (l: string) { return { label: Q.LEVEL_NAME[l], on: co.level === l, act: function () { commit(function () { viewPills().forEach(function (p: any) { if (p.f === co.date.f && !isM(p)) p.level = l; }); }); } }; }) as any : [], [{ sep: 1 }, { label: 'Choose the fields…', act: cohortDialog }] as any));
   }
+  /** What stands next to a big number (viz/view.ts, numbers). */
+  function kpiMenu(x: number, y: number) {
+    var o = C.S.kpi || {}, set = function (k: any) { return function () { commit(function () { var n = Object.assign({}, o, k); if (n.cmp || n.line) C.S.kpi = n; else delete C.S.kpi; }); }; }, items: any[] = [['', 'No comparison'], ['ly', 'Same period last year'], ['pp', 'Previous period']].map(function (c) { return { label: c[1], on: (o.cmp || '') === c[0], act: set({ cmp: c[0] }) }; });
+    items.push({ sep: 1 }, { label: 'Trend line', on: !!o.line, act: set({ line: !o.line }) });
+    if (o.cmp) { items.push({ sep: 1 }); viewPills().filter(isM).forEach(function (p: any) { var d = Object.assign({}, o.down), was = d[p.f]; if (was) delete d[p.f]; else d[p.f] = 1; items.push({ label: part(pname(p) + ': lower is better'), on: !!was, act: set({ down: d }) }); }); }
+    showMenu(x, y, items);
+  }
   function specOut() {
     var P = function (p: any) { var F = C.F[p.f] || {}, o: Dict = { field: F.label || p.f }; ['agg', 'level', 'calc', 'sort', 'mode', 'vals', 'rel', 'top', 'contains', 'min', 'max'].forEach(function (k) { if (p[k] !== undefined && p[k] !== null) o[k === 'calc' ? 'tableCalc' : k === 'vals' ? 'values' : k] = p[k]; }); if (o.top) o.top = { dir: p.top.dir, n: p.top.n, by: (C.F[p.top.by] || {}).label }; return o; };
     var enc: Dict = {}; ['cols', 'rows', 'color', 'size', 'label', 'detail', 'tooltip'].forEach(function (s) { if (C.S.sh[s].length) enc[s === 'cols' ? 'columns' : s] = C.S.sh[s].map(P); });
     return { model: C.modelId, modelName: C.model.name, modelVersion: C.model.version, mark: C.S.mark === 'auto' ? 'auto:' + (C.lastLabel || '').toLowerCase() : C.S.mark, encoding: enc, filters: C.S.sh.filters.map(P), analytics: C.S.an, calculatedFields: C.S.locals, state: C.S };
   }
-  var CHART: Record<string, string> = { Bars: 'hbar', Columns: 'bar', Line: 'line', Area: 'area', Circle: 'scatter', Scatter: 'scatter', Pie: 'donut', 'Big number': 'kpi', 'Text table': 'table', 'Highlight table': 'heatmap', 'Cohort retention': 'heatmap', 'Dual axis': 'combo', Map: 'scatter', 'Box plot': 'scatter', Treemap: 'donut', 'Funnel plot': 'scatter', Sunburst: 'donut', 'Filled map': 'scatter', Waterfall: 'waterfall', 'Conversion funnel': 'funnel', 'Bullet chart': 'bullet', Gauge: 'gauge' };
+  var CHART: Record<string, string> = { Bars: 'hbar', Columns: 'bar', Line: 'line', Area: 'area', Circle: 'scatter', Scatter: 'scatter', Pie: 'donut', 'Big number': 'kpi', 'Text table': 'table', 'Highlight table': 'heatmap', 'Cohort retention': 'heatmap', 'Dual axis': 'combo', Map: 'scatter', 'Box plot': 'scatter', Treemap: 'donut', 'Funnel plot': 'scatter', Sunburst: 'donut', 'Filled map': 'scatter', Waterfall: 'waterfall', 'Conversion funnel': 'funnel', 'Bullet chart': 'bullet', Gauge: 'gauge', Timeline: 'gantt' };
   function addToDashboard() {
     if (!viewPills().length) return toast('Create a view first.');
     var chart = CHART[C.lastLabel] || 'table'; if (chart === 'hbar' && C.S.sh.color.some(function (p: any) { return !isM(p); })) chart = 'stacked';
@@ -965,7 +978,7 @@
         [{ label: 'Cancel' }, { label: 'Add', pri: 1, act: function (ov: any) {
           var id = $('#xdd', ov).value, title = $('#xdtitle', ov).value.trim() || V.shown(viewTitle());
           var m = viewPills().filter(isM).map(function (p: any) { return pname(p); }), d = viewPills().filter(function (p: any) { return !isM(p); }).map(function (p: any) { return pname(p); });
-          var block = { chart: chart, title: title, w: chart === 'kpi' ? 3 : 6, h: chart === 'kpi' ? 160 : 320, meta: { metric: m.join(', '), by: d.join(', '), filter: V.bare(C.S.sh.filters.map(filterName).join('; ')), note: 'From Explore · model ' + C.model.name }, view: specOut() };
+          var block = { chart: chart, title: title, w: chart === 'kpi' ? 3 : chart === 'gantt' ? 12 : 6, h: chart === 'kpi' ? (C.S.kpi && C.S.kpi.line ? 208 : 160) : 320, meta: { metric: m.join(', '), by: d.join(', '), filter: V.bare(C.S.sh.filters.map(filterName).join('; ')), note: 'From Explore · model ' + C.model.name }, view: specOut() };
           var p = id ? get('_dash/get?id=' + encodeURIComponent(id)).then(function (x: any) { var sp = x.spec; sp.blocks.push(block); return post('_dash/save', { id: id, spec: sp, note: 'Added "' + title + '" from Explore' }); })
             : post('_dash/save', { id: '', spec: { format: 'dixi-dashboard', version: 1, name: $('#xddname', ov).value.trim() || 'Explore', blocks: [block] }, note: 'Created from Explore' });
           return p.then(function (r: any) { toast('Added to ' + (r.code ? own(r.code) : part('the dashboard')) + ' (version ' + own(r.n) + '). Open it from Content → Dashboard builder.'); return true; }).catch(function (e: any) { toast(e.message); return false; });
@@ -1100,6 +1113,7 @@
       var mkx = x.closest('#xcCanvas [data-k]'); if (mkx) return markMenu(+mkx.getAttribute('data-k'), e.clientX + 4, e.clientY + 4);
       var as = x.closest('[data-anset]'); if (as) { var ab = as.getBoundingClientRect(); return trendMenu(+as.getAttribute('data-anset'), ab.left, ab.bottom + 4); }
       var cb = x.closest('[data-cohort]'); if (cb) { var cr = cb.getBoundingClientRect(); return cohortMenu(cr.left, cr.bottom + 4); }
+      var kb = x.closest('[data-kpi]'); if (kb) { var kr = kb.getBoundingClientRect(); return kpiMenu(kr.left, kr.bottom + 4); }
       var ar = x.closest('[data-anrm]'); if (ar) return commit(function () { C.S.an.splice(+ar.getAttribute('data-anrm'), 1); });
       var fe = x.closest('[data-fedit]'); if (fe) return openFilter(fe.getAttribute('data-fedit'));
       var vt = x.closest('[data-xview]'); if (vt) { C.views[C.cur].S = C.S; C.cur = +vt.getAttribute('data-xview'); C.S = C.views[C.cur].S || startState(); C.views[C.cur].S = C.S; C.undo = []; C.redo = []; C.res = null; return afterChange(); }
@@ -1118,7 +1132,7 @@
     el.addEventListener('change', function (e: any) {
       var t = e.target, id: any;
       if (t.id === 'xcModel') { C.an = null; C.modelId = t.value; C.model = null; C.res = null; return canvasRender(C.el); }
-      if (t.id === 'xcMark') return commit(function () { C.S.mark = t.value; if (t.value === 'areas' && !C.S.map) C.S.map = firstMap(); });
+      if (t.id === 'xcMark') return commit(function () { C.S.mark = t.value; if (t.value === 'areas' && !C.S.map) C.S.map = firstMap(); if (t.value === 'gantt') viewPills().forEach(function (p: any) { if (C.F[p.f] && C.F[p.f].type === 'date') p.level = 'day'; }); });
       if (t.id === 'xcArea') { if (!t.value) return; try { localStorage.setItem('dixi-explore:map', t.value); } catch (x) { /* ignore */ } return commit(function () { C.S.map = t.value; }); }
       if (t.id === 'xcFit') return commit(function () { C.S.fit = t.value; });
       id = t.getAttribute('data-frel') || t.getAttribute('data-ftopn') || t.getAttribute('data-ftopdir') || t.getAttribute('data-fmin') || t.getAttribute('data-fmax');
@@ -1168,7 +1182,7 @@
       dual: r(3, 9, 6, 11) + r(13, 5, 6, 15) + r(23, 11, 6, 9) + '<polyline points="4,6 16,12 28,4" fill="none" stroke="#FF6A3D" stroke-width="2"/>',
       funnel: '<path d="M3,1 C8,7 18,8 34,8.5 M3,20 C8,14 18,13 34,12.5" fill="none" stroke="currentColor" stroke-width="1.3"/>' + [[8, 11], [13, 10], [19, 11.5], [26, 10]].map(function (p) { return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="1.7" fill="currentColor"/>'; }).join('') + '<path d="M24,1.5l2.6,2.6l-2.6,2.6l-2.6,-2.6Z" fill="#FF6A3D"/>',
       sunburst: '<circle cx="18" cy="10.5" r="5" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="18" cy="10.5" r="8.6" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="2.4" stroke-dasharray="9 1.5 14 1.5 6 1.5"/>',
-      waterfall: r(2, 11, 5, 9, '#8a94ad') + r(9, 6, 5, 5) + r(16, 2, 5, 4) + r(23, 2, 5, 7, '#FF6A3D') + r(30, 9, 5, 11, '#8a94ad'),
+      gantt: r(2, 2, 12, 4) + r(9, 8, 14, 4, '#7B70FF') + r(19, 14, 15, 4, '#b9b4f7'), waterfall: r(2, 11, 5, 9, '#8a94ad') + r(9, 6, 5, 5) + r(16, 2, 5, 4) + r(23, 2, 5, 7, '#FF6A3D') + r(30, 9, 5, 11, '#8a94ad'),
       steps: r(2, 2, 32, 4) + r(7, 8, 22, 4, '#7B70FF') + r(12, 14, 12, 4, '#b9b4f7'), bullet: r(2, 3, 32, 6, '#dcd9fc') + r(2, 5, 24, 2) + r(29, 2, 2, 8, '#FF6A3D') + r(2, 12, 26, 6, '#dcd9fc') + r(2, 14, 30, 2) + r(23, 11, 2, 8, '#FF6A3D'),
       cohort: r(2, 2, 7, 4) + r(11, 2, 7, 4, '#7B70FF') + r(20, 2, 7, 4, '#a9a2fb') + r(29, 2, 5, 4, '#d5d2fd') + r(2, 8, 7, 4) + r(11, 8, 7, 4, '#7B70FF') + r(20, 8, 7, 4, '#a9a2fb') + r(2, 14, 7, 4) + r(11, 14, 7, 4, '#7B70FF'),
       gauge: '<path d="M6,18 A12,12 0 0,1 30,18" fill="none" stroke="#dcd9fc" stroke-width="5"/><path d="M6,18 A12,12 0 0,1 24,7.6" fill="none" stroke="currentColor" stroke-width="5"/>',

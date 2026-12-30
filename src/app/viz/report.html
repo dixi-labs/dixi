@@ -9,7 +9,7 @@
      embedded rows, so clicking a chart filters the others and ↓ drills down without asking any server. -->
 <style>
 :root{--bg:#f6f7fb;--surface:#fff;--surface-2:#f8f9fc;--line:#e3e6ef;--text:#16123F;--muted:#6b7590;--brand:#4C3FE0;--brand-ink:#2a1f9e;--brand-soft:#e9e7fd;--err:#c0392b;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1020;--surface:#181a2e;--surface-2:#1f2238;--line:#2c3050;--text:#e9eaf6;--muted:#9aa1bf;--brand:#8b80ff;--brand-ink:#d8d4ff;--brand-soft:#2a2650;--err:#ff7b6b;color-scheme:dark}}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1020;--surface:#181a2e;--surface-2:#1f2238;--line:#2c3050;--text:#e9eaf6;--muted:#9aa1bf;--brand:#8b80ff;--brand-ink:#d8d4ff;--brand-soft:#2a2650;--err:#ff7b6b;--good:#3ecf95;--bad:#ff8a7c;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:1440px;margin:0 auto;padding:18px 20px 28px}
@@ -21,6 +21,7 @@ header .sub{color:var(--muted);font-size:12.5px;margin:3px 0 12px}
 .blk .bd{flex:1;min-height:0;position:relative}
 .blk.hdr{background:none;border:0;padding:4px 2px;justify-content:flex-end}.blk.hdr h2{margin:0;font-size:17px;font-weight:700}
 .blk.note .bd{color:var(--muted);font-size:13px;white-space:pre-wrap;overflow:auto}
+.blk.flt{padding:8px 12px}.blk.flt h3{margin:0 0 4px;font-size:12.5px;color:var(--muted)}
 .blk.nodata .bd{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12.5px;border:1px dashed var(--line);border-radius:8px;text-align:center;padding:10px}
 footer{color:var(--muted);font-size:11.5px;margin-top:14px}
 .msg{padding:30px;color:var(--muted)}
@@ -30,6 +31,7 @@ footer{color:var(--muted);font-size:11.5px;margin-top:14px}
 <body>
 <div class="wrap">
   <header><h1 id="t"></h1><div class="sub" id="sub"></div></header>
+  <div id="tabs" class="dxt" role="tablist" aria-label="Pages" hidden></div>
   <div id="params" class="dxp-bar dxb-ctl" hidden></div>
   <div id="chips" class="dxb-chips" hidden></div>
   <main id="grid" class="grid"><div class="msg">Loading data…</div></main>
@@ -46,12 +48,14 @@ footer{color:var(--muted);font-size:11.5px;margin-top:14px}
 <script>/*@MARKS@*/</script>
 <script>/*@STEPS@*/</script>
 <script>/*@COHORTCHART@*/</script>
+<script>/*@TIMELINE@*/</script>
 <script>/*@TREND@*/</script>
 <script>/*@FORECAST@*/</script>
 <script>/*@VIZ@*/</script>
 <script>/*@PNG@*/</script>
 <script>/*@VIEW@*/</script>
 <script>/*@PARAMS@*/</script>
+<script>/*@FILTERS@*/</script>
 <script>/*@LAYOUTJS@*/</script>
 <script>/*@BOARD@*/</script>
 <script>
@@ -65,7 +69,7 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
   var L = JSON.parse(document.getElementById('dixi-dashboard').textContent);
   var Q = window.DixiQuery, Gr = window.DixiGrain, W = window.DixiView, V = window.DixiViz;
   var MAPS = JSON.parse(document.getElementById('dixi-maps').textContent);      // areas of filled maps: nothing is loaded from outside
-  var DATA = {}, META = {}, board = null, G = {};
+  var DATA = {}, META = {}, board = null, G = {}, FL = window.DixiFilters, page = 1, names = FL.pages(L.pages), filters = L.blocks.filter(function (b) { return b.filter; });
   // Own order and colours of values: only those of the values in this file (query/look.js).
   var look = JSON.parse(document.getElementById('dixi-look').textContent);
   Object.keys(look).forEach(function (lab) { L.models[lab].model.fields.forEach(function (f) { Object.assign(f, window.DixiLook.own(look[lab], f.name)); }); });
@@ -95,12 +99,11 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
       var md = L.models[lab], pub = md.model;
       models[pub.id] = pub; byModel[pub.id] = lab;
       // The same specs the server used → the same grain (column names) as the embedded data.
-      var specs = [];
-      L.blocks.forEach(function (b) {
-        if (!b.view || b.view.model !== pub.id) return;
-        try { var S = W.norm(b.view.state), P = W.plans(W.fields(pub, S), S); if (P) { specs.push(P.plan.spec); if (P.plan2) specs.push(P.plan2.spec); } } catch (e) { /* drawn as an error in its block */ }
+      var specs = [], mine = L.blocks.filter(function (b) { return b.view && b.view.model === pub.id; });
+      mine.forEach(function (b) {
+        try { var S = W.norm(b.view.state), F = W.fields(pub, S), all = FL.wide(filters, b, F, S), P = W.plans(F, S, all); if (P) { specs.push(P.plan.spec); if (P.plan2) specs.push(P.plan2.spec); } } catch (e) { /* drawn as an error in its block */ }
       });
-      G[lab] = Gr.design(pub, specs, { extraDims: md.extraDims || [] });
+      G[lab] = Gr.design(pub, specs, { extraDims: md.extraDims || [], reach: FL.dates(filters, mine) });
       if (!(lab in DATA)) problems.push('No data for "' + pub.name + '".');
       else if (DATA[lab].length) {
         var r0 = DATA[lab][0], miss = G[lab].dims.concat(G[lab].measures).filter(function (c) { return !(c.name in r0); });
@@ -115,10 +118,12 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
       },
       shapes: function (id) { return MAPS[id] || null; }, today: today.toISOString().slice(0, 10),
       canDrill: function (mid, col) { var g = G[byModel[mid]]; return !!g && g.has(col); },
+      values: function (mid, col) { return Gr.values(DATA[byModel[mid]] || [], G[byModel[mid]], col); },
       kpiGrow: true,
       onChange: function () { board.chips($('#chips')); }
     });
     board.controls($('#params'));
+    FL.tabs($('#tabs'), names, function () { return page; }, function (n) { page = n; layout(); });
     layout();
     var foot = 'Created from dashboard ' + esc(L.code || '') + ' v' + esc(L.version) + '. Click a bar, cell or slice to filter the other charts. Values are calculated from the data in this file.';
     if (problems.length) foot = '<b style="color:var(--err)">' + problems.map(esc).join(' ') + '</b> ' + foot;
@@ -127,13 +132,17 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
 
   var drawnW = 0;
   function layout() {
-    var g = $('#grid'), f = window.DixiLayout.fit(L.blocks, g.clientWidth);
+    // The blocks of this page and of every page; a filter without a field has nothing to choose.
+    var on = L.blocks.filter(function (b) { var p = FL.pageOf(b, names.length || 1); return (!names.length || !p || p === page) && (b.chart !== 'filter' || b.filter); });
+    var g = $('#grid'), f = window.DixiLayout.fit(on, g.clientWidth);
     drawnW = g.clientWidth;
     g.style.gridTemplateColumns = 'repeat(' + f.cols + ',minmax(0,1fr))';
-    g.innerHTML = L.blocks.map(function (b, i) {
-      var x = f.blocks[i] || { span: f.cols, h: b.h }, st = 'grid-column:span ' + x.span + ';height:' + x.h + 'px';
+    board.setFilters(on.filter(function (b) { return b.filter; }));
+    g.innerHTML = on.map(function (b, k) {
+      var i = L.blocks.indexOf(b), x = f.blocks[k] || { span: f.cols, h: b.h }, st = 'grid-column:span ' + x.span + ';height:' + x.h + 'px';
       if (b.chart === 'header') return '<section class="blk hdr" style="grid-column:1/-1"><h2>' + esc(b.title || '') + '</h2></section>';
       if (b.chart === 'note') return '<section class="blk note" style="' + st + '">' + (b.title ? '<h3>' + esc(b.title) + '</h3>' : '') + '<div class="bd">' + esc(b.note || '') + '</div></section>';
+      if (b.filter) return '<section class="blk flt" style="' + st + '"><h3>' + esc(b.title || '') + '</h3><div class="bd" data-bi="' + i + '"></div></section>';
       if (!b.view) return '<section class="blk nodata" style="' + st + '">' + (b.title ? '<h3>' + esc(b.title) + '</h3>' : '') + '<div class="bd">No data: this chart was not created from a model.</div></section>';
       return '<section class="blk" style="' + st + '"><h3>' + esc(b.title || '') + (b.info || []).slice(0, 3).map(function (m) { return '<span data-dixi-info="' + esc(m) + '"></span>'; }).join('') + '</h3><div class="bd" data-bi="' + i + '"></div></section>';
     }).join('');

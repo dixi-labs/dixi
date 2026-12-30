@@ -15,6 +15,7 @@ import crypto = require('node:crypto');
 import charts = require('./charts.js');
 import chartlibrary = require('../chart-library/chartlibrary.js');
 import LIB = require('../chart-library/library.js');
+import FILTERS = require('../viz/filters.js');
 import reportpage = require('../reports/reportpage.js');  // a layout as the «page» block of a report
 import branding = require('../system/branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
 import liveDemo = require('../demo/livedemo.js');
@@ -61,7 +62,7 @@ function clean(sp: Dict) {
   if (!sp || typeof sp !== 'object' || !Array.isArray(sp.blocks)) return { error: 'Not a dashboard file.' };
   if (sp.blocks.length > MAX_BLOCKS) return { error: `A dashboard can hold at most ${MAX_BLOCKS} charts.` };
   const str = (v: any, n: number | undefined) => String(v == null ? '' : v).slice(0, n);
-  const blocks: any[] = [];
+  const blocks: any[] = [], pages = FILTERS.pages(sp.pages);
   for (const b of sp.blocks) {
     if (!b || !(charts.byId as Dict)[b.chart]) return { error: `Unknown chart type: ${str(b && b.chart, 40)}` };
     const m = b.meta && typeof b.meta === 'object' ? b.meta : {};
@@ -75,8 +76,13 @@ function clean(sp: Dict) {
     // A block added from Explore carries its view (model + shelves + filters): the data it will show once blocks get
     // data (v4, A3). Kept as given, small, never executed here.
     if (b.view && typeof b.view === 'object' && !Array.isArray(b.view) && typeof b.view.model === 'string' && JSON.stringify(b.view).length <= 20000) blocks[blocks.length - 1].view = b.view;
+    // What a reader can do with the page (viz/filters.ts): the field of a filter, the page of a block, a chart outside the filters.
+    const o = blocks[blocks.length - 1], f = b.chart === 'filter' && FILTERS.clean(b.filter);
+    if (f) o.filter = f;
+    if (pages.length && b.page !== undefined) o.page = FILTERS.pageOf(b, pages.length);
+    if (b.nofilter === true && o.view) o.nofilter = true;
   }
-  return { spec: { format: 'dixi-dashboard', version: 1, name: str(sp.name, 120), blocks } };
+  return { spec: Object.assign({ format: 'dixi-dashboard', version: 1, name: str(sp.name, 120) }, pages.length ? { pages } : {}, { blocks }) };
 }
 // Template library: one JSON file per template in app/builder/templates/ — adding a template = dropping a
 // file there (the Dashboard Builder design notes §13). Blocks whose chart type is not in the registry are dropped.
@@ -90,7 +96,7 @@ function templates() {
   const rankOf = (g: string) => { const i = TEMPLATE_GROUPS.indexOf(g); return i < 0 ? 99 : i; };
   return ds.sort((a, b) => rankOf(a.group) - rankOf(b.group) || String(a.label).localeCompare(String(b.label)));
 }
-const missing = (sp: any) => sp.blocks.filter((b: Dict) => b.chart !== 'note' && !b.meta.metric).length;
+const missing = (sp: any) => sp.blocks.filter((b: Dict) => !['note', 'header', 'filter'].includes(b.chart) && !b.meta.metric).length;
 
 /* ── codes, version status, report link (13.12.2026) ───────────────────────
  * Every dashboard gets a code people can say out loud: DB-0001, DB-0002… (own series, never reused, so it cannot
@@ -189,9 +195,12 @@ function aiMd(d: Dict, v: Dict, sp: Dict) {
   L.push(`Dashboard **${d.code}**, version **${v.n}** (saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}: “${v.note}”).`);
   L.push('Build a Dixi report from this layout: the SQL queries and a spec.json that declares these charts. Dixi draws the page: no HTML.', '');
   L.push('## Charts', '');
+  const pages = FILTERS.pages(sp.pages);
+  if (pages.length) L.push(`${pages.length} pages: ${pages.join(' · ')}. A block without a page below is on every page.`, '');
   sp.blocks.forEach((b: Dict, i: number) => {
-    const t = (charts.byId as Dict)[b.chart];
-    L.push(`${i + 1}. **${b.title || '(no title)'}** — ${t ? t.label : b.chart} (\`${b.chart}\`), width ${b.w}/12, height ${b.h}px`);
+    const t = (charts.byId as Dict)[b.chart], at = pages.length ? FILTERS.pageOf(b, pages.length) : 0;
+    L.push(`${i + 1}. **${b.title || '(no title)'}** — ${t ? t.label : b.chart} (\`${b.chart}\`), width ${b.w}/12, height ${b.h}px${at ? `, page "${pages[at - 1]}"` : ''}`);
+    if (b.filter) L.push(`   - readers choose ${b.filter.kind === 'period' ? 'a period' : 'values'} of: ${b.filter.on.map((x: Dict) => `${x.col} (${x.modelName || x.model})`).join(', ')}`);
     const m = b.meta || {};
     if (m.metric) L.push(`   - metric: ${m.metric}`);
     if (m.by) L.push(`   - broken down by: ${m.by}`);
@@ -488,5 +497,5 @@ function mcpStatus(user: User, a: Dict) {
   return { ok: true, version: publicVersion(d, d.versions.find((x: Dict) => x.n === (Number(a.version) || d.current))) };
 }
 
-export = { init, api, catalog: charts.catalog, templates,
+export = { init, api, catalog: charts.catalog, templates, clean,
   mcp: { templates: mcpTemplates, template: mcpTemplate, charts: mcpCharts, list: mcpList, get: mcpGet, save: mcpSave, status: mcpStatus } };

@@ -9,6 +9,26 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const rules = require('../builder/layout.js');
+
+test('a dropped block breaks no row up: it goes above or below, unless it fits into the row', () => {
+  const b = (id, w) => ({ id, w }), four = [b('a', 3), b('b', 3), b('c', 3), b('d', 3)], under = b('u', 12), wide = b('x', 12);
+  for (const at of [1, 2, 3]) { assert.equal(rules.place([...four, under], wide, at, true), 4); assert.equal(rules.place([...four, under], wide, at, false), 0); }
+  assert.equal(rules.place(four.slice(0, 3), b('x', 3), 1, true), 1, 'it fits: 9 columns and 3');
+  assert.equal(rules.place([...four, b('e', 4), b('f', 4), b('g', 4)], b('x', 8), 4, true), 7, 'above e, f, g it would take e into its own row');
+  assert.equal(rules.place([], wide, 0), 0); assert.equal(rules.place([under], b('x', 4), 1, true), 1);
+});
+
+test('Fill row spreads the widths over 12 columns in their proportion and makes none narrower', () => {
+  const f = (...w) => rules.fill(w.map((x) => ({ w: x })));
+  assert.deepEqual(f(3, 3, 3), [4, 4, 4]); assert.deepEqual(f(4), [12]); assert.deepEqual(f(5, 4), [7, 5]); assert.deepEqual(f(2, 2, 2, 2, 2), [3, 3, 2, 2, 2]); assert.deepEqual(f(6, 6), [6, 6]);
+  for (let a = 1; a < 12; a++) for (let b = 1; a + b <= 12; b++) { const [x, y] = f(a, b); assert.ok(x + y === 12 && x >= a && y >= b, `${a}, ${b}`); }
+});
+
+test('the Builder edits on the drawn 12 columns down to 700 px; a report of that width still reflows', () => {
+  const b = [{ chart: 'bar', w: 4, h: 240 }, { chart: 'line', w: 8, h: 240 }];
+  assert.deepEqual(rules.fit(b, 860, true).blocks.map((x) => x.span), [4, 8]);
+  assert.equal(rules.fit(b, 860).cols, 6); assert.equal(rules.fit(b, 690, true).cols, 6);
+});
 const charts = require('../builder/charts.js');
 
 const DIR = path.join(__dirname, '..', 'builder', 'templates');

@@ -18,6 +18,8 @@
   <span class="status" id="status"></span>
   <span class="grow"></span>
   <button class="btn" id="btnOpen" title="Templates, charts and your dashboards">Library</button>
+  <button class="btn ico" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button>
+  <button class="btn ico" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>↷</button>
   <button class="btn" id="btnAdd" title="Add a chart">＋ Add chart</button>
   <button class="btn" id="btnMode" title="Switch between edit and view">View</button>
   <button class="btn" id="btnVersions" title="Version history">Versions</button>
@@ -36,8 +38,10 @@
 </header>
 
 <main id="main">
+  <div id="pages" class="pages" hidden></div>
   <div id="xparams" class="dxp-bar dxb-ctl" hidden></div>
   <div id="xchips" class="dxb-chips" hidden></div>
+  <p id="narrow" class="note" hidden>Widths are edited on a wider window</p>
   <div id="grid" class="grid" aria-label="Dashboard layout"></div>
   <div id="empty" class="empty" hidden>
     <p><b>This dashboard is empty.</b></p>
@@ -88,7 +92,7 @@
 
 <dialog id="dlgDraft" class="dlg wide">
   <h3>Make report draft — <span id="draftLabel"></span></h3>
-  <p class="note">Creates a report from the model-based charts of this version, with one query per model. Viewers can click a chart to filter the others and click ↓ to drill down, without querying the source again. Charts with sample data remain empty in the report.</p>
+  <p class="note">Creates a report from the model-based charts of this version, with one query per model. Viewers can click a chart to filter the others and click ↓ to drill down, use the filters and open the pages, without querying the source again. Charts with sample data remain empty in the report.</p>
   <p class="note">The draft is saved in <b>Library › Drafts</b> and built with real data. Nothing is published until an admin clicks <b>Publish</b>.</p>
   <div id="draftOut" class="note"></div>
   <div class="actions"><button class="btn" data-close>Close</button><button class="btn primary" id="draftOk">Make report draft</button></div>
@@ -109,6 +113,7 @@
   <div class="actions"><button class="btn" data-close>Cancel</button></div>
 </dialog>
 
+<div id="say" class="say" aria-live="polite"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <!-- The charts of Dixi and their sample rows (Chart gallery). -->
@@ -122,12 +127,14 @@
 <script src="../_models/steps.js"></script>
 <script src="../_models/cohort.js"></script>
 <script src="../_models/cohortchart.js"></script>
+<script src="../_models/timeline.js"></script>
 <script src="../_models/trend.js"></script>
 <script src="../_models/forecast.js"></script>
 <script src="../_models/viz.js"></script>
 <script src="../_models/png.js"></script>
 <script src="../_models/view.js"></script>
 <script src="../_models/params.js"></script>
+<script src="../_models/filters.js"></script>
 <script src="../_models/board.js"></script>
 <script src="layout.js"></script>
 <script src="builder.js"></script>
