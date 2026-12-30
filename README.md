@@ -74,7 +74,7 @@ Those gaps are the best places to help.
 ## Quick start
 
 ```bash
-git clone --branch v1.5.2 https://github.com/dixi-labs/dixi.git
+git clone --branch v1.6.0 https://github.com/dixi-labs/dixi.git
 cd dixi/src
 ./install.sh --local
 ```

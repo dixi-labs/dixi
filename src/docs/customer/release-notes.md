@@ -6,6 +6,33 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## 1.6.0 — 30 December 2026
+
+**Before you upgrade:** no new settings, and your dashboards and reports stay as they are. Take a backup, as always. Update the Dixi plugin for Claude to 1.7.3 if an
+AI should continue drafts that have pages or filters. Coming from 1.5.1 or earlier? Read the notes of 1.5.2 too: it closes security holes.
+
+**New in the Dashboard Builder: a complete report without an AI**
+- **Filters for readers.** The block **Filter** is now a real one: a period, or a list of values with a search. It works in the dashboard and in the report made
+  from it, and the numbers are calculated again on the page.
+- **Pages.** Click **＋ Add page**. Readers see tabs.
+- **Big numbers** can show the change against last year or the previous period, and a trend line: **Big number ▾** in Explore.
+- **Timeline (Gantt)** draws tasks from their start and end dates.
+
+See [Start from charts you made yourself](build-reports.md#start-from-charts-you-made-yourself).
+
+**Moving and resizing charts is easier**
+- **Undo** and **Redo**: Ctrl+Z, Ctrl+Shift+Z and two buttons, for the last 100 steps. **Remove** no longer asks first.
+- **Drag a chart by its whole header**, with a mouse, a pen or a finger. A line shows where it will stand, and a row is never broken up.
+- **Resizing works in a normal laptop window.** Before, the handles were missing below about 1,130 pixels.
+- **A new toolbar** above the chart: a menu with widths, **Fill row** and **Duplicate**.
+- **Keys** for the selected chart: arrows, Shift and arrows, Delete, Ctrl+D.
+
+See [Move and resize the charts](build-reports.md#move-and-resize-the-charts).
+
+**Good to know**
+- Existing dashboards and reports do not change. A **Filter** block that you placed before was a picture: click it and select a field, or remove it.
+- A header block shows the tabs in its note only as a picture. Use pages instead.
+
 ## 1.5.2 — 28 December 2026
 
 **This version closes security holes. Upgrade soon**, above all when people who are not admins have the Editor role. The details follow once
