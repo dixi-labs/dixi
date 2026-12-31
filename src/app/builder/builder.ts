@@ -524,6 +524,8 @@
   }
   var rz: any;
   window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(paint, 120); });
+  // The bar can take two rows: the panel at the side starts below it, wherever that is.
+  new ResizeObserver(function () { document.documentElement.style.setProperty('--bar-h', $('.bar').offsetHeight + 'px'); }).observe($('.bar'));
 
   /* ── editing events ──────────────────────────────────────────────────── */
   $('#grid').addEventListener('click', function (e: any) {

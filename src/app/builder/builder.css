@@ -90,7 +90,7 @@ body.edit .blk .kind{flex:0 9999 auto;min-width:0;overflow:hidden;text-overflow:
 .wmenu button{display:block;width:100%;padding:6px 10px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;text-align:left;color:#24304a;cursor:pointer}
 .wmenu button:hover,.wmenu button:focus-visible{background:#EEEDFD;outline:none}.wmenu button[aria-checked=true]{color:#4C3FE0;font-weight:700}
 /* the format of one chart: on the right of a wide window, a sheet at the bottom of a narrow one */
-.fmt{position:fixed;right:0;top:56px;bottom:0;z-index:15;width:300px;display:flex;flex-direction:column;background:#fff;border-left:1px solid #e3e6ef;font-size:13px;color:#24304a}
+.fmt{position:fixed;right:0;top:var(--bar-h,56px);bottom:0;z-index:15;width:300px;display:flex;flex-direction:column;background:#fff;border-left:1px solid #e3e6ef;font-size:13px;color:#24304a}
 body.fmt-on #main{margin-right:300px}
 .fmt-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:14px 16px 10px;border-bottom:1px solid #eef0f5}.fmt-h h2{margin:0;font-size:15px;color:#16123F}.fmt-h p{margin:2px 0 0;font-size:12.5px;color:#5f6880;overflow-wrap:anywhere}
 .fmt-b{flex:1;min-height:0;overflow:auto;padding:4px 16px 12px;overscroll-behavior:contain}
@@ -214,10 +214,13 @@ body.view .blk .ttl[data-empty="1"]{visibility:hidden}
 /* the grid reflows in builder.js (layout.js → fit): 12 / 6 / 2 columns by the grid's own width */
 body[data-bp="tablet"] .rs,body[data-bp="phone"] .rs,body[data-bp="tablet"] .ctl .size,body[data-bp="phone"] .ctl .size{display:none}
 #narrow{margin:0 0 10px}
+/* One row still, and little room: first the words of the status go, then the name gets shorter; every button stays. Letters are wider on some
+   computers and a company has its own logo: what does not fit even then goes to a second row, never off the page. */
+@media(min-width:900.02px){.bar .name{min-width:90px;flex-shrink:1000}.bar .status{min-width:0;overflow:hidden;text-overflow:ellipsis}}
+@media(min-width:900.02px) and (max-width:1240px){.bar{flex-wrap:wrap;height:auto;min-height:56px;padding:8px 14px}.bar .sep{display:none}.bar .btn{padding:0 8px}
+.bar .name{flex:1000000 1 90px;max-width:180px}.bar .status{flex:1000 1 0;max-width:max-content}.bar .btn.primary{margin-left:auto}}
+@media(min-width:900.02px) and (max-width:1080px){.bar{gap:6px}.bar .status{display:none}}
 /* Narrow: the logo, the name and «⋯» on the first line, the other buttons below. No sideways scroll: it also cut the menu off. */
-/* one row still, and no room: first the words of the status go, then the name gets shorter; every button stays */
-@media(min-width:900.02px) and (max-width:1240px){.bar .sep{display:none}.bar .btn{padding:0 8px}.bar .name{flex:0 1 180px;min-width:90px}.bar .status{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}}
-@media(min-width:900.02px) and (max-width:1080px){.bar .status{display:none}}
 @media(max-width:900px){.bar{flex-wrap:wrap;height:auto;padding:8px 12px}.bar .status,.bar .sep{display:none}.bar .name{flex:1 1 0;min-width:0;max-width:none}
 .bar .dd{order:1}.bar .grow{order:2;flex:1 0 100%}.bar .btn{order:3}.bar .dd .btn{order:0}main{padding:12px}}
 @media(max-width:480px){.bar{gap:6px}.bar>.btn{padding:0 7px;font-size:12px}.bar>.btn.primary{margin-left:auto}}

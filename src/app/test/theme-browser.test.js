@@ -134,12 +134,16 @@ it('on a narrow window it is a sheet at the bottom, and the button is in reach o
   await page.click('#theme [data-do=close]'); await page.size(390, 844); await page.sleep(200); const b = await page.box('#btnTheme'); assert.ok(b.x >= 0 && b.x + b.w <= 390, JSON.stringify(b)); assert.equal(await page.js('document.documentElement.scrollWidth<=innerWidth'), true);
 });
 
-it('the bar fits its window at every width: nothing is cut off, also with unsaved work', async () => {
+it('the bar fits its window at every width: nothing is cut off, also with unsaved work, wide letters and a wide logo', async () => {
   await start(901, 800); await page.click('#theme [data-do=close]'); await page.js("(()=>{const n=document.querySelector('#dashName');n.value='A dashboard with a rather long name';n.dispatchEvent(new Event('input',{bubbles:true}))})()");
-  for (const w of [901, 940, 1000, 1024, 1100, 1180, 1239, 1241, 1280]) {
-    await page.size(w, 800); await page.sleep(60); const r = await page.js("(()=>{const d=document.documentElement,all=[...document.querySelectorAll('.bar .btn,#dashName')].filter(e=>e.offsetWidth).map(e=>e.getBoundingClientRect()).sort((a,b)=>a.left-b.left);return {wide:d.scrollWidth-d.clientWidth,right:d.clientWidth-all.at(-1).right,over:all.some((b,i)=>i&&b.left<all[i-1].right),name:document.querySelector('#dashName').offsetWidth}})()");
-    assert.ok(r.wide <= 0 && r.right >= 0 && !r.over && r.name >= 90, w + ' ' + JSON.stringify(r));
+  // The letters of Linux are wider than those of Windows, and a logo can be 180 pixels: then a second row, and the panel starts below it.
+  for (const css of ['', '.bar{letter-spacing:.6px}', '.bar{letter-spacing:1px}.bar .brand{width:180px}']) for (const w of [901, 940, 1000, 1024, 1100, 1180, 1239, 1241, 1280, 1366]) {
+    await page.js(`(()=>{const s=document.querySelector('#wideLetters')||document.head.appendChild(Object.assign(document.createElement('style'),{id:'wideLetters'}));s.textContent=${JSON.stringify(css)}})()`);
+    await page.size(w, 800); await page.sleep(60); const r = await page.js("(()=>{const d=document.documentElement,all=[...document.querySelectorAll('.bar .btn,#dashName')].filter(e=>e.offsetWidth).map(e=>e.getBoundingClientRect()).sort((a,b)=>Math.round((a.top-b.top)/20)||a.left-b.left);return {wide:d.scrollWidth-d.clientWidth,right:d.clientWidth-Math.max(...all.map(b=>b.right)),over:all.some((b,i)=>i&&b.top<all[i-1].bottom&&b.left<all[i-1].right),name:document.querySelector('#dashName').offsetWidth}})()");
+    assert.ok(r.wide <= 0 && r.right >= 0 && !r.over && r.name >= 90, w + ' ' + css + ' ' + JSON.stringify(r));
   }
+  await page.size(901, 800); await page.click('#btnTheme'); await page.sleep(80); const bar = await page.box('.bar'), panel = await page.box('#theme');
+  assert.ok(bar.h > 60 && Math.abs(panel.y - bar.h) < 1.5, JSON.stringify([bar, panel])); await shot('bar-two-rows');
 });
 
 it('company: without a brand color it cannot be chosen and says where to set one; with one the charts take it, and a shade that is changed is named', async () => {
