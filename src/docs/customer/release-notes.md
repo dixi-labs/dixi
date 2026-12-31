@@ -6,6 +6,13 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## 1.7.1 — 31 December 2026
+
+**Before you upgrade:** two fixes in the Dashboard Builder, no new settings. Coming from 1.6.0 or earlier? Read the notes of 1.7.0 too.
+
+- **Theme:** **Company** stays off until you set a brand color. In 1.7.0 it could be picked before that, and it painted the charts in the violet of Dixi.
+- **The bar at the top** fits a window between 900 and 1,240 pixels wide. **Save version** was cut off at the right edge.
+
 ## 1.7.0 — 31 December 2026
 
 **Before you upgrade:** no new settings, and your dashboards and reports stay as they are. Take a backup, as always. Update the Dixi plugin for Claude to 1.7.4, so that an
