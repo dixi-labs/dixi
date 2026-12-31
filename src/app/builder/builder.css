@@ -215,6 +215,9 @@ body.view .blk .ttl[data-empty="1"]{visibility:hidden}
 body[data-bp="tablet"] .rs,body[data-bp="phone"] .rs,body[data-bp="tablet"] .ctl .size,body[data-bp="phone"] .ctl .size{display:none}
 #narrow{margin:0 0 10px}
 /* Narrow: the logo, the name and «⋯» on the first line, the other buttons below. No sideways scroll: it also cut the menu off. */
+/* one row still, and no room: first the words of the status go, then the name gets shorter; every button stays */
+@media(min-width:900.02px) and (max-width:1240px){.bar .sep{display:none}.bar .btn{padding:0 8px}.bar .name{flex:0 1 180px;min-width:90px}.bar .status{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}}
+@media(min-width:900.02px) and (max-width:1080px){.bar .status{display:none}}
 @media(max-width:900px){.bar{flex-wrap:wrap;height:auto;padding:8px 12px}.bar .status,.bar .sep{display:none}.bar .name{flex:1 1 0;min-width:0;max-width:none}
 .bar .dd{order:1}.bar .grow{order:2;flex:1 0 100%}.bar .btn{order:3}.bar .dd .btn{order:0}main{padding:12px}}
 @media(max-width:480px){.bar{gap:6px}.bar>.btn{padding:0 7px;font-size:12px}.bar>.btn.primary{margin-left:auto}}

@@ -134,6 +134,14 @@ it('on a narrow window it is a sheet at the bottom, and the button is in reach o
   await page.click('#theme [data-do=close]'); await page.size(390, 844); await page.sleep(200); const b = await page.box('#btnTheme'); assert.ok(b.x >= 0 && b.x + b.w <= 390, JSON.stringify(b)); assert.equal(await page.js('document.documentElement.scrollWidth<=innerWidth'), true);
 });
 
+it('the bar fits its window at every width: nothing is cut off, also with unsaved work', async () => {
+  await start(901, 800); await page.click('#theme [data-do=close]'); await page.js("(()=>{const n=document.querySelector('#dashName');n.value='A dashboard with a rather long name';n.dispatchEvent(new Event('input',{bubbles:true}))})()");
+  for (const w of [901, 940, 1000, 1024, 1100, 1180, 1239, 1241, 1280]) {
+    await page.size(w, 800); await page.sleep(60); const r = await page.js("(()=>{const d=document.documentElement,all=[...document.querySelectorAll('.bar .btn,#dashName')].filter(e=>e.offsetWidth).map(e=>e.getBoundingClientRect()).sort((a,b)=>a.left-b.left);return {wide:d.scrollWidth-d.clientWidth,right:d.clientWidth-all.at(-1).right,over:all.some((b,i)=>i&&b.left<all[i-1].right),name:document.querySelector('#dashName').offsetWidth}})()");
+    assert.ok(r.wide <= 0 && r.right >= 0 && !r.over && r.name >= 90, w + ' ' + JSON.stringify(r));
+  }
+});
+
 it('company: without a brand color it cannot be chosen and says where to set one; with one the charts take it, and a shade that is changed is named', async () => {
   await start(); assert.equal(await page.js(`document.querySelector('${radio('colors', 'company')}').disabled`), true); assert.match(await page.js('document.querySelector("#theme [data-note]").innerText'), /Settings → Branding/);
   await post('/_branding', { color: '#1f7ae0' }); try {
