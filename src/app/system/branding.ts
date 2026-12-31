@@ -108,8 +108,11 @@ function builderCss() {
 /** For pages inside the app frame (Connections, Health…): same order, no top bar rules. */
 const frameCss = () => KIT.css + css(true);
 const color = () => saved.color || '';
-/** The main color of the organization, '' when none was set: from Settings, else from the theme file of this build. */
-const brand = (): string => color() || (/--brand:\s*(#[0-9a-f]{6})\b/i.exec(KIT.css) || ['', ''])[1].toLowerCase();
+/** The main color of the organization, '' when none was set: from Settings, else from the theme file of the build. The file every image ships
+ *  holds the color of Dixi itself: that is nobody's choice, so it does not count. */
+const DIXI_COLOR = '#4c3fe0';
+const brandOf = (own: string, kit: string): string => { const c = (/--brand:\s*(#[0-9a-f]{6})\b/i.exec(kit) || ['', ''])[1].toLowerCase(); return own || (c === DIXI_COLOR ? '' : c); };
+const brand = () => brandOf(color(), KIT.css);
 
 // ── API (admins) ───────────────────────────────────────────────────────────────────────────────────────────────
 function imageOf(v: string | null | undefined, max: number, label: string) {
@@ -173,4 +176,4 @@ function api(req: Req, res: Res, url: URL, user: User) {
   return true;
 }
 
-export { init, api, name, sub, org, logoHtml, faviconTag, builderCss, appCss, frameCss, color, brand, css, ink, KIT };
+export { init, api, name, sub, org, logoHtml, faviconTag, builderCss, appCss, frameCss, color, brand, css, ink, KIT, brandOf };

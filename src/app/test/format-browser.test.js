@@ -26,7 +26,7 @@ const live = (id, w, x, y, mark, sh, style) => block(id, mark === 'line' ? 'line
 test.before(async () => {
   browser = await launch(); if (!browser) return;
   const port = await require('./lib/port.js').freePort(); base = `http://127.0.0.1:${port}`; work = fs.mkdtempSync(path.join(os.tmpdir(), 'dixi-format-'));
-  const env = { ...process.env, PORT: String(port), DIXI_BIND: '127.0.0.1', WORK_DIR: work, DATA_DIR: path.join(work, '_data'), DIXI_PROXY_SECRET: SECRET, ADMIN_EMAILS: ADMIN, DIXI_SECRET_KEY: 'k'.repeat(44), DIXI_EXPLORE_PER_MIN: '900', NODE_ENV: 'test' };
+  const env = { ...process.env, PORT: String(port), DIXI_BIND: '127.0.0.1', WORK_DIR: work, DATA_DIR: path.join(work, '_data'), DIXI_PROXY_SECRET: SECRET, ADMIN_EMAILS: ADMIN, DIXI_SECRET_KEY: 'k'.repeat(44), APP_BRAND_DIR: 'brand', DIXI_EXPLORE_PER_MIN: '900', NODE_ENV: 'test' };
   child = spawn(process.execPath, ['-r', './dixi-auth.js', 'server.js'], { cwd: APP, env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.on('data', (b) => { logs += b; }); child.stderr.on('data', (b) => { logs += b; });
   for (let i = 0; ; i++) {
