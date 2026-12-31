@@ -6,7 +6,10 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
-## Next version
+## 1.7.0 — 31 December 2026
+
+**Before you upgrade:** no new settings, and your dashboards and reports stay as they are. Take a backup, as always. Update the Dixi plugin for Claude to 1.7.4, so that an
+AI keeps the places of the charts when it changes a dashboard. Coming from 1.5.1 or earlier? Read the notes of 1.5.2 too: it closes security holes.
 
 **Format a chart**
 - **Format** in the toolbar, or **Enter** on a chart: highlight a value, add a reference line, and set labels, legend, numbers, axis and main color.
