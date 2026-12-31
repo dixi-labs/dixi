@@ -13,6 +13,7 @@ import G = require('../query/grain.js');
 import W = require('../viz/view.js');
 import FILTERS = require('../viz/filters.js');
 import RP = require('../reports/reportpage.js');
+import LAYOUT = require('./layout.js');
 
 const FILE = 'builder/report.html';
 
@@ -79,7 +80,7 @@ function outline(files: any[], notes?: any[]) {
     const m = L.models[label];
     try { const P = plan(m.model, L.blocks.filter((b: Dict) => b.view && b.label === label), '', L.blocks.filter((b: Dict) => b.filter)); grain[label] = G.design(m.model, P.specs, { extraDims: m.extraDims || [], reach: P.reach }); } catch { /* the charts are still listed */ }
   }
-  for (const b of L.blocks) {
+  for (const b of LAYOUT.told(L.blocks, (L.pages || []).length)) {
     const title = String(b.title || ''), wrote = (notes || []).find((n: Dict) => String(n.id) === String(b.id)), asked = wrote && wrote.asked;
     if (b.chart === 'header' || b.chart === 'filter') { if (b.chart === 'filter') blocks.push(Object.assign({ title, chart: 'filter' }, b.filter ? { readers_choose: b.filter.kind === 'period' ? 'a period' : 'values', columns: b.filter.on.map((x: Dict) => x.col) } : {}, asked ? { asked } : {})); continue; }
     if (b.chart === 'note') { blocks.push({ title, chart: 'note', text: b.note || '' }); if (b.note || title) page.push(Object.assign({ chart: 'note', title: title || undefined, text: String(b.note || title).slice(0, 2000) }, size(b))); continue; }

@@ -35,17 +35,21 @@ body{font-family:system-ui,'Segoe UI',sans-serif;background:#f5f6fa;color:#1d223
 .dd-h{margin-top:6px;padding:8px 10px 2px;border-top:1px solid #e3e6ef;font-size:11.5px;font-weight:600;color:#6b7590}
 main{padding:16px}
 #grid{position:relative}
+/* a toolbar that is not shown can reach past the window: that is nothing to scroll to */
+body.edit #main{overflow-x:clip}
 .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-items:start}
-.blk{position:relative;background:#fff;border:1px solid #e3e6ef;border-radius:12px;display:flex;flex-direction:column;min-width:0}
+.blk{position:relative;background:#fff;border:1px solid var(--dx-line,#e3e6ef);border-radius:var(--dx-round,12px);display:flex;flex-direction:column;min-width:0}
 .blk.sel{border-color:#4C3FE0;box-shadow:0 0 0 1px #4C3FE0}.blk:focus{outline:none}.blk:focus-visible{outline:3px solid #b9b2ff;outline-offset:1px}
-body.view .blk.sel{border-color:#e3e6ef;box-shadow:none}
+body.view .blk.sel{border-color:var(--dx-line,#e3e6ef);box-shadow:none}
 /* a chart that was just added */
 .blk.new{animation:fresh 1.1s ease-out}@keyframes fresh{0%,40%{box-shadow:0 0 0 4px #FF6A3D}100%{box-shadow:0 0 0 1px #4C3FE0}}
 .say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.blk.drag{opacity:.35}
-/* a block that is moved: its copy under the pointer, and the line where it will stand */
+/* a block that is moved: its copy under the pointer, itself as an outline where it will stand (in a narrow window a line shows that) */
+#grid .blk.drag{outline:2px dashed #4C3FE0;outline-offset:-1px;border-color:transparent;box-shadow:none;background:rgba(76,63,224,.05)}.blk.drag>*{opacity:.3}.blk.away{opacity:.35}
 .blk.copy{position:fixed;left:0;top:0;z-index:40;transform-origin:0 0;opacity:.82;pointer-events:none;box-shadow:0 16px 40px rgba(22,18,63,.28);border-color:#4C3FE0}
 .dline{position:absolute;z-index:14;border-radius:2px;background:#4C3FE0;pointer-events:none}
+/* words in a chart are not to be selected while editing: every click and drag there is for the block */
+body.edit .blk{user-select:none;-webkit-user-select:none}body.edit .blk :is(input,textarea){user-select:text;-webkit-user-select:text}
 body.is-moving{user-select:none;-webkit-user-select:none;cursor:grabbing}body.is-moving #grid *{cursor:grabbing!important}
 body.is-moving .blk .ctl{opacity:0!important}
 body.is-moving .dxb-tip,body.is-resizing .dxb-tip{display:none!important}
@@ -69,7 +73,7 @@ body.view .rs{display:none}
 body.edit .blk .hd{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .blk .grip{flex:none;display:grid;place-items:center;width:26px;height:26px;margin:0 -4px 0 -6px;border-radius:6px;color:#8b94ab;font-size:15px;touch-action:none}
 .blk .hd:hover .grip{background:#f0f1f7;color:#4a5675}
-.blk .ttl{flex:1;min-width:0;border:1px solid transparent;border-radius:6px;padding:3px 6px;font:inherit;font-weight:700;font-size:13.5px;color:#16123F;background:none}
+.blk .ttl{flex:1;min-width:0;border:1px solid transparent;border-radius:6px;padding:3px 6px;font:inherit;font-weight:700;font-size:calc(13.5px*var(--dx-size,1));color:#16123F;background:none}
 /* the title is as wide as its words: the rest of the header is there to drag */
 @supports(field-sizing:content){body.edit .hd .ttl{flex:0 1 auto;field-sizing:content;min-width:60px;margin-right:auto}}
 .blk .ttl:hover{border-color:#e3e6ef}
@@ -85,6 +89,32 @@ body.edit .blk .kind{flex:0 9999 auto;min-width:0;overflow:hidden;text-overflow:
 .wmenu{position:absolute;left:0;top:calc(100% + 5px);z-index:12;min-width:92px;padding:4px;background:#fff;border:1px solid #d9deea;border-radius:8px;box-shadow:0 10px 30px rgba(22,18,63,.18)}
 .wmenu button{display:block;width:100%;padding:6px 10px;border:0;border-radius:6px;background:none;font:inherit;font-size:13px;text-align:left;color:#24304a;cursor:pointer}
 .wmenu button:hover,.wmenu button:focus-visible{background:#EEEDFD;outline:none}.wmenu button[aria-checked=true]{color:#4C3FE0;font-weight:700}
+/* the format of one chart: on the right of a wide window, a sheet at the bottom of a narrow one */
+.fmt{position:fixed;right:0;top:56px;bottom:0;z-index:15;width:300px;display:flex;flex-direction:column;background:#fff;border-left:1px solid #e3e6ef;font-size:13px;color:#24304a}
+body.fmt-on #main{margin-right:300px}
+.fmt-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:14px 16px 10px;border-bottom:1px solid #eef0f5}.fmt-h h2{margin:0;font-size:15px;color:#16123F}.fmt-h p{margin:2px 0 0;font-size:12.5px;color:#5f6880;overflow-wrap:anywhere}
+.fmt-b{flex:1;min-height:0;overflow:auto;padding:4px 16px 12px;overscroll-behavior:contain}
+.fmt fieldset{border:0;margin:0;padding:12px 0 4px;display:grid;grid-template-columns:1fr 1fr;gap:0 10px;align-items:start}.fmt fieldset+fieldset{border-top:1px solid #eef0f5}
+.fmt legend{float:left;width:100%;grid-column:1/-1;padding:0;margin:0 0 8px;font-size:13px;font-weight:700;color:#16123F}
+.fmt .fld[role=radiogroup],.fmt .tick,.fmt-two{grid-column:1/-1}.fmt-two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;align-items:start}
+.fmt fieldset>.fld:only-of-type,.fmt .fld:has([data-f=highlight]){grid-column:1/-1}
+.fmt .fld:has(.fmt-e){grid-column:1/-1}.fmt [aria-invalid]{border-color:#c2372f}.fmt input:disabled{background:#f5f6fa;color:#98a0b3}
+.fmt-e,.fmt-n{display:block;margin-top:4px;font-size:12px;font-weight:400;line-height:1.35;color:#5f6880}.fmt-e{color:#b3261e}
+.fmt-colors{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.fmt-colors label{position:relative;cursor:pointer}.fmt-colors input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.fmt-colors i{display:block;width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(22,18,63,.12)}.fmt-colors i.auto{background:linear-gradient(135deg,#fff 47%,#98a0b3 48%,#98a0b3 52%,#fff 53%);box-shadow:inset 0 0 0 1px #b9c0d3}
+.fmt-colors :checked+i{outline:2px solid #16123F;outline-offset:2px}.fmt-colors :focus-visible+i{outline:3px solid #7B70FF;outline-offset:2px}
+/* the theme of the whole dashboard: the same panel */
+.fmt-pals{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-top:6px}.fmt-pals label{position:relative;display:block;padding:8px;border:1px solid #d9deea;border-radius:8px;cursor:pointer;text-align:center;font-weight:600;color:#24304a}
+.fmt-pals input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.fmt-pals .pv{display:block;width:96px;height:72px;margin:0 auto;overflow:hidden;pointer-events:none}.fmt-pals small{display:block;font-weight:400;font-size:11.5px;color:#5f6880}
+.fmt-seg{display:flex;margin-top:6px;border:1px solid #d9deea;border-radius:8px}.fmt-seg label{position:relative;flex:1;padding:7px 4px;text-align:center;font-weight:600;color:#24304a;cursor:pointer;border-radius:7px}
+.fmt-seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.fmt-seg label:has(:checked){background:#EEEDFD;color:#3a2fc0;box-shadow:0 0 0 1px #4C3FE0}
+.fmt-pals label:hover{border-color:#4C3FE0}.fmt-pals label:has(:checked){border-color:#4C3FE0;box-shadow:0 0 0 1px #4C3FE0;color:#3a2fc0}.fmt-pals label:has(:disabled){opacity:.6;cursor:default}.fmt-pals :disabled{cursor:default}
+:is(.fmt-pals,.fmt-seg) label:has(:focus-visible){outline:3px solid #7B70FF;outline-offset:2px}
+/* what stands around the charts while editing keeps the font of the Builder */
+.blk .ctl,.blk .meta,.blk .kind,.blk .about,.pgs{font-family:system-ui,'Segoe UI',sans-serif}
+.fmt-f{display:flex;gap:6px;padding:10px 16px;border-top:1px solid #eef0f5}.fmt-f .btn{flex:1}
+@media(max-width:899.98px){.fmt{left:0;top:auto;width:auto;max-height:min(46vh,420px);border:0;border-top:1px solid #d9deea;border-radius:14px 14px 0 0;box-shadow:0 -10px 30px rgba(22,18,63,.16);z-index:25}
+body.fmt-on #main{margin-right:0;padding-bottom:calc(min(46vh,420px) + 24px)}body.fmt-on .toast{bottom:calc(min(46vh,420px) + 12px)}}
 /* room for the toolbar of the first row, so that it does not cover the pages */
 body.edit #grid{margin-top:32px}
 .blk .info{border:0;background:none;color:#7a849c;font-size:14px;cursor:pointer;padding:2px 4px;border-radius:50%}
@@ -108,7 +138,7 @@ body.edit #grid{margin-top:32px}
 .empty{max-width:520px;margin:12vh auto;text-align:center;color:#4a5675}
 .note{font-size:12.5px;color:#6b7590}
 /* view mode: no editing furniture, only titles and charts */
-body.view .grip,body.view .ctl,body.view .kind,body.view .meta,body.view #btnAdd,body.view #btnSave,body.view #btnImport{display:none!important}
+body.view .grip,body.view .ctl,body.view .kind,body.view .meta,body.view #btnAdd,body.view #btnTheme,body.view #btnSave,body.view #btnImport{display:none!important}
 body.view .ttl{pointer-events:none}
 body.view .blk .ttl[data-empty="1"]{visibility:hidden}
 /* dialogs */
@@ -153,11 +183,11 @@ body.view .blk .ttl[data-empty="1"]{visibility:hidden}
 /* shared chart styles (also inlined in downloads) */
 /* Charts of page-kit/draw.ts (as in page-kit/page.css, light): the builder shows them with sample rows. */
 .dxk{--card:#fff;--line:#e4e7ef;--grid:#eef0f5;--ink:#16123F;--t1:#1d2238;--t2:#5f6880;--t3:#6f7890;--brand:#4C3FE0;--brand-2:#8f86f0;--ly:#98a0b3;--track:#eef0f6;--other:#a3aabb;--good:#12805c;--bad:#c2372f;--c1:#4C3FE0;--c2:#f0612e;--c3:#1a9ab8;--c4:#c98a00;--c5:#c2418f;height:100%;overflow:hidden}
-.dxk>svg,.dxk .ring>svg{display:block}.dxk svg text{font:12px system-ui,'Segoe UI',sans-serif;fill:var(--t2)}.dxk svg .lab{fill:var(--t1)}.dxk svg .big{font-size:20px;font-weight:700;fill:var(--ink)}.dxk svg .halo{paint-order:stroke;stroke:var(--card);stroke-width:3px}.dxk svg .flow{opacity:.3}
+.dxk>svg,.dxk .ring>svg{display:block}.dxk svg text{font:12px var(--dx-font,system-ui,'Segoe UI',sans-serif);fill:var(--t2)}.dxk svg .lab{fill:var(--t1)}.dxk svg .big{font-size:20px;font-weight:700;fill:var(--ink)}.dxk svg .halo{paint-order:stroke;stroke:var(--card);stroke-width:3px}.dxk svg .flow{opacity:.3}
 .dxk .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;line-height:20px;color:var(--t2);margin-bottom:4px}.dxk .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}.dxk .legend b{color:var(--t1)}
 .dxk .ring{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;height:100%}.dxk .ring.side{flex-direction:row;gap:14px}.dxk .ring.side .legend{flex-direction:column;gap:8px}
 .dxk table{width:100%;border-collapse:collapse;font-size:12.5px}.dxk th,.dxk td{padding:5px 8px;border-bottom:1px solid var(--grid);text-align:right;white-space:nowrap}.dxk th{color:var(--t2);font-size:12px}.dxk .t{text-align:left}.dxk .up{color:var(--good)}.dxk .dn{color:var(--bad)}.dxk .flat{color:var(--t2)}
-.dx-svg{display:block}
+.dx-svg{display:block;font-family:var(--dx-font,system-ui,'Segoe UI',sans-serif)}
 .dx-table{width:100%;border-collapse:collapse;font-size:12.5px}
 .dx-table th{text-align:left;font-size:11px;color:#7a849c;font-weight:700;padding:6px 8px;border-bottom:1px solid #e3e6ef}
 .dx-table td{padding:6px 8px;border-bottom:1px solid #f0f2f6;color:#24304a}
@@ -166,7 +196,7 @@ body.view .blk .ttl[data-empty="1"]{visibility:hidden}
 .dx-hdr-t{font-size:20px;font-weight:800;color:#16123F}
 .dx-tabs{display:flex;gap:6px;flex-wrap:wrap}
 .dx-tabs span{font-size:12px;padding:4px 10px;border-radius:999px;background:#eef0f6;color:#4a5675}
-.dx-tabs span.on{background:#4C3FE0;color:#fff}
+.dx-tabs span.on{background:var(--brand,#4C3FE0);color:var(--dx-on,#fff)}
 .dx-filter{display:flex;flex-direction:column;gap:4px}
 .dx-fl{font-size:11px;font-weight:700;color:#7a849c;text-transform:uppercase;letter-spacing:.04em}
 .dx-fv{display:flex;justify-content:space-between;align-items:center;height:32px;padding:0 10px;border:1px solid #d9deea;border-radius:8px;font-size:13px;color:#24304a}

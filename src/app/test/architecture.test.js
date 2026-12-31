@@ -65,7 +65,7 @@ test('no file grows past 1,500 lines, and cockpit.ts stays the front door it is'
 test('query/, viz/ and the shared parts of builder/, page-kit/ and chart-library/ work in a page too: in the order a page loads them, each puts itself on window', () => {
   const page = vm.createContext({}); vm.runInContext('var self = this;', page);
   const load = { DixiQuery: 'query/engine', DixiLook: 'query/look', DixiMetric: 'query/metric', DixiTime: 'query/timecalc', DixiCohort: 'query/cohort', DixiGrain: 'query/grain', DixiAsk: 'query/ask', DixiSqlText: 'query/sqltext', DixiDbt: 'query/dbt',
-    DixiMarks: 'viz/marks', DixiSteps: 'viz/steps', DixiCohortChart: 'viz/retention', DixiTimeline: 'viz/timeline', DixiTrend: 'viz/trend', DixiForecast: 'viz/forecast', DixiViz: 'viz/viz', DixiView: 'viz/view', DixiParams: 'viz/params', DixiSelect: 'viz/select', DixiPng: 'viz/png', DixiFilters: 'viz/filters', DixiBoard: 'viz/board',
+    DixiStyle: 'viz/style', DixiMarks: 'viz/marks', DixiSteps: 'viz/steps', DixiCohortChart: 'viz/retention', DixiTimeline: 'viz/timeline', DixiTrend: 'viz/trend', DixiForecast: 'viz/forecast', DixiViz: 'viz/viz', DixiView: 'viz/view', DixiParams: 'viz/params', DixiSelect: 'viz/select', DixiPng: 'viz/png', DixiFilters: 'viz/filters', DixiBoard: 'viz/board',
     DixiShapes: 'page-kit/shapes', DixiRows: 'page-kit/rows', DixiDraw: 'page-kit/draw', DixiLibrary: 'chart-library/library', DixiCharts: 'builder/charts', DixiLayout: 'builder/layout' };
   for (const [name, file] of Object.entries(load)) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file + '.js'), 'utf8'), page, { filename: file + '.js' });

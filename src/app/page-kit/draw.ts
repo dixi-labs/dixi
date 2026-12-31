@@ -32,7 +32,8 @@ function delta(v: any, a: any, b: any, against?: any) {
   return '<span class="' + (c.good === null ? 'flat' : c.good ? 'up' : 'dn') + '">' + c.arrow + ' ' + c.text + '</span>' + (against ? ' <span class="flat">' + esc(F.word('vs') + ' ' + against) + '</span>' : '');
 }
 var line = function (key: string, name: any, value: any) { return '<br>' + (key ? '<i style="background:' + key + '"></i>' : '') + '<b>' + esc(value) + '</b> <span class="m">' + esc(name) + '</span>'; };
-var share = function (v: any, x: number | null) { return x === null || !isFinite(x) ? '—' : Math.abs(x) >= 0.0995 ? Math.round(x * 100) + '%' : v.X.format.numbers({ format: 'pct' }, [x])(x); };
+/** X.share: the Dashboard Builder writes shares its own way, or none; a report never sets it. */
+var share = function (v: any, x: number | null) { return v.X.share && x !== null ? v.X.share(x) : x === null || !isFinite(x) ? '—' : Math.abs(x) >= 0.0995 ? Math.round(x * 100) + '%' : v.X.format.numbers({ format: 'pct' }, [x])(x); };
 /** A column or bar: 4 px round where the value ends, square where it starts. */
 function column(x: number, y: number, w: number, h: number, round: boolean, fill: string, soft: boolean) {
   var r = round ? Math.min(4, w / 2, h) : 0;

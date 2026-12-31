@@ -4,7 +4,7 @@
  * SVG charts are drawn by the browser from their own markup; tables and big numbers are painted cell by cell from where the page
  * shows them. Nothing leaves the browser. Texts are taken from the page, so the image is in the language of the page.
  *
- * Browser: window.DixiPng.save(el, { title, sub: [text], legend: element }) → Promise. Node: require('./viz/png.js') for fileName and wrap. */
+ * Browser: window.DixiPng.save(el, { title, sub: [text], legend: element, below: the legend goes under the chart }) → Promise. Node: require('./viz/png.js') for fileName and wrap. */
 import V = require('./viz.js');
 /** A chart as the browser drew it, and a box of the page with its place. */
 interface Picture { img: any; w: number; h: number }
@@ -28,10 +28,11 @@ function picture(svg: any, font: string) {
     i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c));
   });
 }
-/** Tables, big numbers and notes: each box where the page shows it, relative to the chart. */
+/** Tables, big numbers and notes: each box where the page shows it, relative to the chart. Under larger text (a theme) the page shows them
+ *  larger than they are drawn: z takes that back. */
 function boxes(el: any, sel: string) {
-  var b = el.getBoundingClientRect();
-  return Array.prototype.map.call(el.querySelectorAll(sel), function (n: any): Box { var r = n.getBoundingClientRect(); return { n: n, x: r.left - b.left + el.scrollLeft, y: r.top - b.top + el.scrollTop, w: r.width, h: r.height }; }).filter(function (x: any) { return x.w > 0 && x.h > 0; }) as Box[];
+  var b = el.getBoundingClientRect(), z = Math.round(b.width / (el.offsetWidth || b.width || 1) * 20) / 20 || 1;
+  return Array.prototype.map.call(el.querySelectorAll(sel), function (n: any): Box { var r = n.getBoundingClientRect(); return { n: n, x: (r.left - b.left) / z + el.scrollLeft, y: (r.top - b.top) / z + el.scrollTop, w: r.width / z, h: r.height / z }; }).filter(function (x: any) { return x.w > 0 && x.h > 0; }) as Box[];
 }
 
 /** Texts that are not on the page go through it for a moment: the language layer of Dixi translates what it finds there. */
@@ -52,19 +53,21 @@ function paint(el: any, o: any) {
     var w = Math.max.apply(null, [320, bw].concat(pics.map(function (p) { return p.w; })));
     var cv = document.createElement('canvas'), x = cv.getContext('2d')!, F = function (size: any, weight?: number) { x.font = (weight || 400) + ' ' + size + 'px ' + font; }, mt = function (t: any) { return x.measureText(t).width; };
     F(16, 700); var title = wrap(o.title, w, mt); F(12); var sub = wrap(o.sub, w, mt), foot = notes.reduce(function (a, n) { return n.split('\n').reduce(function (b, line) { return b.concat(wrap(line, w, mt)); }, a); }, [] as string[]);
-    var leg = legend(o.legend, w, mt), top = PAD + title.length * 21 + sub.length * 17 + (leg.h ? leg.h + 6 : 0) + 8;
-    var body = pics.reduce(function (s, p) { return s + p.h; }, 0) + bh, W = Math.ceil(w + 2 * PAD), H = Math.ceil(top + body + (foot.length ? 8 + foot.length * 17 : 0) + PAD);
+    var leg = legend(o.legend, w, mt), top = PAD + title.length * 21 + sub.length * 17 + (leg.h && !o.below ? leg.h + 6 : 0) + 8;
+    var body = pics.reduce(function (s, p) { return s + p.h; }, 0) + bh, W = Math.ceil(w + 2 * PAD), H = Math.ceil(top + body + (leg.h && o.below ? leg.h + 6 : 0) + (foot.length ? 8 + foot.length * 17 : 0) + PAD);
     if (W > MAXW || H > MAXH) throw new Error('This view is too large for an image. Apply a filter, or download the CSV file.');
     var k = Math.min(2, Math.sqrt(MAXA / (W * H)));                 // sharp on slides; smaller when the view is very large
     cv.width = Math.round(W * k); cv.height = Math.round(H * k); x.scale(k, k);
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'alphabetic';
     var y = PAD + 15; x.fillStyle = INK; F(16, 700); title.forEach(function (t) { x.fillText(t, PAD, y); y += 21; });
     x.fillStyle = MUTED; F(12); sub.forEach(function (t) { x.fillText(t, PAD, y - 3); y += 17; });
-    leg.items.forEach(function (i) { var lx = PAD + i.x, ly = y - 8 + i.y; if (i.grad) { var g = x.createLinearGradient(lx, 0, lx + 90, 0); i.stops.forEach(function (c: any, n: any) { g.addColorStop(n / (i.stops.length - 1), c); }); x.fillStyle = g; x.fillRect(lx, ly, 90, 10); return; } if (i.color) { x.fillStyle = i.color; x.fillRect(lx, ly, 10, 10); lx += 14; } x.fillStyle = MUTED; x.fillText(i.text, lx, ly + 9); });
+    var key = function (y0: number) { leg.items.forEach(function (i) { var lx = PAD + i.x, ly = y0 - 8 + i.y; if (i.grad) { var g = x.createLinearGradient(lx, 0, lx + 90, 0); i.stops.forEach(function (c: any, n: any) { g.addColorStop(n / (i.stops.length - 1), c); }); x.fillStyle = g; x.fillRect(lx, ly, 90, 10); return; } if (i.color) { x.fillStyle = i.color; x.fillRect(lx, ly, 10, 10); lx += 14; } x.fillStyle = MUTED; x.fillText(i.text, lx, ly + 9); }); };
+    if (!o.below) key(y);
     y = top; pics.forEach(function (p) { x.drawImage(p.img, PAD, y, p.w, p.h); y += p.h; });
     cells.forEach(function (b) { cell(x, b, PAD + b.x - x0, y + b.y - y0, F, mt); });
     kpis.forEach(function (b) { kpi(x, b, PAD + b.x - x0, y + b.y - y0, F); });
-    y += bh + 18; x.textAlign = 'left'; x.fillStyle = MUTED; F(12); foot.forEach(function (t: any) { x.fillText(t, PAD, y); y += 17; });
+    y += bh; x.textAlign = 'left'; if (o.below && leg.h) { F(12); key(y + 16); y += leg.h + 6; }
+    y += 18; x.fillStyle = MUTED; F(12); foot.forEach(function (t: any) { x.fillText(t, PAD, y); y += 17; });
     return cv;
   });
 }
@@ -86,7 +89,7 @@ function cell(x: any, b: any, l: any, t: any, F: any, mt: (t: string) => number)
 }
 function kpi(x: any, b: any, l: any, t: any, F: any) {
   x.strokeStyle = LINE; x.lineWidth = 1; x.strokeRect(l + 0.5, t + 0.5, b.w - 1, b.h - 1);
-  x.fillStyle = MUTED; F(12); x.fillText(b.n.querySelector('.l').innerText, l + 20, t + 30); x.fillStyle = INK; F(30, 800); x.fillText(b.n.querySelector('.v').innerText, l + 20, t + 66);
+  x.fillStyle = MUTED; F(12); x.fillText(b.n.querySelector('.l').innerText, l + 20, t + 30); x.fillStyle = INK; var v = b.n.querySelector('.v'); F(parseFloat(v.style.fontSize) || 30, 800); x.fillText(v.innerText, l + 20, t + 66);
 }
 
 function save(el: any, o: any) {

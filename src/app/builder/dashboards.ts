@@ -15,7 +15,9 @@ import crypto = require('node:crypto');
 import charts = require('./charts.js');
 import chartlibrary = require('../chart-library/chartlibrary.js');
 import LIB = require('../chart-library/library.js');
+import LAYOUT = require('./layout.js');               // the places of the blocks
 import FILTERS = require('../viz/filters.js');
+import STYLE = require('../viz/style.js');             // Format of a chart, Theme of a dashboard
 import reportpage = require('../reports/reportpage.js');  // a layout as the «page» block of a report
 import branding = require('../system/branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
 import liveDemo = require('../demo/livedemo.js');
@@ -25,14 +27,17 @@ let ctx: any = null;            // { DATA, ROOT, isAdmin, isGuest, findReport, d
 const DIR = () => path.join(ctx.DATA, 'dashboards');
 const MAX_BODY = 512 * 1024;
 const MAX_BLOCKS = 80;
+const MAX_ROW = 20000;          // the lowest row a block may start at: 80 of the highest blocks, one under another
 const MAX_PER_OWNER = 200;
+const LAYOUT_ONLY = ['note', 'header', 'filter'];
 const MAX_VERSIONS = 1000;
 // usedixi.com only: the address of its public template pages («/templates/»), on the same origin. The Builder then loads
 // their script, which adds «Use this template» and «Share as a template». Unset (every customer): nothing is loaded.
 const TEMPLATES_URL = /^\/[a-z0-9/-]+\/$/i.test(String(process.env.DIXI_TEMPLATES_URL || '')) ? process.env.DIXI_TEMPLATES_URL : undefined;
 const STATIC: Dict = { 'index.html': 'text/html; charset=utf-8', 'builder.js': 'application/javascript; charset=utf-8',
   'builder.css': 'text/css; charset=utf-8', 'charts.js': 'application/javascript; charset=utf-8',
-  'layout.js': 'application/javascript; charset=utf-8' };
+  'layout.js': 'application/javascript; charset=utf-8', 'format.client.js': 'application/javascript; charset=utf-8',
+  'theme.client.js': 'application/javascript; charset=utf-8' };
 
 function init(c: any) { ctx = c; fs.mkdirSync(DIR(), { recursive: true }); }
 
@@ -57,12 +62,22 @@ function all() { return allIncl().filter((x) => !x.archived); }
 const canSee = (u: any, d: Dict) => !!d && (ctx.isAdmin(u) || d.owner === mail(u) || (d.editors || []).includes(mail(u)));
 const canPin = (u: any, d: Dict) => !!d && (ctx.isAdmin(u) || d.owner === mail(u));
 
+/** The place of a block, x and y: both or neither. → { x, y }, {} or { error }, which says what to do. */
+function placeOf(b: Dict, w: number, name: string): Dict {
+  const none = (v: any) => v === undefined || v === null, whole = (v: any, most: number) => Number.isInteger(v) && v >= 0 && v <= most;
+  if (none(b.x) && none(b.y)) return {};
+  if (none(b.x) || none(b.y)) return { error: `${name} has ${none(b.x) ? 'y but no x' : 'x but no y'}. Enter both, or leave both out.` };
+  if (!whole(b.x, 11)) return { error: `${name}: x is the first column of the block. Enter a whole number from 0 to 11.` };
+  if (!whole(b.y, MAX_ROW)) return { error: `${name}: y is the row where the block starts (one row is ${LAYOUT.ROW} px). Enter a whole number from 0 to ${MAX_ROW}.` };
+  if (b.x + w > 12) return { error: `${name} does not fit into the 12 columns: x is ${b.x} and the width is ${w}. Enter a smaller x or a smaller width.` };
+  return { x: b.x, y: b.y };
+}
 /** Validate and normalise a spec from the browser or an import. Returns { spec } or { error }. */
 function clean(sp: Dict) {
   if (!sp || typeof sp !== 'object' || !Array.isArray(sp.blocks)) return { error: 'Not a dashboard file.' };
   if (sp.blocks.length > MAX_BLOCKS) return { error: `A dashboard can hold at most ${MAX_BLOCKS} charts.` };
   const str = (v: any, n: number | undefined) => String(v == null ? '' : v).slice(0, n);
-  const blocks: any[] = [], pages = FILTERS.pages(sp.pages);
+  let blocks: any[] = []; const pages = FILTERS.pages(sp.pages);
   for (const b of sp.blocks) {
     if (!b || !(charts.byId as Dict)[b.chart]) return { error: `Unknown chart type: ${str(b && b.chart, 40)}` };
     const m = b.meta && typeof b.meta === 'object' ? b.meta : {};
@@ -81,8 +96,51 @@ function clean(sp: Dict) {
     if (f) o.filter = f;
     if (pages.length && b.page !== undefined) o.page = FILTERS.pageOf(b, pages.length);
     if (b.nofilter === true && o.view) o.nofilter = true;
+    const name = `"${o.title.slice(0, 60) || (charts.byId as Dict)[b.chart].label}"`, at = placeOf(b, o.w, name);
+    if (at.error) return { error: at.error as string };
+    Object.assign(o, at);
+    if (b.style && !LAYOUT_ONLY.includes(b.chart)) {        // a text, a header and a filter have nothing to format
+      const st = typeof b.style === 'object' ? Object.assign({}, b.style) : b.style; delete st.kept;     // the mark of forReader() is not a format
+      try { const s = STYLE.clean(st); if (s) o.style = s; } catch (e) { return { error: `${name}: ${e.message}` }; }
+    }
   }
-  return { spec: Object.assign({ format: 'dixi-dashboard', version: 1, name: str(sp.name, 120) }, pages.length ? { pages } : {}, { blocks }) };
+  let theme; try { theme = STYLE.cleanTheme(sp.theme); } catch (e) { return { error: e.message as string }; }
+  // One block has a place: all get one, and no two overlap. None has: the blocks fill the rows in their order, and nothing is added.
+  if (blocks.some(LAYOUT.placed)) blocks = LAYOUT.reading(LAYOUT.seatPages(blocks, pages.length));
+  return { spec: Object.assign({ format: 'dixi-dashboard', version: 1, name: str(sp.name, 120) }, pages.length ? { pages } : {}, theme ? { theme } : {}, { blocks }) };
+}
+/** The dashboard as this person may read it. A highlight names a value of a live chart, so it is data: whoever sees only some rows of
+ *  the model, or none, gets the chart without it. «kept» says that there is one, and which chart it belongs to (a copy has another id). */
+function forReader(user: User, sp: Dict) {
+  const hide = (b: Dict) => b.view && b.style && b.style.highlight !== undefined && !(ctx.seesAll && ctx.seesAll(user, b.view.model));
+  if (!sp.blocks.some(hide)) return sp;
+  return Object.assign({}, sp, { blocks: sp.blocks.map((b: Dict) => {
+    if (!hide(b)) return b;
+    const style = Object.assign({}, b.style, { kept: b.id }); delete style.highlight;
+    return Object.assign({}, b, { style });
+  }) });
+}
+/** The highlight of one chart of a dashboard this person may open, for the server alone: explore/models.ts hands it out with an answer
+ *  that has the value in its rows. of: { dashboard, version, chart }, as the page asks. */
+function highlightOf(user: User, of: any, model: string): string | undefined {
+  const d = of && index(String(of.dashboard || '')); if (!d || d.archived || !canSee(user, d) || !Number.isInteger(of.version)) return undefined;
+  const b = (readJson(verFile(d.id, of.version), null) || { blocks: [] }).blocks.find((x: Dict) => x.id === of.chart);
+  return b && b.view && b.view.model === model && b.style ? b.style.highlight : undefined;
+}
+/** …and what they save: a highlight they were not shown stays as it is in the newest version that has this chart, unless they chose another one. */
+function keepHidden(spec: any, d: Dict | null) {
+  const kept = (b: any) => b && b.view && b.style && typeof b.style.kept === 'string' && b.style.highlight === undefined;
+  if (!d || !spec || !Array.isArray(spec.blocks) || !spec.blocks.some(kept)) return spec;
+  const want = new Set<string>(spec.blocks.filter(kept).map((b: Dict) => b.style.kept)), had = new Map<string, Dict>();
+  for (let i = d.versions.length - 1; i >= 0 && had.size < want.size; i--) {
+    for (const b of (readJson(verFile(d.id, d.versions[i].n), null) || { blocks: [] }).blocks) if (want.has(b.id) && !had.has(b.id)) had.set(b.id, b);
+  }
+  return Object.assign({}, spec, { blocks: spec.blocks.map((b: Dict) => {
+    const o = kept(b) && had.get(b.style.kept);
+    // Only for the same model: on another one the person may see every row, and would read the value there.
+    if (!o || !o.style || o.style.highlight === undefined || !o.view || o.view.model !== b.view.model) return b;
+    return Object.assign({}, b, { style: Object.assign({}, b.style, { highlight: o.style.highlight }) });
+  }) });
 }
 // Template library: one JSON file per template in app/builder/templates/ — adding a template = dropping a
 // file there (the Dashboard Builder design notes §13). Blocks whose chart type is not in the registry are dropped.
@@ -157,7 +215,7 @@ function markSentToAi(user: User, d: Dict, n: any) {
 function saveVersion(user: User, key: any, spec: any, note: string) {
   note = String(note || '').trim().slice(0, 200);
   if (!note) return { error: 'Enter a change note.' };
-  const c = clean(spec);
+  const seen = key ? findDashboard(key) : null, c = clean(keepHidden(spec, canSee(user, seen) ? seen : null));
   if (c.error) return { error: c.error };
   if (!c.spec!.blocks.length) return { error: 'Add at least one chart before saving.' };
   const who = mail(user), now = Date.now();
@@ -196,10 +254,14 @@ function aiMd(d: Dict, v: Dict, sp: Dict) {
   L.push('Build a Dixi report from this layout: the SQL queries and a spec.json that declares these charts. Dixi draws the page: no HTML.', '');
   L.push('## Charts', '');
   const pages = FILTERS.pages(sp.pages);
+  const blocks = LAYOUT.told(sp.blocks, pages.length), put = blocks.length > 0 && blocks.every(LAYOUT.placed);
+  if (put) L.push('In reading order. Each block says where it stands on the 12 columns and how far from the top of its page. '
+    + 'The declared page below fills rows from left to right instead: keep the order.', '');
   if (pages.length) L.push(`${pages.length} pages: ${pages.join(' · ')}. A block without a page below is on every page.`, '');
-  sp.blocks.forEach((b: Dict, i: number) => {
+  blocks.forEach((b: Dict, i: number) => {
     const t = (charts.byId as Dict)[b.chart], at = pages.length ? FILTERS.pageOf(b, pages.length) : 0;
-    L.push(`${i + 1}. **${b.title || '(no title)'}** — ${t ? t.label : b.chart} (\`${b.chart}\`), width ${b.w}/12, height ${b.h}px${at ? `, page "${pages[at - 1]}"` : ''}`);
+    const where = put ? `, columns ${b.x + 1}–${b.x + b.w}, ${b.y * LAYOUT.ROW}px from the top` : '';
+    L.push(`${i + 1}. **${b.title || '(no title)'}** — ${t ? t.label : b.chart} (\`${b.chart}\`), width ${b.w}/12, height ${b.h}px${where}${at ? `, page "${pages[at - 1]}"` : ''}`);
     if (b.filter) L.push(`   - readers choose ${b.filter.kind === 'period' ? 'a period' : 'values'} of: ${b.filter.on.map((x: Dict) => `${x.col} (${x.modelName || x.model})`).join(', ')}`);
     const m = b.meta || {};
     if (m.metric) L.push(`   - metric: ${m.metric}`);
@@ -207,7 +269,11 @@ function aiMd(d: Dict, v: Dict, sp: Dict) {
     if (m.filter) L.push(`   - filter: ${m.filter}`);
     if (m.format) L.push(`   - format: ${m.format}`);
     if (m.note) L.push(`   - note: ${m.note}`);
+    const s = Object.assign({}, b.style); delete s.kept; if (Object.keys(s).length) L.push(`   - look, set in the Builder: ${JSON.stringify(s)}`);
   });
+  if (sp.theme) L.push('', `Theme of the dashboard: ${JSON.stringify(sp.theme)}. A declared page has the colors, font and cards of Dixi instead: say so.`);
+  if (blocks.some((b: Dict) => b.style)) L.push('', 'A look says how the chart was formatted: the value that stands out, a reference line, labels, legend, numbers, axis and main color. '
+    + 'A declared page draws its charts in the style of Dixi: say which of these wishes it cannot follow.');
   L.push('');
   if (missing.length) {
     L.push('## Ask the user first', '', 'These charts have no metric yet. Ask which metric each one shows, or whether to keep it without one — do not guess:', '');
@@ -231,27 +297,41 @@ function aiMd(d: Dict, v: Dict, sp: Dict) {
 function csvOf(sp: Dict) {
   const q = (s: any) => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
   const rows = [['#', 'Title', 'Chart type', 'Metric', 'Broken down by', 'Filter', 'Format', 'Note', 'Width (/12)', 'Height (px)']];
-  sp.blocks.forEach((b: Dict, i: number) => rows.push([i + 1, b.title, (charts.byId as Dict)[b.chart].label, b.meta.metric, b.meta.by, b.meta.filter, b.meta.format, b.meta.note, b.w, b.h]));
+  LAYOUT.told(sp.blocks, FILTERS.pages(sp.pages).length)
+    .forEach((b: Dict, i: number) => rows.push([i + 1, b.title, (charts.byId as Dict)[b.chart].label, b.meta.metric, b.meta.by, b.meta.filter, b.meta.format, b.meta.note, b.w, b.h]));
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
 }
 /** One self-contained HTML file: chart library and its sample rows + spec + a small viewer. Opens offline, mails fine. */
 function htmlOf(sp: Dict, foot: any) {
-  const lib = chartlibrary.kit(false) + '\n' + fs.readFileSync(path.join(__dirname, 'charts.js'), 'utf8')
+  const skin = STYLE.skin(sp.theme, branding.brand()), lib = chartlibrary.kit(false) + '\n' + fs.readFileSync(path.join(__dirname, 'charts.js'), 'utf8')
     + '\n' + fs.readFileSync(path.join(__dirname, 'layout.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, 'builder.css'), 'utf8');
-  const data = JSON.stringify(sp).replace(/</g, '\\u003c');
+  const inJson = (v: any) => JSON.stringify(v).replace(/</g, '\\u003c'), data = inJson(sp);
+  // Blocks with places stand on the page they belong to: two pages in one grid would lie on top of each other. Without places all follow one another.
+  const pages = sp.blocks.every(LAYOUT.placed) ? FILTERS.pages(sp.pages) : [];
+  const on = sp.blocks.map((b: Dict) => (pages.length ? FILTERS.pageOf(b, pages.length) : 0));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(sp.name || 'Dashboard')}</title><style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}${css}
 .hdr{padding:18px 20px 4px}.hdr h1{margin:0;font-size:20px;color:#16123F}.foot{padding:14px 20px 24px;font-size:12px;color:#7a849c}
-.blk .ttl{display:block;padding:3px 6px}.blk .info{cursor:help}</style></head>
-<body class="view"><div class="hdr"><h1>${esc(sp.name || 'Dashboard')}</h1></div><main><div id="grid" class="grid"></div></main>
+.blk .ttl{display:block;padding:3px 6px}.blk .info{cursor:help}${pages.length ? FILTERS.CSS : ''}</style></head>
+<body class="view"${skin ? ` style="${esc(skin.css)}"` : ''}><div class="hdr"><h1>${esc(sp.name || 'Dashboard')}</h1></div><main>${pages.length ? '<div id="tabs" class="dxt" role="tablist" aria-label="Pages"></div>' : ''}<div id="grid" class="grid"></div></main>
 <div class="foot">${esc(foot)} · Sample values. Layout and metric notes are real. Made with Dixi.</div>
 <script>${lib}</script><script>
-(function(){var C=window.DixiCharts,S=${data},g=document.getElementById('grid');
-g.innerHTML=S.blocks.map(function(b,i){var d=C.describe(b);return '<section class="blk" style="grid-column:span '+b.w+';height:'+b.h+'px"><div class="hd"><span class="ttl">'+C.esc(b.title||'')+'</span>'+(d?'<span class="info has" title="'+C.esc(d)+'">ⓘ</span>':'')+'</div><div class="bd" data-i="'+i+'"></div></section>';}).join('');
-function paint(){var f=DixiLayout.fit(S.blocks,g.clientWidth);g.style.gridTemplateColumns='repeat('+f.cols+',minmax(0,1fr))';[].forEach.call(g.children,function(el,i){el.style.gridColumn='span '+f.blocks[i].span;el.style.height=f.blocks[i].h+'px';});
-[].forEach.call(document.querySelectorAll('[data-i]'),function(el){el.innerHTML=C.renderBlock(S.blocks[+el.dataset.i],el.clientWidth-20,el.clientHeight-12);});}
-paint();var t;window.addEventListener('resize',function(){clearTimeout(t);t=setTimeout(paint,120);});})();
+(function(){var C=window.DixiCharts,L=window.DixiLayout,S=${data},N=${inJson(pages)},P=${inJson(on)}${skin ? `,K=${inJson(skin)}` : ''},page=1,on=[],
+g=document.getElementById('grid'),tabs=document.getElementById('tabs');
+function show(){on=L.reading(S.blocks.filter(function(b,i){return !P[i]||P[i]===page;}));
+g.innerHTML=on.map(function(b){var d=C.describe(b);
+return '<section class="blk"><div class="hd"><span class="ttl">'+C.esc(b.title||'')+'</span>'+(d?'<span class="info has" title="'+C.esc(d)+'">ⓘ</span>':'')
++'</div><div class="bd" data-i="'+S.blocks.indexOf(b)+'"></div></section>';}).join('');
+if(tabs)tabs.innerHTML=N.map(function(n,i){var me=i+1===page;
+return '<button type="button" role="tab" data-page="'+(i+1)+'" aria-selected="'+me+'" tabindex="'+(me?0:-1)+'">'+C.esc(n)+'</button>';}).join('');}
+function paint(){var f=L.fit(L.shut(on),g.clientWidth);Object.assign(g.style,L.grid(f));
+[].forEach.call(g.children,function(el,i){Object.assign(el.style,L.css(f.blocks[i]));});
+[].forEach.call(g.querySelectorAll('.bd[data-i]'),function(el){el.innerHTML=C.renderBlock(S.blocks[+el.dataset.i],el.clientWidth-20,el.clientHeight-12${skin ? ',K' : ''});});}
+function open(n){page=n;show();paint();tabs.querySelector('[aria-selected=true]').focus();}
+if(tabs){tabs.onclick=function(e){var b=e.target.closest('[data-page]');if(b)open(+b.dataset.page);};
+tabs.onkeydown=function(e){var n=e.key==='ArrowRight'?page%N.length+1:e.key==='ArrowLeft'?(page+N.length-2)%N.length+1:0;if(n){e.preventDefault();open(n);}};}
+show();paint();var t;window.addEventListener('resize',function(){clearTimeout(t);t=setTimeout(paint,120);});})();
 </script></body></html>`;
 }
 
@@ -278,8 +358,8 @@ function api(req: Req, res: Res, url: URL, user: User) {
     if (!STATIC[f]) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); return true; }
     res.writeHead(200, { 'content-type': STATIC[f], 'cache-control': 'no-cache' });
     const pageFile = fs.readFileSync(path.join(__dirname, f), f === 'index.html' ? 'utf8' : undefined);
-    const values: Dict = { LOGO: branding.logoHtml, NAME: branding.name, ICON: branding.faviconTag, BAR: branding.builderCss };
-    res.end(f === 'index.html' ? String(pageFile).replace(/<!--(LOGO|NAME|ICON|BAR)-->|\/\*(BAR)\*\//g, (m: any, a: any, b: any) => values[a || b]()) : pageFile);
+    const values: Dict = { LOGO: branding.logoHtml, NAME: branding.name, ICON: branding.faviconTag, BRAND: branding.brand, BAR: branding.builderCss };
+    res.end(f === 'index.html' ? String(pageFile).replace(/<!--(LOGO|NAME|ICON|BRAND|BAR)-->|\/\*(BAR)\*\//g, (m: any, a: any, b: any) => values[a || b]()) : pageFile);
     return true;
   }
 
@@ -309,7 +389,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
     const n = +url.searchParams.get('n')! || d.current;
     const sp = readJson(verFile(d.id, n), null);
     if (!sp) return json(404, { error: `This dashboard has no version ${n}.` }), true;
-    json(200, { dashboard: { id: d.id, code: d.code, name: d.name, owner: d.owner, current: d.current }, n, spec: sp,
+    json(200, { dashboard: { id: d.id, code: d.code, name: d.name, owner: d.owner, current: d.current }, n, spec: forReader(user, sp),
       versions: d.versions.map((v: any) => publicVersion(d, v)), canEdit: canSee(user, d), canPin: canPin(user, d) });
     return true;
   }
@@ -317,7 +397,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
     const d = findDashboard(url.searchParams.get('id'));
     if (!canSee(user, d)) return json(404, { error: 'Dashboard not found, or you do not have access.' }), true;
     const n = +url.searchParams.get('n')! || d.current;
-    const sp = readJson(verFile(d.id, n), null);
+    const raw = readJson(verFile(d.id, n), null), sp = raw && forReader(user, raw);
     const v = d.versions.find((x: Dict) => x.n === n);
     if (!sp || !v) return json(404, { error: `This dashboard has no version ${n}.` }), true;
     if (url.searchParams.get('as') === 'ai') {
@@ -475,7 +555,7 @@ function mcpGet(user: User, a: Dict) {
   const d = findDashboard(a && a.dashboard);
   if (!canSee(user, d)) throw fail('Dashboard not found, or this person cannot open it. Use list_dashboards for codes (DB-0001…).');
   const n = Number(a.version) || d.current;
-  const sp = readJson(verFile(d.id, n), null);
+  const raw = readJson(verFile(d.id, n), null), sp = raw && forReader(user, raw);
   const v = d.versions.find((x: Dict) => x.n === n);
   if (!sp || !v) throw fail(`${d.code} has no version ${n}.`);
   if (a.for_build) markSentToAi(user, d, n);
@@ -497,5 +577,5 @@ function mcpStatus(user: User, a: Dict) {
   return { ok: true, version: publicVersion(d, d.versions.find((x: Dict) => x.n === (Number(a.version) || d.current))) };
 }
 
-export = { init, api, catalog: charts.catalog, templates, clean,
+export = { init, api, highlightOf, catalog: charts.catalog, templates, clean,
   mcp: { templates: mcpTemplates, template: mcpTemplate, charts: mcpCharts, list: mcpList, get: mcpGet, save: mcpSave, status: mcpStatus } };

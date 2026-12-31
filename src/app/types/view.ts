@@ -132,6 +132,7 @@ export interface Group {
 export interface VizPill {
   id: string; kind: 'm' | 'd'; label: string; f?: string; said?: string; level?: Level; fmt?: string; calc?: string; sort?: string; run?: RunParts;
   bin?: BinsDef; order?: Order; colors?: Colors; adds?: boolean; change?: boolean; carry?: boolean; seq?: boolean;
+  /** How its numbers are written, when the format of the chart says so (viz/style.ts). */ st?: Dict;
 }
 export type Shelves = Record<Exclude<Shelf, 'filters'>, VizPill[]>;
 /** An area of a filled map: its name and its polygons, each a list of rings [x, y, x, y, …]. */
@@ -144,13 +145,20 @@ export interface Cut { from?: string | null; to?: string | null; level?: Level; 
 export interface ViewModel {
   shelves: Shelves; groups: Group[]; mark: string; labels?: boolean; fit?: string; totals?: boolean; analytics?: Analytic[];
   grand?: Grand | null; today?: string; cuts?: Cut[]; shapes?: Shapes | null; width?: number; height?: number; minPanel?: number; domains?: Dict<Value[]>; cohort?: CohortView | null; kpi?: KpiView | null;
+  /** How a person formatted the chart: block.style of a dashboard (viz/style.ts). Without it a drawing is as it always was. */ style?: Dict;
+  /** The colors of the theme of its dashboard (skin in viz/style.ts); without them the drawings have their own. */ pal?: string[] | null;
 }
 /** What a drawing works with: the view, the marks handed out so far, and the colour of a value. */
 export interface DrawContext {
   vm: ViewModel; ms: VizPill[]; marks: Group[]; nMarks: number; legend?: string; noRun?: boolean;
   val: (g: Group, p: VizPill) => any; mark: (g: Group) => number; color: (v: Value) => string;
+  /** The part of the format this drawing takes ({} = none); the color of a value of a field, given the automatic one; the color of a mark
+   *  where no measure gives it; is this mark the highlighted one. */
+  /** The colors one after the other, and the scale of a number from pale to the first of them. */ pal: string[]; seq: (v: number, lo: number, hi: number) => string;
+  st: Dict; tint: (p: VizPill | undefined, v: Value, auto: string) => string; hue: (g: Group) => string; hot: (g: Group) => boolean;
 }
 export interface Drawing { html: string; label: string }
 /** One place on the axis of categories. */
 export interface Category { k: string; vals: Value[]; tot: number }
-export interface Axis { lo: number; hi: number; ticks: number[] }
+/** fine: it starts where the data does, so its marks may need more decimals than others to differ. */
+export interface Axis { lo: number; hi: number; ticks: number[]; fine?: boolean }

@@ -120,15 +120,60 @@ You do not have to begin with a sentence. Make the charts first, then let an AI 
 
 | To | With the mouse | With the keys, on the selected chart |
 |---|---|---|
-| Move a chart | Drag its header. The line shows where it will stand. On a phone or tablet, press and hold first. | Arrow keys |
+| Move a chart | Drag its header. The outline shows its place and size when you let go. On a phone or tablet, press and hold first. | Arrow keys |
 | Change its size | Drag its right or bottom edge, or the corner. Or choose a width in the toolbar above the chart. | **Shift** and the arrow keys |
-| Give a row its full width | **Fill row** in the toolbar | |
+| Fill the free columns of a row | **Fill row** in the toolbar | |
 | Duplicate or remove it | **⧉** or **✕** in the toolbar | **Ctrl+D**, **Delete** |
 | Take back a step | **↶** at the top | **Ctrl+Z**, and **Ctrl+Shift+Z** to do it again |
 
-- Click a chart to select it. **Add chart** puts the new one after it.
-- A chart that does not fit into a row goes above or below it, so the row stays whole.
+- **A chart stays where you drop it:** in any free place, beside a chart, below just one chart, or in a new last row.
+- **The others make room.** A chart in the way moves down. When a chart goes away, the ones below it move up. All others stay. **Esc** while you
+  drag puts everything back, and one **Ctrl+Z** takes back the whole step.
+- Click a chart to select it. **Add chart** puts the new one beside it, or below it when there is no room. A new filter goes beside the other filters.
+- A width that does not fit beside the chart's neighbours puts the chart in a row of its own below them.
+- On a phone and a tablet, readers see the charts from top to bottom, and from left to right within a row.
+
+### Format a chart
+
+Click **Format** in the toolbar above a chart, or select the chart and press **Enter**. The panel opens on the right, and at the bottom of a narrow window. Every change shows
+at once. Click another chart to format that one, and press **Esc** to close the panel. The panel shows only what the chart can do:
+
+| Group | What you can set |
+|---|---|
+| Emphasis | **Highlight** one value: the others turn grey. A **reference line** with a value and a short label, for example a target |
+| Labels | **Value labels** on or off. The **legend** at the top, at the bottom, or off |
+| Numbers | **Full** (1,284,300) or **compact** (1.28M), 0 to 3 **decimals**, a **prefix** or a **unit** |
+| Axis | **Grid lines**, an **axis title**. For a line and a scatter chart: start at zero, or **fit the data** |
+| Color | One **main color** |
+
+- **Columns, bars and areas always start at zero.** A cut axis makes a small difference look large.
+- **Colors that the model gives to values come first,** see [Order and colors](create-a-model.md#order-and-colors-of-values). Then the highlight, then the main color,
+  then the [theme](#a-theme-for-the-whole-dashboard). Green for good and red for bad never change.
+- **Copy format** and **Paste format** carry the format to other charts. A message names what the other chart cannot show.
+- **Reset** puts the chart back to automatic. **Ctrl+Z** takes back one choice, or one text you typed.
+- **Row-level security:** the list under Highlight has only values from the rows you see. A reader who may not see the highlighted value gets the chart without the highlight.
+- The format is also in View, in the report draft and in the downloaded `.html` file, which shows sample values. A template you share does not carry it.
 - Widths are edited in a window of about 730 pixels or wider. On a narrower one the charts stack, as on a phone.
+
+### A theme for the whole dashboard
+
+Click **Theme** in the bar at the top. The panel opens where **Format** does. Format is about one chart, Theme about all of them, on every page.
+
+| Group | What you can set |
+|---|---|
+| Colors | **Dixi**, **Ocean**, **Earth**, **Sunset**, **Accessible** or **Company**. Each shows a small chart in its colors |
+| Text | **Size**: small, medium or large. One **font** for the whole dashboard: Arial, Tahoma, Times New Roman, or the one of Dixi |
+| Cards | **Border** or no border, **round** or **square** corners |
+
+- **Accessible** is for color-blind readers: every two of its first six colors look different to them, whatever the kind of color blindness.
+- **Company** starts from the main color in **Settings → Branding**, which an admin sets. If that shade is hard to see on a light or a dark card, the
+  nearest one that reads well is drawn, and the panel says so.
+- **A value with its own color in the model keeps it** in every theme. With other colors than **Dixi**, charts with one bar for each value show it too.
+- **Larger text needs room.** The cards keep their size, so a table shows fewer rows and a legend may take a second line.
+- The theme changes no font or color of a single chart. For that use [Format](#format-a-chart).
+- **Ctrl+Z** takes back each choice. **Reset** goes back to the look of Dixi.
+- The theme is also in View, in the downloaded `.html` file and in the report draft. Nothing is loaded from another website. A report keeps the
+  brand color it was made with: after a change in Settings, make the draft again. A template you share does not carry the theme.
 
 ### Let readers choose the period, the region…
 

@@ -19,8 +19,8 @@
 import type { Calc, Fields, Filter, Value, ViewState } from '../types/view.js';
 import type { Dict, Fn } from '../types/core.js';
 /** One chart of a dashboard, and what the page gives the board to work with (see above). */
-interface Block { id: string; title?: string; page?: number; nofilter?: boolean; filter?: any; view: { model: string; state: any } }
-interface BoardOptions { models?: Dict; run: (model: string, spec: any) => Promise<any>; canDrill?: (model: string, col: any) => boolean; shapes?: Fn; today?: string; interactive?: boolean; onChange?: () => void; /** A parameter was set by hand: a page that keeps the dashboard keeps the value. */ onParam?: (name: string, expr: string) => void; /** The values of a field, for the list of a filter. */ values?: (model: string, col: string) => any; /** A filter was set by hand. */ onFilter?: (id: string, choice: any) => void; kpiGrow?: boolean; noModel?: string }
+interface Block { id: string; title?: string; /** How it is formatted (viz/style.ts). */ style?: Dict; page?: number; nofilter?: boolean; filter?: any; view: { model: string; state: any } }
+interface BoardOptions { models?: Dict; run: (model: string, spec: any, block?: Block) => Promise<any>; /** A chart was drawn: from here on look(id) says what it can show. */ onDrawn?: (id: string) => void; canDrill?: (model: string, col: any) => boolean; shapes?: Fn; today?: string; interactive?: boolean; onChange?: () => void; /** A parameter was set by hand: a page that keeps the dashboard keeps the value. */ onParam?: (name: string, expr: string) => void; /** The values of a field, for the list of a filter. */ values?: (model: string, col: string) => any; /** A filter was set by hand. */ onFilter?: (id: string, choice: any) => void; kpiGrow?: boolean; noModel?: string; /** The theme of the dashboard (skin in viz/style.ts), null without one. */ skin?: () => { colors: string[] | null; size: number; css: string } | null }
 /** A cross-filter: what was clicked, in which block, on which model. */
 interface Cross { model: string; from: string; col: string; level?: string; def?: Calc; values: any[]; text: string }
 /** Everything the board remembers, by block: the drill steps, the answers, the elements, the blocks and the number of the last question. */
@@ -71,7 +71,7 @@ function create(o: BoardOptions) {
   function close(back?: boolean) { if (!pop) return; var p = pop; pop = null; p.el.remove(); var b = fels[p.f.id] && fels[p.f.id].querySelector('.dxf-b'); if (b) { b.setAttribute('aria-expanded', 'false'); if (back) b.focus(); } }
   function open(f: any, btn: any) {
     if (pop && pop.f === f) return close(true); close();
-    var el = document.createElement('div'); el.className = 'dxf-p'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', V.bare(nameOf(f))); document.body.appendChild(el);
+    var el = document.createElement('div'); el.className = 'dxf-p'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', V.bare(nameOf(f))); var skin = o.skin && o.skin(); if (skin) el.style.cssText = skin.css; document.body.appendChild(el);
     pop = { f: f, el: el, find: '' }; btn.setAttribute('aria-expanded', 'true');
     if (f.filter.kind === 'list' && !VALS[f.id]) values(f).then(function (v) { VALS[f.id] = v; if (pop && pop.f === f) fill(true); });
     fill(true);
@@ -161,10 +161,10 @@ function create(o: BoardOptions) {
     var my = B.seq[block.id] = (B.seq[block.id] || 0) + 1;
     if (!el.innerHTML) el.innerHTML = '<div class="dxb-msg">Loading…</div>';
     var one = P.split(F, A.plan.spec), two = A.plan2 && P.split(F, A.plan2.spec);
-    Promise.all([o.run(block.view.model, one.ask), two ? o.run(block.view.model, two.ask) : null, S.mark === 'areas' && S.map ? Promise.resolve(o.shapes ? o.shapes(S.map) : null).catch(function (e) { return { error: e.message }; }) : undefined]).then(function (r) {
+    Promise.all([o.run(block.view.model, one.ask, block), two ? o.run(block.view.model, two.ask) : null, S.mark === 'areas' && S.map ? Promise.resolve(o.shapes ? o.shapes(S.map) : null).catch(function (e) { return { error: e.message }; }) : undefined]).then(function (r) {
       if (B.seq[block.id] !== my) return;
       var a = W.answer(F, S, A, one.finish(r[0] || []), r[1] && two!.finish(r[1]));
-      B.res[block.id] = { needs: one.needs || !!two && two.needs, F: F, S: S, a: a, ask: ask, o: { today: o.today, extra: extra, kpi: A.kpi, note: a.note, shapes: r[2] === null ? { error: 'The map of this chart is not available here.' } : r[2] } };
+      B.res[block.id] = { lit: r[0] && r[0].highlight, needs: one.needs || !!two && two.needs, F: F, S: S, a: a, ask: ask, o: { today: o.today, extra: extra, kpi: A.kpi, note: a.note, shapes: r[2] === null ? { error: 'The map of this chart is not available here.' } : r[2] } };
       paint(block.id);
     }).catch(function (e) {
       if (B.seq[block.id] !== my) return;
@@ -179,25 +179,35 @@ function create(o: BoardOptions) {
     v.domains = {}; v.domains[p.id] = seen; return v;
   }
   function paint(id: string) {
-    var el = B.els[id], R = B.res[id], block = B.blocks[id];
+    var el = B.els[id], R = B.res[id], block = B.blocks[id], skin = o.skin && o.skin(), k = skin ? skin.size : 1, pal = skin && skin.colors;
     if (!el || !R) return;
+    // Larger text is everything in the card for fewer pixels, shown larger: nothing in it loses its room.
+    var sized = function (html: string) { return k === 1 ? html : '<div><div class="dxb-z" style="zoom:' + k + '">' + html + '</div></div>'; };
     // What a big number is compared with stands on the number itself; a chart outside a filter says so.
     var said = [R.S.kpi && R.o.kpi ? '' : V.note(R.a.note), R.ask && R.ask.off.length ? V.bare('Not filtered by ' + R.ask.off.join(', ') + '.') : ''].filter(Boolean).join(' ');
     var top = drillButtons(block, R.F, R.S);
-    var probe = V.render(hues(id, Object.assign(W.vm(R.F, R.S, R.a.groups, 600, 300, R.o), { grand: R.a.grand })));
-    var hasTop = !!(top || probe.legend);
+    var probe = V.render(hues(id, Object.assign(W.vm(R.F, R.S, R.a.groups, 600, 300, R.o), { grand: R.a.grand, style: styled(block, R), pal: pal })));
+    var low = probe.legend && probe.below, hasTop = !!(top || (probe.legend && !low)), foot = 0;
     var cs = getComputedStyle(el), px = function (k: string) { return parseFloat((cs as any)[k]) || 0; };
-    var w = Math.max(160, el.clientWidth - px('paddingLeft') - px('paddingRight') - 6), h = Math.max(90, el.clientHeight - px('paddingTop') - px('paddingBottom') - (hasTop ? 32 : 4) - (said ? 30 : 0));
-    var v: any = hues(id, W.vm(R.F, R.S, R.a.groups, w, h, R.o)); v.grand = R.a.grand; v.minPanel = 70;      // a card is small: low charts first, then scroll
+    var w = Math.max(160, (el.clientWidth - px('paddingLeft') - px('paddingRight')) / k - 6), h = Math.max(90, (el.clientHeight - px('paddingTop') - px('paddingBottom')) / k - (hasTop ? 32 : 4) - (said ? 30 : 0)), under = function (l: string) { return '<div class="dxb-bot">' + l + '</div>'; };
+    if (low) { el.innerHTML = sized(under(probe.legend)); foot = Math.min(44, ((el.firstChild && el.firstChild.offsetHeight) || 18) / k) + 4; h = Math.max(90, h - foot); }      // a legend below takes its lines from the drawing
+    var v: any = hues(id, W.vm(R.F, R.S, R.a.groups, w, h, R.o)); v.grand = R.a.grand; v.style = styled(block, R); v.pal = pal; v.minPanel = 70;      // a card is small: low charts first, then scroll
     var out = V.render(v);
     R.vm = v; R.marks = out.marks;
-    el.innerHTML = (hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + out.legend + '</div>' : '') + (said ? '<div class="dxb-n" title="' + esc(said) + '">' + esc(said) + '</div>' : '') + '<div class="dxb-c"' + (o.kpiGrow && out.type === 'kpi' ? '' : ' style="max-height:' + (h + 6) + 'px"') + '>' + out.html + '</div>'
+    el.innerHTML = sized((hasTop ? '<div class="dxb-top">' + top + '<span style="flex:1"></span>' + (low ? '' : out.legend) + '</div>' : '') + (said ? '<div class="dxb-n" title="' + esc(said) + '">' + esc(said) + '</div>' : '') + '<div class="dxb-c"' + (o.kpiGrow && out.type === 'kpi' ? '' : ' style="max-height:' + (h + 6) + 'px"') + '>' + out.html + '</div>' + (low ? under(out.legend) : ''))
       + (window.DixiPng && B.interactive && out.marks.length ? '<button class="dxb-png" data-png="' + esc(id) + '" title="Download as an image" aria-label="Download as an image">⤓</button>' : '');
     // Big numbers wrap onto more lines on a narrow screen: let their block grow instead of cutting cards off.
     if (o.kpiGrow && out.type === 'kpi') { var sec = el.closest('section'); if (sec) { sec.style.minHeight = sec.style.height; sec.style.height = 'auto'; } }
     var on = B.xf.filter(function (x) { return x.from === id; });
     if (on.length) el.classList.add('dxb-src'); else el.classList.remove('dxb-src');
+    if (o.onDrawn) o.onDrawn(id);
   }
+  /** The format of a block. A highlight that this person may see comes with the answer to the question, not with the dashboard. */
+  function styled(block: Block, R: any) { return block.style && block.style.kept && R.lit !== undefined ? Object.assign({}, block.style, { highlight: R.lit }) : block.style; }
+  /** The same answer with another format. */
+  function restyle(block: Block) { B.blocks[block.id] = block; paint(block.id); }
+  /** What the panel of the Builder can offer for a chart that is drawn: its options and the values in its rows. */
+  function look(id: string) { var R = B.res[id]; return R && R.vm ? Object.assign(V.can(R.vm), { shown: R.lit }) : null; }
   function redrawAll(model?: string) { Object.keys(B.blocks).forEach(function (id) { var b = B.blocks[id]; if (B.els[id].isConnected !== false && (!model || (b.view && b.view.model === model))) draw(B.els[id], b); }); if (o.onChange) o.onChange(); }
 
   /** Click on a mark → cross-filter the other blocks of the same model on the mark's dimension values. */
@@ -228,7 +238,7 @@ function create(o: BoardOptions) {
   function image(id: string, btn: any) {
     var R = B.res[id], el = B.els[id], b = B.blocks[id]; if (!R || !el) return;
     var on = B.xf.filter(function (x) { return x.model === b.view.model && x.from !== id; }).map(function (x) { return x.text; });
-    window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || V.shown(W.title(R.F, R.S)), sub: W.filterTexts(R.F, R.S).concat(R.ask ? R.ask.text.map(V.bare) : [], on, P.texts(P.used(R.F, R.S))), legend: el.querySelector('.vz-legend') }).catch(function (e: any) { btn.title = e.message; btn.textContent = '!'; });
+    window.DixiPng.save(el.querySelector('.dxb-c'), { title: b.title || V.shown(W.title(R.F, R.S)), sub: W.filterTexts(R.F, R.S).concat(R.ask ? R.ask.text.map(V.bare) : [], on, P.texts(P.used(R.F, R.S))), legend: el.querySelector('.vz-legend'), below: !!el.querySelector('.dxb-bot') }).catch(function (e: any) { btn.title = e.message; btn.textContent = '!'; });
   }
   function onClick(e: any) {
     var t = e.target;
@@ -255,7 +265,7 @@ function create(o: BoardOptions) {
     var R = B.res[host.getAttribute('data-dxb')], g = R && R.marks && R.marks[+mk.getAttribute('data-k')];
     if (!g) { tip.style.display = 'none'; return; }
     tip.innerHTML = V.tooltip(R.vm, g) + (B.interactive ? '<span class="dxb-tiph">Click to filter the other charts</span>' : '');
-    tip.style.display = 'block';
+    tip.style.display = 'block'; if (o.skin && o.skin()) tip.style.fontFamily = getComputedStyle(host).fontFamily;
     var x = e.clientX + 14, y = e.clientY + 14, r = tip.getBoundingClientRect();
     if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 10;
     if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 10;
@@ -267,10 +277,10 @@ function create(o: BoardOptions) {
   document.addEventListener('mousemove', onMove);
   document.addEventListener('scroll', function () { if (tip) tip.style.display = 'none'; }, true);
 
-  return { draw: draw, repaint: paint, chips: chips, controls: controls, setFilters: setFilters, forget: function (id: string) { delete B.chosen[id]; delete VALS[id]; }, reset: reset, state: B, setInteractive: function (v: any) { B.interactive = !!v; var was = B.xf.length || changed().length; B.chosen = {}; if (!v) B.xf = []; if (was) redrawAll(); } };
+  return { draw: draw, repaint: paint, restyle: restyle, look: look, chips: chips, controls: controls, setFilters: setFilters, forget: function (id: string) { delete B.chosen[id]; delete VALS[id]; }, reset: reset, state: B, setInteractive: function (v: any) { B.interactive = !!v; var was = B.xf.length || changed().length; B.chosen = {}; if (!v) B.xf = []; if (was) redrawAll(); } };
 }
 
-var CSS = P.CSS + FL.CSS + '.dxb-ctl{margin:0 0 10px;padding:8px 12px;background:var(--surface,#fff);border:1px solid var(--line,#e3e6ef);border-radius:10px}[data-dxb]{position:relative}.dxb-png{position:absolute;right:4px;bottom:4px;width:26px;height:26px;padding:0;border:1px solid var(--line,#e3e6ef);border-radius:6px;background:var(--surface,#fff);color:var(--text,#16123F);cursor:pointer;opacity:0}[data-dxb]:hover .dxb-png,.dxb-png:focus{opacity:1}@media(hover:none){.dxb-png{opacity:.55}}@media print{.dxb-png{display:none}}.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}.dxb-n{font-size:11.5px;line-height:15px;max-height:30px;overflow:hidden;color:var(--muted,#7a849c)}'
+var CSS = P.CSS + FL.CSS + '.dxb-ctl{margin:0 0 10px;padding:8px 12px;background:var(--surface,#fff);border:1px solid var(--line,#e3e6ef);border-radius:10px}[data-dxb]{position:relative}.dxb-png{position:absolute;right:4px;bottom:4px;width:26px;height:26px;padding:0;border:1px solid var(--line,#e3e6ef);border-radius:6px;background:var(--surface,#fff);color:var(--text,#16123F);cursor:pointer;opacity:0}[data-dxb]:hover .dxb-png,.dxb-png:focus{opacity:1}@media(hover:none){.dxb-png{opacity:.55}}@media print{.dxb-png{display:none}}.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}.dxb-bot{max-height:44px;margin-top:4px;overflow:auto}.dxb-n{font-size:11.5px;line-height:15px;max-height:30px;overflow:hidden;color:var(--muted,#7a849c)}'
   + '.dxb-dr{font:inherit;font-size:11.5px;border:1px solid var(--line,#e3e6ef);background:var(--surface,#fff);color:var(--text,#16123F);border-radius:999px;padding:1px 9px;cursor:pointer}.dxb-dr:hover{border-color:var(--brand,#4C3FE0)}'
   + '.dxb-msg{color:var(--muted,#7a849c);font-size:12.5px;padding:10px 4px}.dxb-msg.err{color:var(--err,#c0392b)}'
   + '.dxb-src{box-shadow:inset 0 0 0 2px var(--brand-soft,#e4e1fc);border-radius:6px}'

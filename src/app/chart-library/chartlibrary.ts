@@ -12,7 +12,7 @@ import crypto = require('node:crypto');
 
 const read = (...f: string[]) => fs.readFileSync(path.join(__dirname, '..', ...f), 'utf8');
 /** In the order they need each other. */
-const PARTS = [['query', 'engine.js'], ['query', 'look.js'], ['query', 'metric.js'], ['page-kit', 'shapes.js'], ['page-kit', 'rows.js'], ['page-kit', 'draw.js'], ['chart-library', 'library.js']];
+const PARTS = [['query', 'engine.js'], ['query', 'look.js'], ['viz', 'style.js'], ['query', 'metric.js'], ['page-kit', 'shapes.js'], ['page-kit', 'rows.js'], ['page-kit', 'draw.js'], ['chart-library', 'library.js']];
 /** all: with the charts of charts.ts, which draw into an element; without, only what the Builder needs. */
 const kit = (all = true) => (all ? PARTS.concat([['page-kit', 'charts.js']]) : PARTS).map((f) => read(...f).trimEnd()).join('\n') + '\n';
 

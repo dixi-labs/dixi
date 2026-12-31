@@ -6,6 +6,32 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## Next version
+
+**Format a chart**
+- **Format** in the toolbar, or **Enter** on a chart: highlight a value, add a reference line, and set labels, legend, numbers, axis and main color.
+- **Copy format** and **Paste format** carry it to other charts. **Reset** puts a chart back.
+- A highlight never shows a name to somebody who may not see its rows.
+
+See [Format a chart](build-reports.md#format-a-chart).
+
+**A theme for the whole dashboard**
+- **Theme** in the bar of the Dashboard Builder: six sets of colors, one of them safe for color-blind readers and one from your brand color, three sizes
+  of text, one font, and the border and corners of the cards.
+- Dashboards without a theme look as before.
+- Numbers in the pale cells of a heat table can now be read on a dark page.
+
+See [A theme for the whole dashboard](build-reports.md#a-theme-for-the-whole-dashboard).
+
+**A chart stays where you drop it**
+- **Drop a chart anywhere:** below just one chart, in a free place, or in a new last row. Before, the charts always filled the rows from left to right.
+- **An outline shows the place and the size** while you drag, and the other charts make room at once.
+- View, the downloaded .html and the report draft show the same places.
+- **Clicking and dragging in a chart no longer selects its words** while you edit. In View you can still copy them.
+
+**Good to know**
+- Existing dashboards and reports do not change. Dixi works out the places from the old order when you open one, and saves them with the next version.
+
 ## 1.6.0 — 30 December 2026
 
 **Before you upgrade:** no new settings, and your dashboards and reports stay as they are. Take a backup, as always. Update the Dixi plugin for Claude to 1.7.3 if an

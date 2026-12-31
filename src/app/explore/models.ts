@@ -219,6 +219,12 @@ function lookOf(user: User, m: any, dims: any, r: Dict) {
   const look = LOOK.present(m.columns, dims, r.rows);
   return Object.keys(look).length ? Object.assign({}, r, { look }) : r;
 }
+/** The highlight of a chart of the Builder that this person was not told (builder/dashboards.ts, forReader): it comes with the answer when
+ *  the value stands in the rows they get, and not a word is said when it does not. */
+function marked(user: User, m: any, b: Dict, r: Dict) {
+  const n = b.highlight && ctx.highlight && Array.isArray((b.spec || {} as Dict).dims) ? b.spec.dims.length : 0, v = n ? ctx.highlight(user, b.highlight, m.id) : undefined;
+  return v !== undefined && r.rows.some((x: any[]) => x.slice(0, n).some((y) => y !== null && String(y) === v)) ? Object.assign({}, r, { highlight: v }) : r;
+}
 /** One question to the source of a model (kind: a view, its rows, the values of a field) → { rows, truncated, sql, note?, cols? }. */
 async function askSource({ t, k, conn }: Dict, m: any, spec: Dict, opts: Dict, kind?: string | undefined): Promise<Dict> {
   const R = ctx.explore, exec = async (c: any) => {
@@ -473,7 +479,7 @@ const mcp = {
 const GUEST_OK = new Set(['list', 'get', 'query', 'rows', 'values', 'explain', 'spots']);
 const GUEST_MSG = 'Live demo: read-only. This feature is available in your own installation of Dixi.';
 const guestOn = () => !!String(process.env.DIXI_GUEST_USER || '').trim();
-const STATIC_FILES: Dict = { 'engine.js': ['query', 'engine.js'], 'cohort.js': ['query', 'cohort.js'], 'cohortchart.js': ['viz', 'retention.js'], 'timeline.js': ['viz', 'timeline.js'], 'filters.js': ['viz', 'filters.js'], 'look.js': ['query', 'look.js'], 'values.js': ['explore', 'models-values.client.js'], 'ask.js': ['query', 'ask.js'], 'viz.js': ['viz', 'viz.js'], 'marks.js': ['viz', 'marks.js'], 'steps.js': ['viz', 'steps.js'], 'trend.js': ['viz', 'trend.js'], 'forecast.js': ['viz', 'forecast.js'], 'png.js': ['viz', 'png.js'], 'view.js': ['viz', 'view.js'], 'params.js': ['viz', 'params.js'], 'paramdialog.js': ['explore', 'explore-params.client.js'], 'board.js': ['viz', 'board.js'], 'grain.js': ['query', 'grain.js'], 'time.js': ['query', 'timecalc.js'], 'sqltext.js': ['query', 'sqltext.js'], 'sql-editor.js': ['datasources', 'sql-editor.client.js'], 'analyses.js': ['explore', 'explore-analyses.client.js'], 'select.js': ['viz', 'select.js'], 'pick.js': ['explore', 'explore-select.client.js'], 'spots.js': ['explore', 'explore-spots.client.js'], 'calc.js': ['explore', 'explore-calc.client.js'], 'groups.js': ['explore', 'explore-groups.client.js'], 'facts.js': ['explore', 'models-facts.client.js'], 'canvas.js': ['explore', 'explore-canvas.client.js'], 'manage.js': ['explore', 'models.client.js'] };
+const STATIC_FILES: Dict = { 'engine.js': ['query', 'engine.js'], 'cohort.js': ['query', 'cohort.js'], 'cohortchart.js': ['viz', 'retention.js'], 'timeline.js': ['viz', 'timeline.js'], 'filters.js': ['viz', 'filters.js'], 'look.js': ['query', 'look.js'], 'values.js': ['explore', 'models-values.client.js'], 'ask.js': ['query', 'ask.js'], 'viz.js': ['viz', 'viz.js'], 'style.js': ['viz', 'style.js'], 'marks.js': ['viz', 'marks.js'], 'steps.js': ['viz', 'steps.js'], 'trend.js': ['viz', 'trend.js'], 'forecast.js': ['viz', 'forecast.js'], 'png.js': ['viz', 'png.js'], 'view.js': ['viz', 'view.js'], 'params.js': ['viz', 'params.js'], 'paramdialog.js': ['explore', 'explore-params.client.js'], 'board.js': ['viz', 'board.js'], 'grain.js': ['query', 'grain.js'], 'time.js': ['query', 'timecalc.js'], 'sqltext.js': ['query', 'sqltext.js'], 'sql-editor.js': ['datasources', 'sql-editor.client.js'], 'analyses.js': ['explore', 'explore-analyses.client.js'], 'select.js': ['viz', 'select.js'], 'pick.js': ['explore', 'explore-select.client.js'], 'spots.js': ['explore', 'explore-spots.client.js'], 'calc.js': ['explore', 'explore-calc.client.js'], 'groups.js': ['explore', 'explore-groups.client.js'], 'facts.js': ['explore', 'models-facts.client.js'], 'canvas.js': ['explore', 'explore-canvas.client.js'], 'manage.js': ['explore', 'models.client.js'] };
 function api(req: Req, res: Res, url: URL, user: User) {
   const p = url.pathname;
   if (!p.startsWith('/_models/')) return false;
@@ -567,7 +573,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const refused = ctx.explore.takeRun(email);
       if (refused) return json(429, { error: refused });
       try {
-        const r = await runView(user, m, taken === 'values' ? Object.assign({}, b.spec, { col: b.col, level: b.level }) : b.spec, taken);
+        const r = marked(user, m, b, await runView(user, m, taken === 'values' ? Object.assign({}, b.spec, { col: b.col, level: b.level }) : b.spec, taken));
         return json(200, taken === 'rows' ? r : lookOf(user, m, taken === 'values' ? [{ col: b.col, level: b.level }] : (b.spec || {} as Dict).dims, r));
       }
       finally { ctx.explore.releaseRun(email); }

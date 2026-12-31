@@ -30,7 +30,8 @@ function cohort(ctx: DrawContext, K: Kit) {
   var vm = ctx.vm, co = vm.cohort, no = function (t: string) { return K.need(K.esc(t), NAME); };
   if (!co) return no('Cohort retention requires a date, a field that says who, such as a customer ID on Detail, and at most one measure.');
   if (co.why) return no(co.why);
-  var lv = co.level!, m = co.m, pct = !co.num, MEAN = pct ? 'Weighted average' : 'Average', fmt = function (v: any) { return m ? K.fmtV(v, K.pfmt(m)) : v === null ? '–' : Number(v).toLocaleString('en-US'); }, P = function (v: number | null) { return v === null ? '–' : (v * 100).toFixed(1) + '%'; };
+  var lv = co.level!, m = co.m, pct = !co.num, MEAN = pct ? 'Weighted average' : 'Average', share = { fmt: 'pct', st: ctx.st } as VizPill, count = { fmt: 'number', st: ctx.st } as VizPill;
+  var fmt = function (v: any) { return m ? K.num(m, v) : v === null ? '–' : K.counted(count) ? K.num(count, v) : Number(v).toLocaleString('en-US'); }, P = function (v: number | null) { return v === null ? '–' : K.num(share, v); };
   var T = of(vm);
   if (!T.lines.length) return no('No data for the current filters.');
   var say = function (v: any) { return K.shown(K.own(Q.levelLabel(v, lv))); }, first = K.part('First ' + co.name), sizeName = m ? K.head(m) : 'Size', later = LATER[lv];
@@ -50,17 +51,17 @@ function cohort(ctx: DrawContext, K: Kit) {
   function table() {
     ctx.legend = '';
     var most = 0; T.lines.forEach(function (l) { l.cells.slice(1).forEach(function (c) { var v = pct ? c.share : c.v; if (v !== null && v > most) most = v; }); });
-    var td = function (k: number, v: number | null, text: string, open?: boolean) { var on = v !== null && most > 0 && v > 0, t = on ? v! / most : 0; return '<td data-k="' + k + '" class="' + (open ? 'vz-open' : '') + '" style="' + (on ? 'background:' + K.seq(v, 0, most) + ';color:' + (t > 0.55 ? '#fff' : '#16123F') : '') + '">' + K.esc(text) + (open ? '*' : '') + '</td>'; };
+    var td = function (k: number, v: number | null, text: string, open?: boolean) { var on = v !== null && most > 0 && v > 0, t = on ? v! / most : 0; return '<td data-k="' + k + '" class="' + (open ? 'vz-open' : '') + '" style="' + (on ? 'background:' + ctx.seq(v!, 0, most) + ';color:' + ((ctx.vm.pal ? K.inkOn(ctx.seq(v!, 0, most)) === '#fff' : t > 0.55) ? '#fff' : '#16123F') : '') + '">' + K.esc(text) + (open ? '*' : '') + '</td>'; };
     var h = '<table class="vz-xt vz-co"><thead><tr><th class="rh" rowspan="2">' + K.esc(first) + '</th><th rowspan="2">' + K.esc(sizeName) + '</th>' + (T.ages ? '<th class="vz-later" colspan="' + T.ages + '">' + later + '</th>' : '') + '</tr><tr>';
     for (var a = 1; a <= T.ages; a++) h += '<th>' + a + '</th>';
     h += '</tr></thead><tbody>';
     if (T.mean.length > 1) {
-      h += '<tr class="top"><td class="rh">' + MEAN + '</td><td>' + (pct ? fmt(T.size) : fmt(T.mean[0].v)) + '</td>';
+      h += '<tr class="top"><td class="rh">' + MEAN + '</td><td>' + K.esc(pct ? fmt(T.size) : fmt(T.mean[0].v)) + '</td>';
       for (var i = 1; i <= T.ages; i++) { var x = T.mean.filter(function (y) { return y.age === i; })[0]; h += x ? td(tip([[later, K.own(i)], [MEAN, K.own(pct ? P(x.share) : fmt(x.v))], ['Cohorts', K.own(x.of)]]), pct ? x.share : x.v, pct ? P(x.share) : fmt(x.v)) : '<td></td>'; }
       h += '</tr>';
     }
     T.lines.forEach(function (l) {
-      h += '<tr><td class="rh">' + K.esc(say(l.first)) + '</td><td data-k="' + tipOf(l, l.cells[0]) + '">' + fmt(l.size) + (l.cells[0].open ? '*' : '') + '</td>';
+      h += '<tr><td class="rh">' + K.esc(say(l.first)) + '</td><td data-k="' + tipOf(l, l.cells[0]) + '">' + K.esc(fmt(l.size)) + (l.cells[0].open ? '*' : '') + '</td>';
       for (var a = 1; a <= T.ages; a++) { var c = l.cells[a]; h += c ? td(tipOf(l, c), pct ? c.share : c.v, pct ? P(c.share) : fmt(c.v), c.open) : '<td></td>'; }
       h += '</tr>';
     });
@@ -73,11 +74,12 @@ function cohort(ctx: DrawContext, K: Kit) {
     var a0 = pct ? 1 : 0, avg = T.mean.filter(function (x) { return x.age >= a0; }), lines = T.lines.map(function (x) { return { l: x, cells: x.cells.filter(function (c) { return !c.open && val(c) !== null && c.age >= a0; }) }; }).filter(function (x) { return x.cells.length > 1 - a0; });
     if (!lines.length) return '<div class="vz-empty">No cohort has finished a later period yet.</div>';
     var hi = 0, lo = 0, n = 1; lines.forEach(function (x) { x.cells.forEach(function (c) { hi = Math.max(hi, val(c)!); lo = Math.min(lo, val(c)!); n = Math.max(n, c.age); }); }); n = Math.max(n, a0 + 1);
-    var fake = { fmt: pct ? 'pct' : m ? K.pfmt(m) : 'number' } as VizPill, ax = K.nice(lo, hi, Math.max(3, Math.floor((bot - top) / 48)), fake), X = function (a: number) { return l + 6 + (a - a0) / (n - a0) * (W - l - r - 12); }, Y = function (v: number) { return bot - (v - ax.lo) / ((ax.hi - ax.lo) || 1) * (bot - top); }, s = '';
+    var fake = { fmt: pct ? 'pct' : m ? K.pfmt(m) : 'number', st: ctx.st } as VizPill; if (K.counted(fake)) l = Math.max(l, K.side(fake, lo, hi) - 6);
+    var ax = K.nice(lo, hi, Math.max(3, Math.floor((bot - top) / 48)), fake), X = function (a: number) { return l + 6 + (a - a0) / (n - a0) * (W - l - r - 12); }, Y = function (v: number) { return bot - (v - ax.lo) / ((ax.hi - ax.lo) || 1) * (bot - top); }, s = '';
     ax.ticks.forEach(function (t: number) { s += '<line class="vz-grid" x1="' + l + '" x2="' + (W - r) + '" y1="' + Y(t).toFixed(1) + '" y2="' + Y(t).toFixed(1) + '"/>' + K.T(l - 6, Y(t) + 4, K.tickV(ax, t, fake), { anchor: 'end' }); });
     var step = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((W - l - r) / 34)))); for (var a = a0; a <= n; a += step) s += K.T(X(a), bot + 16, a, { anchor: 'middle' });
     s += K.T((l + W - r) / 2, bot + 32, later, { anchor: 'middle' });
-    var path = function (cs: { age: number }[], v: (c: any) => number) { return cs.map(function (c) { return X(c.age).toFixed(1) + ',' + Y(v(c)).toFixed(1); }).join(' '); }, col = K.COLORS[0], mean = avg.length > 1;
+    var path = function (cs: { age: number }[], v: (c: any) => number) { return cs.map(function (c) { return X(c.age).toFixed(1) + ',' + Y(v(c)).toFixed(1); }).join(' '); }, col = ctx.pal[0], mean = avg.length > 1;
     lines.forEach(function (x) { s += '<polyline points="' + path(x.cells, function (c) { return val(c)!; }) + '" fill="none" stroke="' + col + '" stroke-opacity="' + (mean ? 0.22 : 0.6) + '" stroke-width="1.4"/>'; });
     lines.forEach(function (x) { x.cells.forEach(function (c) { s += '<circle data-k="' + tipOf(x.l, c) + '" cx="' + X(c.age).toFixed(1) + '" cy="' + Y(val(c)!).toFixed(1) + '" r="5" fill="' + col + '" fill-opacity="0"/>'; }); });
     if (mean) {

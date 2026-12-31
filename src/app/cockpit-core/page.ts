@@ -288,6 +288,7 @@ function page(user: User) {
 <script src="_models/engine.js"></script>
 <script src="_models/look.js"></script>
 <script src="_models/time.js"></script>
+<script src="_models/style.js"></script>
 <script src="_models/marks.js"></script>
 <script src="_models/steps.js"></script>
 <script src="_models/cohort.js"></script>

@@ -12,14 +12,15 @@
  *           'cohort' (retention.js)|'gantt' (timeline.js)|'waterfall'|'steps'|'bullet'|'gauge' (steps.js; 'funnel' is the funnel plot, 'steps' the conversion funnel), labels: bool, fit: 'width'|'entire'|'standard',
  *     totals: bool, grand?: { m: { pillId: number }, byCol?: { colKey: { pillId: number } } }, analytics: [{ t, v? }],
  *     today?, from? (ISO days: which periods are not finished, for control limits), shapes? (areas of a filled map: marks.js),
- *     width, height, domains?: { pillId: [values in colour order] } }
- * Output — { html, type, label, marks: [group], nMarks, legend }. Marks carry data-k="<index into marks>".
- * Browser: window.DixiViz (needs window.DixiQuery, window.DixiLook, window.DixiMarks, window.DixiSteps, window.DixiCohortChart, window.DixiTimeline, window.DixiTrend and window.DixiForecast). Node: require('./viz/viz.js'). */
+ *     width, height, domains?: { pillId: [values in colour order] }, style?: how a person formatted this chart, pal?: the colours of the theme of its dashboard (style.ts) }
+ * Output — { html, type, label, marks: [group], nMarks, legend, below: the legend goes under the drawing }. Marks carry data-k="<index into marks>".
+ * Browser: window.DixiViz (needs window.DixiQuery, window.DixiLook, window.DixiStyle, window.DixiMarks, window.DixiSteps, window.DixiCohortChart, window.DixiTimeline, window.DixiTrend and window.DixiForecast). Node: require('./viz/viz.js'). */
 import type { Forecast, Axis, Category, DrawContext, Drawing, Fit, Group, Shelves, TrendX, Value, ViewModel, VizPill } from '../types/view.js';
 import type { Dict } from '../types/core.js';
 interface TextOptions { size?: number; ink?: any; anchor?: string; weight?: number; fill?: string; halo?: any; rot?: number }
 import Q = require('../query/engine.js');
 import L = require('../query/look.js');
+import S = require('./style.js');
 import X = require('./marks.js');
 import Y = require('./steps.js');
 import O = require('./retention.js');
@@ -43,6 +44,10 @@ function fmtV(v: any, k: string | undefined) {
   return s + p + (Math.round(a * 100) / 100).toLocaleString('en-US');
 }
 function pfmt(p: VizPill) { return p.calc === 'pct' || p.calc === 'pdiff' ? 'pct' : p.calc === 'rank' ? 'int' : (p.fmt || 'number'); }
+/** Does the format of the chart write the numbers of this measure? 0:04:35 and «#3» have a form of their own. */
+function counted(p: VizPill) { var k = pfmt(p); return !!p.st && k !== 'int' && !L.isDuration(k) && S.counts(p.st); }
+/** A value of a measure: as the format of the chart writes it, else as always. Everything a drawing works out itself (a share, a change) stays as it is. */
+function num(p: VizPill, v: any) { return counted(p) ? S.number(p.st!, v, pfmt(p)) : fmtV(v, pfmt(p)); }
 function dimLabel(p: VizPill, v: Value) { return p.bin ? Q.binLabel(p.bin, v) : p.level ? Q.levelLabel(v, p.level) : v === null || v === undefined || v === '' ? '(empty)' : String(v); }
 function title(p: VizPill) { return (p.calc ? Q.CALCS[p.calc] + ' of ' : '') + p.label; }
 // On screen, names and values of the user's data stand among words of Dixi. They are marked, so that the language layer
@@ -68,7 +73,20 @@ function T(x: number | string, y: number | string, s: any, o?: TextOptions) {
     + (o.weight ? ' font-weight="' + o.weight + '"' : '') + (o.fill || o.halo ? ' style="' + (o.fill ? 'fill:' + o.fill : '') + (o.halo ? ';paint-order:stroke;stroke:var(--surface,#fff);stroke-width:3px;stroke-linejoin:round' : '') + '"' : '') + (o.rot ? ' transform="rotate(' + o.rot + ' ' + x + ' ' + y + ')"' : '') + '>' + esc(s) + '</text>';
 }
 /** A mark of an axis; the marks of a duration read alike. */
-function tickV(ax: Axis, t: number, p: VizPill) { var k = pfmt(p); return L.isDuration(k) ? L.tick(t, k, ax.ticks) : fmtV(t, k); }
+function tickV(ax: Axis, t: number, p: VizPill): string {
+  var k = pfmt(p), st = counted(p) ? p.st! : null, w = function (v: number) { return st ? S.number(st, v, k, true) : fmtV(v, k); }; if (L.isDuration(k)) return L.tick(t, k, ax.ticks);
+  if (!ax.fine || k === 'int' || new Set(ax.ticks.map(w)).size === ax.ticks.length) return w(t);
+  // Marks so close that they would read the same: in full, with the decimals of their step.
+  var by = k === 'pct' ? 100 : 1, step = (ax.ticks[1] - ax.ticks[0]) * by, d = 0; while (d < 8 && Math.abs(step * Math.pow(10, d) - Math.round(step * Math.pow(10, d))) > 1e-6) d++;
+  var pre = k === 'pct' ? '' : st && st.prefix !== undefined ? st.prefix : k === 'money' && !(st && st.unit !== undefined) ? '$' : '';
+  return (t < 0 ? '-' : '') + pre + Math.abs(t * by).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) + (k === 'pct' ? '%' : '');
+}
+/** The room for the marks of an axis: as always, or more when the format of the chart writes long numbers. */
+function side(p: VizPill, lo: number, hi: number, fine?: boolean) {
+  if (!fine && !counted(p)) return 72;
+  var w = 0; for (var n = 2; n < 9; n++) { var a: Axis = nice(lo, hi, n, p); a.fine = fine; a.ticks.forEach(function (t) { w = Math.max(w, tickV(a, t, p).length); }); }
+  return Math.max(72, 12 + 5.8 * w);
+}
 function nice(lo: number, hi: number, n?: number, pill?: VizPill) {
   n = n || 5; if (!(hi > lo)) hi = lo + 1;
   var span = hi - lo, step0 = span / n, p = Math.pow(10, Math.floor(Math.log10(step0))), e = step0 / p;
@@ -77,12 +95,34 @@ function nice(lo: number, hi: number, n?: number, pill?: VizPill) {
   for (var v = a; v <= b + step / 2; v += step) t.push(+v.toFixed(10));
   return { lo: a, hi: b, ticks: t };
 }
-function seq(v: number, lo: number, hi: number) { var t = hi > lo ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 1, a = [228, 225, 252], b = [76, 63, 224]; return 'rgb(' + a.map(function (x, i) { return Math.round(x + (b[i] - x) * t); }).join(',') + ')'; }
+/** The scale of a number: from pale to the main color, Dixi's own or that of a theme. */
+var PALE = [228, 225, 252], FULL = [76, 63, 224], rgbOf = function (c: string) { return [1, 3, 5].map(function (i) { return parseInt(c.slice(i, i + 2), 16); }); };
+function seq(v: number, lo: number, hi: number, pal?: string[] | null) { var t = hi > lo ? Math.max(0, Math.min(1, (v - lo) / (hi - lo))) : 1, a = pal ? rgbOf(S.shade(pal[0], 0.85)) : PALE, b = pal ? rgbOf(pal[0]) : FULL; return 'rgb(' + a.map(function (x, i) { return Math.round(x + (b[i] - x) * t); }).join(',') + ')'; }
 function uniq<A>(a: A[]) { var s = new Set(), o: A[] = []; a.forEach(function (x) { var k = JSON.stringify(x); if (!s.has(k)) { s.add(k); o.push(x); } }); return o; }
 function cmp(a: any, b: any) { return Q.compare(a, b); }
 /** How the values of a field stand: in the order the model gives them, else A → Z and by date. */
 function cmpOf(p?: VizPill | null) { return L.comparer(p && p.order); }
 
+/** On an axis from left to right: every how many marks one is written, so that long numbers of a format do not touch. w: its width. */
+function thin(p: VizPill, ax: Axis, w: number) {
+  if (!ax.fine && !counted(p)) return 1;
+  return Math.ceil((5.8 * Math.max.apply(null, ax.ticks.map(function (t) { return tickV(ax, t, p).length; })) + 8) / Math.max(1, w / Math.max(1, ax.ticks.length - 1)));
+}
+function clip(s: string, most: number) { return s.length > most ? s.slice(0, Math.max(1, most - 1)) + '…' : s; }
+type Spot = [number, number, string];                  // x, y and the anchor of a text
+/** Texts of a formatted chart never lie on each other: each is written at the first of its places that is free, inside the box, or not at all.
+ *  keep: a place that is taken; soft: one that a text leaves alone when it can (a mark). must: 1 = also on a mark, 2 = in any case. */
+function placer(x0: number, y0: number, x1: number, y1: number) {
+  var used: number[][] = [], marks: number[][] = [], hits = function (b: number[]) { return function (u: number[]) { return b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]; }; };
+  return { soft: function (b: number[]) { marks.push(b); }, keep: function (b: number[]) { used.push(b); },
+    put: function (t: string, spots: Spot[], o: TextOptions, must?: number) {
+      var w = shown(t).length * (o.weight ? 6.2 : 5.8), at = spots.map(function (p) {
+        var x = p[2] === 'middle' ? Math.max(x0 + w / 2, Math.min(x1 - w / 2, p[0])) : p[0], l = p[2] === 'start' ? x : p[2] === 'end' ? x - w : x - w / 2; return { x: x, p: p, b: [l, p[1] - 9, l + w, p[1] + 2] }; });
+      var free = at.filter(function (a) { return a.b[0] >= x0 - 1 && a.b[2] <= x1 + 1 && a.b[1] >= y0 && a.b[3] <= y1 && !used.some(hits(a.b)); });
+      var a = free.filter(function (c) { return !marks.some(hits(c.b)); })[0] || (must ? free[0] : null) || (must === 2 ? at[0] : null); if (!a) return '';
+      used.push(a.b); return T(a.x, a.p[1], t, Object.assign({ size: 10 }, o, { anchor: a.p[2] }));
+    } };
+}
 /** Which drawing a view resolves to (also what Show Me marks as «current»). */
 function resolve(vm: ViewModel) {
   var sh = vm.shelves, all = ([] as VizPill[]).concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail);
@@ -97,16 +137,62 @@ function resolve(vm: ViewModel) {
   return cM.length ? 'h' : 'v';
 }
 
+/* ── the format of a chart (viz/style.ts) ── */
+/** The fields of the axis with the names; do its places follow each other in time? */
+function catOf(sh: Shelves, horiz: boolean) { return (horiz ? sh.rows.concat(sh.cols) : sh.cols.concat(sh.rows)).filter(function (p) { return !isM(p); }); }
+function onTime(catP: VizPill[]) { return catP.length > 0 && Q.LEVELS.indexOf(catP[catP.length - 1].level!) >= 0; }
+/** What a view draws, by its name in viz/style.ts, and what it is about. by: the field whose values Highlight names — the one that gives the
+ *  colors, else the one that gives the marks their names. */
+function facts(vm: ViewModel) {
+  var sh = vm.shelves, type = resolve(vm), dim = function (p: VizPill) { return !isM(p); }, cp = sh.color.filter(dim)[0], cm = sh.color.filter(isM)[0], co = vm.cohort, axis = type === 'h' || type === 'v', catP = catOf(sh, type === 'h');
+  var kind = !axis ? type : type === 'h' ? (vm.mark === 'auto' || vm.mark === 'bar' ? 'bar' : 'circle') : vm.mark === 'auto' ? (onTime(catP) ? 'line' : 'bar') : vm.mark, last = function (a: VizPill[]) { return a[a.length - 1]; };
+  var all = ([] as VizPill[]).concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail), has = function (l: string[]) { return l.indexOf(kind) >= 0; };
+  var by = kind === 'sunburst' ? splitBy(sh, ['color', 'cols', 'rows', 'detail', 'label', 'size', 'tooltip'], [])[0] : has(['bar', 'line', 'circle', 'scatter', 'pie', 'treemap', 'funnel']) && cp ? cp
+    : has(['bar', 'circle']) ? last(catP) : kind === 'scatter' ? splitBy(sh, ['label', 'detail', 'tooltip', 'size', 'cols', 'rows'], [])[0] : kind === 'pie' ? all.filter(dim)[0] : has(['treemap', 'funnel']) ? last(dimsOf(sh)) : undefined;
+  var ks = kind === 'cohort' ? (co && !co.num ? ['pct'] : []).concat(co && co.curve && !co.num ? [] : [co && co.m ? pfmt(co.m) : 'number']) : all.filter(isM).map(pfmt);
+  var amount = ks.some(function (k) { return k !== 'pct' && k !== 'int' && !L.isDuration(k); }), pct = !amount && ks.indexOf('pct') >= 0;
+  return { kind: '=' + kind, by: by, about: { split: !!cp, scale: !!cm && has(['bar', 'line', 'area', 'circle', 'dual', 'scatter', 'treemap']), many: axis && (type === 'h' ? sh.cols : sh.rows).filter(isM).length > 1,
+    pct: pct, duration: !amount && !pct, plain: !by, mute: kind === 'kpi' && !(vm.kpi && vm.kpi.line) } };
+}
+/** The same view with the format on its measures, so that every number of them is written alike. A prefix and a unit speak about the measure
+ *  the chart is drawn from: beside sales in €, a number of orders is not in €. */
+function dress(vm: ViewModel, st: Dict): ViewModel {
+  if (!S.counts(st)) return vm;
+  var h = vm.shelves, size = ['pie', 'treemap', 'sunburst'].indexOf(vm.mark) >= 0 ? h.size.concat(h.label) : [], one = size.concat(resolve(vm) === 'scatter' ? h.rows : [], h.cols, h.rows, h.color, h.size, h.label, h.tooltip, h.detail).filter(function (p) { return isM(p) && counted(Object.assign({}, p, { st: st })) && pfmt(p) !== 'pct'; })[0];
+  var rest = Object.assign({}, st); delete rest.prefix; delete rest.unit;
+  var on = function (p: VizPill): VizPill { return isM(p) ? Object.assign({}, p, { st: !one || pfmt(p) === pfmt(one) ? st : rest }) : p; }, sh = {} as Shelves; (Object.keys(vm.shelves) as (keyof Shelves)[]).forEach(function (k) { sh[k] = vm.shelves[k].map(on); });
+  return Object.assign({}, vm, { shelves: sh, cohort: vm.cohort && vm.cohort.m ? Object.assign({}, vm.cohort, { m: on(vm.cohort.m) }) : vm.cohort });
+}
+/** What the panel of a chart can offer: { kind, options, values }. options: see viz/style.ts, none for a view that cannot be drawn. values: the
+ *  ones Highlight can name, as text (v) and as people read them (name), in the order of the drawing — from the rows on the screen, nothing else. */
+function can(vm: ViewModel) {
+  var f = facts(vm), by = f.by, none = !(vm.groups || []).length, r = render(Object.assign({}, vm, { style: Object.assign({}, vm.style, { highlight: undefined }) })), options = none || r.marks.length ? S.can(f.kind, f.about) : {}, seen: Dict = {}, vals: Value[] = [];
+  if (options.highlight && by) {
+    r.marks.forEach(function (g) { var v = g.v[by!.id], s = String(v); if (v === undefined || s === '' || s.length > S.VALUE || seen['=' + s]) return; seen['=' + s] = 1; vals.push(v); });
+    if (['=pie', '=treemap', '=sunburst'].indexOf(f.kind) < 0 && !((f.kind === '=bar' || f.kind === '=circle') && !f.about.split)) vals.sort(cmpOf(by));
+  }
+  return { kind: f.kind, options: options, values: vals.slice(0, 200).map(function (v) { return { v: String(v), name: said(by!, v) }; }) };
+}
+
 function render(vm: ViewModel) {
-  var ctx = { vm: vm, marks: [], nMarks: 0 } as unknown as DrawContext;
+  var ctx = { marks: [], nMarks: 0, st: {} } as unknown as DrawContext, by: VizPill | undefined, on = false;
+  if (vm.style || vm.pal) {
+    var f = facts(vm); by = f.by; ctx.st = S.use(vm.style, f.kind, f.about); on = Object.keys(ctx.st).length > 0 || !!vm.pal;
+    if (on) { ctx.st = S.among(ctx.st, by ? (vm.groups || []).map(function (g) { return g.v[by!.id]; }) : []); vm = dress(vm, ctx.st); }
+  }
+  ctx.vm = vm; ctx.pal = vm.pal || COLORS; ctx.seq = function (v, lo, hi) { return seq(v, lo, hi, vm.pal); };
   var type = resolve(vm), sh = vm.shelves, gs = vm.groups || [];
   var allP = ([] as VizPill[]).concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail);
   ctx.ms = uniq(allP.filter(isM).map(function (p) { return p.id; })).map(function (id) { return allP.filter(function (p) { return p.id === id; })[0]; });
   ctx.val = function (g: Group, p: VizPill) { return p.calc ? (g.c ? g.c[p.id] : null) : g.m[p.id]; };
   ctx.mark = function (g: Group) { ctx.marks.push(g); return ctx.marks.length - 1; };
-  ctx.color = colorer(vm);
-  if (type === 'empty') return { html: '', type: type, label: '', marks: [], nMarks: 0, legend: '' };
-  if (!gs.length) return { html: '<div class="vz-empty">No data for the current filters.</div>', type: type, label: '', marks: [], nMarks: 0, legend: '' };
+  // A chart nobody formatted keeps its colors; in a formatted one, and with the colors of a theme, a value with a color in the model has it everywhere.
+  ctx.tint = function (p, v, auto) { return on ? S.tint(ctx.st, v, p && L.own(p.colors, String(v)), auto) : auto; };
+  ctx.hot = function (g) { return ctx.st.highlight !== undefined && !!by && String(g.v[by.id]) === ctx.st.highlight; };
+  ctx.color = colorer(ctx);
+  var cp0 = sh.color.filter(function (p) { return !isM(p); })[0]; ctx.hue = function (g) { return cp0 ? ctx.color(g.v[cp0.id]) : ctx.tint(by, by && g.v[by.id], ctx.pal[0]); };
+  if (type === 'empty') return { html: '', type: type, label: '', marks: [], nMarks: 0, legend: '', below: false };
+  if (!gs.length) return { html: '<div class="vz-empty">No data for the current filters.</div>', type: type, label: '', marks: [], nMarks: 0, legend: '', below: false };
   gs.forEach(function (g) { g.c = g.c || {}; delete g.tip; });
   var out: Drawing;
   if (type === 'h' || type === 'v') out = drawAxis(ctx, type === 'h');
@@ -124,18 +210,20 @@ function render(vm: ViewModel) {
   else out = drawTable(ctx);
   if (type !== 'h' && type !== 'v' && type !== 'dual' && F.wanted(vm.analytics)) out.html += '<div class="vz-note">A forecast is drawn on lines and columns only.</div>';
   if (ctx.noRun) out.html += '<div class="vz-note">Running total is not available for distinct counts, medians, percentiles and standard deviations: they cannot be put together from single periods.</div>';
-  return { html: out.html, type: type, label: out.label, marks: ctx.marks, nMarks: ctx.nMarks, legend: type === 'pie' ? '' : ctx.legend || legend(ctx) };
+  return { html: out.html, type: type, label: out.label, marks: ctx.marks, nMarks: ctx.nMarks, legend: type === 'pie' || ctx.st.legend === 'off' ? '' : ctx.legend || legend(ctx), below: ctx.st.legend === 'bottom' };
 }
 
-function colorer(vm: ViewModel) {
-  var cp = vm.shelves.color.filter(function (p) { return !isM(p); })[0];
+function colorer(ctx: DrawContext) {
+  var vm = ctx.vm, cp = vm.shelves.color.filter(function (p) { return !isM(p); })[0];
   var dom = cp ? ((vm.domains && vm.domains[cp.id]) || uniq(vm.groups.map(function (g) { return g.v[cp.id]; })).sort(cmp)) : [];
-  return L.paint(dom, cp && cp.colors, COLORS);
+  var auto = L.paint(dom, cp && cp.colors, ctx.pal); return function (v: Value) { return ctx.tint(cp, v, auto(v)); };
 }
 function seriesFn(ctx: DrawContext) {
   var sh = ctx.vm.shelves, cp = sh.color.filter(function (p) { return !isM(p); })[0], cm = sh.color.filter(isM)[0], dp = sh.detail.filter(function (p) { return !isM(p); });
   return { cp: cp, cm: cm, dp: dp, key: function (g: Group) { return JSON.stringify([cp ? g.v[cp.id] : ''].concat(dp.map(function (p) { return g.v[p.id]; }))); } };
 }
+/** The colors of a scale in its legend; the image of the chart reads them from data-g (png.ts). */
+function grad(stops: string[]) { return ' data-g="' + stops.join('|') + '" style="background:linear-gradient(90deg,' + stops.join(',') + ')"'; }
 function legend(ctx: DrawContext) {
   var sf = seriesFn(ctx), gs = ctx.vm.groups;
   if (sf.cp) {
@@ -146,7 +234,7 @@ function legend(ctx: DrawContext) {
   if (sf.cm) {
     var vs = gs.map(function (g) { return ctx.val(g, sf.cm); }).filter(function (v) { return v !== null && v !== undefined; });
     if (!vs.length) return '';
-    return '<div class="vz-legend"><span>' + esc(part(head(sf.cm))) + ': ' + fmtV(Math.min.apply(null, vs), pfmt(sf.cm)) + '</span><span class="vz-grad"></span><span>' + fmtV(Math.max.apply(null, vs), pfmt(sf.cm)) + '</span></div>';
+    return '<div class="vz-legend"><span>' + esc(part(head(sf.cm))) + ': ' + written(sf.cm, Math.min.apply(null, vs)) + '</span><span class="vz-grad"' + (ctx.vm.pal ? grad([ctx.seq(0, 0, 1), ctx.seq(1, 0, 1)]) : '') + '></span><span>' + written(sf.cm, Math.max.apply(null, vs)) + '</span></div>';
   }
   return '';
 }
@@ -206,6 +294,11 @@ function tableCalcs(ctx: DrawContext, catP: VizPill[], partKey: (g: Group) => st
     gs.forEach(function (g, i) { g.c![p.id] = r[i]; });
   });
 }
+/** What is written at the reference line of the format, in at most w pixels: its name and its value, or the name alone. */
+function lineText(st: Dict, m: VizPill, w: number) {
+  var v = num(m, st.line.value), l = st.line.label || '', most = Math.floor(w / 6.2); return !l ? v : (l + ' ' + v).length <= most ? own(l) + ' ' + v : own(clip(l, most));
+}
+var LINE = ' class="vz-trend" stroke-width="1.4" stroke-dasharray="5 4"/>';
 function hiddenLines(ctx: DrawContext, tots: (number | null)[]) {
   return (ctx.vm.analytics || []).map(function (a) {
     var vs = tots.filter(function (v) { return v !== null && isFinite(v); }); if (!vs.length && a.t !== 'const') return null;
@@ -219,25 +312,25 @@ function hiddenLines(ctx: DrawContext, tots: (number | null)[]) {
 /** A trend of a drawing: the line, the first place it is drawn at, and what is written about it. */
 interface Trend { f: Fit; from: number; color?: string; o: Parameters<typeof R.words>[1] }
 function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {              // dual: two measures in one panel, columns on the left axis, a line on the right one
-  var vm = ctx.vm, sh = vm.shelves, mShelf: keyof Shelves = horiz ? 'cols' : 'rows', cShelf: keyof Shelves = horiz ? 'rows' : 'cols', val = ctx.val;
-  var ms = sh[mShelf].filter(isM), catP = sh[cShelf].filter(function (p: VizPill) { return !isM(p); }).concat(sh[mShelf].filter(function (p: VizPill) { return !isM(p); }));
+  var vm = ctx.vm, sh = vm.shelves, mShelf: keyof Shelves = horiz ? 'cols' : 'rows', val = ctx.val;
+  var ms = sh[mShelf].filter(isM), catP = catOf(sh, horiz), st = ctx.st, tidy = Object.keys(st).length > 0;
   var gs = vm.groups, sf = seriesFn(ctx);
   var cats = catOrder(gs, catP, ms[0], val), ci = new Map(cats.map(function (c, i) { return [c.k, i]; }));
   var catKey = function (g: Group) { return JSON.stringify(catP.map(function (p: VizPill) { return g.v[p.id]; })); };
   tableCalcs(ctx, catP, sf.key, function (g) { return ci.get(catKey(g)); });
-  var lastDate = catP.length && Q.LEVELS.indexOf(catP[catP.length - 1].level!) >= 0;      // Mon … Sun come round again: columns, not a line
+  var lastDate = onTime(catP);      // Mon … Sun come round again: columns, not a line
   var mark = dual ? 'bar' : vm.mark === 'auto' ? (!horiz && lastDate ? 'line' : 'bar') : vm.mark, kindOf = function (mi: number) { return dual && mi ? (lastDate ? 'line' : 'circle') : mark; };   // points between stores are not joined
   var label = { bar: horiz ? 'Bars' : 'Columns', line: 'Line', area: 'Area', circle: 'Circle' }[mark] || 'Bars';
   var cmVals = sf.cm ? gs.map(function (g) { return val(g, sf.cm); }).filter(function (v) { return v !== null; }) : [];
   var cmLo = Math.min.apply(null, cmVals.concat([0])), cmHi = Math.max.apply(null, cmVals.concat([1]));
-  var colr = function (g: Group) { return sf.cp ? ctx.color(g.v[sf.cp.id]) : sf.cm ? seq(val(g, sf.cm), cmLo, cmHi) : COLORS[0]; };
+  var colr = function (g: Group) { return !sf.cp && sf.cm ? ctx.seq(val(g, sf.cm), cmLo, cmHi) : ctx.hue(g); };
   var serBy = (sf.cp ? [sf.cp] : [null]).concat(sf.dp).map(cmpOf), listed = [sf.cp].concat(sf.dp).some(function (p) { return p && L.isList(p.order); });
   var serOrder = uniq(gs.map(sf.key)).sort(!listed ? cmp : function (a, b) { var x = JSON.parse(a), y = JSON.parse(b); for (var i = 0; i < x.length; i++) { var c = serBy[i](x[i], y[i]); if (c) return c; } return 0; });
   var byCat = cats.map(function (): Group[] { return []; });
   gs.forEach(function (g) { byCat[ci.get(catKey(g))!].push(g); });
   byCat.forEach(function (a) { a.sort(function (x, y) { return serOrder.indexOf(sf.key(x)) - serOrder.indexOf(sf.key(y)); }); });
   var innerName = function () { return named(catP[catP.length - 1]); };
-  var showLbl = function (m: VizPill) { return vm.labels || sh.label.some(function (p) { return p.id === m.id; }); };
+  var showLbl = function (m: VizPill) { return st.labels ? st.labels === 'on' : vm.labels || sh.label.some(function (p) { return p.id === m.id; }); };
   var W = vm.width || 800, H0 = vm.height || 400, svg = '', under = '', wants = (vm.analytics || []).some(function (a) { return a.t === 'control'; });
   var why = wants ? X.controlWhy(catP, !horiz && !dual && mark === 'line', !byCat.some(function (a) { return a.length > 1; }) && serOrder.length < 2, cats, ms) : '';
   if (why) under = '<div class="vz-note">' + esc(why) + '</div>';
@@ -258,7 +351,7 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
       from = Infinity; var pts: number[][] = [], left = 0;
       tx!.x!.forEach(function (x, i) { if (x === null || v[i] === null || v[i] === undefined) return; from = Math.min(from, x); if (open && open[i] && tx!.time) left++; else pts.push([x, v[i]!]); });
       var name = one ? sf.cp ? said(sf.cp, one[0].v[sf.cp.id]) : sf.dp.map(function (p) { return said(p, one![0].v[p.id]); }).join(' · ') : ms.length > 1 && !dual ? head(m) : '';
-      return { f: R.fit(pts, tr!.fit, tx!.time), from: from, color: one ? colr(one[0]) : undefined, o: { fmt: function (y) { return fmtV(y, pfmt(m)); }, own: own, esc: esc, unit: tx!.unit, x: innerName(), name: name, open: left, tight: tight } };
+      return { f: R.fit(pts, tr!.fit, tx!.time), from: from, color: one ? colr(one[0]) : undefined, o: { fmt: function (y) { return num(m, y); }, own: own, esc: esc, unit: tx!.unit, x: innerName(), name: name, open: left, tight: tight } };
     });
   });
   if (tr) {
@@ -273,7 +366,7 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
       var fx = horiz ? { why: 'A forecast runs from left to right. Put the date on Columns.' } : dual ? { why: 'A forecast needs one axis. Show the measures below each other instead.' } : F.axis(catP, past, m, serOrder.length < 2 && !byCat.some(function (a) { return a.length > 1; }), open, fw!);
       ahead[mi] = null; if (fx.why) { if (!lines.some(function (l) { return l[0] === fx.why; })) lines.push([fx.why]); return; }
       var y = F.values(fx, catP, past, totals(m, mark)), f: Forecast = y.gaps ? { n: y.y.length } : F.make(y.y, fx.unit!, fx.days!.length, fw!.p), end = function (d: string) { return part(catP.map(function (p: VizPill, i: number) { return said(p, F.named(catP, d)[i]); }).join(' · ')); };
-      put(m, F.words(f, { fmt: function (v) { return fmtV(v, pfmt(m)); }, own: own, unit: fx.unit!, from: end(fx.days![0]), to: end(fx.days![fx.days!.length - 1]), adds: m.adds, gaps: y.gaps, cut: y.cut })); if (!f.v) return;
+      put(m, F.words(f, { fmt: function (v) { return num(m, v); }, own: own, unit: fx.unit!, from: end(fx.days![0]), to: end(fx.days![fx.days!.length - 1]), adds: m.adds, gaps: y.gaps, cut: y.cut })); if (!f.v) return;
       unitF = fx.unit!; ahead[mi] = { f: f, to: fx.to!, at: fx.days!.map(function (d) {
         var v = F.named(catP, d), k = JSON.stringify(v), at = X.place(X.periodOf(catP, v)); if (!placed.has(at)) { placed.set(at, cats.length); ci.set(k, cats.length); cats.push({ k: k, vals: v, tot: 0 }); byCat.push([]); }
         return placed.get(at)!; }) };
@@ -283,12 +376,15 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
     under += '<div class="vz-note">' + lines.map(function (l) { var nm = l.filter(function (x) { return x[0] === '\u0000'; })[0]; return '<div>' + (nm ? '<b>' + esc(nm.slice(1)) + '</b> ' : '') + l.filter(function (x) { return x !== nm; }).map(function (x) { return '<span>' + esc(x) + '</span>'; }).join(' ') + '</div>'; }).join('') + '</div>';
     H0 = Math.max(150, H0 - R.room(lines.map(function (l) { return l.join(' ').length; }), W));
   }
+  // The reference line of the format speaks about the first measure; the axis makes room for it. Its name is never cut without a sign.
+  var goal = function (mi: number, lo: number, hi: number) { return st.line && !mi ? [Math.min(lo, st.line.value), Math.max(hi, st.line.value)] : [lo, hi]; };
+  var goalText = function (m: VizPill, w: number) { return lineText(st, m, w); }, title1 = function (m: VizPill, w: number) { return st.axis === undefined ? head(m) : own(clip(st.axis, Math.floor(w / 6.4))); };
   if (horiz) {
     var colWs = catP.map(function (p: VizPill) { return Math.max(70, Math.min(240, 14 + 6.6 * Math.max(p.label.length, Math.max.apply(null, cats.map(function (c) { return wide(p, c.vals[catP.indexOf(p)]); }))))); });
     var colX = colWs.map(function (w: any, i: any) { return colWs.slice(0, i).reduce(function (s: any, x: any) { return s + x; }, 0); });
-    var headW = colWs.reduce(function (s: any, x: any) { return s + x; }, 0), gap = 18, n = Math.max(1, ms.length), pw = Math.max(140, (W - headW - gap * n) / n);
-    var rowH = vm.fit === 'entire' ? Math.max(5, Math.min(30, (H0 - 44) / Math.max(1, cats.length))) : 24;
-    var top = 38, H = top + cats.length * rowH + 6, Wt = headW + n * (pw + gap);
+    var headW = colWs.reduce(function (s: any, x: any) { return s + x; }, 0), most = tidy ? Math.max.apply(null, ms.map(function (m) { return showLbl(m) ? Math.max.apply(null, [0].concat(totals(m).map(function (v) { return v === null ? 0 : num(m, v).length; }))) : 0; })) : 0, gap = Math.max(18, most * 5.8 + 8), n = Math.max(1, ms.length), pw = Math.max(140, (W - headW - gap * n) / n);
+    var band = st.line ? 16 : 0, rowH = vm.fit === 'entire' ? Math.max(5, Math.min(30, (H0 - 44 - band) / Math.max(1, cats.length))) : 24;
+    var top = 38 + band, H = top + cats.length * rowH + 6, Wt = headW + n * (pw + gap);
     catP.forEach(function (p: VizPill, i: any) { svg += T(colX[i] + 2, 30, named(p), { weight: 700, ink: 1 }); });
     cats.forEach(function (c, ri) {
       var y = top + ri * rowH;
@@ -299,10 +395,11 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
       });
     });
     ms.forEach(function (m: VizPill, mi: any) {
-      var x0 = headW + mi * (pw + gap), ext = stackExt(m), ax = nice(Math.min(0, ext[0]), Math.max(0, ext[1]), Math.max(2, Math.floor(pw / 90)), m);
+      var x0 = headW + mi * (pw + gap), ext = stackExt(m); ext = goal(mi, ext[0], ext[1]); var ax = nice(Math.min(0, ext[0]), Math.max(0, ext[1]), Math.max(2, Math.floor(pw / Math.max(90, side(m, ext[0], ext[1])))), m);
       var X = function (v: number) { return x0 + (v - ax.lo) / (ax.hi - ax.lo) * pw; };
-      svg += T(x0, 12, head(m), { weight: 700, ink: 1 });
-      ax.ticks.forEach(function (t, tickIdx) { svg += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + (top - 4) + '" y2="' + H + '" class="vz-grid"/>' + T(X(t), 30, tickV(ax, t, m), { anchor: tickIdx === 0 ? 'start' : tickIdx === ax.ticks.length - 1 ? 'end' : 'middle', size: 10 }); });
+      var P = placer(x0 - 2, top - 4, x0 + pw + gap, H), tags: { t: string; at: Spot[]; hot: boolean }[] = [];
+      svg += T(x0, 12, title1(m, Wt - x0), { weight: 700, ink: 1 });
+      var every = thin(m, ax, pw); ax.ticks.forEach(function (t, tickIdx) { svg += (st.grid === false ? '' : '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + (top - 4) + '" y2="' + H + '" class="vz-grid"/>') + (tickIdx % every ? '' : T(X(t), 30, tickV(ax, t, m), { anchor: tickIdx === 0 ? 'start' : tickIdx === ax.ticks.length - 1 ? 'end' : 'middle', size: 10 })); });
       svg += '<line x1="' + X(0) + '" x2="' + X(0) + '" y1="' + (top - 4) + '" y2="' + H + '" class="vz-axis"/>';
       byCat.forEach(function (a, ri) {
         var y = top + ri * rowH, bh = Math.max(2, rowH * 0.68), p = 0, ng = 0, tot = 0;
@@ -311,14 +408,20 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
           if (mark === 'bar') { var b0 = v >= 0 ? p : ng + v; if (v >= 0) p += v; else ng += v; var xa = X(b0), xb = X(b0 + Math.abs(v));
             svg += '<rect data-k="' + k + '" x="' + Math.min(xa, xb) + '" y="' + (y + (rowH - bh) / 2) + '" width="' + Math.max(1, Math.abs(xb - xa)) + '" height="' + bh + '" fill="' + colr(g) + '" rx="2"/>'; }
           else svg += '<circle data-k="' + k + '" cx="' + X(v) + '" cy="' + (y + rowH / 2) + '" r="' + Math.min(6, rowH / 2.5) + '" fill="' + colr(g) + '"/>';
+          if (tidy && mark !== 'bar') { P.soft([X(v) - 5, y + rowH / 2 - 5, X(v) + 5, y + rowH / 2 + 5]); tags.push({ t: num(m, v), at: [[X(v) + 8, y + rowH / 2 + 4, 'start'], [X(v) - 8, y + rowH / 2 + 4, 'end']], hot: ctx.hot(g) }); }
         });
-        if (showLbl(m) && rowH >= 12) svg += T(X(mark === 'bar' ? (tot >= 0 ? p : ng) : tot) + (tot >= 0 ? 4 : -4), y + rowH / 2 + 4, fmtV(tot, pfmt(m)), { size: 10, anchor: tot >= 0 ? 'start' : 'end', ink: 1 });
+        if (tidy) { if (mark === 'bar' && a.some(function (g) { return val(g, m) !== null; })) tags.push({ t: num(m, tot), at: [tot >= 0 ? [X(p) + 4, y + rowH / 2 + 4, 'start'] : [X(ng) - 4, y + rowH / 2 + 4, 'end'], [X(0) + 4, y + rowH / 2 + 4, 'start']], hot: a.some(ctx.hot) }); }
+        else if (showLbl(m) && rowH >= 12) svg += T(X(mark === 'bar' ? (tot >= 0 ? p : ng) : tot) + (tot >= 0 ? 4 : -4), y + rowH / 2 + 4, num(m, tot), { size: 10, anchor: tot >= 0 ? 'start' : 'end', ink: 1 });
       });
-      hiddenLines(ctx, totals(m)).forEach(function (l) { svg += '<line x1="' + X(l!.v!) + '" x2="' + X(l!.v!) + '" y1="' + (top - 4) + '" y2="' + H + '" stroke="' + ACCENT + '" stroke-dasharray="4 3" stroke-width="1.5"/>' + T(X(l!.v!) + 3, H - 4, l!.l + ' ' + fmtV(l!.v, pfmt(m)), { size: 10, fill: ACCENT, weight: 600 }); });
+      if (st.line && !mi) { var gx = X(st.line.value); svg += '<line x1="' + gx + '" x2="' + gx + '" y1="' + (top - 4) + '" y2="' + H + '"' + LINE + placer(0, 0, Wt, H).put(goalText(m, Wt), [[gx, top - 8, 'middle']], { weight: 600, ink: 1 }, 2); }
+      hiddenLines(ctx, totals(m)).forEach(function (l) { svg += '<line x1="' + X(l!.v!) + '" x2="' + X(l!.v!) + '" y1="' + (top - 4) + '" y2="' + H + '" stroke="' + ACCENT + '" stroke-dasharray="4 3" stroke-width="1.5"/>'
+        + (tidy ? P.put(l!.l + ' ' + num(m, l!.v), [[X(l!.v!) + 3, H - 4, 'start'], [X(l!.v!) - 3, H - 4, 'end'], [X(l!.v!) + 3, H - 16, 'start'], [X(l!.v!) - 3, H - 16, 'end']], { fill: ACCENT, weight: 600, halo: true }, 2) : T(X(l!.v!) + 3, H - 4, l!.l + ' ' + fmtV(l!.v, pfmt(m)), { size: 10, fill: ACCENT, weight: 600 })); });
+      if (showLbl(m) && rowH >= 12) svg += writeTags(P, tags, { ink: 1, halo: true });
     });
     return { html: '<svg class="vz" width="' + Wt + '" height="' + H + '">' + svg + '</svg>' + under, label: label };
   }
-  var leftW = 72, padR = dual ? 66 : wants && !why ? 92 : 10, nc = cats.length, plotW0 = W - leftW - padR;
+  var axW = function (m: VizPill, mi: number) { var e = stackExt(m, kindOf(mi)), fine = st.from === 'fit'; e = fine ? fitted(gs.map(function (g) { return val(g, m); })) || e : e; e = goal(mi, e[0], e[1]); return side(m, e[0], e[1], fine); };
+  var leftW = Math.max.apply(null, [72].concat((dual ? ms.slice(0, 1) : ms).map(axW))), padR = dual ? axW(ms[1], 1) - 6 : wants && !why ? 92 : 10, nc = cats.length, plotW0 = W - leftW - padR;
   var colW = vm.fit === 'standard' ? Math.max(34, plotW0 / nc) : Math.max(ahead.some(Boolean) ? 0 : 4, plotW0 / nc);      // a forecast is of no use out of sight: then the whole line fits
   var innerP = catP[catP.length - 1], maxLbl = innerP ? Math.max.apply(null, cats.map(function (c) { return wide(innerP, c.vals[catP.length - 1]); })) : 0;
   var rot = innerP && colW < maxLbl * 6.2 + 6, step = Math.max(1, Math.ceil(12 / colW));
@@ -327,38 +430,40 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
   var Wt2 = leftW + colW * nc + padR, H2 = nP * (panelH + 10) + bottomH;
   var CX = function (i: number) { return leftW + colW * i + colW / 2; };
   // Two scales, one zero: with values below zero on one side only, 0 on the left would sit at another height than 0 on the right.
-  var both = dual ? ms.map(function (m: VizPill, mi: any) { var e = stackExt(m, kindOf(mi)), a = nice(e[0], e[1], Math.max(2, Math.floor((panelH - 30) / 45)), m); return [Math.min(0, a.lo), Math.max(0, a.hi)]; }) : null;
+  var both = dual ? ms.map(function (m: VizPill, mi: any) { var e = stackExt(m, kindOf(mi)); e = goal(mi, e[0], e[1]); var a = nice(e[0], e[1], Math.max(2, Math.floor((panelH - 30) / 45)), m); return [Math.min(0, a.lo), Math.max(0, a.hi)]; }) : null;
   if (dual) {
     var below = Math.min(0.95, Math.max.apply(null, both!.map(function (b: any) { return -b[0] / (b[1] - b[0]); })));
     both = both!.map(function (b: any) { if (!below) return b; var hi2 = Math.max(b[1], -b[0] * (1 - below) / below); return [-hi2 * below / (1 - below), hi2]; });
-    if (!sf.cp && !sf.cm) ctx.legend = '<div class="vz-legend"><span><i style="background:' + COLORS[0] + '"></i>' + esc(head(ms[0])) + '</span><span><i style="background:' + COLORS[2] + '"></i>' + esc(head(ms[1])) + '</span></div>';
+    if (!sf.cp && !sf.cm) ctx.legend = '<div class="vz-legend"><span><i style="background:' + ctx.tint(undefined, null, ctx.pal[0]) + '"></i>' + esc(head(ms[0])) + '</span><span><i style="background:' + ctx.pal[2] + '"></i>' + esc(head(ms[1])) + '</span></div>';
   }
+  var P = placer(0, 0, 0, 0);
   ms.forEach(function (m: VizPill, mi: any) {
-    var mark = kindOf(mi), right = dual && mi === 1, y0 = dual ? 0 : mi * (panelH + 10), top = y0 + 30, bot = y0 + panelH, stacked = mark === 'bar', lo: any, hi: any;
+    var mark = kindOf(mi), right = dual && mi === 1, y0 = dual ? 0 : mi * (panelH + 10), top = y0 + 30, bot = y0 + panelH, stacked = mark === 'bar', tags: { t: string; at: Spot[]; hot: boolean }[] = [], lo: any, hi: any; if (!right) P = placer(leftW, y0 + 14, Wt2 - padR, bot + 13);
     if (dual) { lo = both![mi][0]; hi = both![mi][1]; }
     else if (stacked) { var e = stackExt(m); lo = e[0]; hi = e[1]; }
-    else { var vs = gs.map(function (g) { return val(g, m); }).filter(function (v) { return v !== null && v !== undefined; }).map(Number); lo = Math.min.apply(null, [0].concat(vs)); hi = Math.max.apply(null, [0].concat(vs)); }
+    else { var vs = gs.map(function (g) { return val(g, m); }).filter(function (v) { return v !== null && v !== undefined; }).map(Number); lo = Math.min.apply(null, [0].concat(vs)); hi = Math.max.apply(null, [0].concat(vs)); var ft = st.from === 'fit' && fitted(vs); if (ft) { lo = ft[0]; hi = ft[1]; } }
     var ctl: any = null; if (wants && !why) {                 // the limits as they are calculated: one below zero is drawn below zero
       var pv = totals(m, mark).map(function (v, i) { return onDate && !X.periodOf(catP, cats[i].vals) ? null : v; }); ctl = X.control(pv, pale);
       var gaps = onDate ? X.inTime(catP, cats).gaps + pv.filter(function (v, i) { return i < nc0 && v === null && X.periodOf(catP, cats[i].vals) && !(pale && pale[i]); }).length : 0;
       if (ctl.few === undefined) { lo = Math.min.apply(null, vs!.concat(ctl.lo)); hi = Math.max.apply(null, vs!.concat(ctl.hi)); }      // about the spread, not the size: the axis fits the limits and the note says so
     }
     (vm.analytics || []).forEach(function (a) { if (a.t === 'const' && isFinite(a.v)) { hi = Math.max(hi, Number(a.v)); if (ctl) lo = Math.min(lo, Number(a.v)); } });
+    if (!dual) { var gl = goal(mi, lo, hi); lo = gl[0]; hi = gl[1]; }
     // The line and its band stay in the picture, as long as they do not press the points together.
     if (!dual) { var span = hi - lo, lo0 = lo, hi0 = hi; trends[mi].forEach(function (t) { if (!t.f.why) tx!.x!.forEach(function (x) { if (x === null || x < t.from) return; [t.f.at!(x)].concat(tr!.band ? t.f.band!(x) : []).forEach(function (y) { lo = Math.min(lo, Math.max(y, lo0 - span * 0.25)); hi = Math.max(hi, Math.min(y, hi0 + span * 0.25)); }); }); }); }
     var fc = ahead[mi]; if (fc) { var room0 = (hi - lo) * 0.8, lo1 = lo, hi1 = hi; fc.f.lo!.concat(fc.f.hi!).forEach(function (v) { lo = Math.min(lo, Math.max(v, lo1 - room0)); hi = Math.max(hi, Math.min(v, hi1 + room0)); }); }
-    var ax = nice(lo, hi, Math.max(2, Math.floor((bot - top) / 45)), m);
-    if (ctl) under += X.controlText(ctl, function (v) { return fmtV(v, pfmt(m)); }, Object.keys(pale || {}).length, ms.length > 1 ? esc(head(m)) : '', ax.lo > 0 || ax.hi < 0, gaps!);
+    var ax: Axis = nice(lo, hi, Math.max(2, Math.floor((bot - top) / 45)), m); if (st.from === 'fit') ax.fine = true;
+    if (ctl) under += X.controlText(ctl, function (v) { return written(m, v); }, Object.keys(pale || {}).length, ms.length > 1 ? esc(head(m)) : '', ax.lo > 0 || ax.hi < 0, gaps!);
     if (dual) ax = { lo: lo, hi: hi, ticks: ax.ticks.filter(function (t) { return t >= lo - 1e-9 && t <= hi + 1e-9; }) };
     var Y = function (v: number) { return bot - (v - ax.lo) / (ax.hi - ax.lo) * (bot - top); };
     if (right) {
       svg += T(Wt2 - 4, 12, head(m), { weight: 700, ink: 1, anchor: 'end' });
       ax.ticks.forEach(function (t) { svg += '<line x1="' + (Wt2 - padR) + '" x2="' + (Wt2 - padR + 4) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-axis"/>' + T(Wt2 - padR + 7, Y(t) + 3, tickV(ax, t, m), { size: 10 }); });
-    } else svg += T(4, y0 + 12, head(m), { weight: 700, ink: 1 });
-    if (!right) ax.ticks.forEach(function (t) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(leftW - 6, Y(t) + 3, tickV(ax, t, m), { anchor: 'end', size: 10 }); });
+    } else svg += T(4, y0 + 12, title1(m, Wt2 - 8), { weight: 700, ink: 1 });
+    if (!right) ax.ticks.forEach(function (t) { svg += (st.grid === false ? '' : '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>') + T(leftW - 6, Y(t) + 3, tickV(ax, t, m), { anchor: 'end', size: 10 }); });
     var base = Y(Math.min(ax.hi, Math.max(ax.lo, 0))); svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + base + '" y2="' + base + '" class="vz-axis"/>';
     if (fc) {
-      var fs = fc.f, x1 = CX(fc.at[0]) - colW / 2, last = byCat[fc.to][0], names = fc.at.map(function (i, j) { return esc(catP.map(function (p: VizPill, q: number) { return said(p, cats[i].vals[q]); }).join(' · ') + ': ' + own(fmtV(fs.v![j], pfmt(m))) + ' (' + own(fmtV(fs.lo![j], pfmt(m))) + ' – ' + own(fmtV(fs.hi![j], pfmt(m))) + ')'); });
+      var fs = fc.f, x1 = CX(fc.at[0]) - colW / 2, last = byCat[fc.to][0], names = fc.at.map(function (i, j) { return esc(catP.map(function (p: VizPill, q: number) { return said(p, cats[i].vals[q]); }).join(' · ') + ': ' + own(num(m, fs.v![j])) + ' (' + own(num(m, fs.lo![j])) + ' – ' + own(num(m, fs.hi![j])) + ')'); });
       svg += '<line x1="' + x1 + '" x2="' + x1 + '" y1="' + (top - 14) + '" y2="' + bot + '" class="vz-sep" stroke-dasharray="3 3"/>' + T(x1 + (x1 + 60 > Wt2 ? -5 : 5), top - 6, 'Forecast', { size: 10, weight: 600, ink: 1, anchor: x1 + 60 > Wt2 ? 'end' : 'start' })
         + F.draw(fs, fc.at.map(CX), Y, top, bot, [CX(fc.to), Y(totals(m, mark)[fc.to]!)], colr(last), stacked ? Math.max(1, colW * 0.72) : 0, names);
     }
@@ -367,34 +472,43 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
         var p = 0, ng = 0, tot = 0, bw = Math.max(1, colW * (innerP && innerP.bin ? 0.96 : 0.72));          // ranges of a number touch each other
         a.forEach(function (g) { var v = val(g, m); if (v === null || v === undefined) return; v = Number(v); tot += v; var b0 = v >= 0 ? p : ng + v; if (v >= 0) p += v; else ng += v;
           var ya = Y(b0), yb = Y(b0 + Math.abs(v)); svg += '<rect data-k="' + ctx.mark(g) + '" x="' + (CX(i) - bw / 2) + '" y="' + Math.min(ya, yb) + '" width="' + bw + '" height="' + Math.max(1, Math.abs(ya - yb)) + '" fill="' + colr(g) + '" rx="2"/>'; });
-        if (showLbl(m) && colW > 26) svg += T(CX(i), Y(tot >= 0 ? p : ng) - 4, fmtV(tot, pfmt(m)), { anchor: 'middle', size: 10, ink: 1 });
+        if (tidy) { P.soft([CX(i) - bw / 2, Y(p), CX(i) + bw / 2, Y(ng)]); if (a.some(function (g) { return val(g, m) !== null && val(g, m) !== undefined; })) tags.push({ t: num(m, tot), at: [[CX(i), tot >= 0 ? Y(p) - 4 : Y(ng) + 11, 'middle']], hot: a.some(ctx.hot) && !sf.cp }); }
+        else if (showLbl(m) && colW > 26) svg += T(CX(i), Y(tot >= 0 ? p : ng) - 4, fmtV(tot, pfmt(m)), { anchor: 'middle', size: 10, ink: 1 });
       });
     } else {
       var ser = new Map(); gs.forEach(function (g) { var k = sf.key(g); if (!ser.has(k)) ser.set(k, []); ser.get(k).push(g); });
-      ser.forEach(function (arr) {
+      var lines = Array.from(ser.values()); if (st.highlight !== undefined) lines.sort(function (a, b) { return Number(ctx.hot(a[0])) - Number(ctx.hot(b[0])); });      // the one to look at lies on top
+      lines.forEach(function (arr) {
         arr.sort(function (a: any, b: any) { return ci.get(catKey(a))! - ci.get(catKey(b))!; });
-        var col = right && !sf.cp ? COLORS[2] : colr(arr[0]), pts = arr.filter(function (g: Group) { return val(g, m) !== null && val(g, m) !== undefined; }).map(function (g: Group) { return [CX(ci.get(catKey(g))!), Y(Number(val(g, m))), g]; });
+        var col = right && !sf.cp ? ctx.pal[2] : colr(arr[0]), pts = arr.filter(function (g: Group) { return val(g, m) !== null && val(g, m) !== undefined; }).map(function (g: Group) { return [CX(ci.get(catKey(g))!), Y(Number(val(g, m))), g]; });
         if (mark === 'area' && pts.length) svg += '<path d="M' + pts[0][0] + ',' + Y(0) + ' ' + pts.map(function (p: any[]) { return 'L' + p[0] + ',' + p[1]; }).join(' ') + ' L' + pts[pts.length - 1][0] + ',' + Y(0) + 'Z" fill="' + col + '" fill-opacity=".18"/>';
         if (mark !== 'circle' && right && sf.cp) svg += '<polyline points="' + pts.map(function (p: any[]) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="var(--surface,#fff)" stroke-width="5"/>';      // the line crosses columns of its own colour
         if (mark !== 'circle') svg += '<polyline points="' + pts.map(function (p: any[]) { return p[0] + ',' + p[1]; }).join(' ') + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round"/>';
         pts.forEach(function (p: any[]) {
-          var ix = ci.get(catKey(p[2])), odd = ctl && ctl.few === undefined && (ctl.out[ix!] ? 'Outside the control limits' : ctl.run[ix!] ? 'Run of 8 or more on one side of the mean' : '');
+          var ix = ci.get(catKey(p[2])), dot = (tidy || vm.pal) && mark === 'circle' && !right ? colr(p[2]) : col, odd = ctl && ctl.few === undefined && (ctl.out[ix!] ? 'Outside the control limits' : ctl.run[ix!] ? 'Run of 8 or more on one side of the mean' : '');
           if (odd) { p[2].tip = (p[2].tip || []).concat([[ms.length > 1 ? head(m) : 'Control limits', odd]]); svg += ctl.out[ix!] ? X.diamond(ctx.mark(p[2]), p[0], p[1], 7, X.OUT) : X.square(ctx.mark(p[2]), p[0], p[1], 4.5, X.ODD); }
           else if (colW < 3 && mark !== 'circle') svg += '<circle data-k="' + ctx.mark(p[2]) + '" cx="' + p[0] + '" cy="' + p[1] + '" r="1" fill="' + col + '" stroke="transparent" stroke-width="7"/>';      // too close for rings
-          else svg += '<circle' + (pale && pale[ix!] ? ' opacity=".45"' : '') + ' data-k="' + ctx.mark(p[2]) + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (mark === 'circle' ? 5 : pts.length > 40 ? 2.5 : 3.5) + '" fill="' + (mark === 'circle' ? col : 'var(--surface,#fff)') + '" stroke="' + (right && mark === 'circle' ? 'var(--surface,#fff)' : col) + '" stroke-width="2"/>';
-          if (showLbl(m) && pts.length <= 40) svg += T(p[0], p[1] - 7, fmtV(val(p[2], m), pfmt(m)), { anchor: 'middle', size: 10, ink: 1 });
+          else svg += '<circle' + (pale && pale[ix!] ? ' opacity=".45"' : '') + ' data-k="' + ctx.mark(p[2]) + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (mark === 'circle' ? 5 : pts.length > 40 ? 2.5 : 3.5) + '" fill="' + (mark === 'circle' ? dot : 'var(--surface,#fff)') + '" stroke="' + (right && mark === 'circle' ? 'var(--surface,#fff)' : dot) + '" stroke-width="2"/>';
+          if (tidy) { P.soft([p[0] - 4, p[1] - 4, p[0] + 4, p[1] + 4]); tags.push({ t: num(m, val(p[2], m)), at: [[p[0], p[1] - 8, 'middle'], [p[0], p[1] + 16, 'middle']], hot: ctx.hot(p[2]) }); }
+          else if (showLbl(m) && pts.length <= 40) svg += T(p[0], p[1] - 7, fmtV(val(p[2], m), pfmt(m)), { anchor: 'middle', size: 10, ink: 1 });
         });
       });
     }
     if (ctl && ctl.few === undefined) [['Mean ', ctl.mean, 'stroke-width="1.3"'], ['Upper ', ctl.hi, 'stroke-dasharray="5 4"'], ['Lower ', ctl.lo, 'stroke-dasharray="5 4"']].forEach(function (l: any[]) {
-      svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(l[1]) + '" y2="' + Y(l[1]) + '" class="vz-trend" ' + l[2] + '/>' + (l[1] !== ctl.mean || Y(ctl.lo) - Y(ctl.mean) > 11 ? T(Wt2 - padR + 5, Y(l[1]) + (ctl.hi > ctl.lo ? 3 : l[1] === ctl.hi ? -8 : 14), l[0] + fmtV(l[1], pfmt(m)), { size: 10, weight: 600, ink: 1 }) : ''); });
-    if (right) return;                              // reference lines belong to the left axis
-    var tots = totals(m, mark);
-    hiddenLines(ctx, tots).forEach(function (l) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(l!.v!) + '" y2="' + Y(l!.v!) + '" stroke="' + ACCENT + '" stroke-dasharray="5 4" stroke-width="1.5"/>' + T(leftW + 6, Y(l!.v!) - 4, l!.l + ' ' + fmtV(l!.v, pfmt(m)), { size: 10, fill: ACCENT, weight: 600 }); });
+      svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(l[1]) + '" y2="' + Y(l[1]) + '" class="vz-trend" ' + l[2] + '/>' + (l[1] !== ctl.mean || Y(ctl.lo) - Y(ctl.mean) > 11 ? T(Wt2 - padR + 5, Y(l[1]) + (ctl.hi > ctl.lo ? 3 : l[1] === ctl.hi ? -8 : 14), l[0] + num(m, l[1]), { size: 10, weight: 600, ink: 1 }) : ''); });
+    if (right) { if (showLbl(m)) svg += writeTags(P, tags, { ink: 1, halo: true }); return; }                              // reference lines belong to the left axis
+    var tots = totals(m, mark), ends = function (v: number): Spot[] { return [[Wt2 - padR - 4, Y(v) - 4, 'end'], [Wt2 - padR - 4, Y(v) + 12, 'end'], [leftW + 6, Y(v) - 4, 'start'], [leftW + 6, Y(v) + 12, 'start'], [(leftW + Wt2 - padR) / 2, Y(v) - 4, 'middle']]; };
+    if (st.line && !mi) svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(st.line.value) + '" y2="' + Y(st.line.value) + '"' + LINE + P.put(goalText(m, Wt2 - padR - leftW - 10), ends(st.line.value), { weight: 600, ink: 1, halo: true }, 2);
+    hiddenLines(ctx, tots).forEach(function (l) { svg += '<line x1="' + leftW + '" x2="' + (Wt2 - padR) + '" y1="' + Y(l!.v!) + '" y2="' + Y(l!.v!) + '" stroke="' + ACCENT + '" stroke-dasharray="5 4" stroke-width="1.5"/>'
+      + (tidy ? P.put(l!.l + ' ' + num(m, l!.v), ends(l!.v!).slice(2).concat(ends(l!.v!).slice(0, 2)), { fill: ACCENT, weight: 600, halo: true }, 2) : T(leftW + 6, Y(l!.v!) - 4, l!.l + ' ' + fmtV(l!.v, pfmt(m)), { size: 10, fill: ACCENT, weight: 600 })); });
     trends[mi].forEach(function (t) {
       svg += R.draw(t.f, tx!.x!.map(function (x, i) { return [CX(i), x === null || x < t.from ? NaN : x]; }).filter(function (q) { return !isNaN(q[1]); }), Y, top, bot, !!tr!.band, t.color);
-      if (trends[mi].length === 1 && !t.f.why && !t.f.flat && tx!.time && tx!.x![nc0 - 1] !== null) svg += T(CX(nc0 - 1), Math.max(top + 8, Math.min(bot - 4, Y(t.f.at!(tx!.x![nc0 - 1]!)) - 7)), 'Trend ' + own(R.slope(t.f, t.f.b!, t.o)) + ' per ' + t.o.unit, { anchor: 'end', size: 10, weight: 600, ink: 1, halo: true });
+      if (trends[mi].length === 1 && !t.f.why && !t.f.flat && tx!.time && tx!.x![nc0 - 1] !== null) {
+        var ty = Math.max(top + 8, Math.min(bot - 4, Y(t.f.at!(tx!.x![nc0 - 1]!)) - 7)), tt = 'Trend ' + own(R.slope(t.f, t.f.b!, t.o)) + ' per ' + t.o.unit, to: TextOptions = { anchor: 'end', size: 10, weight: 600, ink: 1, halo: true };
+        svg += tidy ? P.put(tt, [[CX(nc0 - 1), ty, 'end'], [CX(nc0 - 1), ty + 19, 'end'], [CX(nc0 - 1), ty - 13, 'end'], [CX(nc0 - 1), ty + 32, 'end']], to, 2) : T(CX(nc0 - 1), ty, tt, to);
+      }
     });
+    if (showLbl(m)) svg += writeTags(P, tags, { ink: 1, halo: true });
   });
   var yb = nP * (panelH + 10);
   cats.forEach(function (c, i) {
@@ -412,34 +526,58 @@ function drawAxis(ctx: DrawContext, horiz: boolean, dual?: boolean) {           
   return { html: '<svg class="vz" width="' + Wt2 + '" height="' + H2 + '">' + svg + '</svg>' + under, label: label };
 }
 
+/** The values at the marks, the highlighted one first; of very many, some. */
+function writeTags(P: ReturnType<typeof placer>, tags: { t: string; at: Spot[]; hot: boolean }[], o: TextOptions) {
+  var each = Math.ceil(tags.length / 600), out = ''; tags = tags.filter(function (t, i) { return t.hot || i % each === 0; }); tags.filter(function (t) { return t.hot; }).concat(tags.filter(function (t) { return !t.hot; })).forEach(function (t) { out += P.put(t.t, t.at, o, t.hot ? 1 : 0); }); return out;
+}
+/** The ends of an axis that goes to the data, with a little air: past 0 only when the data goes there. */
+function fitted(all: any[]) {
+  var vs = all.filter(function (v) { return v !== null && v !== undefined && isFinite(v); }).map(Number); if (!vs.length) return null;
+  var a = Math.min.apply(null, vs), b = Math.max.apply(null, vs), air = (b - a) * 0.05 || Math.abs(a) * 0.05 || 1; return [a >= 0 ? Math.max(0, a - air) : a - air, b <= 0 ? Math.min(0, b + air) : b + air];
+}
+
 function drawScatter(ctx: DrawContext) {
   var vm = ctx.vm, sh = vm.shelves, val = ctx.val, gs = vm.groups;
   var xm = sh.cols.filter(isM)[0], ym = sh.rows.filter(isM)[0], sm = sh.size.filter(isM)[0], lp = sh.label.filter(function (p) { return !isM(p); }), sf = seriesFn(ctx);
   tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
-  var W = vm.width || 800, H = (vm.height || 400) - 10, L = 72, B = 36, Tp = 10, RR = 16;
+  var W = vm.width || 800, H = (vm.height || 400) - 10, L = 72, B = 36, Tp = 10, RR = 16, st = ctx.st, tidy = Object.keys(st).length > 0;
   var pts = gs.filter(function (g) { return val(g, xm) !== null && val(g, ym) !== null; });
   var xs = pts.map(function (g) { return Number(val(g, xm)); }), ys = pts.map(function (g) { return Number(val(g, ym)); });
-  var ax = nice(Math.min.apply(null, [0].concat(xs)), Math.max.apply(null, [1].concat(xs)), 5, xm), ay = nice(Math.min.apply(null, [0].concat(ys)), Math.max.apply(null, [1].concat(ys)), 5, ym);
+  var fx = st.from === 'fit' ? fitted(xs) : null, fy = fx && fitted(ys), ey = fy || [Math.min.apply(null, [0].concat(ys)), Math.max.apply(null, [1].concat(ys))]; if (st.line) ey = [Math.min(ey[0], st.line.value), Math.max(ey[1], st.line.value)];
+  var ax: Axis = fx ? nice(fx[0], fx[1], 5, xm) : nice(Math.min.apply(null, [0].concat(xs)), Math.max.apply(null, [1].concat(xs)), 5, xm), ay: Axis = nice(ey[0], ey[1], 5, ym); ax.fine = ay.fine = !!fx;
+  if (tidy) RR = Math.max(16, 4 + 2.9 * tickV(ax, ax.ticks[ax.ticks.length - 1], xm).length);
+  if (tidy) L = Math.max(72, 24 + 5.8 * Math.max.apply(null, ay.ticks.map(function (t) { return tickV(ay, t, ym).length; })));
   var tr = R.wanted(vm.analytics), under = '', keys = tr && tr.by && sf.cp ? uniq(pts.map(function (g) { return g.v[sf.cp.id]; })).sort(cmpOf(sf.cp)) : [undefined], tight = H < 260;
   var trends = !tr ? [] : keys.map(function (k) {
     var mine = pts.filter(function (g) { return keys.length < 2 || JSON.stringify(g.v[sf.cp.id]) === JSON.stringify(k); }), step = ax.ticks[1] - ax.ticks[0];
     return { f: R.fit(mine.map(function (g) { return [Number(val(g, xm)), Number(val(g, ym))]; }), tr!.fit), xs: mine.map(function (g) { return Number(val(g, xm)); }), color: keys.length > 1 ? ctx.color(k) : undefined,
-      o: { fmt: function (y: number) { return fmtV(y, pfmt(ym)); }, own: own, esc: esc, unit: 'one', x: head(xm), step: step, stepText: fmtV(step, pfmt(xm)), name: keys.length > 1 ? said(sf.cp, k) : '', scatter: true, tight: tight } };
+      o: { fmt: function (y: number) { return num(ym, y); }, own: own, esc: esc, unit: 'one', x: head(xm), step: step, stepText: num(xm, step), name: keys.length > 1 ? said(sf.cp, k) : '', scatter: true, tight: tight } };
   });
   if (tr) { var below = R.note(trends); under = below.html; H = Math.max(140, H - R.room(below.chars, W)); }
   var X = function (v: number) { return L + (v - ax.lo) / (ax.hi - ax.lo) * (W - L - RR); }, Y = function (v: number) { return H - B - (v - ay.lo) / (ay.hi - ay.lo) * (H - B - Tp); };
   var ss = sm ? pts.map(function (g) { return Number(val(g, sm)) || 0; }) : [], smin = Math.min.apply(null, ss.concat([0])), smax = Math.max.apply(null, ss.concat([1]));
   var cmv = sf.cm ? pts.map(function (g) { return Number(val(g, sf.cm)) || 0; }) : [], cmLo = Math.min.apply(null, cmv.concat([0])), cmHi = Math.max.apply(null, cmv.concat([1]));
   var s = '';
-  ax.ticks.forEach(function (t) { s += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + Tp + '" y2="' + (H - B) + '" class="vz-grid"/>' + T(X(t), H - B + 14, tickV(ax, t, xm), { anchor: 'middle', size: 10 }); });
-  ay.ticks.forEach(function (t) { s += '<line x1="' + L + '" x2="' + (W - RR) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(L - 6, Y(t) + 3, tickV(ay, t, ym), { anchor: 'end', size: 10 }); });
-  s += T((L + W) / 2, H - 4, head(xm), { anchor: 'middle', weight: 700, ink: 1 }) + T(14, (H - B) / 2, head(ym), { anchor: 'middle', weight: 700, rot: -90, ink: 1 });
+  var every = thin(xm, ax, W - L - RR), bare1 = st.grid === false;
+  ax.ticks.forEach(function (t, i) { s += (bare1 ? '' : '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + Tp + '" y2="' + (H - B) + '" class="vz-grid"/>') + (i % every ? '' : T(X(t), H - B + 14, tickV(ax, t, xm), { anchor: 'middle', size: 10 })); });
+  ay.ticks.forEach(function (t) { s += (bare1 ? '' : '<line x1="' + L + '" x2="' + (W - RR) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>') + T(L - 6, Y(t) + 3, tickV(ay, t, ym), { anchor: 'end', size: 10 }); });
+  if (bare1) s += '<path d="M' + L + ',' + Tp + 'V' + (H - B) + 'H' + (W - RR) + '" fill="none" class="vz-axis"/>';
+  s += T((L + W) / 2, H - 4, head(xm), { anchor: 'middle', weight: 700, ink: 1 }) + T(14, (H - B) / 2, st.axis === undefined ? head(ym) : own(clip(st.axis, Math.floor((H - B) / 6.4))), { anchor: 'middle', weight: 700, rot: -90, ink: 1 });
+  // Names of the points: the fields on Label; when the format asks for them, else the field that tells the points apart.
+  var P = placer(L, Tp - 8, W, H - B), names = st.labels === 'off' ? [] : lp.length || st.labels !== 'on' ? lp : splitBy(sh, ['detail', 'color', 'tooltip', 'size', 'cols', 'rows'], []).slice(0, 1), tags: { t: string; at: Spot[]; hot: boolean }[] = [];
+  if (st.highlight !== undefined) pts = pts.filter(function (g) { return !ctx.hot(g); }).concat(pts.filter(ctx.hot));      // the ones to look at lie on top
+  if (st.line) { var gy = Y(st.line.value); s += '<line x1="' + L + '" x2="' + (W - RR) + '" y1="' + gy + '" y2="' + gy + '"' + LINE; }
   pts.forEach(function (g) {
     var r = sm ? 4 + 12 * Math.sqrt(smax > smin ? ((Number(val(g, sm)) || 0) - smin) / (smax - smin) : 0.5) : 6;
-    var col = sf.cp ? ctx.color(g.v[sf.cp.id]) : sf.cm ? seq(Number(val(g, sf.cm)) || 0, cmLo, cmHi) : COLORS[0];
+    var col = !sf.cp && sf.cm ? ctx.seq(Number(val(g, sf.cm)) || 0, cmLo, cmHi) : ctx.hue(g);
     s += '<circle data-k="' + ctx.mark(g) + '" cx="' + X(Number(val(g, xm))) + '" cy="' + Y(Number(val(g, ym))) + '" r="' + r + '" fill="' + col + '" fill-opacity=".75" stroke="var(--surface,#fff)"/>';
-    if (lp.length && pts.length <= 80) s += T(X(Number(val(g, xm))) + r + 3, Y(Number(val(g, ym))) + 3, lp.map(function (p) { return said(p, g.v[p.id]); }).join(' · '), { size: 10, ink: 1 });
+    if (tidy) {
+      var px = X(Number(val(g, xm))), py = Y(Number(val(g, ym))); P.soft([px - r, py - r, px + r, py + r]);
+      if (names.length) tags.push({ t: names.map(function (p) { return said(p, g.v[p.id]); }).join(' · '), at: [[px + r + 3, py + 3, 'start'], [px - r - 3, py + 3, 'end'], [px, py - r - 4, 'middle'], [px, py + r + 11, 'middle']], hot: ctx.hot(g) });
+    } else if (lp.length && pts.length <= 80) s += T(X(Number(val(g, xm))) + r + 3, Y(Number(val(g, ym))) + 3, lp.map(function (p) { return said(p, g.v[p.id]); }).join(' · '), { size: 10, ink: 1 });
   });
+  if (st.line) s += P.put(lineText(st, ym, W - RR - L - 10), [[W - RR - 4, gy! - 4, 'end'], [W - RR - 4, gy! + 12, 'end'], [L + 6, gy! - 4, 'start'], [L + 6, gy! + 12, 'start']], { weight: 600, ink: 1, halo: true }, 2);
+  s += writeTags(P, tags, { ink: 1, halo: true });
   trends.forEach(function (t) {
     if (t.f.why) return;
     var x1 = Math.min.apply(null, t.xs), x2 = Math.max.apply(null, t.xs), xy = []; for (var i = 0; i <= 32; i++) { var x = x1 + (x2 - x1) * i / 32; xy.push([X(x), x]); }
@@ -449,6 +587,8 @@ function drawScatter(ctx: DrawContext) {
   return { html: '<svg class="vz" width="' + W + '" height="' + H + '">' + s + '</svg>' + under, label: 'Scatter' };
 }
 
+/** The size of a number in the middle of a drawing: smaller when the format of the chart makes it longer than its place. */
+function within(p: VizPill, t: string, w: number, size: number) { return counted(p) ? Math.max(8, Math.min(size, Math.floor(w / (t.length * 0.58)))) : size; }
 function drawPie(ctx: DrawContext) {
   var vm = ctx.vm, sh = vm.shelves, all = ([] as VizPill[]).concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail);
   var D0 = sh.color.filter(function (p) { return !isM(p); })[0] || all.filter(function (p) { return !isM(p); })[0];
@@ -458,19 +598,20 @@ function drawPie(ctx: DrawContext) {
   var by = new Map();
   vm.groups.forEach(function (g) { var k = JSON.stringify(g.v[D0.id]), e = by.get(k); if (!e) { e = { g: g, v: 0 }; by.set(k, e); } e.v += Number(g.m[M0.id]) || 0; });
   var sl = Array.from(by.values()).sort(function (a, b) { return !D0.sort && L.isList(D0.order) ? cmpOf(D0)(a.g.v[D0.id], b.g.v[D0.id]) : b.v - a.v; });
-  var tot = sl.reduce(function (s, x) { return s + Math.max(0, x.v); }, 0), H = Math.min((vm.height || 400) - 10, 420), lgW = 58 + 6.2 * Math.max.apply(null, sl.slice(0, 18).map(function (x) { return (dimLabel(D0, x.g.v[D0.id]) + ' — ' + fmtV(Math.max(0, x.v), pfmt(M0))).length; }).concat([0])), R = Math.max(54, Math.min(H / 2 - 20, ((vm.width || 800) - 34 - lgW) / 2)), cx = R + 30, cy = H / 2, a = -Math.PI / 2, s = '';
+  var st = ctx.st, alone = st.legend === 'off';                 // without its legend the pie stands in the middle
+  var tot = sl.reduce(function (s, x) { return s + Math.max(0, x.v); }, 0), H = Math.min((vm.height || 400) - 10, 420), lgW = alone ? 0 : 58 + (counted(M0) ? 5.6 : 6.2) * Math.max.apply(null, sl.slice(0, 18).map(function (x) { return (dimLabel(D0, x.g.v[D0.id]) + ' — ' + num(M0, Math.max(0, x.v))).length; }).concat([0])), R = Math.max(54, Math.min(H / 2 - 20, ((vm.width || 800) - 34 - lgW) / 2)), cx = alone ? (vm.width || 800) / 2 : R + 30, cy = H / 2, a = -Math.PI / 2, s = '';
   sl.forEach(function (x, i) {
-    var v = Math.max(0, x.v), angle = tot ? v / tot * 2 * Math.PI : 0, a2 = a + angle, big = angle > Math.PI ? 1 : 0, col = ctx.color(x.g.v[D0.id]);
+    var v = Math.max(0, x.v), angle = tot ? v / tot * 2 * Math.PI : 0, a2 = a + angle, big = angle > Math.PI ? 1 : 0, col = ctx.hue(x.g);
     var P = function (r: number, t: number) { return (cx + r * Math.cos(t)).toFixed(1) + ',' + (cy + r * Math.sin(t)).toFixed(1); };
     if (angle >= 2 * Math.PI - 1e-6) s += '<circle data-k="' + ctx.mark(x.g) + '" cx="' + cx + '" cy="' + cy + '" r="' + (R * 0.775) + '" fill="none" stroke="' + col + '" stroke-width="' + (R * 0.45) + '"/>';
     else s += '<path data-k="' + ctx.mark(x.g) + '" d="M' + P(R, a) + ' A' + R + ',' + R + ' 0 ' + big + ' 1 ' + P(R, a2) + ' L' + P(R * 0.55, a2) + ' A' + (R * 0.55) + ',' + (R * 0.55) + ' 0 ' + big + ' 0 ' + P(R * 0.55, a) + 'Z" fill="' + col + '" stroke="var(--surface,#fff)" stroke-width="2"/>';
-    if (angle > 0.25) s += T(cx + R * 0.78 * Math.cos(a + angle / 2), cy + R * 0.78 * Math.sin(a + angle / 2) + 4, (v / tot * 100).toFixed(0) + '%', { anchor: 'middle', fill: '#fff', weight: 700, size: 11 });
-    if (i < 18) s += '<rect x="' + (cx + R + 40) + '" y="' + (20 + i * 22) + '" width="11" height="11" rx="2" fill="' + col + '"/>' + T(cx + R + 58, 30 + i * 22, said(D0, x.g.v[D0.id]) + ' — ' + fmtV(v, pfmt(M0)), { ink: 1 });
+    if (angle > 0.25 && st.labels !== 'off') s += T(cx + R * 0.78 * Math.cos(a + angle / 2), cy + R * 0.78 * Math.sin(a + angle / 2) + 4, (v / tot * 100).toFixed(0) + '%', { anchor: 'middle', fill: st.highlight === undefined ? '#fff' : inkOn(col), weight: 700, size: 11 });
+    if (i < 18 && !alone) s += '<rect x="' + (cx + R + 40) + '" y="' + (20 + i * 22) + '" width="11" height="11" rx="2" fill="' + col + '"/>' + T(cx + R + 58, 30 + i * 22, said(D0, x.g.v[D0.id]) + ' — ' + num(M0, v), { ink: 1 });
     a = a2;
   });
-  s += T(cx, cy - 2, fmtV(tot, pfmt(M0)), { anchor: 'middle', size: 18, weight: 800, ink: 1 }) + T(cx, cy + 16, named(M0), { anchor: 'middle', size: 10 });
+  s += T(cx, cy - 2, num(M0, tot), { anchor: 'middle', size: within(M0, num(M0, tot), R * 1.02, 18), weight: 800, ink: 1 }) + T(cx, cy + 16, named(M0), { anchor: 'middle', size: 10 });
   ctx.nMarks = sl.length;
-  return { html: '<svg class="vz" width="' + Math.min(cx + R + 320, Math.max(vm.width || 800, cx + R + lgW)) + '" height="' + H + '">' + s + '</svg>', label: 'Pie' };
+  return { html: '<svg class="vz" width="' + (alone ? vm.width || 800 : Math.min(cx + R + 320, Math.max(vm.width || 800, cx + R + lgW))) + '" height="' + H + '">' + s + '</svg>', label: 'Pie' };
 }
 
 var need = function (text: string, label: string) { return { html: '<div class="vz-empty">' + text + '</div>', label: label }; };
@@ -500,19 +641,22 @@ function squarify(items: any[], x: number, y: number, w: number, h: number) {
   return out;
 }
 function inkOn(col: string) {                                  // black or white text, whichever reads better on this colour
+  if (/^#.{8}$/.test(col)) return 'var(--text,#16123F)';        // a pale one lets the card through: the text of the card
   var c = col.charAt(0) === '#' ? [1, 3, 5].map(function (i) { return parseInt(col.substr(i, 2), 16); }) : col.match(/\d+/g)!.map(Number);
   var l = c.slice(0, 3).map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
   return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] > 0.3 ? '#16123F' : '#fff';
 }
+/** Only these groups are drawn: a highlighted value that is not among them turns nothing grey. */
+function drawn(ctx: DrawContext, gs: Group[]) { if (ctx.st.highlight !== undefined && !gs.some(ctx.hot)) ctx.st = S.among(ctx.st, []); }
 function drawTreemap(ctx: DrawContext) {
   var vm = ctx.vm, sh = vm.shelves, sf = seriesFn(ctx), D = dimsOf(sh), M0 = sh.size.filter(isM)[0] || sh.label.filter(isM)[0] || ctx.ms[0], MAXT = 1500;
   if (!D.length || !M0) return need('A treemap requires a dimension and a measure on Size.', 'Treemap');
   tableCalcs(ctx, [], noParts, first);
   var W = vm.width || 800, all = vm.groups.map(function (g) { return { g: g, v: Number(ctx.val(g, M0)) || 0 }; });
-  var items = all.filter(function (x) { return x.v > 0; }).sort(function (a, b) { return b.v - a.v; }), more = Math.max(0, items.length - MAXT), left = all.length - items.length; items = items.slice(0, MAXT);
+  var items = all.filter(function (x) { return x.v > 0; }).sort(function (a, b) { return b.v - a.v; }), more = Math.max(0, items.length - MAXT), left = all.length - items.length; items = items.slice(0, MAXT); drawn(ctx, items.map(function (x) { return x.g; }));
   var H = Math.max(120, (vm.height || 400) - 10 - (more ? NOTE : 0) - (left ? NOTE : 0));
   var cmv = sf.cm ? items.map(function (x) { return Number(ctx.val(x.g, sf.cm)) || 0; }) : [], lo = Math.min.apply(null, cmv.concat([0])), hi = Math.max.apply(null, cmv.concat([1]));
-  var col = function (g: Group) { return sf.cp ? ctx.color(g.v[sf.cp.id]) : sf.cm ? seq(Number(ctx.val(g, sf.cm)) || 0, lo, hi) : COLORS[0]; }, s = '', rects;
+  var col = function (g: Group) { return !sf.cp && sf.cm ? ctx.seq(Number(ctx.val(g, sf.cm)) || 0, lo, hi) : ctx.hue(g); }, s = '', rects;
   var inner = sf.cp && D.length > 1 ? D.filter(function (p) { return p !== sf.cp; }) : D;
   if (inner !== D) {                                   // the values of the colour field stay together
     var by = new Map(); items.forEach(function (x) { var k = JSON.stringify(x.g.v[sf.cp.id]), e = by.get(k); if (!e) { e = { v: 0, kids: [] }; by.set(k, e); } e.v += x.v; e.kids.push(x); });
@@ -521,9 +665,9 @@ function drawTreemap(ctx: DrawContext) {
   rects.forEach(function (r: any) {
     var c = col(r.it.g), ink = inkOn(c), name = shown(inner.map(function (p) { return said(p, r.it.g.v[p.id]); }).join(' · ')), n = Math.floor((r.w - 10) / 6.3);
     s += '<rect data-k="' + ctx.mark(r.it.g) + '" x="' + r.x.toFixed(1) + '" y="' + r.y.toFixed(1) + '" width="' + Math.max(0.5, r.w).toFixed(1) + '" height="' + Math.max(0.5, r.h).toFixed(1) + '" fill="' + c + '" stroke="var(--surface,#fff)"/>';
-    if (n < 3 || r.h < 18) return;
+    if (n < 3 || r.h < 18 || ctx.st.labels === 'off') return;
     s += T(r.x + 6, r.y + 14, own(name.length > n ? name.slice(0, n - 1) + '…' : name), { fill: ink, weight: 600 });
-    var t = fmtV(r.it.v, pfmt(M0)); if (r.h >= 34 && t.length <= n) s += T(r.x + 6, r.y + 28, t, { fill: ink, size: 10 });
+    var t = num(M0, r.it.v); if (r.h >= 34 && t.length <= n) s += T(r.x + 6, r.y + 28, t, { fill: ink, size: 10 });
   });
   ctx.nMarks = rects.length;
   return { html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '">' + s + '</svg>' + (more ? '<div class="vz-note">Showing the ' + MAXT + ' largest of ' + (MAXT + more) + ' values.</div>' : '')
@@ -545,25 +689,25 @@ function drawBox(ctx: DrawContext) {
   vm.groups.forEach(function (g) { var v = val(g, M0); if (v !== null && v !== undefined && isFinite(v)) by[ci.get(JSON.stringify(cat.map(function (p) { return g.v[p.id]; })))!].push(g); });
   var every = by.reduce(function (a, x) { return a.concat(x); }, []).map(function (g) { return Number(val(g, M0)); });
   if (!every.length) return need('No data for the current filters.', 'Box plot');
-  var W = vm.width || 800, H = Math.max(150, (vm.height || 400) - 10 - NOTE), L = 72, plot = W - L - 10, cw = vm.fit === 'standard' ? Math.max(48, plot / cats.length) : Math.max(8, plot / cats.length), Wt = L + cw * cats.length + 10;
+  var W = vm.width || 800, H = Math.max(150, (vm.height || 400) - 10 - NOTE), L = side(M0, Math.min.apply(null, every), Math.max.apply(null, every)), plot = W - L - 10, cw = vm.fit === 'standard' ? Math.max(48, plot / cats.length) : Math.max(8, plot / cats.length), Wt = L + cw * cats.length + 10;
   var name = function (c: Category) { return shown(cat.map(function (p, i) { return said(p, c.vals[i]); }).join(' · ')); }, longest = Math.max.apply(null, cats.map(function (c) { return name(c).length; })), rot = cat.length && cw < longest * 6.2 + 6, B = !cat.length ? 10 : rot ? Math.min(84, longest * 5 + 14) + 6 : 26, step = Math.max(1, Math.ceil(12 / cw));
   var bot = H - B, ax = nice(every.reduce(function (a, b) { return Math.min(a, b); }), every.reduce(function (a, b) { return Math.max(a, b); }), Math.max(2, Math.floor((bot - 30) / 45)), M0), Y = function (v: number) { return bot - (v - ax.lo) / (ax.hi - ax.lo) * (bot - 30); };
   var s = T(4, 12, head(M0), { weight: 700, ink: 1 });
   ax.ticks.forEach(function (t) { s += '<line x1="' + L + '" x2="' + (Wt - 10) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + T(L - 6, Y(t) + 3, tickV(ax, t, M0), { anchor: 'end', size: 10 }); });
   ctx.nMarks = 0;
   by.forEach(function (a, i) {
-    var cx = L + cw * i + cw / 2, bw = Math.max(4, Math.min(56, cw * 0.5)), f = function (v: number) { return fmtV(v, pfmt(M0)); };
+    var cx = L + cw * i + cw / 2, bw = Math.max(4, Math.min(56, cw * 0.5)), f = function (v: number) { return num(M0, v); };
     if (a.length) {
       var b = boxOf(a.map(function (g) { return Number(val(g, M0)); })), line = function (x1: number, y1: number, x2: number, y2: number, w: number) { return '<line x1="' + x1 + '" x2="' + x2 + '" y1="' + y1 + '" y2="' + y2 + '" class="vz-trend" stroke-width="' + w + '"/>'; };
       s += '<g><title>' + esc((cat.length ? own(name(cats[i])) + ': ' : '') + part('median ' + own(f(b.med)) + ', middle half ' + own(f(b.q1)) + ' to ' + own(f(b.q3)) + ', ' + own(b.n) + ' values')) + '</title>' + line(cx, Y(b.hi), cx, Y(b.q3), 1) + line(cx, Y(b.q1), cx, Y(b.lo), 1) + line(cx - bw / 4, Y(b.hi), cx + bw / 4, Y(b.hi), 1) + line(cx - bw / 4, Y(b.lo), cx + bw / 4, Y(b.lo), 1)
-        + '<rect x="' + (cx - bw / 2) + '" y="' + Y(b.q3) + '" width="' + bw + '" height="' + Math.max(1, Y(b.q1) - Y(b.q3)) + '" fill="' + COLORS[0] + '" fill-opacity=".18" stroke="' + COLORS[0] + '"/>' + line(cx - bw / 2, Y(b.med), cx + bw / 2, Y(b.med), 2.2) + '</g>';
+        + '<rect x="' + (cx - bw / 2) + '" y="' + Y(b.q3) + '" width="' + bw + '" height="' + Math.max(1, Y(b.q1) - Y(b.q3)) + '" fill="' + ctx.pal[0] + '" fill-opacity=".18" stroke="' + ctx.pal[0] + '"/>' + line(cx - bw / 2, Y(b.med), cx + bw / 2, Y(b.med), 2.2) + '</g>';
       // Many points: only the ones outside the whiskers, which are the ones to look at.
       a.forEach(function (g, j) {
         var v = Number(val(g, M0)), out = v < b.lo || v > b.hi; if (a.length > 200 && !out) return;
         var dx = out ? 0 : ((j * 0.618034) % 1 - 0.5) * bw * 0.7; ctx.nMarks++;
-        s += '<circle data-k="' + ctx.mark(g) + '" cx="' + (cx + dx).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="' + (out ? 4 : 2.8) + '" fill="' + (sf.cp ? ctx.color(g.v[sf.cp.id]) : out ? ACCENT : COLORS[0]) + '" fill-opacity="' + (out ? 0.95 : 0.55) + '"/>';
+        s += '<circle data-k="' + ctx.mark(g) + '" cx="' + (cx + dx).toFixed(1) + '" cy="' + Y(v).toFixed(1) + '" r="' + (out ? 4 : 2.8) + '" fill="' + (sf.cp ? ctx.color(g.v[sf.cp.id]) : out ? ctx.pal[1] : ctx.pal[0]) + '" fill-opacity="' + (out ? 0.95 : 0.55) + '"/>';
       });
-      if (vm.labels && cw > 60) s += T(cx + bw / 2 + 4, Y(b.med) + 3, f(b.med), { size: 10, ink: 1 });
+      if (vm.labels && cw > 60 && (!counted(M0) || f(b.med).length * 5.8 + 6 < cw - bw / 2)) s += T(counted(M0) ? Math.min(cx + bw / 2 + 4, Wt - 2 - 5.8 * f(b.med).length) : cx + bw / 2 + 4, Y(b.med) + 3, f(b.med), { size: 10, ink: 1, halo: counted(M0) });
     }
     if (cat.length && i % step === 0) { var t = name(cats[i]); s += rot ? T(cx + 3, bot + 12, own(t.slice(0, 18)), { anchor: 'end', size: 10, rot: -55, ink: 1 }) : T(cx, bot + 16, own(t), { anchor: 'middle', size: 10, ink: 1 }); }
   });
@@ -588,7 +732,7 @@ function drawMap(ctx: DrawContext) {
   var sv = function (p: any) { return Math.max(0, Number(ctx.val(p.g, sm)) || 0); }, smax = sm ? hi(pts.map(sv)) || 1 : 1, cmv = sf.cm ? pts.map(function (p) { return Number(ctx.val(p.g, sf.cm)) || 0; }) : [0], cl = Math.min(0, lo(cmv)), ch = hi(cmv);
   var big = Math.max(5, Math.min(15, Math.min(W, H) / 30)), rad = function (p: any) { return sm ? 3 + big * Math.sqrt(sv(p) / smax) : 5; };
   pts.sort(function (a, b) { return rad(b) - rad(a); }).forEach(function (p) {
-    s += '<circle data-k="' + ctx.mark(p.g) + '" cx="' + X(p.x).toFixed(1) + '" cy="' + Y(p.y).toFixed(1) + '" r="' + rad(p).toFixed(1) + '" fill="' + (sf.cp ? ctx.color(p.g.v[sf.cp.id]) : sf.cm ? seq(Number(ctx.val(p.g, sf.cm)) || 0, cl, ch) : COLORS[0]) + '" fill-opacity=".7" stroke="var(--surface,#fff)"/>';
+    s += '<circle data-k="' + ctx.mark(p.g) + '" cx="' + X(p.x).toFixed(1) + '" cy="' + Y(p.y).toFixed(1) + '" r="' + rad(p).toFixed(1) + '" fill="' + (sf.cp ? ctx.color(p.g.v[sf.cp.id]) : sf.cm ? ctx.seq(Number(ctx.val(p.g, sf.cm)) || 0, cl, ch) : ctx.pal[0]) + '" fill-opacity=".7" stroke="var(--surface,#fff)"/>';
     if (lp.length && pts.length <= 80) s += T(X(p.x) + rad(p) + 3, Y(p.y) + 3, lp.map(function (q) { return said(q, p.g.v[q.id]); }).join(' · '), { size: 10, ink: 1 });
   });
   var km = 111.32 * Math.cos(inv(y0) * Math.PI / 180) / k, one = Math.pow(10, Math.floor(Math.log10(km * 120))), bar = [5, 2, 1].map(function (n) { return n * one; }).filter(function (n) { return n <= km * 120; })[0];
@@ -598,7 +742,7 @@ function drawMap(ctx: DrawContext) {
 }
 
 /** What marks.js and steps.js draw with. */
-var kit = { esc: esc, T: T, title: title, pfmt: pfmt, fmtV: fmtV, dimLabel: dimLabel, isM: isM, dimsOf: dimsOf, splitBy: splitBy, need: need, NOTE: NOTE, room: room, nice: nice, tickV: tickV, series: seriesFn, COLORS: COLORS, cmpOf: cmpOf, uniq: uniq, inkOn: inkOn, seq: seq, tableCalcs: tableCalcs,
+var kit = { esc: esc, T: T, title: title, pfmt: pfmt, fmtV: fmtV, num: num, thin: thin, written: written, side: side, within: within, drawn: drawn, counted: counted, dimLabel: dimLabel, isM: isM, dimsOf: dimsOf, splitBy: splitBy, need: need, NOTE: NOTE, room: room, nice: nice, tickV: tickV, series: seriesFn, cmpOf: cmpOf, uniq: uniq, inkOn: inkOn, grad: grad, tableCalcs: tableCalcs,
   own: own, part: part, shown: shown, said: said, named: named, head: head };
 
 function drawKpi(ctx: DrawContext) {
@@ -607,9 +751,11 @@ function drawKpi(ctx: DrawContext) {
   ctx.nMarks = ctx.ms.length;
   var k = ctx.mark(g);
   if (ctx.vm.kpi) return drawNumbers(ctx, g, k);
-  return { html: '<div class="vz-kpis">' + ctx.ms.map(function (m) { return '<div class="vz-kpi" data-k="' + k + '"><div class="l">' + esc(head(m)) + '</div><div class="v">' + fmtV(ctx.val(g, m), pfmt(m)) + '</div></div>'; }).join('') + '</div>', label: 'Big number' };
+  return { html: '<div class="vz-kpis">' + ctx.ms.map(function (m) { var t = num(m, ctx.val(g, m)); return '<div class="vz-kpi" data-k="' + k + '"><div class="l">' + esc(head(m)) + '</div><div class="v"' + sized(m, t, (ctx.vm.width || 600) - 52, 30) + '>' + esc(t) + '</div></div>'; }).join('') + '</div>', label: 'Big number' };
 }
 
+/** A longer number of a formatted chart stays inside its card. */
+function sized(m: VizPill, t: string, w: number, size: number) { var s = within(m, t, w * 0.92, size); return s < size ? ' style="font-size:' + s + 'px;line-height:' + (size < 30 ? 32 : 43) + 'px;white-space:nowrap"' : ''; }
 /** Big numbers with what they are next to another period, and their line over time. Up is an arrow and a sign first, a colour second;
  *  a percentage changes by points, not by percent. The period that is not over is a dashed end of the line. */
 function drawNumbers(ctx: DrawContext, g: Group, k: number): Drawing {
@@ -618,29 +764,31 @@ function drawNumbers(ctx: DrawContext, g: Group, k: number): Drawing {
   var than = K.cmp === 'ly' ? 'a year ago' : 'previous period', by = (vm.grand && vm.grand.byCol) || {}, days = Object.keys(by).map(function (x) { return { d: JSON.parse(x)[0], m: by[x] }; }).filter(function (x) { return !!x.d; }).sort(function (a, b) { return a.d < b.d ? -1 : 1; });
   g.tip = [];
   var cards = ctx.ms.map(function (m) {
-    var v = ctx.val(g, m), f = pfmt(m), h = '<div class="vz-kpi" data-k="' + k + '" style="width:' + cw + 'px">' + (bare1 ? '' : '<div class="l">' + esc(head(m)) + '</div>') + '<div class="v">' + fmtV(v, f) + '</div>';
+    var v = ctx.val(g, m), f = pfmt(m), h = '<div class="vz-kpi" data-k="' + k + '" style="width:' + cw + 'px">' + (bare1 ? '' : '<div class="l">' + esc(head(m)) + '</div>') + '<div class="v"' + sized(m, num(m, v), inner, tight ? 26 : 30) + '>' + esc(num(m, v)) + '</div>';
     if (K.cmp && !m.calc && !m.change && !m.carry) {
       var was = g.m[m.id + '~was'], none = was === null || was === undefined || v === null || v === undefined, d = none ? 0 : v - was!, pts = f === 'pct', no = none || (!pts && !was);
       var t = pts ? (Math.abs(d) * 100).toFixed(1) + ' points' : fmtV(Math.abs(was ? d / Math.abs(was) : 0), 'pct'), flat = !no && Number((pts ? d * 100 : was ? d / Math.abs(was) * 100 : 0).toFixed(1)) === 0, good = (d > 0) === !K.down[m.id];
       h += '<div class="d"' + (K.note ? ' title="' + esc(bare(note(K.note))) + '"' : '') + '>' + (no ? '<span>' + esc(part(K.why || (none ? 'No figure for the ' + than : 'Nothing in the ' + than).replace(/(for|in) the a year/, 'a year'))) + '</span>'
         : '<b class="' + (flat ? '' : good ? 'vz-good' : 'vz-bad') + '">' + (flat ? '= ' : d > 0 ? '▲ +' : '▼ −') + esc(part(t)) + '</b> <span>' + esc(part('vs ' + than)) + '</span>') + '</div>';
-      if (!none) g.tip!.push([part(part(head(m)) + ' · ' + part(than)), fmtV(was, f)]);
+      if (!none) g.tip!.push([part(part(head(m)) + ' · ' + part(than)), num(m, was)]);
     }
-    return h + (K.line && !m.calc && !m.change && !m.carry ? spark(days.map(function (x) { return { d: x.d, v: x.m[m.id] }; }), inner, tall, K.level, vm.today) : '') + '</div>';
+    return h + (K.line && !m.calc && !m.change && !m.carry ? spark(days.map(function (x) { return { d: x.d, v: x.m[m.id] }; }), inner, tall, ctx.tint(undefined, null, vm.pal ? ctx.pal[0] : 'var(--brand,#4C3FE0)'), K.level, vm.today) : '') + '</div>';
   });
   return { html: '<div class="vz-kpis' + (tight ? ' tight' : '') + (bare1 ? ' one' : '') + '">' + cards.join('') + '</div>', label: 'Big number' };
 }
 /** The line under a number: no axis, its last value a dot. It shows a course, not sizes, so it does not start at 0. */
-function spark(pts: { d: string; v: number | null | undefined }[], w: number, h: number, level?: string, today?: string) {
+function spark(pts: { d: string; v: number | null | undefined }[], w: number, h: number, color: string, level?: string, today?: string) {
   var p = pts.filter(function (x) { return x.v !== null && x.v !== undefined && isFinite(x.v); }) as { d: string; v: number }[]; if (p.length < 2) return '';
   var at = function (d: string) { return Date.parse(d + 'T00:00:00Z'); }, a = at(p[0].d), z = at(p[p.length - 1].d), vs = p.map(function (x) { return x.v; }), lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs), last = p[p.length - 1];
   var X = function (d: string) { return 3 + (w - 8) * (at(d) - a) / (z - a); }, Y = function (v: number) { return hi === lo ? h / 2 : 4 + (h - 8) * (1 - (v - lo) / (hi - lo)); }, xy = p.map(function (x) { return X(x.d).toFixed(1) + ',' + Y(x.v).toFixed(1); });
-  var open = !!today && Q.shiftLevel(last.d, level, 1) > today, solid = open ? xy.slice(0, -1) : xy, line = function (l: string[], more: string) { return l.length > 1 ? '<path d="M' + l.join('L') + '" fill="none" stroke="var(--brand,#4C3FE0)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"' + more + '/>' : ''; };
+  var open = !!today && Q.shiftLevel(last.d, level, 1) > today, solid = open ? xy.slice(0, -1) : xy, line = function (l: string[], more: string) { return l.length > 1 ? '<path d="M' + l.join('L') + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"' + more + '/>' : ''; };
   var words = Q.levelLabel(p[0].d, level) + ' – ' + Q.levelLabel(last.d, level);
-  return '<svg class="vz-spark" width="' + w + '" height="' + h.toFixed(0) + '" role="img" aria-label="' + esc(words) + '"><title>' + esc(words) + '</title><path d="M' + xy.join('L') + 'L' + X(last.d).toFixed(1) + ',' + h.toFixed(0) + 'L' + X(p[0].d).toFixed(1) + ',' + h.toFixed(0) + 'Z" fill="var(--brand,#4C3FE0)" fill-opacity=".08"/>'
-    + line(solid, '') + (open ? line(xy.slice(-2), ' stroke-dasharray="3 4"') : '') + '<circle cx="' + X(last.d).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="3" fill="' + (open ? 'var(--surface,#fff)' : 'var(--brand,#4C3FE0)') + '" stroke="var(--brand,#4C3FE0)" stroke-width="1.5"/></svg>';
+  return '<svg class="vz-spark" width="' + w + '" height="' + h.toFixed(0) + '" role="img" aria-label="' + esc(words) + '"><title>' + esc(words) + '</title><path d="M' + xy.join('L') + 'L' + X(last.d).toFixed(1) + ',' + h.toFixed(0) + 'L' + X(p[0].d).toFixed(1) + ',' + h.toFixed(0) + 'Z" fill="' + color + '" fill-opacity=".08"/>'
+    + line(solid, '') + (open ? line(xy.slice(-2), ' stroke-dasharray="3 4"') : '') + '<circle cx="' + X(last.d).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="3" fill="' + (open ? 'var(--surface,#fff)' : color) + '" stroke="' + color + '" stroke-width="1.5"/></svg>';
 }
 
+/** A number for HTML: the format of the chart may hold a text of a person. */
+function written(m: VizPill, v: any) { return esc(num(m, v)); }
 function drawTable(ctx: DrawContext) {
   var vm = ctx.vm, sh = vm.shelves, gs = vm.groups, val = ctx.val;
   var rowP = sh.rows.filter(function (p) { return !isM(p); }), colP = sh.cols.filter(function (p) { return !isM(p); });
@@ -668,8 +816,8 @@ function drawTable(ctx: DrawContext) {
   h += '</thead><tbody>';
   function cell(g: Group | undefined, ms: VizPill[]) {
     if (!g) return '<td></td>';
-    var cv: any = colorM ? Number(val(g, colorM)) : null, bg = colorM && isFinite(cv) ? seq(cv, clo, cMax) : '', dark = colorM && isFinite(cv) && (cv - clo) / ((cMax - clo) || 1) > 0.55;
-    return '<td data-k="' + ctx.mark(g) + '" style="' + (bg ? 'background:' + bg + ';' : '') + (dark ? 'color:#fff;' : '') + '">' + (ms.length ? ms.map(function (m) { return fmtV(val(g, m), pfmt(m)); }).join('<br>') : 'Abc') + '</td>';
+    var cv: any = colorM ? Number(val(g, colorM)) : null, bg = colorM && isFinite(cv) ? ctx.seq(cv, clo, cMax) : '', dark = bg && (vm.pal ? inkOn(bg) === '#fff' : (cv - clo) / ((cMax - clo) || 1) > 0.55);
+    return '<td data-k="' + ctx.mark(g) + '" style="' + (bg ? 'background:' + bg + ';color:' + (dark ? '#fff;' : '#16123F;') : '') + '">' + (ms.length ? ms.map(function (m) { return written(m, val(g, m)); }).join('<br>') : 'Abc') + '</td>';
   }
   rcats.slice(0, MAXR).forEach(function (r, ri) {
     h += '<tr>' + rowP.map(function (p, i) { var prev = rcats[ri - 1], same = prev && r.vals.slice(0, i + 1).every(function (v: Value, j: any) { return String(prev.vals[j]) === String(v); }); return '<td class="rh">' + (same ? '' : esc(said(p, r.vals[i]))) + '</td>'; }).join('');
@@ -679,8 +827,8 @@ function drawTable(ctx: DrawContext) {
   });
   if (vm.totals && rowP.length && vm.grand) {
     h += '<tr class="tot"><td class="rh" colspan="' + rowP.length + '">Grand total</td>';
-    if (measAsCols || !colP.length) h += cellM.map(function (m) { return '<td>' + (m.calc ? '' : fmtV(vm.grand!.m[m.id], pfmt(m))) + '</td>'; }).join('');
-    else ccats.forEach(function (c) { var t = (vm.grand!.byCol || {})[c.k] || {}; h += '<td>' + cellM.map(function (m) { return m.calc ? '' : fmtV(t[m.id], pfmt(m)); }).join('<br>') + '</td>'; });
+    if (measAsCols || !colP.length) h += cellM.map(function (m) { return '<td>' + (m.calc ? '' : written(m, vm.grand!.m[m.id])) + '</td>'; }).join('');
+    else ccats.forEach(function (c) { var t = (vm.grand!.byCol || {})[c.k] || {}; h += '<td>' + cellM.map(function (m) { return m.calc ? '' : written(m, t[m.id]); }).join('<br>') + '</td>'; });
     h += '</tr>';
   }
   h += '</tbody></table>';
@@ -697,9 +845,10 @@ function note(s: any) {
 
 /** Tooltip content for a mark. */
 function tooltip(vm: ViewModel, g: Group) {
+  if (vm.style) { var f = facts(vm); vm = dress(vm, S.use(vm.style, f.kind, f.about)); }
   var sh = vm.shelves, all = ([] as VizPill[]).concat(sh.cols, sh.rows, sh.color, sh.size, sh.label, sh.tooltip, sh.detail), seen = new Set(), h = '';
   all.filter(function (p) { return !isM(p); }).forEach(function (p) { var k = p.id; if (seen.has(k) || !(p.id in g.v)) return; seen.add(k); h += '<div><span>' + esc(named(p)) + '</span><b>' + esc(said(p, g.v[p.id])) + '</b></div>'; });
-  all.filter(isM).forEach(function (p) { if (seen.has(p.id)) return; seen.add(p.id); var v = p.calc ? (g.c || {})[p.id] : g.m[p.id]; if (g.part && v === undefined) return; h += '<div><span>' + esc(head(p)) + '</span><b>' + fmtV(v, pfmt(p)) + '</b></div>'; });
+  all.filter(isM).forEach(function (p) { if (seen.has(p.id)) return; seen.add(p.id); var v = p.calc ? (g.c || {})[p.id] : g.m[p.id]; if (g.part && v === undefined) return; h += '<div><span>' + esc(head(p)) + '</span><b>' + written(p, v) + '</b></div>'; });
   (g.tip || []).forEach(function (t) { h += '<div><span>' + esc(t[0]) + '</span><b>' + esc(t[1]) + '</b></div>'; });      // what the drawing itself worked out: a share, a rate, a limit
   return h;
 }
@@ -712,8 +861,8 @@ var CSS = '.vz text{font-family:inherit}.vz-ink{fill:var(--text,#16123F)}.vz-mu{
   + '.vz-xt{border-collapse:collapse;font-size:12.5px}.vz-xt th,.vz-xt td{border:1px solid var(--line,#e3e6ef);padding:4px 9px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}'
   + '.vz-xt th{background:var(--surface-2,#f8f9fc);font-weight:600;text-align:center}.vz-xt .rh{text-align:left;font-weight:600;background:var(--surface-2,#fbfbfe)}.vz-xt tr.tot td{font-weight:700;border-top:2px solid var(--line,#e3e6ef)}'
   + '.vz-co .top td{font-weight:700;border-bottom:2px solid var(--line,#e3e6ef)}.vz-co .vz-open{font-style:italic}.vz-xt td[data-k]{cursor:pointer}.vz-co td[data-k]{cursor:default}.vz-co th.vz-later{text-align:left}.vz-xt td[data-k]:hover{outline:2px solid var(--brand,#4C3FE0);outline-offset:-2px}'
-  + '.vz-kpis{display:flex;gap:16px;flex-wrap:wrap;padding:12px 4px}.vz-kpi{box-sizing:border-box;border:1px solid var(--line,#e3e6ef);border-radius:10px;padding:16px 20px;min-width:180px;cursor:pointer}'
+  + '.vz-kpis{display:flex;gap:16px;flex-wrap:wrap;padding:12px 4px}.vz-kpi{box-sizing:border-box;border:1px solid var(--dx-line,var(--line,#e3e6ef));border-radius:var(--dx-round,10px);padding:16px 20px;min-width:180px;cursor:pointer}'
   + '.vz-kpi .l{color:var(--muted,#7a849c);font-size:12px}.vz-kpi .v{font-size:30px;font-weight:800;margin-top:4px}.vz-kpi .d{font-size:12.5px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vz-kpi .d span{color:var(--muted,#6b7590)}.vz-good{color:var(--good,#12805c)}.vz-bad{color:var(--bad,#c2372f)}.vz-spark{display:block;margin-top:6px}'
   + '.vz-kpis.tight{padding:0;gap:12px}.vz-kpis.tight .vz-kpi{padding:0 16px;min-width:0}.vz-kpis.tight .v{font-size:26px;line-height:32px;margin:0}.vz-kpis.one .vz-kpi{border:0;border-radius:0;padding:0}.vz-empty,.vz-note{color:var(--muted,#7a849c);padding:12px 2px;font-size:12.5px}';
 
-export = { VERSION: 1, COLORS, CSS, render, resolve, tooltip, squarify, boxOf, fmt: fmtV, pfmt, dimLabel, title, esc, own, part, bare, shown, said, note };
+export = { VERSION: 1, COLORS, CSS, render, can, resolve, tooltip, squarify, boxOf, fmt: fmtV, pfmt, dimLabel, title, esc, own, part, bare, shown, said, note };

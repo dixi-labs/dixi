@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-app="<!--NAME-->">
+<html lang="en" data-app="<!--NAME-->" data-brand="<!--BRAND-->">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -21,6 +21,7 @@
   <button class="btn ico" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button>
   <button class="btn ico" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>↷</button>
   <button class="btn" id="btnAdd" title="Add a chart">＋ Add chart</button>
+  <button class="btn" id="btnTheme" title="Colors, text and cards of the whole dashboard" aria-expanded="false" aria-controls="theme">Theme</button>
   <button class="btn" id="btnMode" title="Switch between edit and view">View</button>
   <button class="btn" id="btnVersions" title="Version history">Versions</button>
   <div class="dd">
@@ -48,6 +49,8 @@
     <button class="btn primary" id="btnAdd2">＋ Add chart</button>
   </div>
 </main>
+<aside id="fmt" class="fmt" role="region" aria-label="Format of the selected chart" hidden></aside>
+<aside id="theme" class="fmt" role="region" aria-label="Theme of the dashboard" hidden></aside>
 
 
 <dialog id="dlgAdd" class="dlg wide">
@@ -123,6 +126,7 @@
 <script src="../_models/engine.js"></script>
 <script src="../_models/look.js"></script>
 <script src="../_models/time.js"></script>
+<script src="../_models/style.js"></script>
 <script src="../_models/marks.js"></script>
 <script src="../_models/steps.js"></script>
 <script src="../_models/cohort.js"></script>
@@ -137,6 +141,8 @@
 <script src="../_models/filters.js"></script>
 <script src="../_models/board.js"></script>
 <script src="layout.js"></script>
+<script src="format.client.js"></script>
+<script src="theme.client.js"></script>
 <script src="builder.js"></script>
 </body>
 </html>

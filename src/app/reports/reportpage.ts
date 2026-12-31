@@ -285,9 +285,10 @@ function visuals(spec: any) {
 
 /** A layout drawn in Dashboard Builder → the «page» block to start from; the metric notes stay as text for the author to replace. */
 function fromLayout(sp: Dict) {
-  const head = (sp.blocks || []).find((b: Dict) => b.chart === 'header'), filters = (sp.blocks || []).filter((b: Dict) => b.chart === 'filter');
+  const all = layout.told(sp.blocks || [], (sp.pages || []).length);
+  const head = all.find((b: Dict) => b.chart === 'header'), filters = all.filter((b: Dict) => b.chart === 'filter');
   return { title: (head && head.title) || sp.name || sp.title || '', filters: filters.map((b: Dict) => `<column of «${b.title || (b.meta || {} as Dict).metric || 'filter'}»>`),
-    blocks: (sp.blocks || []).filter((b: Dict) => b.chart !== 'header' && b.chart !== 'filter').map((b: Dict) => {
+    blocks: all.filter((b: Dict) => b.chart !== 'header' && b.chart !== 'filter').map((b: Dict) => {
       const m = b.meta || {}, note = (x: string) => `<${x}>`;
       if (b.chart === 'note') return { chart: 'note', title: b.title || '', text: m.note || b.title || '', w: b.w, h: b.h };
       return Object.assign({ chart: b.chart, title: b.title || '', w: b.w, h: b.h, query: '<query label>', metric: note(m.metric ? `metric id of: ${m.metric}` : 'ask the person') }, m.by ? { by: note(m.by) } : {});

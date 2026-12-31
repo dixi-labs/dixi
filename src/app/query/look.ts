@@ -64,12 +64,12 @@ function light(c: any) { var a = rgb(c).map(function (x) { x /= 255; return x <=
 function contrast(a: any, b: any) { var x = light(a), y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
 // The cards charts stand on, light and dark. One file is read in both, so one color has to do for both.
 var CARD = { light: '#ffffff', dark: '#1a1e29' }, LEAST = 2;
-/** Where a color is hard to see: '' | 'light' | 'dark'. */
-function hard(c: any) { return contrast(c, CARD.light) < LEAST ? 'light' : contrast(c, CARD.dark) < LEAST ? 'dark' : ''; }
+/** Where a color is hard to see: '' | 'light' | 'dark'. least: the contrast it needs, 2 for a mark, 3 for a line or a word. */
+function hard(c: any, least?: number) { var n = least || LEAST; return contrast(c, CARD.light) < n ? 'light' : contrast(c, CARD.dark) < n ? 'dark' : ''; }
 /** The nearest shade that can be seen on a light and on a dark card; the color itself when it already can. */
-function readable(c: any) {
-  var h = hard(c), a = rgb(c), to = h === 'light' ? 0 : 255, out = hex(c);
-  for (var t = 0.02; hard(out) && t <= 1; t += 0.02) out = '#' + a.map(function (x) { return ('0' + Math.round(x + (to - x) * t).toString(16)).slice(-2); }).join('');
+function readable(c: any, least?: number) {
+  var h = hard(c, least), a = rgb(c), to = h === 'light' ? 0 : 255, out = hex(c);
+  for (var t = 0.02; hard(out, least) && t <= 1; t += 0.02) out = '#' + a.map(function (x) { return ('0' + Math.round(x + (to - x) * t).toString(16)).slice(-2); }).join('');
   return out;
 }
 function near(a: any, b: any) { var x = rgb(a), y = rgb(b); return Math.abs(x[0] - y[0]) + Math.abs(x[1] - y[1]) + Math.abs(x[2] - y[2]) < 48; }

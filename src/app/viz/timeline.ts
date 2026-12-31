@@ -51,7 +51,7 @@ function gantt(ctx: DrawContext, K: Kit) {
     if (x + w < W && !(now && x < tx + mark.length * 6.2 + 4 && x + w > tx - 4)) s += K.T(x + 2, 13, K.part(t.text), { size: 10 });
   });
   bars.forEach(function (b, i) {
-    var y = top + rh * i + rh / 2, x = X(num(b.from)), w = Math.max(4, X(num(b.to) + 1) - x), c = hue ? b.color === undefined ? 'var(--muted,#8a94ad)' : ctx.color(b.color) : 'var(--brand,#4C3FE0)', q = b.done === null || b.done === undefined || !isFinite(b.done) ? null : Math.max(0, Math.min(1, b.done)), g: Group = { v: {}, m: b.rows > 1 ? {} : b.g.m, c: b.g.c };
+    var y = top + rh * i + rh / 2, x = X(num(b.from)), w = Math.max(4, X(num(b.to) + 1) - x), c = hue ? b.color === undefined ? 'var(--muted,#8a94ad)' : ctx.color(b.color) : ctx.tint(undefined, null, vm.pal ? vm.pal[0] : 'var(--brand,#4C3FE0)'), q = b.done === null || b.done === undefined || !isFinite(b.done) ? null : Math.max(0, Math.min(1, b.done)), g: Group = { v: {}, m: b.rows > 1 ? {} : b.g.m, c: b.g.c };
     names.forEach(function (p) { g.v[p.id] = b.g.v[p.id]; }); if (hue && b.color !== undefined) g.v[hue.id] = b.color;
     g.tip = [['Start', Q.levelLabel(b.from, 'day')], ['End', Q.levelLabel(b.to, 'day')], ['Length', (num(b.to) - num(b.from) + 1) + (b.to === b.from ? ' day' : ' days')]];
     var full = K.shown(text[i]), most = Math.max(3, Math.floor((left - 10) / 6.2)), k = ctx.mark(g), box = function (bw: number, o: number) { return '<rect data-k="' + k + '" x="' + x.toFixed(1) + '" y="' + (y - bh / 2).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="4" fill="' + c + '" fill-opacity="' + o + '"/>'; };

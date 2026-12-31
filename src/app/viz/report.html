@@ -16,12 +16,12 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-a
 header h1{margin:0;font-size:21px;font-weight:750;letter-spacing:-.01em}
 header .sub{color:var(--muted);font-size:12.5px;margin:3px 0 12px}
 .grid{display:grid;gap:12px;grid-auto-flow:row}
-.blk{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;min-width:0;overflow:hidden}
-.blk h3{margin:0 0 6px;font-size:13.5px;font-weight:650}
+.blk{background:var(--surface);border:1px solid var(--dx-line,var(--line));border-radius:var(--dx-round,12px);padding:10px 12px;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.blk h3{margin:0 0 6px;font-size:calc(13.5px*var(--dx-size,1));font-weight:650}
 .blk .bd{flex:1;min-height:0;position:relative}
-.blk.hdr{background:none;border:0;padding:4px 2px;justify-content:flex-end}.blk.hdr h2{margin:0;font-size:17px;font-weight:700}
-.blk.note .bd{color:var(--muted);font-size:13px;white-space:pre-wrap;overflow:auto}
-.blk.flt{padding:8px 12px}.blk.flt h3{margin:0 0 4px;font-size:12.5px;color:var(--muted)}
+.blk.hdr{background:none;border:0;padding:4px 2px;justify-content:flex-end}.blk.hdr h2{margin:0;font-size:calc(17px*var(--dx-size,1));font-weight:700}
+.blk.note .bd{color:var(--muted);font-size:calc(13px*var(--dx-size,1));white-space:pre-wrap;overflow:auto}
+.blk.flt{padding:8px 12px}.blk.flt h3{margin:0 0 4px;font-size:calc(12.5px*var(--dx-size,1));color:var(--muted)}
 .blk.nodata .bd{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12.5px;border:1px dashed var(--line);border-radius:8px;text-align:center;padding:10px}
 footer{color:var(--muted);font-size:11.5px;margin-top:14px}
 .msg{padding:30px;color:var(--muted)}
@@ -45,6 +45,7 @@ footer{color:var(--muted);font-size:11.5px;margin-top:14px}
 <script>/*@COHORT@*/</script>
 <script>/*@GRAIN@*/</script>
 <script>/*@LOOKJS@*/</script>
+<script>/*@STYLE@*/</script>
 <script>/*@MARKS@*/</script>
 <script>/*@STEPS@*/</script>
 <script>/*@COHORTCHART@*/</script>
@@ -73,10 +74,13 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
   // Own order and colours of values: only those of the values in this file (query/look.js).
   var look = JSON.parse(document.getElementById('dixi-look').textContent);
   Object.keys(look).forEach(function (lab) { L.models[lab].model.fields.forEach(function (f) { Object.assign(f, window.DixiLook.own(look[lab], f.name)); }); });
+  // The highlight of a chart comes the same way: in a file without a row of that value it is not there.
+  L.blocks.forEach(function (b) { Object.keys(look[b.label] || {}).forEach(function (k) { if (k.indexOf('highlight:' + b.id + ':') === 0) b.style = Object.assign({}, b.style, { highlight: look[b.label][k].order[0] }); }); });
   var $ = function (s) { return document.querySelector(s); };
   var esc = V.esc;
   document.getElementById('t').textContent = L.title || 'Dashboard';
   var css = document.createElement('style'); css.textContent = window.DixiBoard.CSS; document.head.appendChild(css);
+  if (L.skin) document.body.style.cssText = L.skin.css;      // the theme of the dashboard, worked out when the draft was made (viz/style.ts)
 
   window.__dixiIngest = async function (list) {
     for (var i = 0; i < (list || []).length; i++) {
@@ -119,7 +123,7 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
       shapes: function (id) { return MAPS[id] || null; }, today: today.toISOString().slice(0, 10),
       canDrill: function (mid, col) { var g = G[byModel[mid]]; return !!g && g.has(col); },
       values: function (mid, col) { return Gr.values(DATA[byModel[mid]] || [], G[byModel[mid]], col); },
-      kpiGrow: true,
+      kpiGrow: true, skin: function () { return L.skin || null; },
       onChange: function () { board.chips($('#chips')); }
     });
     board.controls($('#params'));
@@ -134,9 +138,11 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
   function layout() {
     // The blocks of this page and of every page; a filter without a field has nothing to choose.
     var on = L.blocks.filter(function (b) { var p = FL.pageOf(b, names.length || 1); return (!names.length || !p || p === page) && (b.chart !== 'filter' || b.filter); });
-    var g = $('#grid'), f = window.DixiLayout.fit(on, g.clientWidth);
+    // Blocks with places: read from top to bottom, and rows that only a block not shown here filled are closed.
+    var LY = window.DixiLayout; on = LY.reading(on);
+    var g = $('#grid'), f = LY.fit(LY.shut(on), g.clientWidth);
     drawnW = g.clientWidth;
-    g.style.gridTemplateColumns = 'repeat(' + f.cols + ',minmax(0,1fr))';
+    Object.assign(g.style, LY.grid(f));
     board.setFilters(on.filter(function (b) { return b.filter; }));
     g.innerHTML = on.map(function (b, k) {
       var i = L.blocks.indexOf(b), x = f.blocks[k] || { span: f.cols, h: b.h }, st = 'grid-column:span ' + x.span + ';height:' + x.h + 'px';
@@ -146,6 +152,7 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
       if (!b.view) return '<section class="blk nodata" style="' + st + '">' + (b.title ? '<h3>' + esc(b.title) + '</h3>' : '') + '<div class="bd">No data: this chart was not created from a model.</div></section>';
       return '<section class="blk" style="' + st + '"><h3>' + esc(b.title || '') + (b.info || []).slice(0, 3).map(function (m) { return '<span data-dixi-info="' + esc(m) + '"></span>'; }).join('') + '</h3><div class="bd" data-bi="' + i + '"></div></section>';
     }).join('');
+    if (f.placed) [].forEach.call(g.children, function (el, k) { Object.assign(el.style, LY.css(f.blocks[k])); });
     [].forEach.call(g.querySelectorAll('[data-bi]'), function (el) { board.draw(el, L.blocks[+el.getAttribute('data-bi')]); });
     board.chips($('#chips'));
   }

@@ -29,6 +29,8 @@ import M = require('../query/metric.js');
 import RM = require('../reports/reportmodel.js');
 import LOOK = require('../query/look.js');
 import MARKS = require('../viz/marks.js');
+import STYLE = require('../viz/style.js');
+import branding = require('../system/branding.js');
 import { plan, filterText } from './draft-page.js';
 
 let ctx: any = null;   // { models, maps, connectors, explore (runtime), receivePackage, refused, codeInUse, rls, isAdmin, owns }
@@ -85,6 +87,12 @@ function figures(pub: Dict, g: Dict, blocks: any, label: string, scopeOut: Dict)
   }
 }
 
+/** The format of a chart as the page may say it to everybody: a highlight stays only when it is a date, which names nobody. */
+function lookOf(style: Dict | undefined) {
+  if (!style) return undefined;
+  const { highlight, kept, ...rest } = style; if (/^\d{4}(-\d\d){0,2}$/.test(String(highlight))) rest.highlight = highlight;
+  return Object.keys(rest).length ? rest : undefined;
+}
 /** Build the package of one dashboard version. → { id, files, title, models: [{ name, rows }], rls } (throws e.user) */
 async function build(user: User, d: Dict, n: any, sp: Dict) {
   const vb = sp.blocks.filter((b: Dict) => b.view && typeof b.view.model === 'string' && b.view.state);
@@ -147,6 +155,10 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
     queries.push(Object.assign({ label, connection: m.source.conn, file: `queries/${label}.sql` }, dateCols && /^[A-Za-z_][\w .-]{0,63}$/.test(dateCols.name) ? { time: dateCols.name } : {}));
     lay[label] = { model: usedCalcs(pub, mine, !!rc), extraDims: P.extra, rows };
     m.columns.forEach((c: Dict) => { const x = !c.hidden && (c.order || c.colors) && g.dims.find((y: Dict) => y.col === c.name && !y.level && !y.row); if (x) (look[label] = look[label] || {})[c.name] = { in: x.name, order: c.order, colors: c.colors }; });      // in: its name in the data file
+    // A highlight names a value, so it travels with the order and colors of values: every file is cut to the values in its own rows (inject-lean.mts).
+    for (const b of mine.filter((x: Dict) => x.style && x.style.highlight !== undefined)) {
+      const S = W.norm(b.view.state), P1 = W.plans(W.fields(pub, S), S); if (P1) g.rewrite(P1.plan.spec).dims.forEach((x: Dict, i: number) => { if (!x.level) (look[label] = look[label] || {})[`highlight:${b.id}:${i}`] = { in: x.col, order: [b.style.highlight] }; });
+    }
     for (const b of mine.filter((x: Dict) => x.view.state.mark === 'areas')) {
       const S = W.norm(b.view.state), P1 = W.plans(W.fields(pub, S), S); if (P1) g.rewrite(P1.plan.spec).dims.forEach((x: Dict) => named.push([String(b.view.state.map), { s: label, c: x.col }]));
     }
@@ -166,10 +178,10 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
   if (scopeOut.metrics.length && !RM.check(Object.assign({}, spec, { model: block }))) spec.model = block; else scopeOut.info = {};
   if (rls) spec.rls = { dimension: String(rls.shared || rls.column).replace(/[^A-Za-z0-9_ -]/g, '_').slice(0, 40) || 'scope', datasets: rls.dims, public: queries.map((q) => q.label).filter((l) => !rls.dims[l]) };
   const pages = FILTERS.pages(sp.pages);
-  const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(), pages: pages.length ? pages : undefined,
-    models: lay, blocks: sp.blocks.map((b: Dict) => ({ id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, note: b.chart === 'note' ? (b.meta || {} as Dict).note || '' : undefined,
+  const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(), pages: pages.length ? pages : undefined, skin: STYLE.skin(sp.theme, branding.brand()) || undefined,
+    models: lay, blocks: sp.blocks.map((b: Dict) => ({ id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, x: b.x, y: b.y, note: b.chart === 'note' ? (b.meta || {} as Dict).note || '' : undefined,
       info: scopeOut.info[b.id], page: pages.length ? b.page : undefined, nofilter: b.nofilter || undefined, filter: (flt.find((f: Dict) => f.id === b.id) || {} as Dict).filter,
-      view: b.view && b.view.state ? { model: b.view.model, state: b.view.state } : undefined,
+      style: b.view && b.view.state ? lookOf(b.style) : undefined, view: b.view && b.view.state ? { model: b.view.model, state: b.view.state } : undefined,
       label: b.view ? Object.keys(lay).find((l) => lay[l].model.id === b.view.model) : undefined })) };
   files.push({ path: 'spec.json', content: JSON.stringify(spec, null, 2) });
   files.push({ path: 'builder/report.html', content: page(layout, look, maps) });
@@ -180,7 +192,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
 function page(layout: Dict, look: any, maps: any) {
   const rd = (...p: string[]) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/<\/script/gi, '<\\/script');
   const V = (require('../viz/viz.js') as typeof import('../viz/viz.js'));
-  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), COHORT: rd('query', 'cohort.js'), COHORTCHART: rd('viz', 'retention.js'), TIMELINE: rd('viz', 'timeline.js'), FILTERS: rd('viz', 'filters.js'), TREND: rd('viz', 'trend.js'), FORECAST: rd('viz', 'forecast.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), PARAMS: rd('viz', 'params.js'), LAYOUTJS: rd('builder', 'layout.js'),
+  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), STYLE: rd('viz', 'style.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), COHORT: rd('query', 'cohort.js'), COHORTCHART: rd('viz', 'retention.js'), TIMELINE: rd('viz', 'timeline.js'), FILTERS: rd('viz', 'filters.js'), TREND: rd('viz', 'trend.js'), FORECAST: rd('viz', 'forecast.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), PARAMS: rd('viz', 'params.js'), LAYOUTJS: rd('builder', 'layout.js'),
     BOARD: rd('viz', 'board.js'), CSS: V.CSS, LAYOUT: JSON.stringify(layout).replace(/</g, '\\u003c'), TITLE: String(layout.title).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Dict<string>)[c]) };
   // The template itself is read as is — only what goes INSIDE its <script> tags is escaped.
   return fs.readFileSync(path.join(__dirname, '..', 'viz', 'report.html'), 'utf8').replace(/\/\*@(\w+)@\*\/|@@(\w+)@@/g, (all, a, b) => { const k = a || b; return k in parts ? parts[k] : all; });

@@ -458,7 +458,8 @@ explore.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, chi
   reports: () => REPORTS.filter((r: Dict) => !r.preview && state[r.id] && cockpit.activePath(r.id)).map((r: Dict) => ({ id: r.id, title: cockpit.titleOf(r.id) || r.title, code: cockpit.codeOf(r.id) })) });
 // Models (the Explore design notes, v4): the semantic layer people explore; queries run with Explore's guards.
 models.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, connectors, explore: explore.runtime, dbt,
-  groups: () => cockpit.listGroups(), inGroup: (gid: any, e: any) => cockpit.inGroupId(gid, e), shared: scopes.shared, scopeDims: () => scopes.dimNames().map((d) => d.name), changed: (id: string) => references.modelChanged(id) });
+  groups: () => cockpit.listGroups(), inGroup: (gid: any, e: any) => cockpit.inGroupId(gid, e), shared: scopes.shared, scopeDims: () => scopes.dimNames().map((d) => d.name), changed: (id: string) => references.modelChanged(id),
+  highlight: (u: any, of: any, model: string) => dashboards.highlightOf(u, of, model) });
 analyses.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models,
   groups: () => cockpit.listGroups().map((g) => ({ id: g.id, name: g.ten || g.id })), inGroup: (gid: any, e: any) => cockpit.inGroupId(gid, e) });
 datasets.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest,
@@ -503,7 +504,7 @@ sharelinks.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpi
 // «Make report draft» (v4, A3): a dashboard whose charts come from models → a report package → Library › Drafts.
 dashReport.init({ models, maps: areamaps, connectors, explore: explore.runtime, rls, isAdmin: userIsAdmin, receivePackage: cockpit.receivePackage, codeInUse: cockpit.codeInUse, owns: (u: any, id: string) => cockpit.canOwn(u, id),
   refused: (u: any, id: string) => (mayPublish(u, id) ? '' : isTrusted(id) ? `${id} is a trusted report (runs without the sandbox): only an admin can change its page.` : cockpit.draftRefused(u, id)) });
-dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, draftReport: dashReport.draft,
+dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, draftReport: dashReport.draft, seesAll: models.seesAll,
   // «Mark built»: the report a dashboard version became — found by its code (A004) or id, only if this person can open it.
   findReport: (u: any, key: any) => {
     const k = String(key || '').trim().toLowerCase();

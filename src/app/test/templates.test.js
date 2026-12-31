@@ -10,12 +10,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const rules = require('../builder/layout.js');
 
-test('a dropped block breaks no row up: it goes above or below, unless it fits into the row', () => {
-  const b = (id, w) => ({ id, w }), four = [b('a', 3), b('b', 3), b('c', 3), b('d', 3)], under = b('u', 12), wide = b('x', 12);
-  for (const at of [1, 2, 3]) { assert.equal(rules.place([...four, under], wide, at, true), 4); assert.equal(rules.place([...four, under], wide, at, false), 0); }
-  assert.equal(rules.place(four.slice(0, 3), b('x', 3), 1, true), 1, 'it fits: 9 columns and 3');
-  assert.equal(rules.place([...four, b('e', 4), b('f', 4), b('g', 4)], b('x', 8), 4, true), 7, 'above e, f, g it would take e into its own row');
-  assert.equal(rules.place([], wide, 0), 0); assert.equal(rules.place([under], b('x', 4), 1, true), 1);
+test('a dropped block breaks no row up: it goes above or below, unless there is room beside the row', () => {
+  const b = (id, w) => ({ id, w, h: 280 }), seated = (...l) => l.map((k, i) => ({ ...k, ...rules.seat(l)[i] })), y = (l) => l.map((k) => k.y);
+  const four = ['a', 'b', 'c', 'd'].map((id) => b(id, 3)), all = seated(...four, b('u', 12), b('x', 12));
+  assert.deepEqual(y(all), [0, 0, 0, 0, 73, 146]);
+  for (const x of [0, 3, 9]) assert.deepEqual(y(rules.move(all, 5, { x, y: 0 })), [73, 73, 73, 73, 146, 0], 'above: the row moves down as one');
+  assert.deepEqual(y(rules.move(all, 5, { x: 0, y: 73 })), [0, 0, 0, 0, 146, 73], 'below');
+  assert.deepEqual(rules.move(seated(...four.slice(0, 3), b('u', 12), b('x', 3)), 4, { x: 9, y: 0 })[4], { x: 9, y: 0 }, 'it fits: 9 columns and 3');
+  assert.deepEqual(rules.seat([]), []); assert.deepEqual(rules.add([b('x', 4)]), [{ x: 0, y: 0 }]);
 });
 
 test('Fill row spreads the widths over 12 columns in their proportion and makes none narrower', () => {

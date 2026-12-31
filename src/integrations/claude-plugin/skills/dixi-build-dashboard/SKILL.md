@@ -105,7 +105,9 @@ charts or layout, offer to move the report to a declared `page`: same queries, n
   than ~8 categories or long names → horizontal bar; parts of a whole (2–6) → donut; actual vs target →
   actual-vs-target bars (`bullet`); exact values to look up → table.
 - Changing an existing dashboard: `get_version` → edit the spec → `save_version` with `dashboard` and a
-  clear `note`. Versions are never overwritten.
+  clear `note`. Versions are never overwritten. Blocks may have a place: `x` (first column, 0–11) and `y` (row of 4 px from the
+  top). Keep both when you change something else. To arrange the page again, leave them out of every block: the blocks then fill
+  the rows from left to right in their order.
 
 ## Never
 - Refresh a past date without showing the user which dates it reads: `rebuild` with `preview_only: true` first.

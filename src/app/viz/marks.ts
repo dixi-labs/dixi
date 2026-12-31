@@ -8,7 +8,7 @@
  *   areas     a map whose areas an admin uploaded (areamaps.js): vm.shapes = { name, areas: [{ n, p: [[ring, hole…]…] }] },
  *             a ring being [x, y, x, y, …] in degrees, outer rings counter-clockwise and holes clockwise; or { error }
  *
- * Pure, like viz.js. Browser: window.DixiMarks (needs window.DixiQuery; load it before viz.js). Node: require('./viz/marks.js'). */
+ * Pure, like viz.js. Browser: window.DixiMarks (needs window.DixiQuery and window.DixiStyle; load it before viz.js). Node: require('./viz/marks.js'). */
 import type { Category, Cut, DrawContext, Group, MapArea, Shapes, Value, VizPill } from '../types/view.js';
 import type { Dict } from '../types/core.js';
 /** What viz.ts lends these drawings: its own helpers. */
@@ -17,6 +17,7 @@ type Kit = Dict<any>;
 interface Period { day: string; level: string; hour?: number }
 import Q = require('../query/engine.js');
 import L = require('../query/look.js');
+import S = require('./style.js');
 
 // Points that ask for attention: a colour AND a shape. Seen on light and dark cards (contrast above 3 on both).
 var OUT = '#d92d20', ODD = '#c77700', LOW = '#e4572e', MID = '#e6e8ee', HIGH = '#4C3FE0', REST = '#8a94ad';
@@ -150,11 +151,11 @@ function funnel(ctx: DrawContext, K: Kit) {
   if (over) return no('"' + unit(over.g) + '" has ' + over.k.toLocaleString('en-US') + ' out of ' + over.n.toLocaleString('en-US') + ', which is not between 0% and 100%. The field on Rows must be a part of the field on Columns. If they are the wrong way round, click Swap.');
   if (!pts.length) return no('No data for the current filters.');
   var K0 = pts.reduce(function (s, x) { return s + x.k; }, 0), N0 = pts.reduce(function (s, x) { return s + x.n; }, 0), p0 = K0 / N0, memo: Dict = {}, lim = function (n: number) { return memo[n] || (memo[n] = binomial(n, p0)); };
-  var W = vm.width || 800, H = Math.max(170, (vm.height || 400) - 10 - K.room(240 + (left ? 50 : 0) + (empty ? 80 : 0), W)), l = 72, B = 36, top = 24, R = 16, big = pts.reduce(function (m, x) { return Math.max(m, x.n); }, 1);
+  var W = vm.width || 800, H = Math.max(170, (vm.height || 400) - 10 - K.room(240 + (left ? 50 : 0) + (empty ? 80 : 0), W)), l = 72, B = 36, top = 24, R = K.counted(dm) ? 30 : 16, big = pts.reduce(function (m, x) { return Math.max(m, x.n); }, 1);
   var mid = lim(pts.map(function (x) { return x.n; }).sort(function (a, b) { return a - b; })[pts.length >> 1]), rates = pts.map(function (x) { return x.k / x.n; });
-  var ax = K.nice(0, big, Math.max(2, Math.floor((W - l - R) / 90)), dm), ay = K.nice(Math.min(mid[1][0], rates.reduce(function (a, b) { return Math.min(a, b); })), Math.max(mid[1][1], rates.reduce(function (a, b) { return Math.max(a, b); })), Math.max(2, Math.floor((H - B - top) / 45)));
+  var ax = K.nice(0, big, Math.max(2, Math.floor((W - l - R) / Math.max(90, K.side(dm, 0, big)))), dm), ay = K.nice(Math.min(mid[1][0], rates.reduce(function (a, b) { return Math.min(a, b); })), Math.max(mid[1][1], rates.reduce(function (a, b) { return Math.max(a, b); })), Math.max(2, Math.floor((H - B - top) / 45)));
   var X = function (v: number) { return l + (v - ax.lo) / (ax.hi - ax.lo) * (W - l - R); }, Y = function (v: number) { return H - B - (v - ay.lo) / (ay.hi - ay.lo) * (H - B - top); }, step = ay.ticks[1] - ay.ticks[0], s = K.T(4, 12, K.head(nm) + ' / ' + K.head(dm), { weight: 700, ink: 1 });
-  ax.ticks.forEach(function (t: number) { s += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + top + '" y2="' + (H - B) + '" class="vz-grid"/>' + K.T(X(t), H - B + 14, K.tickV(ax, t, dm), { anchor: 'middle', size: 10 }); });
+  var every = K.thin(dm, ax, W - l - R); ax.ticks.forEach(function (t: number, i: number) { s += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + top + '" y2="' + (H - B) + '" class="vz-grid"/>' + (i % every ? '' : K.T(X(t), H - B + 14, K.tickV(ax, t, dm), { anchor: 'middle', size: 10 })); });
   ay.ticks.forEach(function (t: number) { s += '<line x1="' + l + '" x2="' + (W - R) + '" y1="' + Y(t) + '" y2="' + Y(t) + '" class="vz-grid"/>' + K.T(l - 6, Y(t) + 3, pct(t, step), { anchor: 'end', size: 10 }); });
   s += K.T((l + W) / 2, H - 4, K.head(dm), { anchor: 'middle', weight: 700, ink: 1 });
   // The limits, cut where the drawing ends: the ones of very small units reach from 0% to 100%.
@@ -165,19 +166,21 @@ function funnel(ctx: DrawContext, K: Kit) {
   s += '<svg x="' + l + '" y="' + top + '" width="' + (W - l - R) + '" height="' + (H - B - top) + '" overflow="hidden">' + inside + '</svg>';
   s += '<line x1="' + l + '" x2="' + (W - R) + '" y1="' + Y(p0) + '" y2="' + Y(p0) + '" class="vz-trend" stroke-width="1.5"/>';
   var used: any[] = [], free = function (r: number[]) { return r[0] >= l && r[2] <= W - 2 && r[1] >= top - 8 && r[3] <= H - B && !used.some(function (u) { return r[0] < u[2] && r[2] > u[0] && r[1] < u[3] && r[3] > u[1]; }); };
-  var sf = K.series(ctx), n95 = 0, n998 = 0, far: any[] = [];
+  K.drawn(ctx, pts.map(function (x) { return x.g; })); var sf = K.series(ctx), n95 = 0, n998 = 0, far: any[] = [];
   pts.forEach(function (x) {
     var r = x.k / x.n, b = lim(x.n), side = r > p0 ? 1 : -1, lev = r > b[1][1] || r < b[1][0] ? 2 : r > b[0][1] || r < b[0][0] ? 1 : 0; x.lev = lev; x.x = X(x.n); x.y = Y(r);
-    if (lev) n95++; if (lev > 1) n998++; if (lev) far.push(x);
+    if (lev) n95++; if (lev > 1) n998++; if (lev || (ctx.hot(x.g) && !sf.cp)) far.push(x);
     x.g.tip = [['Rate', pct(r)], ['95% limits', pct(b[0][0]) + ' – ' + pct(b[0][1])], ['99.8% limits', pct(b[1][0]) + ' – ' + pct(b[1][1])]].concat(lev ? [[(side > 0 ? 'Above' : 'Below') + ' the limits', lev > 1 ? '99.8%' : '95%']] : []);
   });
+  // Beside a highlighted unit the others turn grey, but not the ones outside the limits: that color is a message of its own.
   pts.sort(function (a, b) { return a.lev - b.lev; }).forEach(function (x) {
-    var c = sf.cp ? ctx.color(x.g.v[sf.cp.id]) : x.lev > 1 ? OUT : x.lev ? ODD : K.COLORS[0], k = ctx.mark(x.g); used.push([x.x - 6, x.y - 6, x.x + 6, x.y + 6]);
+    var c = !sf.cp && x.lev ? x.lev > 1 ? OUT : ODD : ctx.hue(x.g), k = ctx.mark(x.g); used.push([x.x - 6, x.y - 6, x.x + 6, x.y + 6]);
     s += x.lev > 1 ? diamond(k, x.x, x.y, 7, c) : x.lev ? square(k, x.x, x.y, 5, c) : '<circle data-k="' + k + '" cx="' + x.x + '" cy="' + x.y + '" r="4.5" fill="' + c + '" fill-opacity=".85" stroke="var(--surface,#fff)"/>';
+    if (ctx.hot(x.g)) s += '<circle cx="' + x.x + '" cy="' + x.y + '" r="9.5" fill="none" class="vz-trend" stroke-width="1.4" pointer-events="none"/>';
   });
   var unnamed = 0;
-  far.sort(function (a, b) { return b.lev - a.lev || b.n - a.n; }).forEach(function (x) {
-    var t = K.shown(unit(x.g)).slice(0, 28), w = 6 * t.length, y = x.y, at = [[x.x + 9, y, 'start'], [x.x - 9, y, 'end'], [x.x, y - 14, 'middle'], [x.x, y + 14, 'middle']].filter(function (a: any[]) { var x1 = a[2] === 'start' ? a[0] : a[2] === 'end' ? a[0] - w : a[0] - w / 2; a[3] = [x1, a[1] - 7, x1 + w, a[1] + 7]; return free(a[3]); })[0];
+  far.sort(function (a, b) { return Number(ctx.hot(b.g)) - Number(ctx.hot(a.g)) || b.lev - a.lev || b.n - a.n; }).forEach(function (x) {
+    var t = K.shown(unit(x.g)).slice(0, 28), w = 6 * t.length, y = x.y, off = ctx.hot(x.g) ? 13 : 9, at = [[x.x + off, y, 'start'], [x.x - off, y, 'end'], [x.x, y - off - 5, 'middle'], [x.x, y + off + 5, 'middle']].filter(function (a: any[]) { var x1 = a[2] === 'start' ? a[0] : a[2] === 'end' ? a[0] - w : a[0] - w / 2; a[3] = [x1, a[1] - 7, x1 + w, a[1] + 7]; return free(a[3]); })[0];
     if (!at) { unnamed++; return; } used.push(at[3]); s += K.T(at[0], at[1] + 3.5, K.own(t), { anchor: at[2], size: 10, ink: 1, halo: 1 });
   });
   // What the lines are, near their right end, where no unit is in the way. A name stands on its own line: above or below it, with
@@ -208,7 +211,7 @@ function tree(leaves: any[], by: any[]) {
   };
   return { v: tot, kids: level(leaves, 0) };
 }
-function tint(c: string, t: number) { return '#' + [1, 3, 5].map(function (i) { var v = parseInt(c.substr(i, 2), 16); return ('0' + Math.round(v + (255 - v) * t).toString(16)).slice(-2); }).join(''); }
+function tint(c: string, t: number) { return '#' + [1, 3, 5].map(function (i) { var v = parseInt(c.substr(i, 2), 16); return ('0' + Math.round(v + (255 - v) * t).toString(16)).slice(-2); }).join('') + c.slice(7); }      // a pale color stays pale
 function ring(cx: number, cy: number, r1: number, r2: number, a: number, b: number) {
   var P = function (r: number, t: number) { return (cx + r * Math.cos(t)).toFixed(2) + ',' + (cy + r * Math.sin(t)).toFixed(2); }, m = (a + b) / 2, arc = function (r: number, t: number, w: number) { return 'A' + r + ',' + r + ' 0 0 ' + w + ' ' + P(r, t); };
   if (b - a >= 2 * Math.PI - 1e-6) return 'M' + P(r2, a) + arc(r2, m, 1) + arc(r2, b, 1) + 'ZM' + P(r1, a) + arc(r1, m, 0) + arc(r1, b, 0) + 'Z';
@@ -220,16 +223,17 @@ function sunburst(ctx: DrawContext, K: Kit) {
   if (D.length > 3) return K.need('A sunburst shows at most 3 levels. Remove a dimension.', name);
   if (!M0.adds) return K.need(K.esc('The parts of a sunburst must add up to a whole. "' + K.head(M0) + '" does not: use a sum or a count, without a table calculation.'), name);
   var all = vm.groups.map(function (g) { return { g: g, v: Number(g.m[M0.id]) || 0, keys: D.map(function (p: VizPill) { return g.v[p.id] === undefined ? null : g.v[p.id]; }) }; }), leaves = all.filter(function (x) { return x.v > 0; }), left = all.length - leaves.length, neg = all.filter(function (x) { return x.v < 0; })[0];
-  if (neg) return K.need(K.esc('A sunburst cannot show values below zero, and "' + D.map(function (p: VizPill, i: any) { return K.said(p, neg.keys[i]); }).join(' · ') + '" is ' + K.fmtV(neg.v, K.pfmt(M0)) + '. Without it every total would be wrong. Use bars.'), name);
+  if (neg) return K.need(K.esc('A sunburst cannot show values below zero, and "' + D.map(function (p: VizPill, i: any) { return K.said(p, neg.keys[i]); }).join(' · ') + '" is ' + K.num(M0, neg.v) + '. Without it every total would be wrong. Use bars.'), name);
   K.tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
   if (!leaves.length) return K.need('No values above zero for the current filters.', name);
   var root = tree(leaves, D.map(function (p: VizPill) { return p.sort === 'az' ? Q.compare : p.sort === 'za' ? function (a: number, b: number) { return -Q.compare(a, b); } : p.sort === 'ma' ? null : p.level || p.bin || (!p.sort && L.isList(p.order)) ? K.cmpOf(p) : null; }));
-  var dom = K.uniq(vm.groups.map(function (g) { return g.v[D[0].id]; })).sort(Q.compare), paint = sh.color.indexOf(D[0]) >= 0 ? ctx.color : L.paint(dom, D[0].colors, K.COLORS);
-  var W = vm.width || 800, H = Math.max(160, (vm.height || 400) - 10 - K.NOTE * (left ? 2 : 1)), R = Math.min(W, H) / 2 - 4, cx = W / 2, cy = H / 2, r0 = R * (D.length === 2 ? 0.32 : 0.25), w = (R - r0) / D.length, s = '', others = false, f = function (v: any) { return K.fmtV(v, K.pfmt(M0)); }, share = function (v: number, of: number) { return pct(v / of); };
+  var dom = K.uniq(vm.groups.map(function (g) { return g.v[D[0].id]; })).sort(Q.compare), auto = L.paint(dom, D[0].colors, ctx.pal), paint = sh.color.indexOf(D[0]) >= 0 ? ctx.color : function (v: Value) { return ctx.tint(D[0], v, auto(v)); };
+  K.drawn(ctx, root.kids.filter(function (x) { return !x.other; }).map(function (x) { var v: Dict = {}; v[D[0].id] = x.key; return { v: v, m: {} }; })); var rest = ctx.st.highlight === undefined ? REST : S.GREY;
+  var W = vm.width || 800, H = Math.max(160, (vm.height || 400) - 10 - K.NOTE * (left ? 2 : 1)), R = Math.min(W, H) / 2 - 4, cx = W / 2, cy = H / 2, r0 = R * (D.length === 2 ? 0.32 : 0.25), w = (R - r0) / D.length, s = '', others = false, f = function (v: any) { return K.num(M0, v); }, share = function (v: number, of: number) { return pct(v / of); };
   ctx.nMarks = 0;
   var draw = function (kids: any[], d: number, a: number, from: number, col: string, path: any[]) {
     kids.forEach(function (x) {
-      var b = a + (x.v / root.v) * 2 * Math.PI, c = x.other ? (d ? tint(col, 0.75) : REST) : d ? tint(col, d * 0.32) : paint(x.key), r1 = r0 + w * d, text = K.shown(x.other ? 'Other' : K.said(D[d], x.key)), k = '', g: any = null; ctx.nMarks++;
+      var b = a + (x.v / root.v) * 2 * Math.PI, c = x.other ? (d ? tint(col, 0.75) : rest) : d ? tint(col, d * 0.32) : paint(x.key), r1 = r0 + w * d, text = K.shown(x.other ? 'Other' : K.said(D[d], x.key)), k = '', g: any = null; ctx.nMarks++;
       if (x.other) others = true;
       else if (d === D.length - 1) { g = x.all[0].g; g.tip = [['Share of the total', share(x.v, root.v)], [K.part('Share of ' + K.said(D[d - 1], path[d - 1])), share(x.v, from)]]; }
       else {                                           // an inner slice stands for the slices around it: their sum, and they are what a selection picks
@@ -246,8 +250,8 @@ function sunburst(ctx: DrawContext, K: Kit) {
     });
   };
   draw(root.kids, 0, -Math.PI / 2, root.v, '', []);
-  s += K.T(cx, cy - 1, f(root.v), { anchor: 'middle', size: Math.min(18, r0 / 2.4), weight: 800, ink: 1 }) + K.T(cx, cy + 14, M0.label.length * 5.4 < 2 * r0 ? K.named(M0) : 'Total', { anchor: 'middle', size: 10 });
-  ctx.legend = '<div class="vz-legend" title="' + K.esc(K.named(D[0])) + '">' + root.kids.slice(0, 20).map(function (x) { return '<span><i style="background:' + (x.other ? REST : paint(x.key)) + '"></i>' + (x.other ? 'Other' : K.esc(K.said(D[0], x.key))) + '</span>'; }).join('') + (root.kids.length > 20 ? '<span>+' + (root.kids.length - 20) + '</span>' : '') + '</div>';
+  s += K.T(cx, cy - 1, f(root.v), { anchor: 'middle', size: K.within(M0, f(root.v), 1.8 * r0, Math.min(18, r0 / 2.4)), weight: 800, ink: 1 }) + K.T(cx, cy + 14, M0.label.length * 5.4 < 2 * r0 ? K.named(M0) : 'Total', { anchor: 'middle', size: 10 });
+  ctx.legend = '<div class="vz-legend" title="' + K.esc(K.named(D[0])) + '">' + root.kids.slice(0, 20).map(function (x) { return '<span><i style="background:' + (x.other ? rest : paint(x.key)) + '"></i>' + (x.other ? 'Other' : K.esc(K.said(D[0], x.key))) + '</span>'; }).join('') + (root.kids.length > 20 ? '<span>+' + (root.kids.length - 20) + '</span>' : '') + '</div>';
   return { label: name, html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '">' + s + '</svg>' + (others ? note(say('Slices below 1% of the total are drawn together as "Other".')) : '') + (left ? note(say('Values that are empty or zero are not drawn: ' + left + '.')) : '') };
 }
 
@@ -309,8 +313,10 @@ function project(areas: MapArea[], W: number, H: number, pad: number) {
 }
 function mix(a: string, b: string, t: number) { return [1, 3, 5].map(function (i) { var x = parseInt(a.substr(i, 2), 16), y = parseInt(b.substr(i, 2), 16); return Math.round(x + (y - x) * t); }); }
 var rgb = function (c: number[]) { return 'rgb(' + c.join(',') + ')'; };
+/** The colors of more and less: Dixi's own, or the first two of a theme, which are the ones furthest apart. */
+function ways(ctx: DrawContext) { var p = ctx.vm.pal; return { up: p ? p[0] : HIGH, down: p ? p[1] : LOW }; }
 /** Above 0 one hue, below 0 the other, no change grey; both sides on one scale. */
-function diverging(v: number, most: number) { var t = most > 0 ? Math.min(1, Math.abs(v) / most) : 0; return rgb(mix(MID, v < 0 ? LOW : HIGH, t)); }
+function diverging(v: number, most: number, w?: { up: string; down: string }) { var t = most > 0 ? Math.min(1, Math.abs(v) / most) : 0; return rgb(mix(MID, v < 0 ? w ? w.down : LOW : w ? w.up : HIGH, t)); }
 
 function areas(ctx: DrawContext, K: Kit) {
   var vm = ctx.vm, sh = vm.shelves, D = K.dimsOf(sh), M0 = sh.color.filter(K.isM)[0] || sh.size.filter(K.isM)[0] || ctx.ms[0], map = vm.shapes as Required<Shapes>, name = 'Filled map';
@@ -318,13 +324,13 @@ function areas(ctx: DrawContext, K: Kit) {
   if (D.length > 1) return K.need(K.esc('A filled map shows one value per area. Keep one dimension: ' + D.map(K.named).join(', ') + '.'), name);
   if (!map || map.error || !map.areas) return K.need(K.esc((map && map.error) || 'Select a map under Marks.'), name);
   K.tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
-  var D0 = D[0], gs = vm.groups, f = function (v: any) { return K.fmtV(v, K.pfmt(M0)); }, val = function (g: Group) { var v = ctx.val(g, M0); return v === null || v === undefined || !isFinite(v) ? null : Number(v); };
+  var D0 = D[0], gs = vm.groups, f = function (v: any) { return K.num(M0, v); }, out = function (v: any) { return K.written(M0, v); }, val = function (g: Group) { var v = ctx.val(g, M0); return v === null || v === undefined || !isFinite(v) ? null : Number(v); };
   var text = gs.map(function (g) { return D0.level || D0.bin ? K.dimLabel(D0, g.v[D0.id]) : g.v[D0.id]; }), fit = match(text, map.areas.map(function (a) { return a.n; }), map.areas.map(function (a) { return a.twin; })), at = fit.at, of: Dict = {}, lost: any[] = [], near: Dict = {};
   fit.loose.forEach(function (i) { near[at[i]] = String(text[i]); });
   gs.forEach(function (g, i) { if (at[i] >= 0) of[at[i]] = g; else lost.push(g); });
   lost.sort(function (a, b) { return Math.abs(val(b) || 0) - Math.abs(val(a) || 0); });
   var on = Object.keys(of).map(function (i) { return val(of[i]); }).filter(function (v) { return v !== null; }), lo = on.reduce(function (a, b) { return Math.min(a, b); }, Infinity), hi = on.reduce(function (a, b) { return Math.max(a, b); }, -Infinity);
-  var two = on.length && (lo < 0 || M0.change), most = Math.max(Math.abs(lo), Math.abs(hi)), col = function (v: number) { return two ? diverging(v, most) : K.seq(v, lo, hi); };
+  var two = on.length && (lo < 0 || M0.change), most = Math.max(Math.abs(lo), Math.abs(hi)), way = ways(ctx), col = function (v: number) { return two ? diverging(v, most, way) : ctx.seq(v, lo, hi); };
   var alike = Object.keys(near), size = alike.slice(0, 12).reduce(function (s, i) { return s + near[i].length + map.areas[i as any].n.length + 6; }, 60);
   var SHOWN = 12, W = vm.width || 800, H = Math.max(150, (vm.height || 400) - 10 - (alike.length ? K.room(size, W) : 0) - (lost.length ? K.room(70 + lost.slice(0, SHOWN).reduce(function (s, g) { return s + K.dimLabel(D0, g.v[D0.id]).length + 9; }, 0), W) : 0)), ps = project(map.areas, W, H, 8), s = '', dots = '', words = '', blank = 0, away = 0, named = vm.labels || sh.label.length;
   ps.forEach(function (a, i) {
@@ -339,17 +345,17 @@ function areas(ctx: DrawContext, K: Kit) {
     if (t.length <= n) words += K.T(a.lx, a.ly + (both ? 12 : 4), t, { anchor: 'middle', fill: ink, size: 10 });
   });
   ctx.nMarks = Object.keys(of).length;
-  var stops = two ? [rgb(mix(LOW, LOW, 0)), rgb(mix(MID, MID, 0)), rgb(mix(HIGH, HIGH, 0))] : null, end = function (x: string) { return '<span>' + x + '</span>'; };
-  ctx.legend = '<div class="vz-legend">' + (on.length ? end(K.esc(K.part(K.head(M0))) + ': ' + (two ? f(-most) : f(lo))) + '<span class="vz-grad"' + (stops ? ' data-g="' + stops.join('|') + '" style="background:linear-gradient(90deg,' + stops.join(',') + ')"' : '') + '></span>' + end(f(two ? most : hi)) : '') + (blank || away ? '<span><i class="vz-nd" style="background:#f1f2f6"></i>' + (!away ? 'No data' : blank ? 'No data, or not in this view' : 'Not in this view') + '</span>' : '') + '</div>';
+  var stops = two ? [rgb(mix(way.down, MID, 0)), rgb(mix(MID, MID, 0)), rgb(mix(way.up, MID, 0))] : vm.pal ? [ctx.seq(0, 0, 1), ctx.seq(1, 0, 1)] : null, end = function (x: string) { return '<span>' + x + '</span>'; };
+  ctx.legend = '<div class="vz-legend">' + (on.length ? end(K.esc(K.part(K.head(M0))) + ': ' + (two ? out(-most) : out(lo))) + '<span class="vz-grad"' + (stops ? K.grad(stops) : '') + '></span>' + end(out(two ? most : hi)) : '') + (blank || away ? '<span><i class="vz-nd" style="background:#f1f2f6"></i>' + (!away ? 'No data' : blank ? 'No data, or not in this view' : 'Not in this view') + '</span>' : '') + '</div>';
   // Values without an area: named with their numbers, and still marks that can be clicked.
   var rest = '';
   if (lost.length) {
     var sum = function (a: Group[]) { return a.reduce(function (t, g) { return t + (val(g) || 0); }, 0); }, one = lost.length === 1;
-    rest = note(say(one ? '1 value has no area on this map:' : lost.length + ' values have no area on this map:') + ' ' + lost.slice(0, SHOWN).map(function (g) { return '<span class="vz-lost" data-k="' + ctx.mark(g) + '">' + K.esc(K.said(D0, g.v[D0.id])) + ' <b>' + f(val(g)) + '</b></span>'; }).join(', ')
-      + (lost.length > SHOWN ? ', +' + (lost.length - SHOWN) : '') + '.' + (M0.adds && !one ? ' ' + say('Together ' + f(sum(lost)) + ' of ' + f(sum(gs)) + '.') : ''));
+    rest = note(say(one ? '1 value has no area on this map:' : lost.length + ' values have no area on this map:') + ' ' + lost.slice(0, SHOWN).map(function (g) { return '<span class="vz-lost" data-k="' + ctx.mark(g) + '">' + K.esc(K.said(D0, g.v[D0.id])) + ' <b>' + out(val(g)) + '</b></span>'; }).join(', ')
+      + (lost.length > SHOWN ? ', +' + (lost.length - SHOWN) : '') + '.' + (M0.adds && !one ? ' ' + say('Together ' + out(sum(lost)) + ' of ' + out(sum(gs)) + '.') : ''));
   }
   if (alike.length) rest += note(say('Matched although the names are not written the same:') + ' ' + alike.slice(0, SHOWN).map(function (i) { return '<span>' + K.esc(K.own(near[i])) + ' → ' + K.esc(K.own(map.areas[i as any].n)) + '</span>'; }).join(', ') + (alike.length > SHOWN ? ', +' + (alike.length - SHOWN) : '') + '.');
   return { label: name, html: '<svg class="vz vz-tree" width="' + W + '" height="' + H + '" role="img" aria-label="' + K.esc(map.name ? K.own(map.name) : name) + '">' + s + dots + words + '</svg>' + rest };
 }
 
-export = { control, controlWhy, unfinished, periodOf, place, inTime, lgamma, controlText, binomial, normal, funnel, tree, ring, sunburst, fold, match, only, MAPS, mapsBlock, project, diverging, areas, diamond, square, OUT, LOW, HIGH, REST, ODD };
+export = { control, controlWhy, unfinished, periodOf, place, inTime, lgamma, controlText, binomial, normal, funnel, tree, ring, sunburst, fold, match, only, MAPS, mapsBlock, project, diverging, ways, areas, diamond, square, OUT, LOW, HIGH, REST, ODD };

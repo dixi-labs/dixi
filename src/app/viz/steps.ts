@@ -18,7 +18,7 @@ import Q = require('../query/engine.js');
 import L = require('../query/look.js');
 import X = require('./marks.js');
 
-var UP = X.HIGH, DOWN = X.LOW, REST = X.REST;         // up and down also carry a sign: the color is never the only way to tell
+var REST = X.REST;         // up and down (ways in marks.ts) also carry a sign: the color is never the only way to tell
 var FORGET = '<span></span>';                          // no legend
 var MAXROWS = 500, MAXSTEPS = 30, MAXDIALS = 24;
 var note = function (h: string) { return '<div class="vz-note">' + h + '</div>'; }, say = function (s: any) { return '<span>' + s + '</span>'; };
@@ -53,12 +53,12 @@ var rect = function (k: number | null, x: number, y: number, w: number, h: numbe
 /* ── waterfall ──────────────────────────────────────────────────────────────────────────────────── */
 var FLAT = 0.25;                                      // steps that all happen in a quarter of the height or less: the axis may leave 0 out
 function waterfall(ctx: DrawContext, K: Kit) {
-  var vm = ctx.vm, name = 'Waterfall', M = measures(ctx, K), D: VizPill[] = K.dimsOf(vm.shelves), no = function (t: string) { return K.need(K.esc(t), name); };
+  var UP = X.ways(ctx).up, DOWN = X.ways(ctx).down, vm = ctx.vm, name = 'Waterfall', M = measures(ctx, K), D: VizPill[] = K.dimsOf(vm.shelves), no = function (t: string) { return K.need(K.esc(t), name); };
   if (!D.length || !M.length || M.length > 2) return no('A waterfall requires a dimension on Columns and a measure on Rows: how its values build the total. With two measures on Rows it goes from the first to the second, such as from last year to this year.');
   var bad = M.filter(function (p) { return !p.adds; })[0];
   if (bad) return no('The steps of a waterfall must add up to a total. "' + K.head(bad) + '" does not: use a sum or a count, without a table calculation.');
   if (M[1] && !alike(K, M[0], M[1])) return no(unlike(K, M[0], M[1]));
-  var A = M[0], B = M[1], f = function (v: any) { return K.fmtV(v, K.pfmt(A)); }, mixed = !!B, signed = function (v: number) { return (v > 0 && mixed ? '+' : '') + f(v); }, left = 0, half = 0, items: Item[] = [];
+  var A = M[0], B = M[1], f = function (v: any) { return K.num(A, v); }, mixed = !!B, signed = function (v: number) { return (v > 0 && mixed ? '+' : '') + f(v); }, left = 0, half = 0, items: Item[] = [];
   vm.groups.forEach(function (g) {
     var a = g.m[A.id], b = B ? g.m[B.id] : 0;
     if (none(a) && (!B || none(b))) { left++; return; }
@@ -69,7 +69,8 @@ function waterfall(ctx: DrawContext, K: Kit) {
   mixed = mixed || items.some(function (x) { return x.v < 0; });          // where everything goes up, a plus on every bar says nothing
   items = order(K, D, items);
   var sumOf = function (p: VizPill) { return items.reduce(function (s, x) { return s + (Number(x.g.m[p.id]) || 0); }, 0); }, start = B ? sumOf(A) : 0, end = B ? sumOf(B) : sumOf(A);
-  var W = vm.width || 800, l = 72, pad = 10, ends = B ? 2 : 1, room = Math.max(6, Math.floor((W - l - pad) / 46) - ends), inTime = D.some(function (p) { return p.level || p.bin; }), folded = 0;
+  var reach = [Math.min(0, start, end), Math.max(0, start, end)], run = start; items.forEach(function (x) { run += x.v; reach = [Math.min(reach[0], run), Math.max(reach[1], run)]; });
+  var W = vm.width || 800, l = K.side(A, reach[0], reach[1]), pad = 10, ends = B ? 2 : 1, room = Math.max(6, Math.floor((W - l - pad) / 46) - ends), inTime = D.some(function (p) { return p.level || p.bin; }), folded = 0;
   // More steps than there is room for: the smallest ones become one. Periods stay, the chart gets wider instead.
   if (!inTime && items.length > room) {
     var keep = items.slice().sort(function (a, b) { return Math.abs(b.v) - Math.abs(a.v); }).slice(0, room - 1), rest = items.filter(function (x) { return keep.indexOf(x) < 0; });
@@ -110,7 +111,7 @@ function waterfall(ctx: DrawContext, K: Kit) {
 
 /* ── conversion funnel ──────────────────────────────────────────────────────────────────────────── */
 function steps(ctx: DrawContext, K: Kit) {
-  var vm = ctx.vm, name = 'Conversion funnel', M = measures(ctx, K), D: VizPill[] = K.dimsOf(vm.shelves), no = function (t: string) { return K.need(K.esc(t), name); };
+  var UP = X.ways(ctx).up, vm = ctx.vm, name = 'Conversion funnel', M = measures(ctx, K), D: VizPill[] = K.dimsOf(vm.shelves), no = function (t: string) { return K.need(K.esc(t), name); };
   if (!M.length || D.length > 1 || (!D.length && M.length < 2)) return no('A conversion funnel requires the steps of a process: either one dimension whose values are the steps and one measure, or two or more measures without a dimension, such as visits, orders and paid orders.');
   if (D.length) M = M.slice(0, 1);
   var bad = M.filter(function (p) { var k = K.pfmt(p); return k === 'pct' || k === 'int' || L.isDuration(k); })[0];
@@ -119,13 +120,13 @@ function steps(ctx: DrawContext, K: Kit) {
   var g0 = vm.groups[0], raw: Item[] = D.length ? vm.groups.map(function (g) { return { g: g, v: ctx.val(g, M[0]), name: nameOf(K, D, g) }; })
     : M.map(function (p) { var one: Group = { v: {}, m: {}, c: {}, part: [g0] }, v = ctx.val(g0, p); if (p.calc) one.c![p.id] = v; else one.m[p.id] = v; return { g: one, v: v, name: K.shown(K.head(p)) }; });
   var items = raw.filter(function (x) { return !none(x.v); }), left = raw.length - items.length; items.forEach(function (x) { x.v = Number(x.v); });
-  var neg = items.filter(function (x) { return x.v < 0; })[0]; if (neg) return no('A conversion funnel cannot show values below zero, and "' + K.own(neg.name) + '" is ' + K.fmtV(neg.v, K.pfmt(M[0])) + '.');
+  var neg = items.filter(function (x) { return x.v < 0; })[0]; if (neg) return no('A conversion funnel cannot show values below zero, and "' + K.own(neg.name) + '" is ' + K.num(M[0], neg.v) + '.');
   if (D.length) items = order(K, D, items, true);
   var more = Math.max(0, items.length - MAXSTEPS); items = items.slice(0, MAXSTEPS);
   var max = items.reduce(function (m, x) { return Math.max(m, x.v); }, 0); if (!max) return no('No values above zero for the current filters.');
-  var n = items.length, W = vm.width || 800, f = function (i: number) { return K.fmtV(items[i].v, K.pfmt(M[D.length ? 0 : raw.indexOf(items[i])])); }, share = function (a: number, b: number) { return b > 0 ? K.fmtV(a / b, 'pct') : '—'; };
+  var n = items.length, W = vm.width || 800, f = function (i: number) { return K.num(M[D.length ? 0 : raw.indexOf(items[i])], items[i].v); }, share = function (a: number, b: number) { return b > 0 ? K.fmtV(a / b, 'pct') : '—'; };
   var grows = false, loss = { i: 0, v: 0 }; for (var j = 1; j < n; j++) { var d = items[j - 1].v - items[j].v; if (d < 0) grows = true; if (d > loss.v) loss = { i: j, v: d }; }
-  var notes = [n > 2 && loss.i ? 'Largest loss: ' + K.esc(K.own(items[loss.i - 1].name) + ' → ' + K.own(items[loss.i].name)) + ', ' + K.fmtV(loss.v, K.pfmt(M[0])) + ' (' + share(loss.v, items[loss.i - 1].v) + ').' : '', grows ? 'A step is larger than the one before it. Check the order of the steps: sort the field, or drag the measures.' : '',
+  var notes = [n > 2 && loss.i ? 'Largest loss: ' + K.esc(K.own(items[loss.i - 1].name) + ' → ' + K.own(items[loss.i].name)) + ', ' + K.written(M[0], loss.v) + ' (' + share(loss.v, items[loss.i - 1].v) + ').' : '', grows ? 'A step is larger than the one before it. Check the order of the steps: sort the field, or drag the measures.' : '',
     left ? 'Steps without a value are not drawn: ' + left + '.' : '', more ? 'Showing the first ' + MAXSTEPS + ' of ' + (MAXSTEPS + more) + ' steps.' : ''].filter(Boolean);
   var small = W < 460, longest = items.reduce(function (m, x) { return Math.max(m, x.name.length); }, 0), nameW = Math.min(W * 0.3, Math.max(60, longest * 6.4 + 10)), colW = small ? 62 : 84, cols = small ? 1 : 2, zone = Math.max(60, W - nameW - cols * colW - 12), mid = nameW + zone / 2, head = 24;
   var H0 = (vm.height || 400) - 10 - (notes.length ? K.room(notes.join(' ').length, W) : 0), rh = Math.max(26, Math.min(64, (H0 - head) / n)), bh = rh * 0.64, H = head + rh * n, s = '';
@@ -133,11 +134,12 @@ function steps(ctx: DrawContext, K: Kit) {
   ctx.nMarks = n;
   items.forEach(function (x, i) {
     var w = Math.max(2, x.v / max * zone), y = head + i * rh, t = f(i), nx = items[i + 1], cy = y + bh / 2 + 4;
-    x.g.tip = i ? [['Share of the previous step', share(x.v, items[i - 1].v)], ['Share of the first step', share(x.v, items[0].v)], ['Lost since the previous step', K.fmtV(items[i - 1].v - x.v, K.pfmt(M[0]))]] : [];
+    x.g.tip = i ? [['Share of the previous step', share(x.v, items[i - 1].v)], ['Share of the first step', share(x.v, items[0].v)], ['Lost since the previous step', K.num(M[0], items[i - 1].v - x.v)]] : [];
     if (nx) { var w2 = Math.max(2, nx.v / max * zone); s += '<path d="M' + (mid - w / 2).toFixed(1) + ',' + (y + bh) + 'L' + (mid + w / 2).toFixed(1) + ',' + (y + bh) + 'L' + (mid + w2 / 2).toFixed(1) + ',' + (y + rh) + 'L' + (mid - w2 / 2).toFixed(1) + ',' + (y + rh) + 'Z" fill="' + UP + '" fill-opacity=".14"/>'; }
     s += rect(ctx.mark(x.g), mid - w / 2, y, w, bh, UP);
     s += K.T(0, cy, K.own(cut(x.name, Math.floor(nameW / 6.2))), { ink: 1 });
-    var inside = t.length * 7 + 10 <= w; s += K.T(inside ? mid : mid + w / 2 + 5, cy, t, { anchor: inside ? 'middle' : 'start', weight: 700, ink: inside ? 0 : 1, fill: inside ? '#fff' : '' });
+    var inside = t.length * 7 + 10 <= w, over = !inside && K.counted(M[0]) && w / 2 + 5 + t.length * 6.8 > zone / 2;      // a long number of a format: on its bar, never on the next column
+    s += K.T(inside || over ? mid : mid + w / 2 + 5, cy, t, { anchor: inside || over ? 'middle' : 'start', weight: 700, ink: inside ? 0 : 1, fill: inside ? '#fff' : '', halo: over });
     if (i) s += K.T(W - (cols - 1) * colW - 4, cy, share(x.v, items[i - 1].v), { anchor: 'end', ink: 1, weight: i === loss.i && n > 2 ? 700 : 0 });
     if (!small) s += K.T(W - 4, cy, share(x.v, items[0].v), { anchor: 'end' });
   });
@@ -155,11 +157,11 @@ function goal(ctx: DrawContext, K: Kit) {
 /** The lines of the tooltip: how far a value is from its target. */
 function toTarget(K: Kit, o: any, v: number, t: number | null) {
   if (t === null) return [];
-  var f = function (x: number) { return K.fmtV(x, K.pfmt(o.V)); }, d = v - t;
+  var f = function (x: number) { return K.num(o.V, x); }, d = v - t;
   return (o.T ? [] : [['Target', f(t)]]).concat(o.pct || t <= 0 ? [] : [['Of the target', K.fmtV(v / t, 'pct')]], [['Difference', (d > 0 ? '+' : '') + (o.pct ? (d * 100).toFixed(1) + ' pp' : f(d))]]);
 }
 function bullet(ctx: DrawContext, K: Kit) {
-  var vm = ctx.vm, name = 'Bullet chart', o = goal(ctx, K), D: VizPill[] = K.dimsOf(vm.shelves), no = function (t: string) { return K.need(K.esc(t), name); };
+  var UP = X.ways(ctx).up, vm = ctx.vm, name = 'Bullet chart', o = goal(ctx, K), D: VizPill[] = K.dimsOf(vm.shelves), no = function (t: string) { return K.need(K.esc(t), name); };
   if (!o.V || !o.has) return no('A bullet chart requires a dimension on Rows and two measures on Columns: the value, then its target. When the target is one number for all, add a Target line from Analytics instead of the second measure.');
   if (o.clash) return no(o.clash);
   K.tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
@@ -168,10 +170,10 @@ function bullet(ctx: DrawContext, K: Kit) {
   var more = Math.max(0, items.length - MAXROWS); items = items.slice(0, MAXROWS);
   var goals = items.map(function (x) { return o.of(x.g); }), bare = goals.filter(function (t) { return t === null; }).length, lo = 0, hi = 0; items.forEach(function (x, i) { lo = Math.min(lo, x.v, goals[i] || 0); hi = Math.max(hi, x.v, goals[i] || 0); });
   var notes = [left ? 'Values that are empty are not drawn: ' + left + '.' : '', bare ? 'Without a target: ' + bare + '.' : '', more ? 'Showing ' + MAXROWS + ' of ' + (MAXROWS + more) + ' rows.' : ''].filter(Boolean);
-  var W = vm.width || 800, small = W < 460, longest = items.reduce(function (m, x) { return Math.max(m, x.name.length); }, 0), nameW = Math.min(W * 0.32, Math.max(60, longest * 6.4 + 10)), colW = small ? 58 : 78, plot = Math.max(80, W - nameW - 2 * colW - 8), top = 40, H0 = (vm.height || 400) - 10 - (notes.length ? K.NOTE : 0);
-  var rh = vm.fit === 'entire' ? Math.max(12, Math.min(40, (H0 - top) / items.length)) : Math.max(24, Math.min(40, (H0 - top) / items.length)), H = top + rh * items.length + 4, f = function (v: any) { return K.fmtV(v, K.pfmt(o.V)); }, ax = K.nice(lo, hi, Math.max(2, Math.floor(plot / 90)), o.V);
+  var W = vm.width || 800, small = W < 460, longest = items.reduce(function (m, x) { return Math.max(m, x.name.length); }, 0), nameW = Math.min(W * 0.32, Math.max(60, longest * 6.4 + 10)), colW = small ? 58 : 78, colV = K.counted(o.V) ? Math.max(colW, 14 + 6.2 * Math.max.apply(null, items.map(function (x) { return K.num(o.V, x.v).length; }))) : colW, plot = Math.max(80, W - nameW - colV - colW - 8), top = 40, H0 = (vm.height || 400) - 10 - (notes.length ? K.NOTE : 0);
+  var rh = vm.fit === 'entire' ? Math.max(12, Math.min(40, (H0 - top) / items.length)) : Math.max(24, Math.min(40, (H0 - top) / items.length)), H = top + rh * items.length + 4, f = function (v: any) { return K.num(o.V, v); }, ax = K.nice(lo, hi, Math.max(2, Math.floor(plot / Math.max(90, K.side(o.V, lo, hi)))), o.V);
   var X0 = function (v: number) { return nameW + (v - ax.lo) / (ax.hi - ax.lo) * plot; }, s = K.T(0, 12, D.map(K.named).join(' · '), { weight: 700, ink: 1 }) + K.T(nameW, 12, K.head(o.V), { weight: 700, ink: 1 }) + K.T(W - colW - 4, 12, 'Value', { anchor: 'end' }) + K.T(W - 4, 12, o.pct ? 'Target' : 'Of target', { anchor: 'end' });
-  ax.ticks.forEach(function (t: number, i: number) { s += '<line x1="' + X0(t) + '" x2="' + X0(t) + '" y1="' + (top - 6) + '" y2="' + H + '" class="vz-grid"/>' + K.T(X0(t), 28, K.tickV(ax, t, o.V), { anchor: i ? i === ax.ticks.length - 1 ? 'end' : 'middle' : 'start', size: 10 }); });
+  var every = K.thin(o.V, ax, plot); ax.ticks.forEach(function (t: number, i: number) { s += '<line x1="' + X0(t) + '" x2="' + X0(t) + '" y1="' + (top - 6) + '" y2="' + H + '" class="vz-grid"/>' + (i % every ? '' : K.T(X0(t), 28, K.tickV(ax, t, o.V), { anchor: i ? i === ax.ticks.length - 1 ? 'end' : 'middle' : 'start', size: 10 })); });
   s += '<line x1="' + X0(0) + '" x2="' + X0(0) + '" y1="' + (top - 6) + '" y2="' + H + '" class="vz-axis"/>'; ctx.nMarks = items.length;
   items.forEach(function (x, i) {
     var t = goals[i], y = top + i * rh, cy = y + rh / 2, h = Math.max(4, rh * 0.34), H1 = Math.max(8, rh * 0.68), k; x.g.tip = toTarget(K, o, x.v, t) as [string, string][]; k = ctx.mark(x.g);
@@ -185,7 +187,7 @@ function bullet(ctx: DrawContext, K: Kit) {
   return { label: name, html: svg(W, H, s) + (notes.length ? note(notes.map(say).join(' ')) : '') };
 }
 function gauge(ctx: DrawContext, K: Kit) {
-  var vm = ctx.vm, name = 'Gauge', o = goal(ctx, K), D: VizPill[] = K.dimsOf(vm.shelves), no = function (t: string) { return K.need(K.esc(t), name); };
+  var UP = X.ways(ctx).up, vm = ctx.vm, name = 'Gauge', o = goal(ctx, K), D: VizPill[] = K.dimsOf(vm.shelves), no = function (t: string) { return K.need(K.esc(t), name); };
   if (!o.V || (!o.has && !o.pct)) return no('A gauge requires a measure and its target: a second measure, or a Target line from Analytics. A percentage needs no target: the full dial is 100%.');
   if (o.clash) return no(o.clash);
   K.tableCalcs(ctx, [], function () { return ''; }, function () { return 0; });
@@ -193,7 +195,7 @@ function gauge(ctx: DrawContext, K: Kit) {
   if (!items.length) return no('No data for the current filters.');
   var more = Math.max(0, items.length - MAXDIALS); items = items.slice(0, MAXDIALS);
   var notes = [left ? 'Values that are empty are not drawn: ' + left + '.' : '', more ? 'Showing the first ' + MAXDIALS + ' of ' + (MAXDIALS + more) + '. For more, use a bullet chart.' : ''].filter(Boolean);
-  var W = vm.width || 800, H0 = Math.max(150, (vm.height || 400) - 10 - (notes.length ? K.NOTE : 0)), n = items.length, best = { r: 0, c: 1 }, text = D.length ? 58 : 44, f = function (v: any) { return K.fmtV(v, K.pfmt(o.V)); }, s = '';
+  var W = vm.width || 800, H0 = Math.max(150, (vm.height || 400) - 10 - (notes.length ? K.NOTE : 0)), n = items.length, best = { r: 0, c: 1 }, text = D.length ? 58 : 44, f = function (v: any) { return K.num(o.V, v); }, s = '';
   for (var c = 1; c <= n; c++) { var r0 = Math.min((W / c - 24) / 2, H0 / Math.ceil(n / c) - text - 14); if (r0 > best.r) best = { r: r0, c: c }; }
   if (best.r < 52) best = { r: 52, c: Math.max(1, Math.floor(W / 140)) };          // too many for this height: the chart gets longer, the dials stay readable
   var R = Math.min(best.r, 170), cols = Math.min(n, best.c), cw = W / cols, ch = R + text + 14, H = ch * Math.ceil(n / cols), T = Math.max(9, R * 0.2); ctx.nMarks = n;
@@ -203,10 +205,11 @@ function gauge(ctx: DrawContext, K: Kit) {
     s += '<path data-k="' + k + '" d="' + X.ring(cx, cy, R - T, R, Math.PI, 2 * Math.PI) + '" fill="' + REST + '" fill-opacity=".22"/>';
     if (x.v > 0 && top > 0) s += '<path data-k="' + k + '" d="' + X.ring(cx, cy, R - T, R, Math.PI, at(x.v)) + '" fill="' + UP + '"/>';
     if (t !== null && t > 0) { var a = at(t), p = function (r: number) { return (cx + r * Math.cos(a)).toFixed(1) + ',' + (cy + r * Math.sin(a)).toFixed(1); }; s += '<path d="M' + p(R - T - 3) + 'L' + p(R + 4) + '" class="vz-trend" stroke-width="3"/>'; }
-    s += K.T(cx, cy - 4, f(x.v), { anchor: 'middle', size: Math.round(Math.max(13, Math.min(30, R * 0.28))), weight: 800, ink: 1 });
-    s += K.T(cx - R + T / 2, cy + 13, f(0), { anchor: 'middle', size: 9 }) + K.T(cx + R - T / 2, cy + 13, f(top), { anchor: 'middle', size: 9 });
+    s += K.T(cx, cy - 4, f(x.v), { anchor: 'middle', size: K.within(o.V, f(x.v), 1.9 * (R - T), Math.round(Math.max(13, Math.min(30, R * 0.28)))), weight: 800, ink: 1 });
+    var mark = function (v: number) { return K.counted(o.V) ? K.tickV({ ticks: [0, top] }, v, o.V) : f(v); };
+    s += K.T(cx - R + T / 2, cy + 13, mark(0), { anchor: 'middle', size: 9 }) + K.T(cx + R - T / 2, cy + 13, mark(top), { anchor: 'middle', size: 9 });
     var under = t === null ? '' : o.pct || t <= 0 ? K.part('Target: ' + K.own(f(t))) : K.part(K.own(K.fmtV(x.v / t, 'pct')) + ' of target ' + K.own(f(t)));
-    s += K.T(cx, cy + 28, under || K.head(o.V), { anchor: 'middle', size: 11, ink: under ? 1 : 0 });
+    s += K.T(cx, cy + 28, under || K.head(o.V), { anchor: 'middle', size: K.within(o.V, K.shown(under || K.head(o.V)), cw - 6, 11), ink: under ? 1 : 0 });
     if (D.length) s += K.T(cx, cy + 45, K.own(cut(x.name, Math.floor(cw / 6.8))), { anchor: 'middle', size: 12, weight: 700, ink: 1 });
   });
   ctx.legend = '<div class="vz-legend"><span><i style="background:' + UP + '"></i>' + K.esc(K.head(o.V)) + '</span>' + (o.has ? '<span>' + (o.T ? K.part('Target: ' + K.esc(K.head(o.T))) : 'Target') + '</span>' : '') + '</div>';
