@@ -1,8 +1,8 @@
-# Use a template, or publish your own
+# Use a template
 
 Start from a report that already works. [usedixi.com/templates](https://usedixi.com/templates) shows reports people built, with charts you can click.
 
-**For** everyone who builds reports. Looking needs no account. Saving a copy on usedixi.com and publishing need a Google sign-in.
+**For** everyone who builds reports. Looking needs no account. Saving a copy on usedixi.com needs a Google sign-in.
 
 ## Find one
 
@@ -62,21 +62,8 @@ To let the assistant put the result into your Dixi, connect it to your Dixi as w
 
 ## Buy a template
 
-You buy the right to use a template inside one organisation, from the person who made it. **You pay the author directly.** Dixi keeps the order and
-delivers; it does not hold your money and cannot refund it. Check who you buy from, as in any other shop.
-
-1. Open the template, sign in and press **Request to buy**. Enter the name of your organisation: it is printed in every copy you receive.
-2. Agree on the price and the payment in the messages of the order. Only you and the author read them. If payment details change, check with the
-   author another way, for example by phone.
-3. The author delivers after the payment. The order then shows how to use the template, and keeps the newest version for you.
-
-Every order is under **My templates → You buy**.
-
-| Where you work | What to do |
-|---|---|
-| On usedixi.com | A dashboard: **Open in the Dashboard Builder**. An HTML report: **Download the HTML** |
-| With your AI | **Use it with your AI** shows an address of its own, for the templates you bought. It asks you to sign in |
-| In your own Dixi | **Create a code**, then follow the steps below |
+Some templates are sold by the people who made them. That happens on usedixi.com, not in your own Dixi:
+[how to buy one](https://usedixi.com/docs/use-a-template#buy-a-template). Afterwards press **Create a code** in your order there.
 
 ### Bring it into your own Dixi
 
@@ -98,48 +85,6 @@ people or your data. Dixi never calls by itself, and a template that is here kee
 
 "Licensed to Harbor Lane Market · T-7K4M-92QX" at the end of a page says who bought it, and under which order. Do not pass it on to others.
 
-## Publish your own
+## Share your own
 
-Publishing opens in steps: at first for people who are invited. Write to [support@usedixi.com](mailto:support@usedixi.com) to join.
-
-1. On [usedixi.com/templates](https://usedixi.com/templates) press **Publish your report**, and choose one HTML file with everything inside it. For a
-   dashboard from the Builder, press **Share as a template** there.
-2. Use invented or public numbers. Everyone can read them.
-3. Give it a name, a topic and a short story, and choose what others may do.
-4. Write **How to use it**: where the numbers are and what to change. People use a template they understand.
-5. Press **Send for review**. A person reads every report before it goes online.
-
-| What others may do | Choose it when |
-|---|---|
-| **View only** | You want to show your work |
-| **Free download** | Others may take the file and change it, with your name |
-| **Also use it with AI** | Their assistant may read it. Goes with the two above |
-| **Premium** | You sell the right to use it. Shown when premium templates are open |
-
-"View only" is a rule, not a lock: a browser has to receive a page to show it.
-
-### Sell a template
-
-Choose **Premium** and enter the price. Add two files: the example that everybody sees, with invented numbers, and the file that buyers get. Only the
-reviewer and your buyers can open the second one.
-
-1. Somebody presses **Request to buy**. You find the order under **My templates → You sell**, with a number beside the menu.
-2. Agree on price, payment and invoice in the messages. Dixi does not know how you are paid and takes no share.
-3. When the money is there, press **Received, deliver**. The buyer can use the template from then on. This cannot be taken back from a copy they made.
-
-A new version you publish reaches your buyers as an update. **Close this order** stops further copies and updates, for example after a refund; what the buyer
-already has keeps working. If you take the template down, buyers keep the last version.
-
-Each copy carries the name of the buyer's organisation and a signed stamp. That shows where a copy came from. It does not make copying impossible.
-
-### Manage what you published
-
-Your initials at the top right open **My templates**.
-
-![My templates: the link to your public page, then every template with what others may do and its buttons](img/templates-mine.png)
-
-- **Your public page** shows everything you published. Send that one link to people.
-- **Others may**: switch download and AI on or off. It counts at once, without a new review. Copies people already have stay with them.
-- **Hide** takes a template off the site and keeps its likes and views. **Show again** brings it back.
-- **Edit** sends a new version for review. The old one stays online until then.
-- **Take down** deletes the template with its likes and views. This cannot be undone.
+People share and sell templates on usedixi.com, not in your own Dixi: [how it works](https://usedixi.com/docs/use-a-template#share-your-own).
