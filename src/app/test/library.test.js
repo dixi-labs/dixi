@@ -8,7 +8,7 @@ const path = require('node:path');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'cockpit-ui', f), 'utf8');
 /** The screens are one script without modules: run the three files with the few things of base.js they ask for. */
 function screen(S) {
-  const names = 'HASH, HASH_OLD, LIBRARY, viewOfHash, hashOf, isLibrary, inTab, matches, sortRows, itemsHtml, rowHtml, isLate, emptyText, appTile, appCard';
+  const names = 'HASH, HASH_OLD, LIBRARY, viewOfHash, hashOf, isLibrary, inTab, inList, matches, sortRows, itemsHtml, rowHtml, isLate, emptyText, appTile, appCard';
   const page = { addEventListener() {}, DIXI_CFG: { appIcons: { dice: '<path d="M0 0"/>' }, appColors: { blue: '#3458b8' } } };
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), none = () => '';
   const codeOf = (id) => (S.data.reports.find((r) => r.id === id) || {}).ma || id.toUpperCase();
@@ -25,12 +25,15 @@ test('every tab has an address, and the ones of before still open something', ()
   for (const v of ['reports', 'apps']) assert.equal(L.viewOfHash(L.hashOf(v)), v);
   assert.equal(L.hashOf('catalog'), ''); S.data.me.profile.start = 'bo'; assert.equal(L.hashOf('catalog'), '#library'); assert.equal(L.viewOfHash('#library'), 'catalog');
   assert.equal(L.viewOfHash('#reports'), 'reports'); assert.equal(L.viewOfHash('#tools'), 'apps'); assert.equal(L.viewOfHash('#drafts'), 'catalog');
+  S.drafts = true; for (const v of ['catalog', 'reports', 'apps']) assert.equal(L.viewOfHash(L.hashOf(v)), v, 'the drafts of a tab have an address'); assert.equal(L.hashOf('catalog'), '#drafts'); S.drafts = false;
   assert.equal(L.viewOfHash('#catalog'), 'metrics', 'the catalog of metrics keeps its address'); assert.equal(L.isLibrary('constructor'), false);
 });
 
-test('a tab holds its type, drafts included', () => {
+test('a tab holds its type; published and drafts are two lists of it', () => {
   const all = [item('a'), app('b'), app('b-preview', { isPreview: true })], L = screen(state(all)), ids = (v) => all.filter((r) => L.inTab(v, r)).map((r) => r.id);
   assert.deepEqual([ids('catalog'), ids('reports'), ids('apps')], [['a', 'b', 'b-preview'], ['a'], ['b', 'b-preview']]);
+  const list = (v, drafts) => all.filter((r) => L.inList(v, drafts, r)).map((r) => r.id);
+  assert.deepEqual([list('catalog', false), list('catalog', true), list('reports', true), list('apps', true)], [['a', 'b'], ['b-preview'], [], ['b-preview']]);
 });
 
 test('what needs attention comes first, then the latest; apps by name', () => {
@@ -85,4 +88,7 @@ test('an empty tab says why and how to go on', () => {
   S.q = 'nothing'; assert.equal(L.emptyText(S.data.reports), 'No apps match.');
   S.q = ''; assert.match(L.emptyText([item('a')]), /data-addrep="app"/);
   S.data.me.isAdmin = false; assert.equal(L.emptyText([item('a')]), 'No apps are shared with you.');
+  const D = state([item('a', { title: 'Sales' }), item('n-preview', { title: 'New', isPreview: true })], { q: 'new' }), M = screen(D);
+  assert.match(M.emptyText(D.data.reports), /data-go="catalog" data-drafts>Show 1 match in Drafts/); D.drafts = true; D.q = 'sales'; assert.match(M.emptyText(D.data.reports), /No drafts match\..*data-go="catalog">Show 1 match in Published/);
+  D.q = ''; assert.match(M.emptyText([item('a')]), /^No drafts\./);
 });

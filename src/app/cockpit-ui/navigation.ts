@@ -4,17 +4,20 @@
   var HASH: Record<string, string> = { reports: 'reports', apps: 'apps', bo: 'workspaces', people: 'people', acl: 'access', scopes: 'scopes', admins: 'admins', nhom: 'groups', lich: 'schedules',
     usage: 'usage', trash: 'trash', settings: 'settings', account: 'account', metrics: 'catalog', charts: 'charts', explore: 'explore', conn: 'connections', tele: 'telegram', shares: 'shares', entry: 'entry', health: 'health' };
   // Older addresses that still work.
-  var HASH_OLD: Record<string, string> = { library: 'catalog', drafts: 'catalog', tools: 'apps', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore' };
+  var HASH_OLD: Record<string, string> = { library: 'catalog', tools: 'apps', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore' };
+  // The drafts of each tab of the Library (S.drafts) are places too: the mail to an admin and the guides lead to #drafts.
+  var HASH_DRAFTS: Record<string, string> = { catalog: 'drafts', reports: 'reports-drafts', apps: 'apps-drafts' };
+  function draftsView(hash: string) { return Object.keys(HASH_DRAFTS).filter(function (v) { return '#' + HASH_DRAFTS[v] === hash; })[0] || ''; }
   function startPage() { return (((S.data || {}).me || {}).profile || {}).start || 'catalog'; }
   function hashOf(view: any) {
-    var h = view === 'lock' ? HASH[S.lock] : view === 'catalog' ? (startPage() === 'catalog' ? '' : 'library') : HASH[view];
+    var h = S.drafts && HASH_DRAFTS[view] ? HASH_DRAFTS[view] : view === 'lock' ? HASH[S.lock] : view === 'catalog' ? (startPage() === 'catalog' ? '' : 'library') : HASH[view];
     return h ? '#' + h : '';
   }
   /** The page an address stands for, '' when it stands for none. */
   function viewOfHash(hash: string) {
     var k = (/^#([a-z-]+)(=|$)/.exec(hash) || [])[1]; if (!k) return '';
     if (/=/.test(hash) && k !== 'explore' && k !== 'analysis') return '';                // #data=…, #form=…: an action, not a page (shell.js)
-    return Object.keys(HASH).filter(function (v) { return HASH[v] === k; })[0] || HASH_OLD[k] || '';
+    return Object.keys(HASH).filter(function (v) { return HASH[v] === k; })[0] || draftsView(hash) || HASH_OLD[k] || '';
   }
   /** May this person open that page? What their menu shows, the tabs of those pages, and the pages outside the menu. */
   function mayOpen(view: any) {
@@ -28,8 +31,8 @@
   }
   /** Open the page of the current address. In the live demo a locked page is an address too. */
   function goToAddress(how: string) {
-    var view = location.hash ? viewOfHash(location.hash) : startPage(); if (location.hash === '#drafts') unfoldDrafts();
-    if (view && mayOpen(view)) return go(view, how);
+    var view = location.hash ? viewOfHash(location.hash) : startPage();
+    if (view && mayOpen(view)) return go(view, how, !!draftsView(location.hash));
     if (view && S.data.me.isGuest && LOCKS[view]) { S.lock = view; return go('lock', how); }
     go('catalog', 'replace');
   }
@@ -51,8 +54,8 @@
     scopes: 'data-scopes', nhom: 'share-a-report#groups', health: 'maintain-dixi#read-the-health-page', usage: 'manage-reports#see-who-reads-it',
     trash: 'manage-reports#delete-and-restore', settings: 'maintain-dixi#the-settings-page',
   };
-  function go(view: any, how?: string) {
-    S.view = view;
+  function go(view: any, how?: string, drafts?: boolean) {
+    S.view = view; S.drafts = !!drafts && isLibrary(view);
     var addr = hashOf(view);
     if (how !== 'stay' && addr !== location.hash && !(view === 'explore' && viewOfHash(location.hash) === 'explore')) {
       try { history[how === 'replace' ? 'replaceState' : 'pushState'](null, '', addr || location.pathname + location.search); } catch (e) {}

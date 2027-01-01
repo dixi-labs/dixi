@@ -72,7 +72,7 @@ For an admin of that Dixi.
 1. **Library → ＋ Add → Report → Add a template I bought**.
 2. Enter the e-mail address you signed in with on usedixi.com, and the code. A code works once and ends after 30 days. An order has room for two
    installations, for example one in use and one to test.
-3. An HTML report waits in the Library, under **Drafts**: review it, then publish it. A dashboard is in **Dashboard builder**, where you choose your own
+3. An HTML report waits in **Library → Drafts**: review it, then publish it. A dashboard is in **Dashboard builder**, where you choose your own
    data for each chart.
 
 **What is sent:** the e-mail address and the code. Later, when you press a button, the order number and a key. Nothing about your installation, your
