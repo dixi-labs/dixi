@@ -8,7 +8,8 @@ administrator gave you.
 ## The Library
 
 After you sign in, the **Library** lists only what is shared with you: **reports** to read and **apps** to use, such as a calculator. The tabs
-**All**, **Reports** and **Apps** appear when you have both.
+**All**, **Reports** and **Apps** appear when you have both. People who build reports see two more tabs below them: **Published**, and **Drafts** for
+what readers do not see yet.
 
 ![The list of a reader: report names, how fresh the numbers are, and Open](img/reader-list.png)
 

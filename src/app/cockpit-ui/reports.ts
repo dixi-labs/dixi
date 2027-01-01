@@ -45,10 +45,6 @@
   function setFolded(by: any, ds: any) {
     try { localStorage.setItem('dixi-nhom-gap.' + by, JSON.stringify(ds.slice(0, 40))); } catch (e) { /* ignore */ }
   }
-  /** #drafts (the mail to an admin) leads to the drafts: a folded group would hide them. */
-  function unfoldDrafts() {
-    Object.keys(GROUPINGS).forEach(function (by) { var ds = foldedGroups(by); if (ds.indexOf('draft') >= 0) setFolded(by, ds.filter(function (k: any) { return k !== 'draft'; })); });
-  }
   // ── What a row (rowHtml) and the card of an app (appCard, apps.ts) have in common ──
   function openHref(r: any) { return r.ready ? 'r/' + esc(r.id) + (r.snap ? '?period=' + esc(r.activePeriod) : '') + (r.canManage ? '#dixi-edit' : '') : ''; }
   function errorBadge(r: any) { return '<span class="badge b-err" title="' + esc(r.error) + '">' + (friendlyError(r.error) ? 'No data access' : 'Error: ' + esc(r.error.slice(0, 70))) + '</span>'; }
@@ -140,7 +136,7 @@
     var box = $('#startCard'); if (!box || !S.data) return;
     var d = S.data, me = d.me || {};
     var hideStart = false; try { hideStart = localStorage.getItem('dixi-start-hidden') === '1'; } catch (e) {}
-    if (!me.isAdmin || me.isDemo || hideStart || S.view !== 'catalog') { box.innerHTML = ''; return; }
+    if (!me.isAdmin || me.isDemo || hideStart || S.view !== 'catalog' || S.drafts) { box.innerHTML = ''; return; }
     if (S.connN === undefined) {
       S.connN = 0;
       fetch('_connections').then(readJson).then(function (j: any) { S.connN = (j.items || []).length; renderStart(); }).catch(function () {});
@@ -191,12 +187,16 @@
     return 'Dixi is where your organization publishes its reports. No reports are shared with you yet. If you were sent a link to a report, open it to request access to that report.'
       + '<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input class="btn" id="askNote" maxlength="300" style="cursor:text;min-width:260px" placeholder="Which reports do you need? (optional)" aria-label="Which reports do you need? (optional)"><button class="btn primary" id="askGo">Request access</button></div>';
   }
-  /** The tabs of the Library are pages with an address (navigation.ts): All · Reports · Apps. A draft is a report
-   *  or an app that is not published yet, so it stands in the tab of its type, in a group of its own above the published ones.
+  /** The tabs of the Library are pages with an address (navigation.ts): All · Reports · Apps say what an item is. Below them
+   *  Published · Drafts say how far it is (S.drafts): a draft is a report or an app that readers do not see yet.
    *  Saved dashboards are not here (01.01.2027): they are work in Dashboard builder, and its page opens on them. The report made from one is here. */
   var LIBRARY: Dict = { catalog: 'All', reports: 'Reports', apps: 'Apps' };
   function isLibrary(view: any) { return Object.hasOwn(LIBRARY, view); }
   function inTab(view: any, r: any) { return view === 'catalog' || (view === 'apps') === isApp(r); }
+  /** In that tab, and published or a draft. */
+  function inList(view: any, drafts: any, r: any) { return inTab(view, r) && !!r.isPreview === !!drafts; }
+  /** Waiting for somebody to publish it: it built, and nobody asked for changes. */
+  function isWaiting(r: any) { return !!r.choKichHoat && !r.error && r.approval !== 'changes'; }
   /** Also by display code: typing «A004» must find it. */
   function matches(r: any) {
     if (S.topic && r.topic !== S.topic) return false;
@@ -223,22 +223,34 @@
     });
     tabs.hidden = !items.length || shown.length < 2;
     redraw(tabs, shown.map(function (v) {
-      return '<button data-go="' + v + '"' + (v === S.view ? ' aria-current="page"' : '') + '>' + LIBRARY[v] + ' (' + n(v) + ')' + '</button>';
+      return '<button data-go="' + v + '"' + (S.drafts ? ' data-drafts' : '') + (v === S.view ? ' aria-current="page"' : '') + '>' + LIBRARY[v] + ' (' + n(v) + ')' + '</button>';
     }).join(''));
     showOpenTab(tabs);
+    // Published · Drafts, for people who have a draft to see: readers never do, so their Library has one row of tabs at most.
+    var states = $('#catStates'), here = items.filter(function (r) { return inList(S.view, true, r); }), waiting = here.filter(isWaiting).length;
+    states.hidden = !S.drafts && !items.some(function (r) { return r.isPreview; });
+    var state = function (id: string, drafts: boolean, label: string, count: number, more: string) {
+      return '<button class="tab" id="' + id + '" data-go="' + S.view + '"' + (drafts ? ' data-drafts' : '') + (drafts === !!S.drafts ? ' aria-current="page"' : '') + more + '>' + label + ' (' + count + ')</button>';
+    };
+    redraw(states, state('catPublished', false, 'Published', n(S.view) - here.length, '')
+      + state('catDrafts', true, 'Drafts', here.length, waiting ? ' data-waiting title="' + waiting + ' waiting for review"' : ''));
   }
   /** Why the list is empty, and the way on. */
   function emptyText(items: any[]) {
     var d = S.data, adm = d.me.isAdmin, view = S.view;
     if (!items.length) return adm ? 'No reports yet. Add a report or build one with AI.' : emptyForNewcomer(d);
     if (!S.q && !S.topic) {
+      if (S.drafts) return 'No drafts. A report or app that an editor or an AI sends waits here until it is published.';
       if (view === 'apps') return adm ? 'No apps yet. An app is something people use, such as a calculator or a checklist.<div style="margin-top:12px"><button class="btn" data-addrep="app">＋ Add app</button></div>' : 'No apps are shared with you.';
       return 'No reports yet.';
     }
-    var more = view === 'catalog' ? 0 : items.filter(function (r) { return inTab('catalog', r) && matches(r); }).length;
-    return (view === 'apps' ? 'No apps match.' : adm || more ? 'No reports match.'
+    // What was searched for may stand in the other list of this tab, or in another tab.
+    var hits = function (v: string, drafts: boolean) { return items.filter(function (r) { return inList(v, drafts, r) && matches(r); }).length; }, s = !!S.drafts;
+    var at = ([[view, !s], ['catalog', s], ['catalog', !s]] as [string, boolean][]).filter(function (x) { return hits(x[0], x[1]); })[0], more = at ? hits(at[0], at[1]) : 0;
+    var place = !at ? '' : at[1] !== s ? (at[1] ? 'Drafts' : 'Published') : 'All';
+    return (s ? 'No drafts match.' : view === 'apps' ? 'No apps match.' : adm || more ? 'No reports match.'
       : 'No reports match. You see only the reports shared with you. If a colleague has one you need, ask for its link: opening it lets you request access.')
-      + (more ? '<div style="margin-top:12px"><button class="btn" data-go="catalog">' + (more === 1 ? 'Show 1 match in All' : 'Show ' + more + ' matches in All') + '</button></div>' : '');
+      + (more ? '<div style="margin-top:12px"><button class="btn" data-go="' + at[0] + '"' + (at[1] ? ' data-drafts' : '') + '>' + (more === 1 ? 'Show 1 match in ' + place : 'Show ' + more + ' matches in ' + place) + '</button></div>' : '');
   }
   /** Dashboard builder is for everybody who has it in the menu. */
   function mayDash() {
@@ -272,7 +284,7 @@
     $('#catMore').style.display = d.me.isAdmin && d.env.luuBen ? '' : 'none';
     drawTabs(items);
     // The topics to choose from are the ones in use among the items this person sees. The number is for the open tab.
-    var topics = topicsOf(items), here = items.filter(function (r) { return inTab(S.view, r); });
+    var topics = topicsOf(items), here = items.filter(function (r) { return inList(S.view, S.drafts, r); });
     // Apps without data have no schedule and no age: those choices would do nothing, so the tab does not offer them.
     var still = appsTab && !here.some(hasData), sort = still && (S.sort === 'attention' || S.sort === 'stale') ? 'name' : S.sort;
     if (still && (by === 'lich' || by === 'tuoi')) by = '';
@@ -293,29 +305,29 @@
     if (S.filterDrawn !== filterText) $('#filterBtn').innerHTML = S.filterDrawn = filterText;
     $('#filterBtn').classList.toggle('on', !!S.topic);
 
-    var rows = sortRows(here.filter(matches), sort), apps = rows.filter(isApp).length, drafts = rows.filter(function (r: any) { return r.isPreview; }), reports = rows.length - apps;
+    var rows = sortRows(here.filter(matches), sort), apps = rows.filter(isApp).length, reports = rows.length - apps;
     // The tabs count everything; this line says what the search and the filter left, and what is waiting.
     var late = rows.filter(isLate).length, sub: string[] = [];
     if (S.q || S.topic) {
       if (!appsTab && (reports || !apps)) sub.push(reports + (reports === 1 ? ' report' : ' reports'));
       if (appsTab || apps) sub.push(apps + (apps === 1 ? ' app' : ' apps'));
     }
-    var waiting = drafts.filter(function (r: any) { return r.choKichHoat && !r.error && r.approval !== 'changes'; }).length;
+    var waiting = rows.filter(isWaiting).length;
     if (waiting) sub.push(waiting + ' waiting for review');
     if (late) sub.push(late + ' with outdated data');
     $('#catSub').innerHTML = sub.map(function (x) { return '<span>' + x + '</span>'; }).join(' · ');      // one span each, so that each is translated by itself
     // Cards stand on the page itself, rows in the usual frame.
-    $('#list').classList.toggle('bare', appsTab && !by && rows.length > 0 && !drafts.length);
+    $('#list').classList.toggle('bare', appsTab && !by && rows.length > 0 && !S.drafts);
     if (!rows.length) {
       // What is being typed in the request survives the redraw every ten seconds.
       if ($('#askNote') && !items.length && !d.asked) return;
       return redraw($('#list'), '<div class="empty">' + emptyText(items) + '</div>');
     }
-    // Without a grouping the reports still stand above the apps, each under its heading, and the drafts above both: they wait for somebody.
-    var how = S.groupedBy = by || ((apps && reports) || drafts.length ? 'type' : '');
+    // Without a grouping the reports still stand above the apps, each under its heading. Drafts are few, and a row says when it is an app.
+    var how = S.groupedBy = by || (apps && reports && !S.drafts ? 'type' : '');
     if (!how) return redraw($('#list'), itemsHtml(rows));
     // Keep the sort order WITHIN each group: grouping only gathers rows, it does not reshuffle the order the person just picked.
-    var grouping = function (r: any) { return r.isPreview ? { khoa: 'draft', ten: 'Drafts', uu: '' } : GROUPINGS[how](r); }, order: any[] = [], byGroup: Dict = {};
+    var grouping = GROUPINGS[how], order: any[] = [], byGroup: Dict = {};
     rows.forEach(function (r: any) {
       var g = grouping(r);
       if (!byGroup[g.khoa]) { byGroup[g.khoa] = { ten: g.ten, uu: g.uu, own: g.own, ds: [] }; order.push(g.khoa); }

@@ -87,7 +87,7 @@ back to the AI**. To change something you do not like, describe it under **Reque
 
 Nobody but you has seen the report so far. Look at the numbers first: the total revenue should be **$15.0M**.
 
-1. Close the dialog. In the **Library**, under **Drafts**, click **Publish** next to *Regional sales*.
+1. Close the dialog. In the **Library**, open **Drafts** and click **Publish** next to *Regional sales*.
 2. Read the dates the report will cover, select **I confirm that this report should cover these dates**, and click **Publish**.
 
 Leave **Refresh every day at 07:00** selected. From now on Dixi runs the query every morning by itself. The AI is no longer involved.

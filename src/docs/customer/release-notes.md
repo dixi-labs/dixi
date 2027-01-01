@@ -6,6 +6,12 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## Next version
+
+**Library: Published and Drafts**
+- Below **All · Reports · Apps** there are two tabs: **Published**, what readers see, and **Drafts**, what waits to be checked and published. A dot on **Drafts** says
+  that one is waiting. Somebody without drafts sees neither.
+
 ## 1.8.1 — 1 January 2027
 
 **Before you upgrade:** this version closes a security gap, so upgrade soon. No new settings are needed, nobody gains or loses access, and reports that are already

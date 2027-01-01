@@ -236,13 +236,16 @@ a.nav-i{text-decoration:none}
 /* Frame pages (Connections, Telegram): fill the whole main area, no padding so the child page aligns itself. */
 .view.khung.on{margin:-20px -24px -48px}.view.khung>.toolbar{margin:0;padding:20px 24px 0}.khung-f{display:block;width:100%;border:0;height:calc(100vh - 70px);height:calc(100dvh - 70px);background:var(--bg)}
 .row[data-row]{cursor:pointer}.row[data-row]:hover{border-color:var(--brand)}
-#catTabs[hidden],[data-ptabs][hidden]{display:none}
+#catTabs[hidden],#catStates[hidden],[data-ptabs][hidden]{display:none}
 /* More tabs than fit: the strip scrolls sideways, it never pushes the page wider. */
 .toolbar .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}.seg button{white-space:nowrap;flex:none}
 /* The bar of the Library: tabs on the left, Filter and Add on the right, the same height on every tab. The line of text between them
    shows only when there is room for all of it: the empty first item makes it wrap out of sight instead of being cut. */
 .cat-l,.cat-r{display:flex;align-items:center;gap:8px}.cat-l{gap:14px}.cat-r{margin-left:auto}
 .toolbar.cat .sub{flex:1 1 0;min-width:0;height:20px;line-height:20px;overflow:hidden;display:flex;flex-wrap:wrap;gap:0 5px}.toolbar.cat .sub::before{content:'';width:1px;height:20px}.toolbar.cat .sub>span{white-space:nowrap}
+/* Published · Drafts: a second, quieter row below the types. The dot says that a draft waits for somebody. */
+.cat-st{margin:-4px 0 12px;overflow:visible;border-bottom:1px solid var(--line)}.cat-st .tab{padding:6px 12px 8px;margin-bottom:-1px;font-size:13px}.cat-st .tab[aria-current]{color:var(--brand);border-color:var(--brand)}
+.cat-st .tab[data-waiting]::after{content:'';display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--warn);vertical-align:1px}
 #filterBtn.on{border-color:var(--brand);color:var(--brand);background:var(--brand-soft)}.flt-t{max-width:120px;overflow:hidden;text-overflow:ellipsis}
 .more-menu.flt{padding:12px}.more-menu.flt label{display:grid;gap:4px;font-size:12px;color:var(--muted);margin-bottom:10px}.more-menu.flt .sel{width:230px;max-width:none;font-size:13px}.more-menu.flt button{width:auto;padding:6px 10px;color:var(--brand)}
 .lic-note.net{position:sticky;top:64px;z-index:14}

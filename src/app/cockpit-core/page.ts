@@ -73,6 +73,7 @@ function page(user: User) {
             <div class="more-menu" id="mm-cat"><button id="syncBtn" title="Reload reports from storage">⟲ Sync from storage</button></div></div>
         </div>
       </div>
+      <div class="tabs cat-st" id="catStates" role="group" aria-label="Published or drafts" hidden></div>
       <div id="askCard"></div>
       <div id="startCard"></div>
       <div class="list" id="list"><div class="empty">Loading…</div></div>

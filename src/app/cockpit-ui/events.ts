@@ -31,7 +31,7 @@
     if (t!.id === 'avatar' || t!.closest('#avatar')) { $('#meMenu').classList.toggle('on'); return; }
 
     var nav = t!.closest('[data-go]');
-    if (nav) { if (nav.tagName === 'A') e.preventDefault(); if (nav.closest('#modal')) $('#modal').classList.remove('on'); if (nav.closest('#drawer')) closeDrawer(); if (nav.dataset.lock) S.lock = nav.dataset.lock; return go(nav.dataset.go); }
+    if (nav) { if (nav.tagName === 'A') e.preventDefault(); if (nav.closest('#modal')) $('#modal').classList.remove('on'); if (nav.closest('#drawer')) closeDrawer(); if (nav.dataset.lock) S.lock = nav.dataset.lock; return go(nav.dataset.go, '', nav.dataset.drafts !== undefined); }
     var answerBtn = t!.closest('[data-asky]');
     if (answerBtn) {
       var askRow = answerBtn.closest('[data-ask]'), chosen = askRow.querySelector('[data-askrep]'), allow = !!answerBtn.dataset.asky;
