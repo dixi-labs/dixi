@@ -6,7 +6,10 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
-## Next version
+## 1.8.0 — 1 January 2027
+
+**Before you upgrade:** no new settings, and nobody gains or loses access. The menu looks different, so tell the people who use Dixi where things are now: the
+table below says it. Take a backup, as always. Coming from 1.6.0 or earlier? Read the notes of 1.7.0 too.
 
 **A shorter menu**
 - Twelve items instead of eighteen, in three groups: **Content**, **Data** and **System**. Every page is still there, and saved addresses still work.
