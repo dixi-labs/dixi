@@ -36,7 +36,7 @@ many rows opens slowly in the browser: summarize the data in the query first.
 | **Dashboard Builder** | Arrange charts, numbers and tables on a page yourself, then turn the dashboard into a report. |
 | **Explore** | Drag fields to build a chart, drill down, look at the rows behind a number, save the analysis. See [explore-data.md](explore-data.md). |
 | **Calculated fields** | Groups, ranges, ratios, last year. See [calculated-fields.md](calculated-fields.md). |
-| **Move a report** | Rebuild a Power BI, Tableau, Looker or Excel report and compare every number with the old one. See [move-a-report.md](move-a-report.md). |
+| **Move a report** | Rebuild a Power BI, Tableau, Looker or Excel report and compare every number with the old one. For Power BI, see first what moves over. See [move-a-report.md](move-a-report.md). |
 | **Finished pages** | Upload a report you already have as one HTML file. |
 | **Git** | Keep reports as files and send them from a command line or CI. See [git.md](git.md). |
 
@@ -68,7 +68,7 @@ many rows opens slowly in the browser: summarize the data in the query first.
 - **On your server**, with Docker Compose. One virtual CPU and 2 GB of memory are enough to start. See [install.md](install.md).
 - **Your sign-in.** Name and password, or single sign-on with Microsoft Entra ID, Google, Okta or another OpenID Connect provider.
 - **Backups** every night, and a Health page that names what needs attention.
-- **No telemetry.** Dixi sends nothing to its vendor. An AI provider receives data only if you connect one.
+- **No telemetry.** Dixi sends nothing to its vendor by itself. If an admin adds a template your organisation bought, Dixi sends the e-mail address and code they type. An AI provider receives data only if you connect one.
 
 ## What Dixi does not do
 

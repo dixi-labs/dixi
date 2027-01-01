@@ -4,7 +4,8 @@
 (function () {
   'use strict';
   var D: any = null, O: Dict = {}, EL: any = null;        // the move on screen (GET /_compare), the options, the element
-  var U: Dict = {};                             // what is open: { item, edit: map being edited, accept, picked, ask, add, msg, bad, busy }
+  var OLD = window.DIXI_OLD;                    // the project of an old Power BI report (move/project.client.ts)
+  var U: Dict = {};                             // what is open: { item, edit: map being edited, accept, picked, ask, add, msg, bad, busy, P: the project: { file, report, reports, full, show, open } }
   var TOOLS = ['Power BI', 'Tableau', 'Looker', 'Excel', 'Other'];
   var FN = [['sum', 'added up'], ['avg', 'average'], ['min', 'lowest'], ['max', 'highest'], ['distinct', 'number of different'], ['count', 'number of rows']];
   var SCALE = [[1, 'as written'], [1000, 'in thousands'], [1e6, 'in millions'], [1e9, 'in billions'], [0.01, 'in percent (12.5 = 12.5%)']];
@@ -29,7 +30,7 @@
       + '.dmv .it{border:1px solid var(--line);border-radius:8px;margin-bottom:8px}.dmv .it>button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:12px;width:100%;padding:10px 12px;align-items:center;flex-wrap:wrap}.dmv .it>button:focus-visible{outline:2px solid var(--brand);border-radius:8px}'
       + '.dmv .it .n{flex:1;min-width:160px;font-weight:600}.dmv .in{border-top:1px solid var(--line);padding:12px}.dmv .ok{color:var(--ok)}.dmv .err{color:var(--err)}.dmv .scroll{overflow-x:auto;max-height:360px;overflow-y:auto}'
       + '.dmv td.r,.dmv th.r{text-align:right!important;font-variant-numeric:tabular-nums;white-space:nowrap}.dmv table.t th{position:sticky;top:0;background:var(--surface)}.dmv .sel{max-width:230px}.dmv .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.dmv textarea{width:100%;box-sizing:border-box;min-height:220px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface);color:var(--text);font:12px/1.5 ui-monospace,monospace}'
-      + '.dmv input.btn{text-align:left;cursor:text}.dmv .drop{border:1px dashed var(--line);border-radius:8px;padding:14px;margin:12px 0}.dmv .drop.over{border-color:var(--brand);background:var(--brand-soft)}.dmv .flt{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}'
+      + '.dmv input.btn{text-align:left;cursor:text}.dmv .drop{border:1px dashed var(--line);border-radius:8px;padding:14px;margin:12px 0}.dmv #mvOld{text-align:left}.dmv .drop.over{border-color:var(--brand);background:var(--brand-soft)}.dmv .flt{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}'
       + '@media(max-width:640px){.dmv .pc{display:none}}';
     document.head.appendChild(s);
   }
@@ -41,14 +42,23 @@
       + '<div class="field"><label for="mvName">Report name</label><input id="mvName" maxlength="120" placeholder="e.g. Weekly sales review" value="' + esc(U.name || '') + '"></div>'
       + '<div class="field"><label for="mvCode">Report code</label><input id="mvCode" maxlength="32" autocomplete="off" placeholder="e.g. SALES-WEEKLY" value="' + esc(U.code || '') + '"><span class="note">Letters, digits and hyphens. Cannot be changed after creation.</span></div>'
       + '<div class="field"><label for="mvFrom">Current tool</label><select id="mvFrom">' + options(TOOLS.map(function (t) { return [t, t]; }), U.from) + '</select></div>'
+      + '<div id="mvPbi"' + (U.from && U.from !== 'Power BI' ? ' hidden' : '') + '>' + (U.P.full ? '<div class="it"><div class="in" style="border-top:0">' + OLD.draw(U.P.full, { edit: true, open: U.P.open }) + '<div class="actions"><button class="btn sm" data-mv="olddrop">Clear</button><span class="note">Nothing is saved until you choose Continue.</span></div></div></div>' : oldBox('Check first what of it moves to Dixi')) + '</div>'
       + message() + '<div class="actions"><button class="btn primary" data-mv="start">Continue</button></div></div>';
+    bindDrop();
+  }
+  /** Where the project of a Power BI report is added. */
+  function oldBox(title: string) {
+    return '<div class="drop pc" id="mvOld"><b>' + title + '</b><p class="note" style="margin:4px 0 10px">In Power BI Desktop: File → Save as → Power BI project (.pbip). Then select the folder it was saved in, or drop it here. Dixi reads the pages, charts, formulas and queries. The copy of the data in the folder is not uploaded.</p>'
+      + (U.P.reports ? '<p style="margin:0 0 6px">This folder holds several reports. Which one?</p><div class="actions">' + U.P.reports.map(function (r: any) { return '<button class="btn sm" data-mv="oldpick" data-r="' + esc(r) + '" translate="no">' + esc(r) + '</button>'; }).join('') + '</div>'
+        : '<div class="actions"><button class="btn" data-mv="oldfolder">Select the folder…</button><button class="btn" data-mv="oldzip">Select a .zip…</button></div>')
+      + '<input type="file" id="mvDir" webkitdirectory hidden><input type="file" id="mvZip" accept=".zip,.pbix" hidden></div>';
   }
   function message() { return '<div aria-live="polite">' + (U.msg ? '<div class="callout ' + (U.bad ? 'loi' : 'info') + '">' + esc(U.msg) + '</div>' : '') + '</div>'; }
 
   // ── the move ───────────────────────────────────────────────────────────────────────────────────
   function steps() {
     var s = D.sum, has = D.items.length > 0, built = !!(D.target && D.target.ready), agreed = has && built && !s.open && !s.errors && !D.problem && s.compared > 0;
-    var names = [['Old numbers', has], ['Build with AI', built], ['Compare', agreed], ['Publish', D.status === 'moved']], now = names.findIndex(function (x) { return !x[1]; });
+    var names = (D.old ? [['Check fit', true]] as any[] : []).concat([['Old numbers', has], ['Build with AI', built], ['Compare', agreed], ['Publish', D.status === 'moved']]), now = names.findIndex(function (x) { return !x[1]; });
     return '<ol class="steps">' + names.map(function (x, i) { return '<li class="' + (x[1] ? 'done' : i === now && D.status === 'moving' ? 'now' : '') + '">' + x[0] + '</li>'; }).join('') + '</ol>';
   }
   function resultOf(i: any) {
@@ -71,6 +81,9 @@
     if (D.items.length) h += '<div class="top"><div><b>' + esc(t && t.ready ? D.line : count(s.none, 'old number')) + '</b><div class="note">' + where + '</div></div><a class="btn sm pc" href="_compare/record?id=' + encodeURIComponent(D.id) + '">Download record</a></div>';
     if (D.problem) h += '<div class="callout loi">' + esc(D.problem) + '</div>';
     h += message();
+    if (D.old) h += '<div class="it"><button data-mv="old" aria-expanded="' + !!U.P.show + '"><span aria-hidden="true">' + (U.P.show ? '⌄' : '›') + '</span><span class="n">What moves over</span><span class="note" translate="no">' + esc(D.old.name) + '</span><span>' + OLD.badge(D.old.verdict) + '</span></button>'
+      + (U.P.show ? '<div class="in">' + (U.P.full ? OLD.draw(U.P.full, { edit: moving, open: U.P.open }) : '<p class="note">Loading…</p>') + (moving ? '<div class="actions"><button class="btn sm pc" data-mv="oldnew">Replace project…</button><button class="btn sm danger" data-mv="oldgone">Remove project</button></div>' : '') + '</div>' : '') + '</div>';
+    if (moving && (D.old ? U.P.again || U.P.reports : D.from === 'Power BI')) h += oldBox(D.old ? 'Replace the project' : 'Check what of it moves to Dixi');
     if (!D.items.length && moving) h += '<p>Export the data of each chart from the old report, as Excel or CSV, and add the files here. In Power BI: the chart\'s menu → Export data → Summarized data.</p><p class="note">Export as someone who sees every row, and note which filters are on.</p>';
     var ready = D.items.filter(function (i: any) { return i.state === 'setup' && i.suggested; });
     if (moving && ready.length > 1) h += '<div class="callout info">Dixi found a likely match for the columns of ' + count(ready.length, 'chart') + '. <button class="btn sm" data-mv="mapall">Compare them now</button></div>';
@@ -81,7 +94,7 @@
     if ((D.records || []).length) h += '<p class="note">Records: ' + D.records.map(function (r: any) { return '<a href="_compare/record?id=' + encodeURIComponent(D.id) + '&r=' + encodeURIComponent(r.r) + '">' + esc(when(r.at)) + '</a> (' + esc(r.line) + ')'; }).join(' · ') + '</p>';
     if (moving) {
       var building = !t || !t.ready;
-      h += '<div class="actions">' + (D.items.length ? '<button class="btn' + (building ? ' primary' : '') + '" data-mv="ask">' + (building ? 'Request for AI' : 'Fix with AI') + '</button>' : '')
+      h += '<div class="actions">' + (D.items.length || D.old ? '<button class="btn' + (building && D.items.length ? ' primary' : '') + '" data-mv="ask">' + (building ? 'Request for AI' : 'Fix with AI') + '</button>' : '')
         + (t && t.ready && t.preview && O.publish ? '<button class="btn' + (s.open || s.errors || D.problem ? '' : ' primary') + '" data-mv="publish"' + (s.open || s.errors || D.problem ? ' disabled' : '') + '>Publish…</button>' : '')
         + (s.open ? '<span class="note">Before publishing: ' + count(s.open, 'number') + ' to correct or accept</span>' : '') + '<span style="flex:1"></span>' + (D.mayAccept ? '<button class="lnk" data-mv="stop">Stop comparing…</button>' : '') + '</div>'
         + (U.stop ? '<div class="callout" style="margin-top:12px">The report can then be published without comparing its numbers.<div class="actions" style="margin-top:8px"><input class="btn" id="mvStopWhy" maxlength="500" style="flex:1;min-width:220px" placeholder="Reason, at least 5 characters" aria-label="Reason"><button class="btn danger" data-mv="stopnow">Stop comparing</button></div></div>' : '');
@@ -136,7 +149,7 @@
   }
   function askBox() {
     return '<div class="card"><h3>Request for AI</h3><p class="note" style="margin-top:0">Paste it into Claude, ChatGPT or another assistant, with screenshots of the old report. An assistant connected to Dixi reads the old numbers by itself.</p>'
-      + '<label class="check"><input type="checkbox" id="mvRows"' + (U.ask.rows ? ' checked' : '') + '> Include example rows (real data leaves Dixi when you paste it)</label>'
+      + '<label class="check"><input type="checkbox" id="mvRows"' + (U.ask.rows ? ' checked' : '') + '> ' + (D.old ? 'Include example rows and the values written in the formulas' : 'Include example rows') + ' (real data leaves Dixi when you paste it)</label>'
       + '<textarea id="mvText" readonly aria-label="Request">' + esc(U.ask.text || 'Loading…') + '</textarea><div class="actions" style="margin-top:8px"><button class="btn primary" data-mv="copy">Copy</button><button class="btn" data-mv="unask">Close</button></div></div>';
   }
 
@@ -156,11 +169,41 @@
     files.reduce(function (p: any, f: any) { return p.then(function () { if (f.size > 5 * 1048576) throw new Error('larger than 5 MB'); return b64(f); }).then(function (x: any) { return post('item', { item: item, fileName: f.name, b64: x }); }).then(function (d: any) { D = d; done++; }).catch(function (e: any) { bad.push(f.name + ': ' + e.message); }); }, Promise.resolve()).then(function () {
       U.busy = false; U.edit = null; if (done && !item) U.item = D.items[D.items.length - 1].id; say(bad.join(' '), bad.length > 0); paint(); });
   }
-  function bindDrop() {
-    var d = $('#mvDrop'); if (!d) return;
+  /** The project of the old report: packed here, read by the server. Before the move is started nothing is kept. */
+  function sendOld(more?: any) {
+    var id = D && D.id, body = Object.assign({ files: U.P.file, report: U.P.report }, U.P.full && !D ? { skip: U.P.full.skip } : {}, more); U.busy = true;
+    return post(D ? 'project' : 'check', body).then(function (j: any) {
+      U.busy = false; if ((D && D.id) !== id) return; say('');
+      if (j.reports && !j.counts) { U.P.reports = j.reports; return repaint(); }
+      U.P.reports = null;
+      if (!id) { U.P.full = j; return repaint(); }
+      D = j; U.P = { show: true, open: U.P.open }; paint(); return showOld();
+    }).catch(oops);
+  }
+  function oops(e: any) { U.busy = false; say(e.message, true); repaint(); }
+  function repaint() { if (D) keepTyped(paint); else keepTyped(function () { U.from = $('#mvFrom') ? $('#mvFrom').value : U.from; paintStart(U.moves || []); }); }
+  function addOld(files: any) {
+    if (U.busy) return; U.busy = true; say('Reading the project…'); repaint();
+    return Promise.resolve(files).then(function (l: any) { return OLD.pack([].slice.call(l)); }).then(function (packed: any) { U.P.file = packed; U.P.report = undefined; if (!D) U.P.full = null; return sendOld(); }).catch(oops);
+  }
+  function showOld() { var id = D.id; return fetch('_compare/project?id=' + encodeURIComponent(id), { cache: 'no-store' }).then(getJson).then(function (j: any) { if (!D || D.id !== id) return; U.P.full = j; repaint(); }).catch(oops); }
+  /** Which pages are moved: the answer is about those only. */
+  function pages() {
+    var skip = $$('[data-pg]').filter(function (x: any) { return !x.checked; }).map(function (x: any) { return x.dataset.pg; });
+    if (U.busy) return repaint();
+    if (!D) return sendOld({ skip: skip });
+    U.busy = true; return post('pages', { skip: skip }).then(function (d: any) { U.busy = false; D = d; return showOld(); }).catch(oops);
+  }
+  function dropOn(d: any, take: any) {
     ['dragenter', 'dragover'].forEach(function (k) { d.addEventListener(k, function (e: any) { e.preventDefault(); d.classList.add('over'); }); });
     ['dragleave', 'drop'].forEach(function (k) { d.addEventListener(k, function (e: any) { e.preventDefault(); d.classList.remove('over'); }); });
-    d.addEventListener('drop', function (e: any) { addFiles((e as any).dataTransfer.files); });
+    d.addEventListener('drop', function (e: any) { take(e.dataTransfer); });
+  }
+  function bindDrop() {
+    var o = $('#mvOld'), d = $('#mvDrop');
+    if (o) { dropOn(o, function (t: any) { addOld(OLD.dropped(t.items)); }); $('#mvDir').onchange = $('#mvZip').onchange = function (this: any) { if (this.files.length) addOld(this.files); }; }
+    if (!d) return;
+    dropOn(d, function (t: any) { addFiles(t.files); });
     $('#mvFile').onchange = function () { addFiles(this.files, U.newer); U.newer = ''; };
   }
   function ask(item: any, rows: any) { U.ask = { item: item, rows: rows, text: '' }; paint(); post('brief', { item: item, rows: rows }).then(function (j: any) { if (!U.ask) return; U.ask.text = j.text; var t = $('#mvText'); if (t) { t.value = j.text; t.scrollIntoView({ block: 'nearest' }); } }).catch(function (e: any) { say(e.message, true); U.ask = null; paint(); }); }
@@ -169,7 +212,15 @@
   function click(e: any) {
     var b = e.target.closest('[data-mv]'); if (!b || !EL.contains(b)) return; var k = b.dataset.mv, i = D && current();
     if (k === 'go') return load(b.dataset.id);
-    if (k === 'start') { U.name = $('#mvName').value; U.code = $('#mvCode').value; U.from = $('#mvFrom').value; return run('start', { id: U.code.trim().toLowerCase(), title: U.name, from: U.from }); }
+    if (k === 'start') { U.name = $('#mvName').value; U.code = $('#mvCode').value; U.from = $('#mvFrom').value; var kept = U.from === 'Power BI' && U.P.full ? { file: U.P.file, report: U.P.report, skip: U.P.full.skip } : null;
+      return run('start', { id: U.code.trim().toLowerCase(), title: U.name, from: U.from }, function () { U.P = { open: {} }; if (kept) { U.P.file = kept.file; U.P.report = kept.report; setTimeout(function () { sendOld({ skip: kept!.skip }); }); } }); }
+    if (k === 'oldfolder') return $('#mvDir').click();
+    if (k === 'oldzip') return $('#mvZip').click();
+    if (k === 'oldpick') { if (U.busy) return; U.P.report = b.dataset.r; return sendOld(); }
+    if (k === 'olddrop') { U.P = { open: {} }; say(''); return repaint(); }
+    if (k === 'old') { U.P.show = !U.P.show; repaint(); if (U.P.show && !U.P.full) showOld(); return; }
+    if (k === 'oldnew') { U.P.again = !U.P.again; repaint(); return; }
+    if (k === 'oldgone') return run('forget', {}, function () { U.P = { open: {} }; });
     if (k === 'again') return run('start', { from: D.from, title: D.title });
     if (k === 'open') { U.item = U.item === b.dataset.id ? '' : b.dataset.id; fresh(); say(''); return paint(); }
     if (k === 'file') { U.newer = ''; return $('#mvFile').click(); }
@@ -196,7 +247,9 @@
     if (k === 'publish') return O.publish(D.id);
   }
   function change(e: any) {
-    var x = e.target; if (x.id === 'mvRows') return ask(U.ask.item, x.checked);
+    var x = e.target; if (x.dataset.pg) return pages();
+    if (x.id === 'mvFrom' && !D && $('#mvPbi')) { $('#mvPbi').hidden = x.value !== 'Power BI'; return; }
+    if (x.id === 'mvRows') return ask(U.ask.item, x.checked);
     if (x.dataset.tok) { U.picked = U.picked || {}; if (x.checked) U.picked[x.dataset.tok] = 1; else delete U.picked[x.dataset.tok]; var top = $('.scroll').scrollTop; keepTyped(paint); $('.scroll').scrollTop = top; return; }
     var k = x.dataset.m, n = Number(x.dataset.n), m = U.edit; if (!k || !m) return;
     if (k === 'set') { m.dataset = x.value; m.cols.forEach(function (c: any) { c.to = ''; }); m.where = []; }
@@ -207,7 +260,7 @@
     paint();
   }
   function load(id: any) {
-    U = { picked: {} };
+    U = { picked: {}, P: { open: {} } };
     return fetch('_compare?id=' + encodeURIComponent(id), { cache: 'no-store' }).then(getJson).then(function (d: any) { D = d; paint(); })
       .catch(function (e: any) { if (!O.id || !/not being moved/.test(e.message)) { EL.innerHTML = '<div class="callout loi">' + esc(e.message) + '</div>'; return; }
         // A report that exists already: ask only what it replaces.
@@ -215,8 +268,9 @@
         $('#mvBegin').onclick = function () { post('start', { id: O.id, title: O.title, from: $('#mvFrom').value }).then(function (d: any) { D = d; paint(); }).catch(function (x: any) { $('#mvErr').innerHTML = '<div class="callout loi" style="margin-top:12px">' + esc(x.message) + '</div>'; }); }; });
   }
   function open(el: any, o: any) {
-    css(); EL = el; O = o || {}; D = null; U = { picked: {} };
+    css(); EL = el; O = o || {}; D = null; U = { picked: {}, P: { open: {} } };
     el.addEventListener('click', click); el.addEventListener('change', change);
+    el.addEventListener('toggle', function (e: any) { var x = e.target; if (x.dataset && x.dataset.sec) U.P.open[x.dataset.sec] = x.open; }, true);   // what was open stays open when the answer is drawn again
     el.innerHTML = '<p class="note">Loading…</p>';
     if (O.id) return load(O.id);
     return fetch('_compare?list=1', { cache: 'no-store' }).then(getJson).then(function (j: any) { U.moves = j.moves; paintStart(j.moves); }).catch(function (e: any) { el.innerHTML = '<div class="callout loi">' + esc(e.message) + '</div>'; });

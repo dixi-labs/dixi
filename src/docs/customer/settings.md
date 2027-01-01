@@ -156,6 +156,7 @@ What the memory limit means for people: [install.md](install.md#2-requirements).
 | `HTTPS_PROXY` | none | A proxy for the queries to your sources, if the server reaches the internet only through one |
 | `DIXI_WEBHOOK_HOSTS` | none | Your own chat servers that accept Slack webhooks, such as Mattermost |
 | `DIXI_UPDATE_CHECK` | `1` | `0` stops the daily look for a new version |
+| `DIXI_TEMPLATE_SOURCE` | on | `off` takes away **Add a template I bought**. Until an admin presses a button there, Dixi calls nobody |
 
 ## Common problems
 

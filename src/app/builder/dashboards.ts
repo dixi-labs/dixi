@@ -22,6 +22,7 @@ import reportpage = require('../reports/reportpage.js');  // a layout as the «p
 import branding = require('../system/branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
 import liveDemo = require('../demo/livedemo.js');
 import { readBody, jsonTo, failed } from '../lib/http-util.js';
+import LIC = require('../lib/template-license.js');    // the stamp of a layout somebody bought on usedixi.com/templates
 
 let ctx: any = null;            // { DATA, ROOT, isAdmin, isGuest, findReport, draftReport }
 const DIR = () => path.join(ctx.DATA, 'dashboards');
@@ -107,7 +108,8 @@ function clean(sp: Dict) {
   let theme; try { theme = STYLE.cleanTheme(sp.theme); } catch (e) { return { error: e.message as string }; }
   // One block has a place: all get one, and no two overlap. None has: the blocks fill the rows in their order, and nothing is added.
   if (blocks.some(LAYOUT.placed)) blocks = LAYOUT.reading(LAYOUT.seatPages(blocks, pages.length));
-  return { spec: Object.assign({ format: 'dixi-dashboard', version: 1, name: str(sp.name, 120) }, pages.length ? { pages } : {}, theme ? { theme } : {}, { blocks }) };
+  const license = LIC.verify(sp.license);                  // a stamp that somebody wrote or changed by hand is not kept
+  return { spec: Object.assign({ format: 'dixi-dashboard', version: 1, name: str(sp.name, 120) }, license ? { license } : {}, pages.length ? { pages } : {}, theme ? { theme } : {}, { blocks }) };
 }
 /** The dashboard as this person may read it. A highlight names a value of a live chart, so it is data: whoever sees only some rows of
  *  the model, or none, gets the chart without it. «kept» says that there is one, and which chart it belongs to (a copy has another id). */
@@ -212,7 +214,8 @@ function markSentToAi(user: User, d: Dict, n: any) {
   if (v && (!v.status || v.status === 'draft')) setStatus(user, d, n, 'sent');
 }
 /** Save a new version (UI and MCP). Returns { error } or { d, n }. */
-function saveVersion(user: User, key: any, spec: any, note: string) {
+/** stay: the version people see now stays the current one (an update of a bought layout, bought.ts). */
+function saveVersion(user: User, key: any, spec: any, note: string, stay?: boolean) {
   note = String(note || '').trim().slice(0, 200);
   if (!note) return { error: 'Enter a change note.' };
   const seen = key ? findDashboard(key) : null, c = clean(keepHidden(spec, canSee(user, seen) ? seen : null));
@@ -231,11 +234,13 @@ function saveVersion(user: User, key: any, spec: any, note: string) {
     d = { id, name: '', owner: who, editors: [] as any[], createdAt: now, current: 0, versions: [] as any[] };
     assignCode(d);
   }
+  // A bought layout stays licensed through its versions, also when whoever writes the next one (an AI, a form) leaves the stamp out.
+  if (!c.spec!.license && d.current) { const was = LIC.verify((readJson(verFile(d.id, d.current), null) || {} as Dict).license); if (was) c.spec = Object.assign({}, c.spec, { license: was }); }
   const n = (d.versions.length ? d.versions[d.versions.length - 1].n : 0) + 1;
   writeJson(verFile(d.id, n), c.spec);
   d.name = c.spec!.name || d.name || 'Untitled dashboard';
   d.versions.push({ n, at: now, by: who, note, blocks: c.spec!.blocks.length, missing: missing(c.spec), status: 'draft' });
-  d.current = n;            // a new version becomes current; «Make current» can roll back
+  if (!stay || !d.current) d.current = n;            // a new version becomes current; «Make current» can roll back
   d.updatedAt = now;
   if (!d.code) { needsCodes(); assignCode(d); }
   writeJson(idxFile(d.id), d);
@@ -251,6 +256,7 @@ function aiMd(d: Dict, v: Dict, sp: Dict) {
   const L: any[] = [];
   L.push(`# ${versionLabel(d, v.n)} — ${sp.name || d.name || 'Dashboard'}`, '');
   L.push(`Dashboard **${d.code}**, version **${v.n}** (saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}: “${v.note}”).`);
+  if (sp.license) L.push(`It started from a template that was bought for one organisation. Keep this line at the end of the report, in a note: «${LIC.line(sp.license)}».`);
   L.push('Build a Dixi report from this layout: the SQL queries and a spec.json that declares these charts. Dixi draws the page: no HTML.', '');
   L.push('## Charts', '');
   const pages = FILTERS.pages(sp.pages);
@@ -503,7 +509,7 @@ const slug = (s: string) => (String(s || 'dashboard').toLowerCase().replace(/[^a
 function sendFile(res: Res, as: string | null, sp: any, foot: string, base: string) {
   if (as === 'html') {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-disposition': `attachment; filename="${base}.html"` });
-    return res.end(htmlOf(sp, foot));
+    return res.end(sp.license ? LIC.stampHtml(htmlOf(sp, foot), sp.license) : htmlOf(sp, foot));
   }
   if (as === 'csv') {
     res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${base}-metrics.csv"` });
@@ -577,5 +583,5 @@ function mcpStatus(user: User, a: Dict) {
   return { ok: true, version: publicVersion(d, d.versions.find((x: Dict) => x.n === (Number(a.version) || d.current))) };
 }
 
-export = { init, api, highlightOf, catalog: charts.catalog, templates, clean,
+export = { init, api, saveVersion, find: findDashboard, highlightOf, catalog: charts.catalog, templates, clean,
   mcp: { templates: mcpTemplates, template: mcpTemplate, charts: mcpCharts, list: mcpList, get: mcpGet, save: mcpSave, status: mcpStatus } };

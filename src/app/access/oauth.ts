@@ -14,6 +14,10 @@
 //   • redirect URIs: https on an allowed host (claude.ai, claude.com, chatgpt.com by default; DIXI_OAUTH_REDIRECT_HOSTS) or a
 //     loopback address (Claude Code). The consent screen shows the redirect hostname.
 //   • RFC 8707 resource: when sent, it must be this Dixi's MCP URL (invalid_target otherwise).
+//
+// A second resource, on usedixi.com only (DIXI_TEMPLATES_URL): <origin>/templates/mine/mcp, the templates a person bought.
+// Same sign-in and consent, but the token is for that address alone ("aud": "templates"): /mcp refuses it, and it refuses a token of /mcp.
+// The templates service asks /oauth/templates-user whose token it holds.
 
 import type { Dict, Req, Res, User } from '../types/core.js';
 import crypto = require('node:crypto');
@@ -32,6 +36,12 @@ const FORM_KEY = crypto.randomBytes(32);  // signs consent forms; a restart just
 
 const origin = () => ctx.mcp.origin();
 const resourceUrl = () => `${origin()}/mcp`;
+const SHOP = /^\/[a-z0-9/-]+\/$/i.test(String(process.env.DIXI_TEMPLATES_URL || '')) ? process.env.DIXI_TEMPLATES_URL + 'mine/mcp' : '';
+/** Which of the two a connection is for: '' = this Dixi (also when nothing is said) · 'templates' · null = neither. */
+function audOf(resource: any): string | null {
+  const r = String(resource || '').replace(/\/+$/, '');
+  return !r || r === resourceUrl() ? '' : SHOP && r === origin() + SHOP ? 'templates' : null;
+}
 const hash = (s: string) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const esc = (s: any) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Dict<string>)[c]);
 
@@ -87,7 +97,8 @@ function readForm(raw: any, ct: string | undefined) {
 const signForm = (o: Dict) => crypto.createHmac('sha256', FORM_KEY).update(JSON.stringify(o)).digest('base64url');
 
 // ── public endpoints (no sign-in): discovery, registration, token ─────────────
-function metaResource() {
+function metaResource(shop?: boolean) {
+  if (shop) return { resource: origin() + SHOP, authorization_servers: [origin()], scopes_supported: ['read'], bearer_methods_supported: ['header'], resource_name: 'Dixi: templates you bought' };
   return { resource: resourceUrl(), authorization_servers: [origin()], scopes_supported: ['read', 'edit'],
     bearer_methods_supported: ['header'], resource_name: 'Dixi' };
 }
@@ -114,6 +125,15 @@ function handlePublic(req: Req, res: Res, url: URL) {
   }
   if (req.method === 'GET' && (p === '/.well-known/oauth-authorization-server' || p === '/.well-known/openid-configuration')) {
     json(res, 200, metaServer(), { 'access-control-allow-origin': '*' }); return true;
+  }
+  if (SHOP && req.method === 'GET' && p === '/.well-known/oauth-protected-resource' + SHOP) {
+    json(res, 200, metaResource(true), { 'access-control-allow-origin': '*' }); return true;
+  }
+  if (SHOP && p === '/oauth/templates-user') {                // asked by the templates service; says nothing that the holder of the token does not know
+    const m = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '')), book = ctx.mcp.book, t = m && book.find(m[1], 'access');
+    if (!t || t.aud !== 'templates' || t.revoked || Date.now() > t.expires || book.gone(t)) { json(res, 401, { error: 'invalid_token' }); return true; }
+    t.lastUsed = Date.now(); t.calls = (t.calls || 0) + 1; try { book.save(); } catch (e) { /* usage counters are best effort */ }
+    json(res, 200, { email: t.email }); return true;
   }
   if (p === '/oauth/register') {
     if (req.method !== 'POST') { oauthError(res, 405, 'invalid_request', 'Use POST.'); return true; }
@@ -168,11 +188,11 @@ function handlePublic(req: Req, res: Res, url: URL) {
   return false;
 }
 
-function capToken(c: any, email: string, scope: any, days: number, family?: string | undefined, refreshExpires?: any, since?: number) {
+function capToken(c: any, email: string, scope: any, days: number, family?: string | undefined, refreshExpires?: any, since?: number, aud?: string) {
   const book = ctx.mcp.book;
   book.read();
   const fam = family || ('f' + crypto.randomBytes(6).toString('hex'));
-  const base = { email, scope, clientId: c.client_id, clientName: c.client_name, family: fam, name: c.client_name, since: since || Date.now() };
+  const base = { email, scope, clientId: c.client_id, clientName: c.client_name, family: fam, name: c.client_name, since: since || Date.now(), ...(aud && { aud }) };
   const access = book.add(Object.assign({ kind: 'access', expires: Date.now() + ACCESS_TTL }, base));
   const refresh = book.add(Object.assign({ kind: 'refresh', expires: refreshExpires || Date.now() + days * 86400e3, days }, base));
   book.save();
@@ -184,21 +204,25 @@ function token(req: Req, res: Res, b: Dict) {
   loadClients();
   const c = findClient(String(b.client_id || ''));
   if (!c) return oauthError(res, 401, 'invalid_client', 'Unknown client_id — register again.');
-  if (b.resource && String(b.resource).replace(/\/+$/, '') !== resourceUrl()) return oauthError(res, 400, 'invalid_target', `resource must be ${resourceUrl()}`);
+  const aud = audOf(b.resource);
+  if (aud === null) return oauthError(res, 400, 'invalid_target', `resource must be ${resourceUrl()}${SHOP ? ` or ${origin() + SHOP}` : ''}`);
+  /** What the person allowed decides; a request for the other address is refused, one that names none gets what was allowed. */
+  const other = (allowed: any) => !!b.resource && aud !== (allowed || '');
   c.lastUsed = Date.now();
   if (b.grant_type === 'authorization_code') {
     const k = hash(String(b.code || ''));
     const m = codes.get(k);
     codes.delete(k);                                          // single use, even when the exchange fails
     if (!m || Date.now() > m.exp || m.clientId !== c.client_id) return oauthError(res, 400, 'invalid_grant', 'Authorization code is invalid, used or expired.');
+    if (other(m.aud)) return oauthError(res, 400, 'invalid_target', 'This code is for another resource.');
     if (String(b.redirect_uri || '') !== m.redirectUri) return oauthError(res, 400, 'invalid_grant', 'redirect_uri does not match the authorization request.');
     const v = String(b.code_verifier || '');
     if (!/^[A-Za-z0-9._~-]{43,128}$/.test(v) || crypto.createHash('sha256').update(v).digest('base64url') !== m.challenge) {
       return oauthError(res, 400, 'invalid_grant', 'PKCE verification failed.');
     }
     try { saveClients(); } catch (e) { /* lastUsed is best effort */ }
-    const out = capToken(c, m.email, m.scope, m.days);
-    ctx.mcp.book.audit({ email: m.email, event: 'oauth_authorized', client: c.client_id, name: c.client_name, scope: m.scope, days: m.days });
+    const out = capToken(c, m.email, m.scope, m.days, undefined, undefined, undefined, m.aud);
+    ctx.mcp.book.audit({ email: m.email, event: 'oauth_authorized', client: c.client_id, name: c.client_name, scope: m.scope, days: m.days, ...(m.aud && { aud: m.aud }) });
     return json(res, 200, out);
   }
   if (b.grant_type === 'refresh_token') {
@@ -214,10 +238,11 @@ function token(req: Req, res: Res, b: Dict) {
     }
     if (!t || t.revoked || Date.now() > t.expires || t.clientId !== c.client_id) return oauthError(res, 400, 'invalid_grant', 'Refresh token is invalid, revoked or expired.');
     if (book.gone(t)) return oauthError(res, 400, 'invalid_grant', 'This person no longer uses Dixi, or has not opened it for a long time. Sign in to Dixi, then connect again.');
+    if (other(t.aud)) return oauthError(res, 400, 'invalid_target', 'This connection is for another resource.');
     // Rotate: the old refresh token dies in the same response that hands out the new one.
     t.revoked = Date.now(); t.revokedBy = 'rotated';
     book.save();                       // persist the revocation BEFORE anything re-reads the book from disk
-    const out = capToken(c, t.email, t.scope, t.days, t.family, t.expires, t.since || t.created);
+    const out = capToken(c, t.email, t.scope, t.days, t.family, t.expires, t.since || t.created, t.aud);
     try { saveClients(); } catch (e) { /* best effort */ }
     return json(res, 200, out);
   }
@@ -232,7 +257,7 @@ function errorPage(res: Res, code: number, title: string, msg: string) {
     + `<body><h1>${esc(title)}</h1><p>${esc(msg)}</p></body></html>`);
 }
 function consentPage(res: Res, user: User, c: any, q: any, sig: string) {
-  const host = new URL(q.redirect_uri).host;
+  const host = new URL(q.redirect_uri).host, shop = audOf(q.resource) === 'templates';
   const wantsEdit = /\bedit\b/.test(String(q.scope || ''));
   const hiddenInputs = Object.entries<any>(q).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('');
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY',
@@ -244,14 +269,14 @@ h1{margin:0 0 6px;font-size:22px;color:var(--ink)}p,li{color:var(--mut)}code{bac
 select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px}.row{display:flex;gap:10px;margin-top:20px}button{font:inherit;font-weight:600;padding:10px 18px;border-radius:8px;border:1px solid var(--indigo);cursor:pointer}
 .ok{background:var(--indigo);color:#fff}.no{background:#fff;color:var(--indigo)}.note{font-size:13px}</style></head>
 <body><header>dixi</header><main><div class="card">
-<h1>Connect ${esc(c.client_name)} to Dixi?</h1>
+<h1>Connect ${esc(c.client_name)} to ${shop ? 'the templates you bought' : 'Dixi'}?</h1>
 <p>${esc(c.client_name)} will act on behalf of <b>${esc(user.email)}</b> and return to <code>${esc(host)}</code>.</p>
 <form method="post" action="authorize">${hiddenInputs}<input type="hidden" name="_sig" value="${esc(sig)}">
-<label><input type="radio" name="_scope" value="read"${wantsEdit ? '' : ' checked'}> Read only: list reports and read their data</label>
-<label><input type="radio" name="_scope" value="edit"${wantsEdit ? ' checked' : ''}> Read and propose changes: each change remains a preview until it is published</label>
+${shop ? '<p>It can list and read the templates you bought on usedixi.com/templates, and nothing else.</p><input type="hidden" name="_scope" value="read">' : `<label><input type="radio" name="_scope" value="read"${wantsEdit ? '' : ' checked'}> Read only: list reports and read their data</label>
+<label><input type="radio" name="_scope" value="edit"${wantsEdit ? ' checked' : ''}> Read and propose changes: each change remains a preview until it is published</label>`}
 <label>Stay connected for <select name="_days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="180">180 days</option><option value="365">365 days</option></select></label>
-<ul class="note"><li>Access is limited to the reports you can view.</li>
-<li>It cannot change access, connections, schedules or admins, or delete anything.</li>
+<ul class="note">${shop ? '<li>It cannot open your reports, orders or messages, or buy anything.</li>' : `<li>Access is limited to the reports you can view.</li>
+<li>It cannot change access, connections, schedules or admins, or delete anything.</li>`}
 <li>To disconnect, open Dixi → Account → AI access.</li></ul>
 <div class="row"><button class="ok" name="_action" value="allow">Allow</button><button class="no" name="_action" value="deny">Cancel</button></div>
 </form></div></main></body></html>`);
@@ -279,7 +304,7 @@ function handleAuthorize(req: Req, res: Res, url: URL, user: User) {
     if (!q.code_challenge || q.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(String(q.code_challenge))) {
       return redirectBack(res, redirectUri, { error: 'invalid_request', error_description: 'PKCE with code_challenge_method=S256 is required.', state: q.state, iss: origin() });
     }
-    if (q.resource && String(q.resource).replace(/\/+$/, '') !== resourceUrl()) return redirectBack(res, redirectUri, { error: 'invalid_target', state: q.state, iss: origin() });
+    if (audOf(q.resource) === null) return redirectBack(res, redirectUri, { error: 'invalid_target', state: q.state, iss: origin() });
     return { c, ru: redirectUri };
   };
   if (req.method === 'GET') {
@@ -306,11 +331,11 @@ function handleAuthorize(req: Req, res: Res, url: URL, user: User) {
       const ok = runQuery(params);
       if (!ok || !ok.c) return;
       if (b._action !== 'allow') return redirectBack(res, ok.ru, { error: 'access_denied', state: params.state, iss: origin() });
-      const scope = b._scope === 'edit' ? 'edit' : 'read';
+      const aud = audOf(params.resource) || '', scope = b._scope === 'edit' && !aud ? 'edit' : 'read';
       const days = [30, 90, 180, 365].includes(Number(b._days)) ? Number(b._days) : 90;
       const code = crypto.randomBytes(32).toString('base64url');
       codes.set(hash(code), { clientId: ok.c.client_id, redirectUri: params.redirect_uri, challenge: params.code_challenge, email: String(user.email).toLowerCase(),
-        scope, days, exp: Date.now() + CODE_TTL });
+        scope, days, exp: Date.now() + CODE_TTL, ...(aud && { aud }) });
       for (const [k, v] of codes) if (Date.now() > v.exp) codes.delete(k);
       redirectBack(res, ok.ru, { code, state: params.state, iss: origin() });
     });

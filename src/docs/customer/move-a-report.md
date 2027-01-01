@@ -9,6 +9,42 @@ report owner with a reason.
 Start with one report that people know well. You need its numbers, access to its data source, and an AI assistant that builds the
 new report.
 
+## Power BI: check first what moves over
+
+Dixi can read the project of a Power BI report and tell you what moves over, before you do any work.
+
+1. In Power BI Desktop, open the report: **File → Save as**, type **Power BI project files (*.pbip)**, into an empty folder.
+2. In Dixi: **Library → + Add → Report → Move from another tool**. Choose **Power BI**, then **Select the folder…**, or drop the folder on the page.
+   A `.zip` of the folder works too. A `.pbix` file does not.
+3. Clear the pages nobody uses any more. The answer is about the pages that are left. Hidden pages are cleared at first.
+
+| Answer | Meaning |
+|---|---|
+| **Good fit** | Everything on these pages has a plain counterpart in Dixi |
+| **Fits with changes** | The report can move. Some parts are written again, done differently, or need a decision |
+| **Keep it in Power BI** | At least half of its charts do something Dixi does not do, such as key influencers or entering data in the report |
+| **Checked in part** | The model is in the Power BI service, so the project holds no formulas. Open the model itself in Power BI Desktop and save that as a project |
+
+Below the answer is every chart, formula, table and row-level security role, with its class and the reason:
+
+| Class | What to do |
+|---|---|
+| **Moves over** | Nothing special |
+| **Moves over, check it** | The same calculation exists. Compare the numbers (step 4) |
+| **Write again, then review** | The AI writes it as SQL. Someone who knows the number reads it |
+| **Done differently in Dixi** | Decide how: the reason says what Dixi offers |
+| **Better left in Power BI** | Leave it there, or move the report without it |
+
+The classes come from fixed rules, not from an AI. They tell you where the work is; whether the numbers are right is shown by the comparison.
+Checking keeps nothing. When you click **Continue**, the result is kept with the move, and **Request for AI** then contains the old formulas.
+Editors of the report can see them.
+
+**What leaves your computer.** Dixi's page picks the files that describe the report: pages, charts, formulas and queries. The copy of the data
+in the folder (`.pbi/cache.abf`) is not uploaded. Dixi does not keep filter values, rows typed into the report, passwords or keys in queries, or
+what a row-level security role allows. Limits: 24 MB of such files, 6,000 files.
+
+Not read: bookmarks (only counted), the look of the report, and the people in each security role.
+
 ## 1. Collect the old numbers
 
 Export the data behind each chart, as Excel or CSV:
@@ -44,6 +80,7 @@ old numbers are not limited.
 **screenshots of the old report**; Dixi does not store screenshots.
 
 The request contains column names, not data. **Include example rows** adds rows of the old report; these leave Dixi when you paste them.
+With a Power BI project it also contains the old formulas, with every value in them replaced by `"…"`. The same box adds those values, and the SQL.
 An assistant connected to Dixi (**Account → AI access**) can read the old numbers by itself with `compare_numbers`, with a token that may edit.
 
 ## 4. Match the columns and compare

@@ -33,6 +33,7 @@ Each area of Dixi has a folder with its server code (`.ts`) and its browser code
 |---|---|
 | `server.ts`, `cockpit.ts`, `dixi-auth.ts`, `extensions.ts`, `preload.mts` | The entry points. Nothing else stays at the root |
 | `reports/` | A report from its package to the finished page: refresh, dates, page, checks, drafts, comparison, export |
+| `move/` | Reads the project of an old Power BI report (`.pbip`) and says what of it moves to Dixi |
 | `datasources/` | Connections, the reader of every source, uploads and forms, the SQL editor |
 | `catalog/` | Certified metrics, reference figures, the handbook, import from dbt |
 | `explore/` | Models, Explore, saved analyses, maps |
@@ -80,6 +81,7 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | Side panel, *Activity* tab | `cockpit-ui/activity.ts` | `reports/runtimes.ts`, `reports/runlog.ts` |
 | Refresh, Publish and *Build with AI* dialogs | `cockpit-ui/dialogs.ts`, `ai/ai.client.ts` | `cockpit-api/periods.ts`, `packages.ts`, `reports/period.ts`, `ai/ai-chat.ts`, `ai/claude-kit.ts` |
 | *Move from another tool* (old numbers against new ones) | `reports/compare.client.ts` | `reports/compare.ts` (storage, rights, holding Publish), `query/reconcile.ts` (matching and judging) |
+| What of a Power BI report moves over | `move/project.client.ts` (picks the files, draws the answer) | `move/pbip.ts` (the folder), `tmdl.ts` `pages.ts` `dax.ts` `mquery.ts` (one reader per format), `fit.ts` (**the rules: a new chart, function or source goes here or in the lists of the readers**), `project.ts` (what the screen and an AI are told) |
 | *Add report*, uploads | `cockpit-ui/upload.ts` | `cockpit-api/periods.ts` (a finished file), `packages.ts` (a package) |
 | Workspaces | `cockpit-ui/workspaces.ts` | `cockpit-api/workspaces.ts`, the `/a/…` page in `server-routes/workspace.ts` |
 | Schedules | `cockpit-ui/schedules.ts` | `cockpit-core/schedule.ts`, `reports/period.ts` |

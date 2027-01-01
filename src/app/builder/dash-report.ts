@@ -31,6 +31,7 @@ import LOOK = require('../query/look.js');
 import MARKS = require('../viz/marks.js');
 import STYLE = require('../viz/style.js');
 import branding = require('../system/branding.js');
+import LIC = require('../lib/template-license.js');
 import { plan, filterText } from './draft-page.js';
 
 let ctx: any = null;   // { models, maps, connectors, explore (runtime), receivePackage, refused, codeInUse, rls, isAdmin, owns }
@@ -184,7 +185,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
       style: b.view && b.view.state ? lookOf(b.style) : undefined, view: b.view && b.view.state ? { model: b.view.model, state: b.view.state } : undefined,
       label: b.view ? Object.keys(lay).find((l) => lay[l].model.id === b.view.model) : undefined })) };
   files.push({ path: 'spec.json', content: JSON.stringify(spec, null, 2) });
-  files.push({ path: 'builder/report.html', content: page(layout, look, maps) });
+  files.push({ path: 'builder/report.html', content: sp.license ? LIC.stampHtml(page(layout, look, maps), sp.license) : page(layout, look, maps) });
   return { files, spec, info, rls };
 }
 

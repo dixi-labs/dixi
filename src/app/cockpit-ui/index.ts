@@ -30,6 +30,7 @@ const FILES = [
   'data-tab.js',
   'report-drawer.js',
   'upload.js',
+  'bought.js',
   'dialogs.js',
   'draft-review.js',
   'events.js',

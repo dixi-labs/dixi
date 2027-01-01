@@ -33,6 +33,7 @@ import connectors = require('./datasources/connectors.js'); // data connections:
 import explore = require('./explore/explore.js');
 import models = require('./explore/models.js');
 import analyses = require('./explore/analyses.js');   // saved analyses of Explore: views under a name, shared, with versions
+import bought = require('./builder/bought.js');            // a template somebody bought on usedixi.com/templates, brought in by an admin
 import dashReport = require('./builder/dash-report.js');   // dashboard → report package (Make report draft)
 import exportx = require('./reports/exportx.js');
 import areamaps = require('./explore/areamaps.js');    // Settings → Maps: the areas of filled maps in Explore
@@ -504,6 +505,7 @@ sharelinks.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), cockpi
 // «Make report draft» (v4, A3): a dashboard whose charts come from models → a report package → Library › Drafts.
 dashReport.init({ models, maps: areamaps, connectors, explore: explore.runtime, rls, isAdmin: userIsAdmin, receivePackage: cockpit.receivePackage, codeInUse: cockpit.codeInUse, owns: (u: any, id: string) => cockpit.canOwn(u, id),
   refused: (u: any, id: string) => (mayPublish(u, id) ? '' : isTrusted(id) ? `${id} is a trusted report (runs without the sandbox): only an admin can change its page.` : cockpit.draftRefused(u, id)) });
+bought.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, dashboards, connectors, receivePackage: cockpit.receivePackage, codeInUse: cockpit.codeInUse, draftRefused: cockpit.draftRefused, known: (id: string) => REPORTS.some((r: Dict) => String(r.id).replace(/-preview$/, '') === id) });
 dashboards.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, draftReport: dashReport.draft, seesAll: models.seesAll,
   // «Mark built»: the report a dashboard version became — found by its code (A004) or id, only if this person can open it.
   findReport: (u: any, key: any) => {
@@ -717,6 +719,7 @@ function answer(req: Req, res: Res, url: URL, user: User) {
   if (alerts.api(req, res, url, user)) return;
   if (compare.api(req, res, url, user)) return;
   if (dashboards.api(req, res, url, user)) return;
+  if (bought.api(req, res, url, user)) return;
   if (claudeKit.api(req, res, url, user)) return;
   if (aiChat.api(req, res, url, user)) return;
   if (health.api(req, res, url, user)) return;

@@ -654,11 +654,13 @@
       // otherwise clicking it opens the .zip file picker instead.
       var dir = e.target.closest('.ar-dir');
       if (dir) { e.preventDefault(); e.stopPropagation(); if ($('#arFile3')) $('#arFile3').click(); return; }
-      var a = e.target.closest('[data-ar]'); if (!a) return;
+      var a = e.target.closest('[data-ar],[data-bg]'); if (!a) return;
       if (a.dataset.ar === 'close') return arClose();
       if (a.dataset.ar === 'back') return arOpen();
       if (a.dataset.ar === 'pick') return arPick(a.dataset.kind);
       if (a.dataset.ar === 'move') { arClose(); return openMove(''); }
+      if (a.dataset.ar === 'bought') return arBought();
+      if (a.dataset.bg) return boughtClick(a);
     });
     ar.addEventListener('input', arCheck);
     ar.addEventListener('change', function (e: any) { if (e.target.id === 'arPeriod') arCheck(); });

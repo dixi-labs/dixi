@@ -24,6 +24,7 @@ administrator: English, no internal names, example addresses only (`dixi.example
 |  | [`create-a-model.md`](create-a-model.md) | Name the fields of a table, connect tables, and decide who explores them. |
 |  | [`data-entry.md`](data-entry.md) | Upload a file, clean it, or collect rows with a form. |
 |  | [`add-an-app.md`](add-an-app.md) | A calculator, a checklist or another small tool beside the reports. |
+|  | [`use-a-template.md`](use-a-template.md) | Start from a report that already works, and show yours to others. |
 |  | [`move-a-report.md`](move-a-report.md) | Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones. |
 |  | [`metrics-catalog.md`](metrics-catalog.md) | Agree on one definition of revenue for every report. Import definitions from dbt. |
 |  | [`reference-figures.md`](reference-figures.md) | Compare every refresh with a total you know is right. |

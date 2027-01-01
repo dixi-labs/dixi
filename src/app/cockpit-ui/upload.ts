@@ -236,7 +236,14 @@
     if (acc.length && !acc.some(function (a: any) { return nameBytes.slice(-a.length) === a; })) return arFpError(fp, 'Accepted file types: ' + acc.join(', ') + '.');
     if (max && f.size > max * 1048576) return arFpError(fp, 'The file is ' + arSize(f.size) + ' and exceeds the ' + max + ' MB limit.');
     fp._file = f; fp._files = null;
-    arFpShow(fp, f.name, arSize(f.size), function () { arFpClear(fp); arCheck(); });
+    var clear = function () { arFpClear(fp); arCheck(); };
+    arFpShow(fp, f.name, arSize(f.size), clear);
+    // A template somebody bought says for whom (lib/template-license.ts). Said here, never a reason to refuse the file.
+    if (/\.html?$/.test(nameBytes)) f.slice(0, 20000).text().then(function (t: string) {
+      var m = /<meta name="dixi-license" content="([A-Za-z0-9_-]{40,3000})">/.exec(t); if (!m || fp._file !== f) return;
+      var l = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), function (c) { return c.charCodeAt(0); })));
+      if (l.to && l.order) arFpShow(fp, f.name, arSize(f.size) + ' · Licensed to ' + l.to + ' · ' + l.order, clear);
+    }).catch(function () { /* not one of ours */ });
   }
   function arTakeFolder(fp: any, ds: any) {
     var packages = ds.filter(function (f: any) { return PKG_OK.test(String(f.webkitRelativePath || f.name).split('/').slice(1).join('/')); });

@@ -10,6 +10,9 @@
 // match: the screen, the Publish dialog and the record all count it separately. An acceptance is about two exact numbers; when
 // one of them changes, it no longer counts.
 //
+// A Power BI report can also bring its project (.pbip): then Dixi says what of it moves over, and the request for an AI carries its
+// formulas (move/). «Check» does that before anything is started, and keeps nothing.
+//
 // Book: <DATA>/compare/<report>.json, one file per report, plus the .xlsx record of every published version.
 // Who: people who can edit the report. The old numbers are about everyone's rows, so people limited by row-level security never
 // see them. Nothing here calls an AI: «Fix with AI» writes a request the person sends.
@@ -23,6 +26,7 @@ import exportx = require('./exportx.js');
 import runlog = require('./runlog.js');
 import Metric = require('../query/metric.js');
 import R = require('../query/reconcile.js');
+import J = require('../move/project.js');
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
 
 const MAX_FILE = 5 * 1048576, MAX_ITEMS = 60, MAX_ROWS = 20000, MAX_COLS = 60, SHOWN = 200, MAX_ACCEPT = 5000, MAX_RECORDS = 20;
@@ -181,6 +185,7 @@ const cellView = (c: Dict, r: Dict) => { const a = c.token && r.signed.get(c.tok
 function view(b: Dict, user: User) {
   const x = examine(b), owns = ctx.cockpit.canOwn(user, b.id);
   return { id: b.id, code: ctx.cockpit.codeOf(b.id), title: b.title, from: b.from, status: b.status, by: b.by, at: b.at, mayAccept: owns, line: line(x.sum), sum: x.sum, problem: x.problem, records: b.records || [],
+    old: b.old ? J.brief(b.old, b.skip || []) : null,
     target: x.t ? { id: x.t.id, preview: x.t.preview, period: x.t.key, ready: !!x.t.file } : null,
     sets: x.d ? x.d.sets.map((s: Dict) => ({ name: s.name, rows: s.rows.length, columns: s.columns.map((c: string | number) => ({ name: c, label: s.labels[c] || c })) })) : [],
     metrics: x.d ? x.d.metrics.map((m: Dict) => ({ id: m.id, name: m.name, sets: x.d.sets.filter((s: Dict) => m.columns.every((c: any) => s.columns.includes(c))).map((s: Dict) => s.name) })) : [],
@@ -196,6 +201,7 @@ function forAi(id: string) {
   const b = load(baseOf(id)); if (!b) return null;
   const x = examine(b);
   return { report: b.id, title: b.title, moved_from: b.from, status: b.status, compared_with: x.t ? { version: x.t.preview ? 'preview' : 'published', period: x.t.key, ready: !!x.t.file } : null, result: line(x.sum), open_differences: x.sum.open, problem: x.problem || undefined,
+    old_report: b.old ? J.forAi(b.old, b.skip || []) : undefined,
     old_charts: x.items.map(({ item, r }: Dict) => ({ name: item.name, filters_in_the_old_report: item.filters || undefined, columns: item.columns.map((c: Dict, i: string | number) => ({ name: c.name, kind: c.kind, is: ((item.map && item.map.cols[i]) || c).role === 'value' ? 'number' : ((item.map && item.map.cols[i]) || c).role === 'skip' ? 'not used' : 'identifies the row' })), row_count: item.rows.length, first_rows: item.rows.slice(0, 10),
       state: ({ ok: r.open ? 'differs' : 'agrees', setup: 'a person has not matched its columns yet', wait: 'no built version to compare with yet', error: 'could not be compared' } as Dict)[r.state], error: r.error || undefined, counts: r.state === 'ok' ? r.counts : undefined, likely_causes: r.causes.map((c: Dict) => c.text),
       differences: r.cells.filter((c: Dict) => c.token && !r.signed.has(c.token)).slice(0, 30).map((c: Dict) => ({ row: c.key.join(' · '), number: c.column, old: c.old, new: c.now, result: c.kind })) })) };
@@ -207,13 +213,13 @@ function brief(b: Dict, itemId: string, rows: boolean) {
   const building = !x.t || !itemId && !x.items.some((i: Dict) => i.r.state === 'ok');
   if (building) {
     L.push(`Build a Dixi report that replaces an existing ${b.from || 'report'} report: "${b.title}", report code ${q(b.id)}.`, '', 'I will attach screenshots of the old report. Keep its meaning: the same charts, the same definitions, the same filters. Improve the layout where the report standard says so.', '',
-      `If you are connected to Dixi, call compare_numbers with report ${q(b.id)} to read the old numbers, agree the dates with me through plan_refresh, then send the package with create_report using this code. After the preview is ready, call compare_numbers again and fix what differs.`, '', 'Charts and numbers of the old report:');
+      `If you are connected to Dixi, call compare_numbers with report ${q(b.id)} to read the old numbers, agree the dates with me through plan_refresh, then send the package with create_report using this code. After the preview is ready, call compare_numbers again and fix what differs.`, ...(b.old ? J.lines(b.old, b.skip || [], rows) : []), ...(list.length ? ['', 'Charts and numbers of the old report:'] : []));
     list.forEach(({ item }: Dict) => {
       L.push('', `- **${item.name}** (${many(item.rows.length, 'row')})${item.filters ? `. Filters: ${rows ? item.filters.replace(/\s+/g, ' ') : 'some were on, ask me which'}` : ''}`);
       item.columns.forEach((c: Dict) => L.push(`  - ${q(c.name)}: ${c.role === 'value' ? 'number' : c.kind === 'date' ? 'date, identifies the row' : 'identifies the row'}`));
       if (rows) item.rows.slice(0, 5).forEach((r: any[]) => L.push(`  - example: ${r.map((v: any) => (v === null ? '' : String(v))).join(' | ').slice(0, 300)}`));
     });
-    L.push('', 'Each chart needs its numbers in a dataset at that level of detail or finer, so that they can be compared. Ask me about every definition the screenshots do not show.');
+    if (list.length || b.old) L.push('', 'Each chart needs its numbers in a dataset at that level of detail or finer, so that they can be compared. Ask me about every definition the screenshots do not show.');
     return L.join('\n') + '\n';
   }
   L.push(`The Dixi report "${b.title}" (code ${q(b.id)}) replaces a ${b.from || 'report'} report. Its numbers do not all agree with the old ones. Find out why and correct the SQL.`, '');
@@ -228,6 +234,7 @@ function brief(b: Dict, itemId: string, rows: boolean) {
     if (rows && off.length) { L.push('', '| Row | Number | Old | New |', '|---|---|---|---|'); off.slice(0, 10).forEach((c: Dict) => L.push(`| ${c.key.join(' · ').replace(/\|/g, '/')} | ${c.column.replace(/\|/g, '/')} | ${num(c.old)} | ${num(c.now)} |`)); }
     L.push('');
   });
+  if (b.old) L.push(...J.lines(b.old, b.skip || [], rows), '');
   L.push('The old numbers are not always right: if the new calculation is correct, say so and explain the difference instead of forcing the numbers to agree. Never hard-code a number.', '', `If you are connected to Dixi: get_package, correct it, propose_change, wait for get_build_status, then check with compare_numbers (report ${q(b.id)}).`);
   return L.join('\n') + '\n';
 }
@@ -291,9 +298,9 @@ function refuse(user: User, id: string) {
 }
 function api(req: Req, res: Res, url: URL, user: User) {
   const p = url.pathname;
-  if (req.method === 'GET' && p === '/_compare.client.js') {
+  if (req.method === 'GET' && (p === '/_compare.client.js' || p === '/_compare.project.js')) {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' });
-    res.end(fs.readFileSync(path.join(__dirname, 'compare.client.js')));
+    res.end(fs.readFileSync(path.join(__dirname, p === '/_compare.client.js' ? 'compare.client.js' : '../move/project.client.js')));
     return true;
   }
   if (p !== '/_compare' && !p.startsWith('/_compare/')) return false;
@@ -304,6 +311,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const id = baseOf(url.searchParams.get('id')), no = refuse(user, id); if (no) throw fail(String(no[0]), Number(no[1]));
       const b = load(id); if (!b) throw fail('This report is not being moved.', 404);
       if (p === '/_compare') { json(200, view(b, user)); return true; }
+      if (p === '/_compare/project') { if (!b.old) throw fail('No project was added.', 404); json(200, J.full(b.old, b.skip || [])); return true; }
       if (p === '/_compare/record') {
         const r = String(url.searchParams.get('r') || ''), kept = r && (b.records || []).find((x: Dict) => x.r === r);
         if (r && !kept) throw fail('Record not found.', 404);
@@ -316,8 +324,8 @@ function api(req: Req, res: Res, url: URL, user: User) {
   }
   if (req.method !== 'POST') { json(405, { error: 'Method not allowed.' }); return true; }
   if (!/^application\/json/i.test(req.headers['content-type'] || '')) { json(415, { error: 'JSON only.' }); return true; }
-  readBody(req, p === '/_compare/item' ? Math.ceil(MAX_FILE * 1.4) + 4096 : 1048576).then((body) => {
-    if (!body || typeof body !== 'object') throw fail(p === '/_compare/item' ? `File too large. The limit is ${MAX_FILE / 1048576} MB.` : 'Invalid JSON.', 400);
+  readBody(req, p === '/_compare/item' ? Math.ceil(MAX_FILE * 1.4) + 4096 : ['/_compare/project', '/_compare/check'].includes(p) ? J.MAX_BODY : 1048576).then((body) => {
+    if (!body || typeof body !== 'object') throw fail(['/_compare/project', '/_compare/check'].includes(p) ? 'This project is too large to check.' : p === '/_compare/item' ? `File too large. The limit is ${MAX_FILE / 1048576} MB.` : 'Invalid JSON.', 400);
     json(200, post(p.slice('/_compare/'.length), body, user));
   }).catch(answer);
   return true;
@@ -328,6 +336,10 @@ function list(user: User) {
     .filter(Boolean).sort((a, b) => b!.at - a!.at);
 }
 function post(what: string, body: Dict, user: User) {
+  if (what === 'check') {                                                     // is this report worth moving? Nothing is kept
+    if (!ctx.cockpit.mayDraft(user)) throw fail('You need edit access on a report.', 403);
+    const { reports, old } = J.open(body); return old ? J.full(old, J.known(old, body.skip)) : { reports };
+  }
   const id = baseOf(body.id), no = refuse(user, id), who = mail(user.email); if (no) throw fail(String(no[0]), Number(no[1]));
   let b = load(id);
   if (what === 'start') {
@@ -335,7 +347,7 @@ function post(what: string, body: Dict, user: User) {
     const r = ctx.REPORTS.find((x: Dict) => x.id === id), title = cut(body.title, 120) || (r && (ctx.cockpit.titleOf(id) || r.title)) || '';
     if (!r) { const used = ctx.cockpit.codeInUse(id); if (used) throw fail(`Code ${id.toUpperCase()} is already used by report ${used}.`, 409); if (ctx.cockpit.inTrash(id)) throw fail(`Code ${id.toUpperCase()} belongs to a report in Trash.`, 409); }
     if (title.length < 3) throw fail('Enter a name of at least 3 characters.');
-    b = { id, title, from: cut(body.from, 60) || 'another tool', status: 'moving', by: who, at: Date.now(), items: (b && b.items) || [], accepted: [] as any[], records: (b && b.records) || [] };
+    b = { id, title, from: cut(body.from, 60) || 'another tool', status: 'moving', by: who, at: Date.now(), items: (b && b.items) || [], accepted: [] as any[], records: (b && b.records) || [], ...(b && b.old ? { old: b.old, skip: b.skip } : {}) };
     save(b); note(id, `${who} started comparing this report with ${b.from}`);
     return view(b, user);
   }
@@ -347,7 +359,15 @@ function post(what: string, body: Dict, user: User) {
   const reason = () => { const t = cut(body.reason, 500); if (t.length < 5) throw fail('Enter a reason of at least 5 characters.'); return t; };
   const findItem = () => { if (!item) throw fail('Chart not found.', 404); return item; };
   const now = (x: any) => { const e = examine(b); return e.items.find((y: Dict) => y.item === x).r; };
-  if (what === 'item') {
+  if (what === 'project') {
+    const { reports, old } = J.open(body); if (!old) return { reports };
+    b.old = old; b.skip = J.known(old, body.skip);
+    note(id, `${who} added the Power BI project "${old.name}"`);
+  } else if (what === 'pages') {
+    if (!b.old) throw fail('No project was added.', 404);
+    b.skip = J.known(b.old, body.skip);
+  } else if (what === 'forget') { delete b.old; delete b.skip; }
+  else if (what === 'item') {
     const n = readItem(b, body); Object.assign(n, { by: who, at: Date.now() });
     if (item) b.items[b.items.indexOf(item)] = n; else b.items.push(n);
   } else if (what === 'map') {

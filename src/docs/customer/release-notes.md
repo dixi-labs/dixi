@@ -6,6 +6,20 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## Next version
+
+**Check what of a Power BI report moves to Dixi**
+- **Library → ＋ Add → Report → Move from another tool → Power BI**: select the folder of the report saved as a Power BI project (`.pbip`). Dixi lists its
+  charts, formulas, tables and security roles, says which move over and which need work, and gives one answer: good fit, fits with changes, or keep it in Power BI.
+- Nothing is kept until you continue. Then **Request for AI** contains the old formulas, so the AI does not have to guess a definition.
+- The copy of the data inside the folder is not uploaded. See [move-a-report.md](move-a-report.md).
+
+**Templates you bought on usedixi.com**
+- **Library → ＋ Add → Report → Add a template I bought**, for admins: enter the e-mail address and the code from your order. An HTML report arrives as a draft,
+  a dashboard in Dashboard builder. See [use-a-template.md](use-a-template.md#buy-a-template), a new guide.
+- Dixi calls usedixi.com only when an admin presses a button there. `DIXI_TEMPLATE_SOURCE=off` in `.env` takes it away.
+- A template that was bought says for whom, in the Dashboard Builder and at the end of the page. Dixi never blocks one because of it.
+
 ## 1.8.0 — 1 January 2027
 
 **Before you upgrade:** no new settings, and nobody gains or loses access. The menu looks different, so tell the people who use Dixi where things are now: the

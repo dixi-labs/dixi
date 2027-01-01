@@ -386,6 +386,7 @@ details.tech code{background:var(--surface-2);padding:1px 5px;border-radius:4px}
 .ar-opt .tag{display:inline-block;margin-top:6px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--muted)}
 .ar-chev{color:var(--muted)}
 .ar-pane{display:none}.ar-pane.on{display:block}
+.bg-it{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.bg-it>div{flex:1 1 100%}.bg-it .note{display:block}#bgList h4{margin:18px 0 8px}
 .ar-f{margin-bottom:14px}
 .ar-f label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
 .ar-f label i{font-style:normal;font-weight:400;color:var(--muted)}

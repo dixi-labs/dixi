@@ -7,6 +7,7 @@ import runtimes = require('../reports/runtimes.js');
 import TZ = require('../lib/tz.js');
 import { CSS, CLIENT } from '../cockpit-ui/index.js';
 import { ICONS, COLORS } from '../lib/appicons.js';
+import bought = require('../builder/bought.js');
 import { ORG_, EMAIL_OK_SRC, DOMAIN_OK_SRC, EXAMPLE_DOMAIN, DOMAIN_TEN } from './access.js';
 
 // The cockpit page reads these values via window.DIXI_CFG (cockpit-ui/ is static code, cannot interpolate).
@@ -230,9 +231,24 @@ function page(user: User) {
             <span class="ar-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg></span>
             <span><b>Move from another tool</b><span class="d">Rebuild a report from Power BI, Tableau, Looker or Excel with AI, and compare every number with the old one.</span><span class="tag">Published only when the numbers are accounted for</span></span>
             <svg class="ar-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
-          </button>
+          </button>${bought.offered(user) ? `
+          <button class="ar-opt" type="button" data-ar="bought">
+            <span class="ar-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v5a2 2 0 0 0 0 4v5H4v-5a2 2 0 0 0 0-4z"/><path d="M14 5v14"/></svg></span>
+            <span><b>Add a template I bought</b><span class="d">Enter the code from your order on usedixi.com/templates.</span><span class="tag">Calls usedixi.com only when you press a button</span></span>
+            <svg class="ar-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
+          </button>` : ''}
         </div>
-      </div>
+      </div>${bought.offered(user) ? `
+      <div class="ar-pane" data-p="bought">
+        <div class="ar-row">
+          <div class="ar-f"><label for="bgMail">E-mail address you bought with</label><input type="text" inputmode="email" id="bgMail" maxlength="200" autocomplete="off" spellcheck="false"></div>
+          <div class="ar-f"><label for="bgCode">Code from the order</label><input type="text" id="bgCode" maxlength="40" autocomplete="off" spellcheck="false" placeholder="7K4M-92QX-3FTB-W8HC"></div>
+        </div>
+        <p class="note">This sends the e-mail address and the code to usedixi.com, and nothing else. Dixi does not call it again until you press one of the buttons here. A dashboard comes to Dashboard builder. An HTML report waits in the Library, under Drafts.</p>
+        <p><button class="ar-btn pri" type="button" data-bg="add">Add the template</button></p>
+        <div id="bgMsg" class="note" role="status" aria-live="polite"></div>
+        <div id="bgList"></div>
+      </div>` : ''}
       <div class="ar-pane" data-p="form">
         <div class="ar-row">
           <div class="ar-f ar-id" id="fId"><label for="arId" id="arIdL">Report code</label>
@@ -319,6 +335,7 @@ function page(user: User) {
 <script src="_alerts.client.js"></script>
 <script src="_assistant.settings.js"></script>
 <script src="_maps.client.js"></script>
+<script src="_compare.project.js"></script>
 <script src="_compare.client.js"></script>
 <script src="_sources.client.js"></script>
 <script src="_handbook.client.js"></script>

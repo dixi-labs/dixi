@@ -41,6 +41,7 @@ const GROUPS: [string, string, [string, string][]][] = [
     ['create-a-model', 'Name the fields of a table, connect tables, and decide who explores them.'],
     ['data-entry', 'Upload a file, clean it, or collect rows with a form.'],
     ['add-an-app', 'A calculator, a checklist or another small tool beside the reports.'],
+    ['use-a-template', 'Start from a report that already works, and show yours to others.'],
     ['move-a-report', 'Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones.'],
     ['metrics-catalog', 'Agree on one definition of revenue for every report. Import definitions from dbt.'],
     ['reference-figures', 'Compare every refresh with a total you know is right.'],

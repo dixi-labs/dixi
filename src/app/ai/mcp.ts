@@ -102,7 +102,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       const o = isPublic(t);
       if (t.kind === 'refresh') {
         const fam = tokenBook.tokens.filter((x) => x.family === t.family);
-        o.kind = 'app'; o.name = t.clientName || 'Connected app';
+        o.kind = 'app'; o.name = (t.clientName || 'Connected app') + (t.aud === 'templates' ? ' (templates you bought)' : '');
         o.lastUsed = Math.max(0, ...fam.map((x) => x.lastUsed || 0));
         o.calls = fam.reduce((n, x) => n + (x.calls || 0), 0);
         if (t.revoked) o.status = 'revoked';
@@ -156,6 +156,7 @@ function tokenOf(raw: string | null) {
   const t = tokenBook.tokens.find((x) => x.hash.length === h.length && crypto.timingSafeEqual(Buffer.from(x.hash), Buffer.from(h)));
   if (!t || t.revoked || Date.now() > t.expires) return null;
   if (t.kind === 'refresh') return null;          // a refresh token only buys new access tokens at /oauth/token
+  if (t.aud) return null;                         // for the templates somebody bought (oauth.ts), not for the reports here
   if (gone(t)) return null;
   return t;
 }
@@ -1060,7 +1061,8 @@ sees which values) are set in Dixi — by the report Owner, or once for every re
    NEW report (admins, and anyone who can edit at least one report; an admin publishes it): list_connections → describe_connection (schemas → tables → columns + sample rows; use its
    sql_name in FROM) → query_connection to learn the grain and totals → plan_refresh, ask the person, confirm the dates → write the whole package to the report standard → create_report with a
    code, title and note → steps 4–5 the same. It waits under Library → Drafts until a person publishes it.
-   MOVING a report from another tool: compare_numbers first (the old numbers, chart by chart), build so that each of them can be
+   MOVING a report from another tool: compare_numbers first (the old numbers, chart by chart, and the old formulas when its Power BI project was added: keep
+   their meaning, and ask the person about every one marked review or stay), build so that each of them can be
    compared, then compare_numbers on the preview until only differences remain that you can explain. A person accepts those.
 6. rebuild re-runs the ACTIVE (already approved) package for one period; overwriting an existing period is owner only.
    For a past date call it with preview_only: true first and read the dates back to the person. Many past dates: backfill,
@@ -1212,7 +1214,7 @@ const TOOLS: Tool[] = [
     description: 'Compare the numbers of a package (files, before you send it) or of a report with their SQL and with the catalog. Returns what differs and the choices to put to the person.',
     inputSchema: S({ report: { type: 'string' }, files: { type: 'array', items: { type: 'object' } } }), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'compare_numbers', scope: 'edit', fn: compareNumbers, title: 'Compare with the old report',
-    description: 'For a report being moved from another tool (Power BI, Tableau, Excel…): the charts and numbers of the old report, and which numbers of the preview still differ, with likely causes. Call it before writing the package, and again after every preview. Differences are corrected in the SQL, or accepted by the report owner in Dixi: never hard-code a number to make it agree. The old number can be the wrong one: say so.',
+    description: 'For a report being moved from another tool (Power BI, Tableau, Excel…): the charts and numbers of the old report, and which numbers of the preview still differ, with likely causes. When its Power BI project was added, also its pages, formulas (DAX), tables with their SQL, relationships and what does not move over (old_report). Call it before writing the package, and again after every preview. Differences are corrected in the SQL, or accepted by the report owner in Dixi: never hard-code a number to make it agree. The old number can be the wrong one: say so.',
     inputSchema: S({ report: REPORT }, ['report']), annotations: { readOnlyHint: true, openWorldHint: false } },
   { name: 'propose_metric', scope: 'edit', fn: proposeMetric, title: 'Propose a metric',
     description: 'Write a DRAFT: a new metric, or a new version of one ("metric"). Ask the person first what it means, who owns it and whether it is for the whole company or one department. You cannot certify. A department cannot define a company metric again under another name: use the company metric, build on it ("kind": "derived", "[net_revenue] / [marketing.campaigns]"), or name the difference (differs_from + how_it_differs).',

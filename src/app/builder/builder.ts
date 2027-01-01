@@ -22,6 +22,7 @@
     name: '',
     blocks: [],        // each with its place x, y (layout.ts), in the order they are read
     pages: [],         // names of the pages; none = one page without tabs
+    license: null,     // the stamp of a layout that was bought on usedixi.com (lib/template-license.ts); the server checks it on every save
     theme: null,       // colors, text and cards of the whole dashboard (viz/style.ts); null = as always
     page: 1,           // the page on the screen
     dirty: false,
@@ -59,6 +60,7 @@
   }
   function spec() {
     var o: Dict = { format: 'dixi-dashboard', version: 1, name: S.name };
+    if (S.license) o.license = S.license;
     if (S.pages.length) o.pages = S.pages;
     if (S.theme) o.theme = S.theme;
     o.blocks = S.blocks.map(function (b: any) { return more(b, { id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, meta: b.meta || {} }); });
@@ -121,11 +123,14 @@
   });
   document.addEventListener('focusout', function () { FIELD = ''; });
   function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (e) { /* ignore */ } }
+  /** «Licensed to Harbor Lane Market · T-7K4M-92QX», in the words of lib/template-license.ts. */
+  function licensed(l: any) { return l ? 'Licensed to ' + l.to + ' · ' + l.order : ''; }
   function status() {
     var s = $('#status');
     if (S.dirty) { s.textContent = 'Unsaved changes' + (S.n ? ' · based on v' + S.n : ''); s.className = 'status dirty'; }
     else if (S.n) { s.textContent = 'v' + S.n + (S.n === S.current ? ' · current' : ' · not current'); s.className = 'status'; }
     else { s.textContent = 'Not saved'; s.className = 'status'; }
+    $('#licensed').hidden = !S.license; $('#licensed').textContent = licensed(S.license);
     $('#dashCode').textContent = S.code || ''; $('#dashCode').hidden = !S.code;
     document.title = (S.code ? S.code + ' ' : '') + (S.name || 'Untitled dashboard') + ' · Dashboard Builder · ' + (document.documentElement.dataset.app || 'Dixi');
     $('#btnSave').disabled = !S.canEdit;
@@ -139,7 +144,7 @@
       var id = b.id && !ids[b.id] ? b.id : newId(); ids[id] = 1;
       return more(b, { id: id, chart: b.chart, title: b.title || '', w: clampW(b.w), h: clampH(b.h), meta: b.meta || {} });
     });
-    S.theme = sp.theme || null; S.pages = FL ? FL.pages(sp.pages) : []; S.page = 1; reseat();
+    S.license = sp.license || null; S.theme = sp.theme || null; S.pages = FL ? FL.pages(sp.pages) : []; S.page = 1; reseat();
     $('#dashName').value = S.name; if (board) board.reset();
     S.openMeta = ''; S.sel = ''; forget(); $('#grid').textContent = '';
     drawAll();
@@ -1138,7 +1143,7 @@
         if (!d || d.format !== 'dixi-dashboard' || !Array.isArray(d.blocks)) throw new Error('This is not a Dixi dashboard file.');
         if (S.blocks.length && !confirm('Replace the current layout with "' + (d.name || f.name) + '"?')) return;
         load(d); markDirty();
-        toast('Imported ' + S.blocks.length + ' charts. Save a version to keep them.');
+        toast('Imported ' + S.blocks.length + ' charts. ' + (S.license ? licensed(S.license) + '. ' : '') + 'Save a version to keep them.');
       }).catch(function (er: any) { toast('Could not import: ' + er.message, true); });
     };
     inp.click();
@@ -1237,7 +1242,7 @@
     b.title = 'Live demo: saving is available in your own installation of Dixi. The draft is stored in this browser.';
   }).catch(function () { /* the list opens later anyway */ });
   if (q.get('id')) openDash(q.get('id'), +q.get('n')! || 0).catch(function () { newDash(); openList(); });
-  else if (q.get('template') || q.get('new') || q.get('edit') || q.get('share')) { newDash(); HOOK.ready.then(function () { if (!HOOK.url) openAdd('templates'); }); }   // the template site opens it
+  else if (q.get('template') || q.get('new') || q.get('edit') || q.get('share') || q.get('bought')) { newDash(); HOOK.ready.then(function () { if (!HOOK.url) openAdd('templates'); }); }   // the template site opens it
   else {
     newDash();
     try {
