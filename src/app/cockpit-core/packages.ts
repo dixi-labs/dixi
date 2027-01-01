@@ -60,7 +60,7 @@ function receivePackage(id: string, files: any[], o: Dict): Dict {
   const userNote = String(o.note || '').trim();
   const isRouteNote = ROUTE_NOTES.indexOf(userNote.toLowerCase()) >= 0;
   const noteText = (!isRouteNote && userNote) || String(spec.note || spec.changelog || '').trim() || userNote;
-  const v = registerVersion(id, stored, { by: o.by, specVersion, note: noteText, source: o.source });
+  const v = registerVersion(id, stored, { by: o.by, specVersion, note: noteText, source: o.source, closed: o.closed });
   // The package sits on the pod's temp disk; if not stored on the store, the next startup loses it all.
   if (ctx.store && ctx.store.putBook) ctx.store.putBook(pkgBookName(id, v), { files: stored, title: name, at: Date.now(), by: o.by });
   const meta = { by: o.by, at: Date.now(), version: specVersion || v, files: stored.length };
@@ -172,10 +172,20 @@ function registerVersion(id: string, files: any, meta: Dict) {
     v, dir, at: Date.now(), by: String(meta.by || ''), files: files.length,
     specVersion: String(meta.specVersion || ''), note: String(meta.note || '').slice(0, 300), pub: false,
     ...(meta.source ? { source: meta.source } : {}),            // sent with the git command: which token, which commit (gitpush.js)
+    ...(meta.closed ? { closed: true } : {}),                   // sent by an AI or a token: its page may not talk to other addresses (closedVersion)
   });
   prune(id, v);
   writeJson(versionsFile(), books.versions);
   return v;
+}
+/** Was this version sent by an AI or a token, and not uploaded by a person in Dixi? Then its page may not talk to other addresses (lib/appnet.ts).
+ *  Only what was sent since 01.01.2027 is marked: a report that was already published then keeps the fonts and pictures it loads from the web.
+ *  A draft that waited at that moment is known by its note, and marked when it is published. */
+const closedItem = (it: any): boolean => !!it && (!!it.closed || (it.pub === false && (!!it.source || /^via AI: /.test(String(it.note || '')))));
+/** The same for version `v` of a report, or for the one in use. */
+function closedVersion(id: string, v?: string): boolean {
+  const s = books.versions[id];
+  return !!s && closedItem((s.items || []).find((x: Dict) => x.v === (v || s.active)));
 }
 // ── published or not ─────────────────────────────────────────────────────────
 // `pub` of a version: { at, by } once it was published, false while it never was, absent on a version from before 23.12.2026.
@@ -272,6 +282,7 @@ async function activateVersion(id: string, v: string, by: any) {
   }
   const items = books.versions[id].items || [], now = items.find((x: Dict) => x.v === books.versions[id].active), next = items.find((x: Dict) => x.v === v);
   if (now && !now.pub) now.pub = { at: 0, by: '' };                 // readers had it: published, whoever did it and whenever
+  if (closedItem(next)) next.closed = true;
   if (next && !next.pub) next.pub = { at: Date.now(), by: String(by || '') };
   books.versions[id].active = v;
   writeJson(versionsFile(), books.versions);
@@ -327,6 +338,6 @@ async function restoreActivePkgs() {
 
 export {
   EDITOR_PKG, pkgDirFor, restorePkg, receivePackage, sameAs, draftRefused, tellDraft, setNote, registerVersion, versionList, pkgDirWith, activePkgDir, lostVersion, packageOf, packageForBuild,
-  publishedState, markNever, draftFromVersion, activateVersion, deleteVersion,
+  publishedState, closedVersion, markNever, draftFromVersion, activateVersion, deleteVersion,
   restoreActivePkgs, CHUNK_MAX, UPLOAD_MAX, UPLOAD_MAX_RAW, uploadsDir,
 };

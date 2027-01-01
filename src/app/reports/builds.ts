@@ -328,7 +328,7 @@ export = (server: Dict) => {
     try {
       // The activated version, else the package in the app source code; a preview has its own folder. A version in use that cannot be
       // found stops the run: readers keep the last numbers instead of getting those of another version.
-      const pkg = await cockpit.packageForBuild(r);
+      const pkg = await cockpit.packageForBuild(r), closed = cockpit.closedVersion(r.id);      // closed: as of this package, also when another is published meanwhile
       const spec = period.mark(JSON.parse(fs.readFileSync(path.join(pkg, 'spec.json'), 'utf8').replace(/^\uFEFF/, '')), (f: string) => fs.readFileSync(path.join(pkg, f), 'utf8'));
       const readAt = lv.startedAt || Date.now(), cutoffAt = job.asOf || readAt;   // one cut-off for every query of this run
       const rangeFile = (q: Dict) => path.join(dir, 'range', `${q.label}.json`);
@@ -445,7 +445,7 @@ export = (server: Dict) => {
       if (live.hasDirect(spec)) live.addAgent(built, lv.startedAt || Date.now());   // keeps scroll / filters across live reloads
       const st = fs.statSync(built);
       partial = !!(periodInfo && periodInfo.partial);
-      cockpit.savePeriod(r.id, runDate, built, '', 0, periodInfo, { slot: job.slot || '', by: job.slot ? '' : job.by || '', giu: job.giu, so: numbersRow });
+      cockpit.savePeriod(r.id, runDate, built, '', 0, periodInfo, { slot: job.slot || '', by: job.slot ? '' : job.by || '', giu: job.giu, so: numbersRow, closed });
       try {
         const measuredCounts = Object.fromEntries(Object.entries(measuredMs).filter(([, x]) => x.checks).map(([k, x]) => [k, x.checks]));
         if (Object.keys(measuredCounts).length) {

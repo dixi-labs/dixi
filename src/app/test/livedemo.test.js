@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -40,8 +41,8 @@ function books(dir) {
   return out;
 }
 async function until(what, f, sec = 60) { for (let i = 0; i < sec * 5; i++) { try { if (await f()) return; } catch (e) { /* not yet */ } await sleep(200); } throw new Error(`${what}: not within ${sec} s\n${logs.slice(-1500)}\n${hostLog.slice(-1500)}`); }
-function startHost(minutes) {
-  host = spawn(process.execPath, ['demo/livedemo-host.js'], { cwd: APP, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { DIXI_LIVE_DEMO_PORT: String(SHOW), DIXI_LIVE_DEMO_FROM: `http://127.0.0.1:${PORT}`,
+function startHost(minutes, from = PORT) {
+  host = spawn(process.execPath, ['demo/livedemo-host.js'], { cwd: APP, stdio: ['ignore', 'pipe', 'pipe'], env: Object.assign({}, process.env, { DIXI_LIVE_DEMO_PORT: String(SHOW), DIXI_LIVE_DEMO_FROM: `http://127.0.0.1:${from}`,
     DIXI_LIVE_DEMO_SECRET: FEED, DIXI_LIVE_DEMO_WORK: path.join(work, 'copies'), DIXI_LIVE_DEMO_RESET_MIN: String(minutes), DIXI_LOGIN_URL: '/login', DIXI_TRY_URL: '../try/', NODE_ENV: 'test' }) });
   for (const s of [host.stdout, host.stderr]) s.on('data', (b) => { hostLog += b; });
 }
@@ -151,4 +152,17 @@ test('it goes back to the start by itself, with what is public by then', async (
   await publish('later-report', 'Later report', '<!doctype html><html><body>later</body></html>', true);
   await until('the new report', async () => (await call('/_cockpit')).json.reports.some((r) => r.id === 'later-report'));
   await until('old copies gone', async () => copies().length <= 2);
+});
+
+test('started before the real Dixi answers, it has the samples at once and the public reports soon after, not at the next reset', async () => {
+  host.kill(); await until('the end of the copy', async () => { try { await call('/healthz', { as: '', port: SHOW }); return false; } catch (e) { return true; } });
+  const door = await freePort(), ids = async () => (await call('/_cockpit')).json.reports.map((r) => r.id);
+  hostLog = ''; startHost(600, door);                                               // nobody listens there yet
+  await until('the copy', async () => (await call('/healthz', { as: '', port: SHOW })).status === 200);
+  assert.match(hostLog, /left out for now/);
+  const first = await ids(); assert.ok(first.includes('sample-sales') && !first.includes('open-report'), first.join());
+  const gate = net.createServer((a) => { const b = net.connect(PORT, '127.0.0.1'); for (const [x, y] of [[a, b], [b, a]]) { x.on('error', () => y.destroy()); x.pipe(y); } });
+  await new Promise((ok) => gate.listen(door, '127.0.0.1', ok));
+  try { await until('the public reports', async () => (await ids()).includes('open-report'), 90); } finally { gate.close(); }
+  await until('the reason in the log', async () => /reset: the real Dixi answers now/.test(hostLog));   // written once the old copy is gone
 });

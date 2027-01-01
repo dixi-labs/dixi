@@ -189,7 +189,7 @@ function alreadySeen(it: Dict) {
     + `This data was refreshed on ${dataTime}, after this link was created.</div>\n`);
 }
 function sendFile(req: Req, res: Res, it: any, f: any) {
-  const net = ctx.cockpit.netPolicy(it.report);         // an app may not talk to other addresses (lib/appnet.ts)
+  const net = ctx.cockpit.netPolicy(it.report, it.period || '');         // a closed page may not talk to other addresses (lib/appnet.ts)
   const head = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store',
     'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow', vary: 'accept-encoding',
     // Reports run in a sandbox (opaque origin) like the /r/ route — see SANDBOX_CSP in server.js.

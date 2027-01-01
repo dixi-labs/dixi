@@ -5731,9 +5731,6 @@
  "This app uses other addresses, and Dixi blocks them.",
  "Try the draft: parts of it may not work. Ask the sender to put everything into the page, or let an admin allow an address with ✎ after publishing.",
  "Only admins can allow an address.",
- "Only an app has allowed addresses.",
- "Not an address an app may use: {*}. Enter it like https://api.example.com.",
- "At most {*} addresses for one app.",
  "All ({})",
  "{} waiting for review",
  "Data of {}",
@@ -6040,5 +6037,13 @@
  "People change data in it",
  "Starts a flow",
  "A paginated report",
- "A downloaded chart: build it from a screenshot"
+ "A downloaded chart: build it from a screenshot",
+ "Dixi stops drafts, and reports that an AI or the dixi command sent, from contacting other addresses. Enter the ones this report needs, separated by commas. The data of the report can be sent there.",
+ "This report uses other addresses:",
+ ". Dixi does not block them, because a person uploaded it or it was published before Dixi blocked addresses in reports. Its data could be sent there.",
+ "This report uses other addresses.",
+ "This page uses other addresses, and Dixi blocks them.",
+ "Dixi blocks them in the draft, but not after publishing, because a person uploaded this package. The page could then send the data of the report there. Publish it only if you trust these addresses, or ask the sender to put everything into the page.",
+ "Not an address Dixi can allow: {*}. Enter it like https://api.example.com.",
+ "At most {*} addresses for one app or report."
 ]

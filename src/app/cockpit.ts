@@ -82,7 +82,7 @@ export = {
   /** Withdraw a draft: an admin, whoever sent it, and the owner of a new report that was never published. */
   mayDiscard: (user: User, id: string) => !!user && !!user.email && canEdit(user, id) && (ctx.isAdmin(user) || [approvals.senderOf(id), access.draftOwner(id)].includes(mail(user.email))),
   listSets: workspaces.listSets, getSet: workspaces.getSet, codeOf: labels.codeOf, dataOf: items.dataOf,
-  netPolicy: items.netPolicy, blockedOf: items.blockedOf,
+  netPolicy: items.netPolicy, outsideOf: items.outsideOf, outsideIn: items.outsideIn, closedVersion: packages.closedVersion,
   // User groups for other modules (datasets.js: who may upload / fill a form).
   listGroups: () => access.listGroups().map((g) => ({ id: g.id, ten: g.ten })),
   inGroupId: (gid: string | number, e: any) => access.inGroup(books.groupBook[gid], e),

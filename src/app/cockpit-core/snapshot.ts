@@ -67,7 +67,7 @@ function snapshot(user: User) {
     }
     out.vaiText = (ROLE_NAMES as Dict)[out.vai] || '';
     if (out.type === 'app' || out.canManage) { out.icon = iconOf(r.id); out.color = colorOf(r.id); }        // of a report: what it would look like as an app, for the ✎ dialog
-    if (out.type === 'app' && hostsOf(r.id).length) out.hosts = hostsOf(r.id);
+    if ((out.type === 'app' || out.canManage) && hostsOf(r.id).length) out.hosts = hostsOf(r.id);
     if (r.preview && out.canManage) out.mayDiscard = admin || [senderOf(baseId), draftOwner(baseId)].includes(me);
     if (out.choKichHoat && out.canManage && ctx.review) { try { out.approval = ctx.review.badge(baseId, user); } catch { out.approval = 'other'; } }
     // Old or not depends on how often the report comes (age.js); a draft is judged like the report it will be. An app without data has no age.

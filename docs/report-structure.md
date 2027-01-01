@@ -72,6 +72,13 @@ An app is a package too, with the same draft, review, versions and access. One t
 - The names of the icons and colors are in `src/app/lib/appicons.ts`; the checks are in `src/app/reports/appspec.ts`.
 - What a package declares counts when it is published for the first time, or when it differs from the version before. Otherwise what a person chose in Dixi stays.
 
+## Other addresses
+
+Put scripts, styles, fonts and pictures into the page, and take the data from the queries. In a draft, in an app, and in a report that came through MCP,
+**Any AI chat** or the `dixi` command, the browser refuses every request to another address, except those an admin allowed in Dixi. The answer to
+`create_report` and `propose_change` names the addresses it found in the page. A package whose page
+uses WebRTC, or a link with `rel="preconnect"` or `rel="dns-prefetch"`, is refused.
+
 ## The data model and the catalog
 
 HTML reports do not mean giving up what makes BI reliable. Dixi keeps those parts outside the page, where they can be checked:

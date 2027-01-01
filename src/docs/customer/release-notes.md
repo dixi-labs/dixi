@@ -6,7 +6,20 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
-## Next version
+## 1.8.1 — 1 January 2027
+
+**Before you upgrade:** this version closes a security gap, so upgrade soon. No new settings are needed, nobody gains or loses access, and reports that are already
+published stay as they are. Take a backup, as always. Coming from 1.6.0 or earlier? Read the notes of 1.7.0 too.
+
+**Drafts and reports sent by an AI cannot contact other addresses**
+- Until now a page written by an AI could load something from another website, and so send data there as soon as somebody opened the draft. Dixi now
+  blocks this in every draft, and in every report that a connected AI, an AI chat or the `dixi` command sends from this version on, also in share links.
+- **Reports that are already published do not change.** They keep the fonts and pictures they load from the web. **✎** in **Manage** names the addresses.
+- When an AI or the `dixi` command sends a new version of such a report, its page is blocked too. The **Publish** dialog names the addresses. Put the files into the
+  page, or let an admin enter the address under **✎ → Allowed addresses**, which reports now have as well. See
+  [publish-a-report.md](publish-a-report.md#pages-that-use-other-addresses).
+- A page with WebRTC or `<link rel="preconnect">` is refused when it is sent this way, because browsers do not let Dixi block those. Remove them from
+  the page and send it again.
 
 **Check what of a Power BI report moves to Dixi**
 - **Library → ＋ Add → Report → Move from another tool → Power BI**: select the folder of the report saved as a Power BI project (`.pbip`). Dixi lists its

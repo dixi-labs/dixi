@@ -110,9 +110,8 @@ export = (server: Dict) => {
     if (!url.searchParams.has('frame') && live.wants(m[1], String(url.searchParams.get('period') || ''))) {
       return send(200, 'text/html; charset=utf-8', live.framePage(m[1], { search: url.search, edit: cockpit.canEdit(user, m[1].replace(/-preview$/, '')) }));
     }
-    // An app may not talk to other addresses either (lib/appnet.ts).
-    const net = canSandbox(m[1]) ? cockpit.netPolicy(m[1]) : '';
-    if (canSandbox(m[1])) res.setHeader('content-security-policy', `${res.getHeader('content-security-policy')}; ${net ? net + '; ' : ''}${SANDBOX_CSP}`);
+    const ownCsp = res.getHeader('content-security-policy');
+    if (canSandbox(m[1])) res.setHeader('content-security-policy', `${ownCsp}; ${SANDBOX_CSP}`);
     // Direct queries (live.js): fetch today's numbers again when the copy is older than the ttl, then serve as usual.
     // ?refresh=1 skips the ttl (not more than once per 10 s); the live frame uses /_live/<id>?force=1 for its button.
     const serve = () => {
@@ -147,6 +146,10 @@ export = (server: Dict) => {
           + `<p class="sub">${esc(PHASE[state[m[1]].phase])}${step ? ' · ' + esc(step) : ''}. This page reloads automatically.</p>`
           + `<a class="btn" href="../" target="_top">Back to the list</a>`, 15));
       }
+      // An app, a draft and a report an AI sent may not talk to other addresses either (lib/appnet.ts). Asked here, when it is known which
+      // period goes out: a live refresh above may just have made it.
+      const net = canSandbox(m[1]) ? cockpit.netPolicy(m[1], wantedPeriod) : '';
+      if (net) res.setHeader('content-security-policy', `${ownCsp}; ${net}; ${SANDBOX_CSP}`);
       // Row-level security (rls.js, the row-level security design notes): a scoped viewer gets a file holding ONLY their rows,
       // built from the period's kept data. Never fall back to the full file: no kept data = refuse.
       // ?as=<email> (report owner / admin only) shows exactly the file that person would receive.

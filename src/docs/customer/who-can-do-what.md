@@ -57,6 +57,7 @@ delete. Its reports arrive as drafts.
 | Removes rows before a page leaves the server | The table that says who sees which rows |
 | Encrypts saved passwords with `DIXI_SECRET_KEY` | That key and the `.env` file |
 | Keeps a report from acting as its reader | Whom you let upload packages with code |
+| Stops drafts, apps and reports sent by an AI from contacting other addresses | The addresses you allow, and the pages people upload |
 | Sends only reading queries to your sources | A **read-only** account for each connection |
 
 The steps for a new server are in the security checklist of [install.md](install.md#10-security-checklist).

@@ -44,7 +44,7 @@ review; it stands among the apps of the Library, as a card with an icon.
   and the page needs no ingestInlineGz. An app that shows data has queries like a report, and everything said about them holds.
 The page of an app: one self-contained HTML file with </head> and </body>, no script, style, font or image from another address. It runs in a sandbox:
 no cookies, localStorage throws, nothing is kept after a reload, no request to Dixi; do not promise that anything is saved. Dixi blocks every request
-to another address (a CDN, an API, a font, a picture); only an admin can allow one, so put everything into the file. A link may open another page. It works on a phone (390 px,
+to another address (a CDN, an API, a font, a picture); only an admin can allow one, so put everything into the file. WebRTC and <link rel="preconnect"> are refused. A link may open another page. It works on a phone (390 px,
 no sideways scrolling, nothing under 12 px, buttons at least 40 px high) and with the keyboard; every input has a label; light and dark. Say what is wrong
 next to an input instead of showing NaN. Real figures typed into the page never refresh: make a rate or a price an input the person can change, or
 use a query.`;

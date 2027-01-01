@@ -136,10 +136,11 @@ function withoutData(id: string, v: any) {
 /** Everything the person may see about the waiting draft; the figures come from `figures`. */
 function assemble(id: string, user: User, f: Dict, figures: any) {
   const A = ctx.cockpit.approvals, v = f.draft.split('@')[0], it = A.itemOf(id, v) || {}, w = whyOf(it), sender = A.senderOf(id), on = A.isOn(), said = A.answers(id), me = mail(user.email);
+  const out = ctx.cockpit.outsideOf(`${id}-preview`);                       // a draft is always closed; some open up when they are published
   const second = on && f.level === 'second', mine = me === sender;
   return {
     id, v, base: f.base.split('@')[0], seen: { v: f.draft, base: f.base }, at: it.at || 0, sender: A.nameOf(sender), ai: w.ai, why: w.why, whyBy: it.noteBy && it.noteBy !== sender ? A.nameOf(it.noteBy) : '',
-    isNew: f.isNew, reads: f.isNew ? readsOf(id, v) : undefined, noData: withoutData(id, v) || undefined, blocked: ctx.cockpit.blockedOf(`${id}-preview`), converted: f.converted, error: f.error, level: f.level, changes: f.changes || [],
+    isNew: f.isNew, reads: f.isNew ? readsOf(id, v) : undefined, noData: withoutData(id, v) || undefined, blocked: out.addresses, opensLater: (out.addresses.length && !out.later) || undefined, converted: f.converted, error: f.error, level: f.level, changes: f.changes || [],
     numbers: seesAll(user, id) ? figures : none('Numbers are not shown because row-level security limits the rows you can see.'),
     approval: { on, needed: second && !said.ok, mine, mayApprove: on && A.mayApprove(user, id), mayPublish: ctx.mayPublish(user, id),
       ok: said.ok ? { by: A.nameOf(said.ok.by), at: said.ok.at } : null, ask: on && said.ask ? { by: A.nameOf(said.ask.by), at: said.ask.at, reason: said.ask.reason } : null,

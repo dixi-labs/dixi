@@ -9,7 +9,7 @@ import PERIOD = require('../reports/period.js');
 import { ctx, books, readJson, writeJson, VER_RE, snapsFile } from './books.js';
 import { canOwn } from './access.js';
 import samples = require('./samples.js');
-import { activePkgDir, packageOf } from './packages.js';
+import { activePkgDir, closedVersion, packageOf } from './packages.js';
 
 // Keep few periods: a large report is ~42 MB per copy, and a build also needs a few hundred MB of temp disk for raw JSON.
 const MAX_PERIODS = Math.max(1, Number(process.env.MAX_PERIODS || 3));      // days with data kept per report
@@ -120,7 +120,7 @@ function resolveKey(id: string, period: any) {
 /** `luc` = the REAL build time, used when this period was brought over from elsewhere rather than just built. */
 /** `tin` = what this build covers (period.js payload), null for reports without a connection. */
 function savePeriod(id: string, runDate: any, builtFile: any, source: string, at?: any, info?: any, o?: any) {
-  o = o || {};                                       // { slot, by } of a scheduled run; { giu: { by, reason } } = keep what is replaced
+  o = o || {};                                       // { slot, by } of a scheduled run; { giu: { by, reason } } = keep what is replaced; { closed } = see isClosed
   const d = VER_RE.test(String(runDate)) ? runDate : ctx.vnDate(), snap = isSnap(id);
   fs.mkdirSync(periodsDir(id), { recursive: true });
   const dst = periodPath(id, d);
@@ -130,7 +130,7 @@ function savePeriod(id: string, runDate: any, builtFile: any, source: string, at
   if (ctx.rls) ctx.rls.drop(id, d);                  // and so is its row-level security data (rls.js): never serve stale rows
   fs.renameSync(builtFile, dst);
   // The period's birth certificate: real build time and where it came from. Travels with the file to the store.
-  writeJson(periodMeta(id, d), { builtAt: at || Date.now(), bytes: fs.statSync(dst).size, nguon: source || 'app build', ...(snap ? {} : { only: true }), ...(o.slot ? { slot: o.slot } : {}), ...(o.by ? { by: o.by } : {}), ...(o.so ? { so: o.so } : {}), ...(info ? { period: info } : {}) }, false);
+  writeJson(periodMeta(id, d), { builtAt: at || Date.now(), bytes: fs.statSync(dst).size, nguon: source || 'app build', ...(snap ? {} : { only: true }), ...(o.slot ? { slot: o.slot } : {}), ...(o.by ? { by: o.by } : {}), ...(o.so ? { so: o.so } : {}), ...((o.closed === undefined ? closedVersion(id) : o.closed) ? { closed: true } : {}), ...(info ? { period: info } : {}) }, false);
   periodCache.delete(id);
   if (!snap) {
     // The copy this one replaces goes away. Versions kept while the report was a snapshot (no `only`) are not touched.
@@ -244,6 +244,9 @@ function restoreOldBuild(id: string, name: string, by: any) {
 }
 /** What period `d` really covers (dates asked for, dates found, when it was read); null when nobody wrote it down. */
 function periodInfo(id: string, d: any) { const m = d && VER_RE.test(String(d)) ? filecache.json(periodMeta(id, d)) : null; return (m && m.period) || null; }
+/** May the page of this period not talk to other addresses? Written down when it was built, from the package that made it: a period that a
+ *  package of before made keeps its fonts when an AI sends the next version, and the other way round. */
+function isClosed(id: string, d: any): boolean { const m = d && VER_RE.test(String(d)) ? filecache.json(periodMeta(id, d)) : null; return !!(m && m.closed); }
 /** A version its owner declared final: { by, at, note }, or null. Nothing replaces, prunes or deletes it until it is unlocked. */
 function lockOf(id: string, d: string) { const m = d && VER_RE.test(String(d)) ? filecache.json(periodMeta(id, d)) : null; return (m && m.lock) || null; }
 /** The package a report runs, as an object; null for a finished HTML file or a package not on disk. */
@@ -295,5 +298,5 @@ function hasPeriod(id: string, d: string) { return VER_RE.test(String(d)) && fs.
 
 export {
   MAX_PERIODS, isSnap, setSnap, periodsDir, periodPath, periodMeta, periodCache, listPeriods, newestPeriod, activePeriod, activePath, resolvePath, resolveKey,
-  savePeriod, removePeriod, oldBuilds, restoreOldBuild, periodInfo, lockOf, specOf, freshOf, refreshPlan, hasPeriod,
+  savePeriod, removePeriod, oldBuilds, restoreOldBuild, periodInfo, isClosed, lockOf, specOf, freshOf, refreshPlan, hasPeriod,
 };

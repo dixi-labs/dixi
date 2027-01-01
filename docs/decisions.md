@@ -42,9 +42,13 @@ type is one word on the item (`cockpit-core/items.ts`), next to its topic, a fre
 - **Cost:** Dixi cannot look into an uploaded page. An uploaded app counts as one without data, and only an admin can say that it is an app.
 - **An app may have no queries, a report may not** (`reports/appspec.ts`). A report without a source would be numbers that nobody can check. For an app the
   person who publishes is told that it declares none.
-- **An app may not contact other addresses** (`lib/appnet.ts`), a report may. People type into an app, and its page could send that anywhere. The
-  header of the page tells the browser to refuse it; an admin allows single addresses. Reports keep loading a chart library from a CDN, as many
-  do. **Limit:** a link, or a script that opens another page, still works. The person sees that page open.
+- **An app, a draft, and a report sent by an AI or a token may not contact other addresses** (`lib/appnet.ts`). Such a page holds data or takes input,
+  and could send it anywhere, in a draft as soon as the reviewer opens it. The header of the page tells the browser to refuse it; an admin allows
+  single addresses per item. A published package that a person uploaded in Dixi, and everything published before this rule, is only reported: many of
+  them load a font or a chart library from the web. The mark is `closed`, on the version (`versions.json`) and on each period built from it, so a kept
+  period does not change when another version is published. **Limit:** a link, or a script that opens another page, still works. The person sees that
+  page open. WebRTC and `preconnect` get past the header too, and no browser setting of the page stops them (measured in Chrome and Edge).
+  A package from an AI or a token is refused when its page has one of them. That check reads the text of the page; the person who publishes still reviews the draft.
 
 ## AI proposes, a person publishes
 

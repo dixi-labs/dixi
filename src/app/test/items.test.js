@@ -134,7 +134,8 @@ test('the page of an app may not talk to other addresses; an admin allows one, a
   assert.deepEqual(net.uses(html), ['api.example.com', 'cdn.example.com', 'collect.example.org', 'fonts.example.net'], 'not the link, not the namespace');
   const up = await call(`/_upload_period?id=dice&period=${OLD}&seq=1&total=1&overwrite=1`, { bytes: zlib.gzipSync(html) }); assert.equal(up.status, 200, up.text);
   assert.equal((await post('/_item', { id: 'dice', hosts: 'api.example.com' }, EDITOR)).status, 403, 'an editor cannot'); assert.equal((await post('/_item', { id: 'dice', hosts: 'http://x' })).status, 422);
-  assert.equal((await post('/_item', { id: 'plan', hosts: 'api.example.com' })).status, 422, 'not for a report');
+  assert.deepEqual((await ok('/_item', { id: 'plan', hosts: 'api.example.com' })).hosts, ['https://api.example.com'], 'a report has a list too'); assert.doesNotMatch((await csp('/r/plan')).get('content-security-policy'), /default-src/, 'but a file a person uploaded is not closed');
+  await ok('/_item', { id: 'plan', hosts: '' });
   assert.deepEqual((await ok('/_item', { id: 'dice', hosts: 'api.example.com' })).hosts, ['https://api.example.com']);
   const after = await csp('/r/dice'), open = after.get('content-security-policy');
   assert.match(open, /connect-src data: blob: https:\/\/api\.example\.com wss:\/\/api\.example\.com;/); assert.doesNotMatch(open, /cdn\.example/);

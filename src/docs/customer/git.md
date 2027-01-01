@@ -87,6 +87,8 @@ node dixi.mjs status sales               # what is published, what waits, who mu
   earlier preview of the same report.
 - A draft of **somebody else** is not replaced. Publish or discard it in Dixi first, or add `--replace`. Your own waiting draft is
   replaced by the new one, and the command says so.
+- A page sent with the command cannot contact other addresses, in the draft and after publishing. The command names those it finds. A page with WebRTC or `<link rel="preconnect">` is refused. Put fonts, scripts and pictures into the
+  page, or see [publish-a-report.md](publish-a-report.md#pages-that-use-other-addresses).
 - If the preview of your draft failed, push the same files again to build it again, for example after the source is back. This makes a new draft.
 - If the published version was changed in Dixi and not in git, the command warns you. Run `pull` first, otherwise your draft undoes that change.
 

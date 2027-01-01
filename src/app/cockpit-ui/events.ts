@@ -593,13 +593,13 @@
             if (topic !== null && topic !== (oldReport.topic || '')) next.topic = topic;
             if (type && type !== (oldReport.type || 'report')) next.type = type;
             if (type === 'app' && (look.icon !== (oldReport.icon || '') || look.color !== oldReport.color)) { next.icon = look.icon; next.color = look.color; }
-            if (type === 'app' && S.data.me.isAdmin && hosts !== (oldReport.hosts || []).join(', ')) next.hosts = hosts;
+            if (S.data.me.isAdmin && hosts !== (oldReport.hosts || []).join(', ')) next.hosts = hosts;
             return Object.keys(next).length > 1 ? post('_item', next).then(function () { if (next.type === 'app') tellBlocked(body.id); return j; }) : j;
           })
           .then(function (j: any) { toast(j.message || 'Saved.'); return load(); })
           .catch(function (err: any) { toast(err.message, true); });
       }, 'Save');
-      if (isApp(rx)) askBlocked(rx.id).then(function (list: any[]) { if (list.length && $('#exBlocked')) $('#exBlocked').innerHTML = 'Blocked now: <b translate="no">' + esc(list.join(', ')) + '</b>'; });
+      showOutside(rx.id);
       return paintLook();
     }
     if (t!.id === 'syncBtn') {

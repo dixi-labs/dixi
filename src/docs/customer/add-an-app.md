@@ -43,6 +43,7 @@ answers in a table, and an app or a report can read that table with a query.
 away unnoticed. If a page needs another address, Dixi says so after the upload and in **Publish**. The best answer is to put everything into the file.
 When that is not possible, an admin enters the address under **⋯ → Manage → ✎ → Allowed addresses**, for example `https://api.example.com`.
 Allow only addresses you trust: the app can send there what people type. A link or a button in the app can still open another page.
+For reports, see [publish-a-report.md](publish-a-report.md#pages-that-use-other-addresses).
 
 **Before you share an app**, check that:
 

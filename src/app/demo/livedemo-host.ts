@@ -123,11 +123,12 @@ async function copyReports(list: Dict | null, post: Fn, upload: Fn, have: Set<st
 
 // ── build a copy ──────────────────────────────────────────────────────────────
 let turn = 0;
-async function build(): Promise<{ copy: Copy; mark: string }> {
+type Made = { copy: Copy; mark: string; missed: boolean };
+async function build(): Promise<Made> {
   const t0 = Date.now(), dir = path.join(WORK, `${Date.now().toString(36)}-${++turn}`);
   fs.mkdirSync(dir, { recursive: true });
-  let list: Dict | null = null;
-  try { list = await publicList(); } catch (e) { log(`public reports left out: ${e.message}`); }
+  let list: Dict | null = null, missed = false;                         // missed: the real Dixi did not answer, e.g. both start after an update
+  try { list = await publicList(); } catch (e) { missed = true; log(`public reports left out for now: ${e.message}`); }
   let ids: string[] = [];
   const w = await start(dir, false);
   try {
@@ -150,11 +151,11 @@ async function build(): Promise<{ copy: Copy; mark: string }> {
   seed.files(path.join(dir, '_data'), ids, list);                      // the past no API can write: opens, visits, the delivery log
   const copy = await start(dir, true);
   log(`a new copy after ${Math.round((Date.now() - t0) / 1000)} s`);
-  return { copy, mark: markOf(list) };
+  return { copy, mark: markOf(list), missed };
 }
 
 // ── serve it, and go back to the start now and then ───────────────────────────
-let now: { copy: Copy; mark: string; made: number } | null = null, visited = false, building = false, last = 0;
+let now: (Made & { made: number }) | null = null, visited = false, building = false, last = 0;
 async function reset(why: string) {
   if (building) return;
   building = true;
@@ -171,6 +172,10 @@ function sweep() { try { for (const n of fs.readdirSync(WORK)) { const d = path.
 async function tick() {
   if (building) return;
   if (!now || now.copy.child.exitCode !== null || now.copy.child.signalCode) return reset('the copy was not running');
+  if (now.missed) {                                                     // only the samples so far: do not wait for the next reset
+    try { await publicList(); } catch { return; }
+    return reset('the real Dixi answers now');
+  }
   if (Date.now() - last < RESET_MS) return;
   if (visited) return reset('somebody was here');
   if (Date.now() - now.made > AGE_MAX) return reset('a new day');       // «yesterday» in the history

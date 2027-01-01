@@ -465,7 +465,7 @@ async function refresh(id: string, cfg: Dict) {
   try {
     // A full build of today is running: it will produce fresh numbers itself, do not race it.
     if (ctx.isBuilding(id, today) || ctx.cockpit.lockOf(id, today)) return;
-    const { r, pkg, spec } = cfg;
+    const { r, pkg, spec } = cfg, closed = ctx.cockpit.closedVersion(id);
     const json = path.join(work, 'json'), out = path.join(work, 'out');
     fs.mkdirSync(json, { recursive: true }); fs.mkdirSync(out, { recursive: true });
     const imports = spec.queries.filter((q: any) => !isDirect(q));
@@ -519,7 +519,7 @@ async function refresh(id: string, cfg: Dict) {
     ctx.postProcess(built);
     addAgent(built, t0);
     if (ctx.isBuilding(id, today)) return;           // a full build started meanwhile: let it win
-    ctx.cockpit.savePeriod(id, today, built, 'live refresh', t0, periodInfo);
+    ctx.cockpit.savePeriod(id, today, built, 'live refresh', t0, periodInfo, { closed });
     if (rlsCfg) await ctx.rls.keep(id, today, scopedDir, templatePage, rlsCfg, rlsScan);
     try { const model = ctx.datamodel.scanJsonDir(json); if (model) ctx.cockpit.saveModel(id, today, model); } catch (e) { /* the data model is optional */ }
     if (s.error) ctx.note(id, `live refresh works again (${Date.now() - t0} ms)`);

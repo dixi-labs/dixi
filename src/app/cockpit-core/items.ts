@@ -9,9 +9,9 @@ import { baseIdOf } from './labels.js';
 import { ICONS, COLORS } from '../lib/appicons.js';
 import appspec = require('../reports/appspec.js');
 import appnet = require('../lib/appnet.js');
-import { specOf, activePath } from './periods.js';
+import { specOf, activePath, activePeriod, resolveKey, isClosed } from './periods.js';
 import { scheduleOf } from './schedule.js';
-import { activateVersion, packageOf, pkgDirFor } from './packages.js';
+import { activateVersion, closedVersion, packageOf, pkgDirFor } from './packages.js';
 
 const TYPES: ItemType[] = ['report', 'app'];
 /** What of a package (spec.json: type, icon, color) counts when it takes the place of `before` (null = there was none). Something a person chose
@@ -71,16 +71,33 @@ function save(id: string, change: Dict) {
 const setType = (id: string, type: ItemType) => save(id, { type });
 /** Only what differs from the look it has by itself is written down. */
 const setLook = (id: string, icon: string, color: string) => save(id, { icon, color: color === ownColor(id) ? '' : color });
-/** The addresses an admin allowed for this app (lib/appnet.ts). Only that list decides: a package cannot ask for one by itself. */
-const hostsOf = (id: string): string[] => (typeOf(id) === 'app' ? appnet.clean(entry(id).hosts || []).hosts : []);
+/** The addresses an admin allowed for this item (lib/appnet.ts). Only that list decides: a package cannot ask for one by itself. */
+const hostsOf = (id: string): string[] => appnet.clean(entry(id).hosts || []).hosts;
 const setHosts = (id: string, hosts: string[]) => save(id, { hosts });
-/** What the browser is told about the page: nothing for a report, for an app that it may not talk to other addresses. */
-const netPolicy = (id: string): string => (typeOf(id) === 'app' ? appnet.policy(hostsOf(id)) : '');
-/** The addresses the page of this app uses and may not. */
-function blockedOf(id: string): string[] {
-  const f = typeOf(id) === 'app' ? activePath(id) : null;
-  try { return f && fs.statSync(f).size <= 16 * 1048576 ? appnet.blocked(fs.readFileSync(f, 'utf8'), hostsOf(id)) : []; } catch { return []; }
+/** May this page only talk to the addresses an admin allowed? Every app, every draft, and what an AI or a token sent (closedVersion).
+ *  `period` as in the address of the report, '' = the copy everybody sees. */
+const closed = (id: string, period?: any): boolean => id !== baseIdOf(id) || typeOf(id) === 'app' || isClosed(id, resolveKey(id, period));
+/** What the browser is told about the page, '' = nothing. */
+const netPolicy = (id: string, period?: any): string => (closed(id, period) ? appnet.policy(hostsOf(id)) : '');
+/** The page somebody wrote, without data: of a package its builder, of an uploaded file the file. '' = Dixi draws the page, or it cannot be read.
+ *  Not the finished report: that one has the tags Dixi adds, and may be 40 MB. */
+function pageText(id: string): string {
+  const r = ctx.REPORTS.find((x: Dict) => x.id === id), read = (f: string) => (f && fs.statSync(f).size <= 16 * 1048576 ? fs.readFileSync(f, 'utf8') : '');
+  try {
+    if (!r) return '';
+    if (r.external || !r.dir) return read(activePath(id));
+    const spec = specOf(id);
+    return spec && spec.builder && !spec.page ? read(path.join(packageOf(r), path.normalize(spec.builder))) : '';
+  } catch { return ''; }
 }
+/** The addresses the page uses and nobody allowed. `closed`: they do not work now. `later`: nor will they once this draft is published. */
+function outsideOf(id: string): { addresses: string[]; closed: boolean; later: boolean } {
+  const g = baseIdOf(id), draft = id !== g;
+  return { addresses: appnet.blocked(pageText(id), hostsOf(id)), closed: closed(id, activePeriod(id)),
+    later: typeOf(id) === 'app' || (draft ? closedVersion(g, (books.pendingPkg[g] || {} as Dict).v) : closedVersion(g)) };
+}
+/** The same for files that are about to be sent, for the answer to the sender. */
+const outsideIn = (id: string, files: Dict[]): string[] => appnet.blocked(files.filter((f) => String(f.path).startsWith('builder/')).map((f) => f.content).join('\n'), hostsOf(id));
 /** «sales» typed where others say «Sales» is the same topic: the spelling in use wins. */
 function setTopic(id: string, text: any) {
   const topic = cleanTopic(text), g = baseIdOf(id);
@@ -98,4 +115,4 @@ function renameTopic(from: string, to: any) {
   return ids.length;
 }
 
-export { TYPES, ICONS, COLORS, typeOf, topicOf, iconOf, colorOf, dataOf, setType, setTopic, setLook, renameTopic, hostsOf, setHosts, netPolicy, blockedOf, publishVersion };
+export { TYPES, ICONS, COLORS, typeOf, topicOf, iconOf, colorOf, dataOf, setType, setTopic, setLook, renameTopic, hostsOf, setHosts, netPolicy, outsideOf, outsideIn, publishVersion };

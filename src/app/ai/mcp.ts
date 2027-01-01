@@ -31,6 +31,7 @@ import RP = require('../reports/reportpage.js');                // the page decl
 import RM = require('../reports/reportmodel.js');               // which dates a refresh reads
 import DP = require('../builder/draft-page.js');                 // a report made with «Make report draft», without its 400 KB page
 import { readBody, jsonTo, failed } from '../lib/http-util.js';
+import { unstoppable } from '../lib/appnet.js';                  // what a page may not have: the browser cannot block it
 import gitpush = require('../reports/gitpush.js');               // reports kept in git: the command dixi.mjs calls /mcp too
 
 const VERSION = '1.0.0';
@@ -439,6 +440,11 @@ function checkFiles(raw: any) {
   // The builder named in spec.json must be one of the sent builder files — never a path out of the package.
   if (spec.builder !== undefined && !(typeof spec.builder === 'string' && /^builder\/[A-Za-z0-9._-]+\.html$/.test(spec.builder)
     && files.some((f) => f.path === spec.builder))) throw new ToolError('"builder" in spec.json must be one of the builder/*.html files you send (or omitted).');
+  // The browser cannot be told to refuse these (lib/appnet.ts), so the page does not get in with them.
+  for (const f of files) if (f.path.startsWith('builder/')) {
+    const found = unstoppable(f.content);
+    if (found.length) throw new ToolError(`${f.path} uses ${found.join(' and ')}. That can send data out of the report and Dixi cannot block it in the browser, so it is not accepted. Remove it and send the package again. A page works without it: put fonts, scripts and pictures into the page, and take the data from the queries.`);
+  }
   return { files, spec };
 }
 /** The dates a package reads (period.js). A NEW report that reads a connection must declare them; a report that has the
@@ -449,6 +455,11 @@ function checkPeriod(files: any[], spec: Dict, before: any) {
     throw new ToolError('spec.json needs a "period" block: from which day to which day each run reads. Call plan_refresh first — it measures the source, lists what to ask the person, and returns the block to copy.');
   }
   return P.warnings(spec, ((spec.builder && files.find((f: Dict) => f.path === spec.builder)) || {} as Dict).content || '');
+}
+/** A page that came this way may not talk to other addresses (lib/appnet.ts): whoever wrote it hears that now, not from a reader. */
+function outsideText(id: string, files: any[]): string[] {
+  const list = ctx.cockpit.outsideIn(id, files);
+  return list.length ? [`The page uses other addresses, and Dixi blocks them: ${list.join(', ')}. Put scripts, styles, fonts and pictures into the page, and take the data from the queries. Only an admin can allow an address, in Dixi.`] : [];
 }
 const writeSpec = (files: any[], spec: any) => { files.find((f: Dict) => f.path === 'spec.json').content = JSON.stringify(spec, null, 1); };
 const isBuildingPreview = (id: string) => { const pv = ctx.state[`${id}-preview`]; return !!(pv && ['dang-dung', 'cho-dung'].includes(pv.phase)); };
@@ -495,14 +506,14 @@ function proposeChange(call: Dict, a: Dict) {
   writeSpec(files, spec);
   const problem = ctx.checkPackage(files);
   if (problem) throw new ToolError(problem);
-  const warnings = checkPeriod(files, spec, before || {});
+  const warnings = checkPeriod(files, spec, before || {}).concat(outsideText(r.id, files));
   const early = call.check && call.check(r.id, files, () => checkedPeriod(spec, warnings, files));         // gitpush.js: a dry run, nothing new, somebody else's draft
   if (early) return early;
   if (isBuildingPreview(r.id)) throw new ToolError('The previous preview of this report is still building. Wait (see get_build_status), then propose again.');
   const key = `${r.id}|${new Date().toISOString().slice(0, 10)}`;
   const n = proposals.get(key) || 0;
   if (n >= PROPOSALS_PER_DAY) throw new ToolError(`${PROPOSALS_PER_DAY} proposals for ${r.id} today already. Try again tomorrow.`);
-  const result = ctx.cockpit.receivePackage(r.id, files, { by: call.user.email, title: r.title, note: call.via ? note : `via AI: ${note}`, source: call.source });
+  const result = ctx.cockpit.receivePackage(r.id, files, { by: call.user.email, title: r.title, note: call.via ? note : `via AI: ${note}`, source: call.source, closed: true });
   if (result.error) throw new ToolError(result.error);
   proposals.set(key, n + 1);
   ctx.note(r.id, `${call.user.email} ${call.via || 'via AI'} ("${call.token.name}") proposed package ${result.version}: ${note}. Waiting for Publish.`);
@@ -558,7 +569,7 @@ function createReport(call: Dict, a: Dict) {
   // Nobody would notice at publishing: there is no published version to compare this draft with.
   const open = before && before.rls && ctx.rls && ctx.rls.weakens(id, '', spec, before);
   if (open) throw new ToolError(`This draft limits the rows each person sees, and these files would no longer do so${open.dropped.length ? ` (${open.dropped.join(', ')})` : open.opened.length ? ` (${open.opened.join(', ')})` : ''}. Put the "rls" block back as it was. If the person wants a report in which everyone sees every row, send it as a new report with another code.`);
-  const warnings = checkPeriod(files, spec, before);
+  const warnings = checkPeriod(files, spec, before).concat(outsideText(id, files));
   const early = call.check && call.check(id, files, () => checkedPeriod(spec, warnings, files));           // gitpush.js, as in proposeChange
   if (early) return early;
   if (isBuildingPreview(id)) throw new ToolError(`The preview of ${id} is still building. Wait (see get_build_status), then send again.`);
@@ -566,7 +577,7 @@ function createReport(call: Dict, a: Dict) {
   const n = createdToday.get(key) || 0;
   if (!isLater && n >= NEW_PER_DAY) throw new ToolError(`${NEW_PER_DAY} new reports through this token today already. Try again tomorrow.`);
   if (isLater && !ctx.isAdmin(call.user)) countUse(resent, id, PROPOSALS_PER_DAY, 'versions of this draft');
-  const result = ctx.cockpit.receivePackage(id, files, { by: call.user.email, title, note: call.via ? note : `via AI: ${note}`, source: call.source });
+  const result = ctx.cockpit.receivePackage(id, files, { by: call.user.email, title, note: call.via ? note : `via AI: ${note}`, source: call.source, closed: true });
   if (result.error) throw new ToolError(result.error);
   if (!isLater) createdToday.set(key, n + 1);
   try { ctx.note(result.preview, `${call.user.email} ${call.via || 'via AI'} ("${call.token.name}") ${isLater ? 'sent a new version of' : 'created'} the new report ${id} (${result.version}): ${note}. Waiting for Publish.`); } catch (e) { /* log only */ }
@@ -1027,7 +1038,7 @@ Big integers beyond 2^53 arrive as strings; dates and times as strings exactly a
 
 ## Your own page (builder/*.html) — only when the charts above cannot draw what the person asks for
 Older reports have one; keep it when you change something else, and offer to move the report to "page" when the person wants the page changed.
-A self-contained HTML page (no external scripts or CSS). First look in search_charts: a declared page draws more than 30 kinds of
+A self-contained HTML page (no external scripts or CSS; a page with WebRTC or <link rel="preconnect"> is refused). First look in search_charts: a declared page draws more than 30 kinds of
 charts, from pareto to sankey. Dixi embeds the data and calls your
   async function ingestInlineGz(list)   // list: array of base64 strings, each gzip of {"name":"<label>.json","data":{…}}
 Decode one item: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) → DecompressionStream('gzip') → JSON.parse.

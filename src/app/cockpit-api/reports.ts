@@ -11,7 +11,7 @@ import {
   setExternal, dropFromExternalBook, dropFromReportsBook, editExternalBook, addToReportsBook, TRASH_DAYS, trashDir, setTrash, inTrash, HEAP_SAN,
   setHeap, setTitle,
 } from '../cockpit-core/library.js';
-import { TYPES, ICONS, COLORS, typeOf, topicOf, iconOf, colorOf, dataOf, setType, setTopic, setLook, renameTopic, hostsOf, setHosts, blockedOf, publishVersion } from '../cockpit-core/items.js';
+import { TYPES, ICONS, COLORS, typeOf, topicOf, iconOf, colorOf, dataOf, setType, setTopic, setLook, renameTopic, hostsOf, setHosts, outsideOf, publishVersion } from '../cockpit-core/items.js';
 import { CODE_RE, baseIdOf, codeOf, codeInUse, setCode } from '../cockpit-core/labels.js';
 import { modelOf, modelPeriods } from '../cockpit-core/records.js';
 import { canEdit, canOwn, ownersOf, setOwnerIfNone } from '../cockpit-core/access.js';
@@ -319,11 +319,10 @@ export = () => {
           if ((icon && !Object.hasOwn(ICONS, icon)) || !Object.hasOwn(COLORS, color)) return json(422, { error: 'Choose one of the icons and colors in the list.' });
           if (icon !== iconOf(id) || color !== colorOf(id)) { setLook(id, icon, color); ctx.note(id, `${user.email} set the icon: ${icon || 'first letter'}, ${color}`); }
         }
-        // Where an app may send what people type into it: that is for an admin to decide.
+        // Where a page may send its data and what people type into it: that is for an admin to decide.
         if (b.hosts !== undefined) {
           const { hosts, error } = appnet.clean(b.hosts);
           if (!ctx.isAdmin(user)) return json(403, { error: 'Only admins can allow an address.' });
-          if (typeOf(id) !== 'app') return json(422, { error: 'Only an app has allowed addresses.' });
           if (error) return json(422, { error });
           if (hosts.join() !== hostsOf(id).join()) { setHosts(id, hosts); ctx.note(id, `${user.email} set the allowed addresses: ${hosts.join(', ') || '(none)'}`); }
         }
@@ -331,11 +330,11 @@ export = () => {
       }).catch((e) => json(500, { error: String((e && e.message) || e) }));
       return true;
     }
-    // Which addresses the page of an app uses but may not reach: asked by the ✎ dialog, and after an upload.
+    // Which addresses the page uses that nobody allowed, and whether Dixi blocks them: asked by the ✎ dialog, and after an upload.
     if (req.method === 'GET' && p === '/_item/blocked') {
       const id = String(url.searchParams.get('id') || '');
       if (!ctx.state[id] || !canEdit(user, baseIdOf(id))) json(404, { error: 'No such report.' });
-      else json(200, { id, hosts: hostsOf(id), blocked: blockedOf(id) });
+      else { const o = outsideOf(id); json(200, { id, hosts: hostsOf(id), closed: o.closed, blocked: o.closed ? o.addresses : [], open: o.closed ? [] : o.addresses }); }
       return true;
     }
 
