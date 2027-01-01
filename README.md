@@ -21,6 +21,7 @@
 <p align="center">
   <a href="https://usedixi.com"><b>usedixi.com</b></a> &nbsp;·&nbsp;
   <a href="#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="https://usedixi.com/templates"><b>Templates</b></a> &nbsp;·&nbsp;
   <a href="https://usedixi.com/docs/"><b>Docs</b></a> &nbsp;·&nbsp;
   <a href="https://github.com/dixi-labs/dixi/discussions"><b>Discussions</b></a>
 </p>
