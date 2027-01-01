@@ -11,4 +11,4 @@ Please do not:
 - name a fork, product or service “Dixi”, or use a confusingly similar name or logo,
 - suggest that your product is official or endorsed by Dixi without permission.
 
-Questions: **hello@usedixi.com**
+Questions: **contact@usedixi.com**
