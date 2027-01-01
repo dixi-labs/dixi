@@ -244,7 +244,7 @@
           + '</td>'
           + '<td><div class="actions" style="justify-content:flex-end">'
           + '<a class="btn sm" href="r/' + esc(r.id) + (r.snap || p.date !== r.activePeriod ? '?period=' + esc(p.date) : '') + (r.canManage ? '#dixi-edit' : '') + '" target="_blank" rel="noopener">Open</a>'
-          + '<a class="btn sm" href="r/' + esc(r.id) + (r.snap || p.date !== r.activePeriod ? '?period=' + esc(p.date) : '') + '" download="' + esc(fileName) + '">Download .html</a>'
+          + '<a class="btn sm" href="r/' + esc(r.id) + '?' + (r.snap || p.date !== r.activePeriod ? 'period=' + esc(p.date) + '&' : '') + 'download=1" download="' + esc(fileName) + '">Download .html</a>'
           + '</div></td></tr>';
       }).join('');
       $('#paneVer').innerHTML = '<div class="card"><h3>Uploaded files</h3>'

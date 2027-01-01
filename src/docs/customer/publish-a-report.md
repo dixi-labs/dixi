@@ -44,8 +44,9 @@ A page can load a font or a picture from a website. In the same way it could sen
 - **Best:** ask the sender to put scripts, styles, fonts and pictures into the page.
 - **When a report needs an address:** an admin enters it under **⋯ → Manage → ✎ → Allowed addresses**, for example `https://fonts.example.com`. It counts
   for the report, its drafts and its share links. Allow only addresses you trust: the data of the report can be sent there.
-- **What Dixi cannot block:** a page that opens another page with data in its address. You see that page open. Browsers also do not let
-  Dixi block WebRTC, the technique of video calls, or the opening of a connection (`preconnect`). Dixi therefore refuses a page that has one of them when
+- **Print** a blocked page with Ctrl+P or with **Print** in Dixi. The print command in the menu of the browser prints only the part you see.
+- **What Dixi cannot block:** a link that somebody clicks and that opens another page with data in its address. You see that page open. Browsers also do not let
+  Dixi block WebRTC, the technique of video calls, or connections made in advance (`preconnect`, `speculationrules`). Dixi therefore refuses a page that has one of them when
   an AI, an AI chat or the `dixi` command sends it. An upload by a person is not checked this way. Look at the page code of a draft whose sender you do
   not know.
 - An address that a script puts together piece by piece is blocked, but not named.
@@ -84,7 +85,7 @@ prevents mistakes; it does not stop an admin who turns it off.
 | **Publish** is missing | Only admins publish. Tell an admin that the draft is ready. |
 | The list shows **View error** instead | The last run of the draft failed. Open the error, correct the draft and send it again. |
 | The numbers differ, but nothing in the draft touches them | The source had other data when the draft was read. The dialog shows both times. |
-| *uses WebRTC … is not accepted*, or the same with `preconnect` | Ask the AI to remove it and to send the package again. The page works without it. |
+| *uses WebRTC … is not accepted*, or the same with `preconnect` or `speculationrules` | Ask the AI to remove it and to send the package again. The page works without it. |
 | A font, a picture or a chart is missing | It comes from another address. See [Pages that use other addresses](#pages-that-use-other-addresses). |
 | *This summary could not be loaded* | A draft cannot be published without the summary. Reload the page. |
 

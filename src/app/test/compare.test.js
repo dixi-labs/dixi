@@ -32,6 +32,11 @@ test('numbers are read the way people write them, with the size of their last di
   assert.equal(R.decimalOf(['3,75']), ',');
 });
 
+test('a cell full of spaces takes no time', () => {
+  const t = Date.now(); for (let i = 0; i < 2000; i++) { assert.equal(R.number('1' + ' '.repeat(190) + '!'), null); assert.equal(R.number('1' + ' '.repeat(5000) + i + '!'), null); }
+  assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`); assert.deepEqual(R.number('1' + ' '.repeat(3) + '200'), R.number('1 200')); assert.deepEqual(R.number('- \u00a0 1\u202f200'), { v: -1200, step: 1 });
+});
+
 test('dates are read at the level they were written', () => {
   const d = (s, level, o) => R.at(R.date(s, o || 'dmy'), level);
   assert.equal(d('3 Nov 2026', 'month'), '2026-11');

@@ -265,7 +265,7 @@
   function tryPreview(box: any, pre: any, v: any) {
     var url = 'r/' + encodeURIComponent(pre);
     box.innerHTML = '<div id="aiTt"><p class="note">Data loaded. Checking the page display…</p></div>'
-      + '<iframe id="aiXem" title="Preview" src="' + url + '?v=' + encodeURIComponent(v || '') + '#dixi-check" style="width:100%;height:440px;border:1px solid var(--line);border-radius:8px;background:#fff;margin:8px 0"></iframe>'
+      + '<iframe id="aiXem" title="Preview" src="' + url + '?frame=1&v=' + encodeURIComponent(v || '') + '#dixi-check" style="width:100%;height:440px;border:1px solid var(--line);border-radius:8px;background:#fff;margin:8px 0"></iframe>'
       + '<p style="margin:0 0 12px"><a class="btn sm" href="' + url + '" target="_blank" rel="noopener">Open the preview in a new tab</a></p>'
       + '<div class="field"><label for="aiKhac">Requested change</label><textarea id="aiKhac" rows="2" maxlength="4000" style="' + TEXTAREA_CSS + '" placeholder="' + (V.kind === 'app' ? 'e.g. Add a button that clears all fields' : 'e.g. Use the same color for each carrier in every chart') + '"></textarea></div>'
       + '<button type="button" class="btn sm" id="aiNho">Generate request for the AI</button><div id="aiNhoKq" aria-live="polite" style="margin-top:8px"></div>';

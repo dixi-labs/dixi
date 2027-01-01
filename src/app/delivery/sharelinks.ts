@@ -29,6 +29,7 @@ import path = require('node:path');
 import ledger = require('../lib/ledger.js');
 import P = require('../reports/period.js');
 import TZ = require('../lib/tz.js');
+import closedframe = require('../lib/closedframe.js');
 import crypto = require('node:crypto');
 import { CSS as FRAME_CSS, TIP_JS } from '../system/dixi-ui.js';
 import { readBody, jsonTo } from '../lib/http-util.js';
@@ -149,6 +150,13 @@ function serve(req: Req, res: Res, url: URL) {
       // Made to show some rows only. Row-level security was switched off since: never widen a link already sent to somebody.
       return errorPage(res, 403, 'Link no longer valid', 'This link was limited to part of the data, and row-level security is now off for the report. Ask the report owner for a new link.');
     }
+    // A closed page stands in a frame of Dixi: the browser asks for the page itself with the next request, and that one counts.
+    if (!isTrusted(it.report) && ctx.cockpit.netPolicy(it.report, it.period || '') && closedframe.alone(req, url)) {
+      const around = closedframe.page(token, url, titleOf(it.report), (require('../system/branding.js') as typeof import('../system/branding.js')).faviconTag());
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow', vary: 'accept-encoding, sec-fetch-dest',
+        'content-security-policy': `${res.getHeader('content-security-policy') || "frame-ancestors 'self'"}; ${closedframe.policy(ctx.cockpit.hostsOf(it.report))}` });
+      return res.end(req.method === 'HEAD' ? undefined : around);
+    }
     it.opens = (it.opens || 0) + 1;
     it.lastAt = now;
     saveLater();
@@ -191,9 +199,9 @@ function alreadySeen(it: Dict) {
 function sendFile(req: Req, res: Res, it: any, f: any) {
   const net = ctx.cockpit.netPolicy(it.report, it.period || '');         // a closed page may not talk to other addresses (lib/appnet.ts)
   const head = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store',
-    'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow', vary: 'accept-encoding',
+    'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow', vary: net ? 'accept-encoding, sec-fetch-dest' : 'accept-encoding',
     // Reports run in a sandbox (opaque origin) like the /r/ route — see SANDBOX_CSP in server.js.
-    'content-security-policy': `${res.getHeader('content-security-policy') || "frame-ancestors 'self'"}${isTrusted(it.report) ? '' : (net ? '; ' + net : '') + '; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms allow-modals'}` };
+    'content-security-policy': `${res.getHeader('content-security-policy') || "frame-ancestors 'self'"}${isTrusted(it.report) ? '' : (net ? '; ' + net : '') + '; sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms allow-modals' + (net ? ' allow-top-navigation-by-user-activation' : '')}` };       // in the frame a link opens in the whole page
   const fst = fs.statSync(f), countView = alreadySeen(it);
   const gz = `${f}.gz`;
   if (!countView && /\bgzip\b/.test(String(req.headers['accept-encoding'] || '')) && brandmark.gzOk(gz, fst)) {

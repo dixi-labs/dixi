@@ -77,7 +77,7 @@ An app is a package too, with the same draft, review, versions and access. One t
 Put scripts, styles, fonts and pictures into the page, and take the data from the queries. In a draft, in an app, and in a report that came through MCP,
 **Any AI chat** or the `dixi` command, the browser refuses every request to another address, except those an admin allowed in Dixi. The answer to
 `create_report` and `propose_change` names the addresses it found in the page. A package whose page
-uses WebRTC, or a link with `rel="preconnect"` or `rel="dns-prefetch"`, is refused.
+uses WebRTC, a link with `rel="preconnect"` or `rel="dns-prefetch"`, or `speculationrules`, is refused.
 
 ## The data model and the catalog
 

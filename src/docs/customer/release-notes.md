@@ -6,6 +6,19 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## 1.8.3 — 2 January 2027
+
+**Before you upgrade:** this version closes two security gaps, so upgrade soon. No new settings are needed, and nobody gains or loses access. Coming from 1.8.0 or
+earlier? Read the notes of 1.8.1 too. Take a backup, as always.
+
+**Security: pages that cannot contact other addresses**
+- Drafts, apps and reports sent by an AI now always open inside a frame of Dixi, also from a share link. Chrome and Edge could load an address in advance
+  for such a page, with data in it, when it was open in a tab of its own. Addresses, links and bookmarks stay the same. Print with Ctrl+P or with **Print** in Dixi.
+- A page with `speculationrules` is refused when an AI or the `dixi` command sends it, as one with `preconnect`.
+
+**Security: files made to be slow**
+- An old export or a Power BI project that somebody made on purpose to be slow can no longer hold up Dixi.
+
 ## 1.8.2 — 1 January 2027
 
 **Before you upgrade:** no new settings, and nobody gains or loses access. Coming from 1.8.0 or earlier? Version 1.8.1 closes a security gap, so upgrade soon and

@@ -21,10 +21,14 @@ const TAIL = Buffer.from('\n<style>#__dixi_pb{position:fixed;right:10px;bottom:1
   + '@media print{#__dixi_pb{position:fixed;opacity:1;box-shadow:none}}</style>'
   + `<a id="__dixi_pb" href="${SITE}" target="_blank" rel="noopener" title="Made with Dixi — reports and dashboards">`
   + '<i aria-hidden="true"></i>Powered by <b>Dixi</b></a>\n');
-// A report inside Dixi's own frame (live.js, assistant.js) is sandboxed: the browser treats a link in it as coming from another site
+// A report inside Dixi's own frame (live.js, assistant.js, closedframe.js) is sandboxed: the browser treats a link in it as coming from another site
 // and leaves out the sign-in. So a link opens in the whole page, as it does when the report stands alone. Links with a target of
 // their own, links within the page and pages outside a frame are left alone.
-const LINKS = Buffer.from('\n<script>(function(){if(self===top||!/\\/r\\/[^\\/]+$/.test(location.pathname))return;document.addEventListener("click",function(e){'
+// In the frame of a closed page (lib/closedframe.ts) two things stay as in a page that stands alone: Ctrl+P prints the report and not the page around
+// it, and a kept day of a live report shows its own header.
+const LINKS = Buffer.from('\n<script>(function(){if(self===top||!/\\/[rs]\\/[^\\/]+$/.test(location.pathname))return;'
+  + 'if(self.name==="dixi_page"){document.documentElement.classList.remove("dixi-framed");document.addEventListener("keydown",function(e){'
+  + 'if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&String(e.key).toLowerCase()==="p"){e.preventDefault();window.print()}})}document.addEventListener("click",function(e){'
   + 'var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,u;if(!a||a.target||a.hasAttribute("download"))return;try{u=new URL(a.href)}catch(x){return}'
   + 'if(!/^https?:$/.test(u.protocol)||(u.hash&&u.host===location.host&&u.pathname===location.pathname&&u.search===location.search))return;'
   + 'if(u.host===location.host){u.searchParams.delete("ask");u.searchParams.delete("frame");a.href=u.href}a.target="_top"},true)})()</script>\n');

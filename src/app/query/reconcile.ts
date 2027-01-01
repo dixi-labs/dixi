@@ -41,6 +41,8 @@ function number(x: any, decimal?: string | undefined) {
   if (typeof x === 'number') return Number.isFinite(x) ? { v: x, step: 10 ** -decimals(x) } : null;
   if (typeof x === 'boolean' || empty(x)) return null;
   let s = String(x).trim(), neg = false;
+  if (s.length > 200) return null;                                // no amount is this long
+  s = s.replace(/[\s\u00a0\u202f]+/g, ' ');                       // NUM tries every way to share out a row of spaces: with hundreds it takes seconds
   const p = /^\((.*)\)$/.exec(s); if (p) { neg = true; s = p[1].trim(); }
   const m = NUM.exec(s); if (!m) return null;
   if (/[-−–]/.test(m[1] + m[2])) neg = !neg;

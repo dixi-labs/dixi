@@ -108,8 +108,8 @@ it('the same theme gives the same charts in Edit, in View, in the .html file and
   await page.goto(require('node:url').pathToFileURL(file).href); await page.until('document.querySelector("#grid .bd svg")', 'the file'); assert.deepEqual((await page.js(LOOK)).Mix, edit.Mix, '.html'); assert.deepEqual(await page.js(pageCss), css); await shot('theme-file');
   const r = await post('/_dash/draft', { id, n: 2 }); let ph = ''; for (let i = 0; i < 400 && !['san-sang', 'loi'].includes(ph); i++) { await page.sleep(100); ph = ((await (await fetch(base + '/_status', { headers: as(ADMIN) })).json())[r.report + '-preview'] || {}).phase || ''; } assert.equal(ph, 'san-sang');
   for (const mode of ['light', 'dark']) {
-    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] }); await page.goto(`${base}/r/${r.report}-preview?frame=1`); await page.until('document.querySelectorAll("svg.vz [data-k]").length>3', 'the report'); await page.sleep(300);
-    const seen = await page.js(LOOK); for (const k of ['Shops', 'Split']) assert.deepEqual(seen[k], edit[k], mode + ' report, ' + k); assert.deepEqual(await page.js(pageCss), css); await shot('theme-report-' + mode);
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] }); await page.goto(`${base}/r/${r.report}-preview`); page.inside(true); await page.until('document.querySelectorAll("svg.vz [data-k]").length>3', 'the report'); await page.sleep(300);
+    const seen = await page.js(LOOK); for (const k of ['Shops', 'Split']) assert.deepEqual(seen[k], edit[k], mode + ' report, ' + k); assert.deepEqual(await page.js(pageCss), css); await shot('theme-report-' + mode); page.inside(false);
   }
   await page.send('Emulation.setEmulatedMedia', { features: [] });
 });

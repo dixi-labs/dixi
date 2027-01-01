@@ -46,8 +46,9 @@ type is one word on the item (`cockpit-core/items.ts`), next to its topic, a fre
   and could send it anywhere, in a draft as soon as the reviewer opens it. The header of the page tells the browser to refuse it; an admin allows
   single addresses per item. A published package that a person uploaded in Dixi, and everything published before this rule, is only reported: many of
   them load a font or a chart library from the web. The mark is `closed`, on the version (`versions.json`) and on each period built from it, so a kept
-  period does not change when another version is published. **Limit:** a link, or a script that opens another page, still works. The person sees that
-  page open. WebRTC and `preconnect` get past the header too, and no browser setting of the page stops them (measured in Chrome and Edge).
+  period does not change when another version is published. Such a page always stands in a frame
+  of Dixi (`lib/closedframe.ts`): opened alone, it could load an address in advance or move itself to another one, and a browser refuses both only in a frame.
+  **Limit:** a link that somebody clicks still opens another page, and the person sees it open. WebRTC and `preconnect` get past the header too, and no browser setting of the page stops them (measured in Chrome and Edge).
   A package from an AI or a token is refused when its page has one of them. That check reads the text of the page; the person who publishes still reviews the draft.
 
 ## AI proposes, a person publishes

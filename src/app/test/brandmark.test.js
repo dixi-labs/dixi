@@ -44,6 +44,10 @@ test('the tail holds the badge, and the script that opens links of a framed repo
   assert.equal(click('https://example.org/', { target: '_blank' })[0], '_blank');
   assert.equal(click('mailto:finance@example.com')[0], '');
   assert.equal(click('https://dixi.example.com/r/costs', {}, false)[0], '', 'not in a frame: nothing changes');
+  // The frame around a closed page (lib/closedframe.ts): Ctrl+P prints the report, and only there. In a share link a link opens in the whole page too.
+  const on = (name, path) => { const got = {}; let printed = 0; new Function('self', 'top', 'location', 'document', 'window', js)({ name }, {}, new URL('https://dixi.example.com' + path), { addEventListener: (n, fn) => { got[n] = fn; }, documentElement: { classList: { remove() {} } } }, { print: () => { printed++; } });
+    if (got.keydown) got.keydown({ ctrlKey: true, key: 'p', preventDefault() {} }); return [!!got.click, printed]; };
+  assert.deepEqual([on('dixi_page', '/r/stores'), on('dixi_page', '/s/abc?frame=1'), on('', '/r/stores'), on('dixi_page', '/_models')], [[true, 1], [true, 1], [true, 0], [false, 0]]);
 });
 
 test('the .gz holds file + badge in one member; a .gz of the bare file is refused', async () => {

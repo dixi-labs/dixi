@@ -47,11 +47,13 @@ async function person(id, list = files()) {
   ok(await call(`/_upload_pkg?id=${id}&seq=1&total=1&sha256=${crypto.createHash('sha256').update(raw).digest('hex')}`, { raw: zlib.gzipSync(raw) })); await ready(`${id}-preview`);
 }
 async function publish(id) { await post('/_pkg_activate', Object.assign({ id, periodOk: true, joinsOk: true }, (await review(id)).seen)); await ready(id); }
-/** What arrives at the other server when somebody opens this page. */
-async function arrives(p) {
+/** What arrives at the other server when somebody opens this page. closed = it must stand in the frame of Dixi. */
+async function arrives(p, closed = true) {
   hits.length = 0; const tab = await browser.page({ headers: HEAD });
   try {
-    await tab.goto(`http://127.0.0.1:${PORT}${p}`); await tab.until('window.GOT', 'the data of the page'); assert.equal(await tab.js('window.GOT'), 'Harbor', 'the page has the data');
+    await tab.goto(`http://127.0.0.1:${PORT}${p}`); assert.equal(await tab.js("!!document.querySelector('iframe[name=dixi_page]')"), closed, p);
+    if (closed) { await tab.untilInFrame('window.GOT', 'the data of the page'); assert.equal(await tab.inFrame('window.GOT'), 'Harbor'); await tab.inFrame('window.LEAVE && LEAVE()'); }
+    else { await tab.until('window.GOT', 'the data of the page'); assert.equal(await tab.js('window.GOT'), 'Harbor', 'the page has the data'); }
     await sleep(700); return [...new Set(hits)].sort();          // the headers of the tests make the browser ask first (OPTIONS): the address is there twice
   } finally { await tab.close(); }
 }
@@ -96,7 +98,8 @@ test('an address an admin allowed works, and no other', async () => {
     try {
       await tab.goto(`http://127.0.0.1:${PORT}/r/bot`);
       // No server answers at either address: what counts is whether the browser refused to ask.
-      const refused = await tab.js(`(async()=>{const no=[];document.addEventListener('securitypolicyviolation',(e)=>/invalid/.test(e.blockedURI)&&no.push(e.blockedURI));
+      await tab.untilInFrame("document.readyState==='complete'", 'the report in its frame');
+      const refused = await tab.inFrame(`(async()=>{const no=[];document.addEventListener('securitypolicyviolation',(e)=>/invalid/.test(e.blockedURI)&&no.push(e.blockedURI));
         for(const h of ['${host}','other.example.invalid']){await fetch('https://'+h+'/v1').catch(()=>{});await new Promise((ok)=>{const i=new Image();i.onerror=i.onload=ok;i.src='https://'+h+'/p.png';});}
         await new Promise((ok)=>setTimeout(ok,100));return no.sort();})()`);
       assert.deepEqual(refused, ['https://other.example.invalid/p.png', 'https://other.example.invalid/v1']);
@@ -119,7 +122,7 @@ test('a package a person uploaded: its draft is closed and the review warns; pub
   await person('old'); assert.match((await call('/r/old-preview')).csp, SHUT);
   const x = await review('old'); assert.deepEqual([x.blocked, x.opensLater], [[new URL(AWAY).host], true]);
   if (browser) assert.deepEqual(await arrives('/r/old-preview'), []);
-  await publish('old'); assert.doesNotMatch((await call('/r/old')).csp, /default-src|connect-src/); if (browser) assert.deepEqual(await arrives('/r/old'), ALL);
+  await publish('old'); assert.doesNotMatch((await call('/r/old')).csp, /default-src|connect-src/); if (browser) assert.deepEqual(await arrives('/r/old', false), ALL);
   assert.deepEqual((({ closed, blocked, open }) => ({ closed, blocked, open }))(ok(await call('/_item/blocked?id=old'))), { closed: false, blocked: [], open: [new URL(AWAY).host] });
 });
 
@@ -142,7 +145,7 @@ test('reports from before this existed: published ones are left alone, a draft t
   fs.writeFileSync(book, JSON.stringify(v));
   const dir = path.join(work, 'bot', 'periods'); for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) { const m = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); delete m.closed; fs.writeFileSync(path.join(dir, f), JSON.stringify(m)); }
   await start(); await ready('bot');
-  assert.doesNotMatch((await call('/r/bot')).csp, /default-src/); if (browser) assert.deepEqual(await arrives('/r/bot'), ALL);
+  assert.doesNotMatch((await call('/r/bot')).csp, /default-src/); if (browser) assert.deepEqual(await arrives('/r/bot', false), ALL);
   await ready('waits-preview'); assert.match((await call('/r/waits-preview')).csp, SHUT); await publish('waits'); assert.match((await call('/r/waits')).csp, SHUT);
 });
 
@@ -159,7 +162,37 @@ test('a page with something the browser cannot block does not get in, from an AI
   assert.equal((await call('/_status')).json['rtc-preview'], undefined, 'nothing was stored');
 });
 
+test('a page that asks for addresses in advance, or moves itself away, stands in a frame where neither works', async () => {
+  // The name is put together by the page, so the text says nothing. 127.0.0.1 and localhost: another site as well as the same.
+  const ask = `<script>for (const h of ['${AWAY}', '${AWAY.replace('127.0.0.1', 'localhost')}']) { const e = document.createElement('script'); e.type = ['specu', 'rules'].join('lation');
+    e.textContent = JSON.stringify({ prefetch: [{ source: 'list', eagerness: 'immediate', urls: [h + '/ahead?Harbor'] }], prerender: [{ source: 'list', eagerness: 'immediate', urls: [h + '/drawn?Harbor'] }] }); document.head.append(e); }
+    window.LEAVE = () => { location.href = '${AWAY}/moved?Harbor'; };</script></body>`;
+  await ai('create_report', { code: 'ahead', title: 'Sales <1>', note: 'Sales of Harbor Lane Market.', files: files(page(false).replace('</body>', () => ask)) });
+  const link = async () => '/' + (await post('/_shares', { report: 'ahead', days: 7, note: 'x' })).path, dest = (d) => ({ headers: Object.assign({ 'sec-fetch-dest': d, accept: 'text/html' }, HEAD) });
+  if (browser) assert.deepEqual(await arrives('/r/ahead-preview'), []);
+  await publish('ahead'); const s = await link();
+  if (browser) for (const p of ['/r/ahead', '/r/ahead?frame=1', '/r/ahead?ask=0', s, s + '?frame=1']) assert.deepEqual(await arrives(p), [], p);
+  // http.request: fetch() does not let a program choose this header.
+  const raw = (p, headers) => new Promise((ok2, no) => http.get({ host: '127.0.0.1', port: PORT, path: p, headers: Object.assign({}, HEAD, headers) }, (r) => { let t = ''; r.on('data', (b) => { t += b; }); r.on('end', () => ok2({ status: r.statusCode, text: t, h: r.headers })); }).on('error', no));
+  for (const p of ['/r/ahead', '/r/ahead?frame=1&period=', s]) {
+    const top = await raw(p, dest('document').headers); assert.equal(top.status, 200); assert.match(top.text, /<title>Sales &lt;1&gt;<\/title>/); assert.doesNotMatch(top.text, /ingestInlineGz/);
+    assert.match(top.h['content-security-policy'], /default-src 'none'.*frame-src 'self'$/); assert.match(top.h.vary, /sec-fetch-dest/);
+    const inside = await raw(p, dest('iframe').headers); assert.match(inside.text, /ingestInlineGz/); assert.match(inside.h['content-security-policy'], SHUT); assert.match(inside.h.vary, /sec-fetch-dest/);
+  }
+  // Plain http: the browser sends no such header. Then Dixi's own frames say so in the address, and a program gets the file.
+  assert.match((await raw('/r/ahead', { accept: 'text/html' })).text, /name="dixi_page"/); assert.match((await raw('/r/ahead?frame=1', { accept: 'text/html' })).text, /ingestInlineGz/); assert.match((await raw('/r/ahead', { accept: '*/*' })).text, /ingestInlineGz/);
+  const file = await raw('/r/ahead?download=1', dest('document').headers); assert.match(file.text, /ingestInlineGz/); assert.equal(file.h['content-disposition'], 'attachment');
+  // Opens are counted once, and an allowed address may be shown in the frame.
+  const before = (await call('/_shares')).text.match(/"opens":(\d+)/); assert.ok(before); await raw(s, dest('document').headers); assert.equal((await call('/_shares')).text.match(/"opens":(\d+)/)[1], before[1]);
+  await post('/_item', { id: 'ahead', hosts: 'api.example.invalid' }); assert.match((await raw('/r/ahead', dest('document').headers)).h['content-security-policy'], /frame-src 'self' https:\/\/api\.example\.invalid$/);
+  // A report that is not closed stands alone, as before.
+  await person('plain'); await publish('plain'); assert.match((await raw('/r/plain', dest('document').headers)).text, /ingestInlineGz/);
+});
+
 test('what the browser cannot block, in the text of a page', () => {
+  const AHEAD = ['<script type="speculationrules">'];
+  for (const s of ['<script type="speculationrules">{}</script>', "e.type = 'speculation' + 'rules'", 'e.type="\\x73peculationrules"', '<SCRIPT TYPE=SpeculationRules>']) assert.deepEqual(net.unstoppable(s), AHEAD, s);
+  for (const s of ["l.relList.add('preconnect')", "l.relList.add('a', 'preconnect')", "l['rel'] = 'preconnect'", '<link rel="\npreconnect" href=x>', "l.rel = '\\npreconnect'", "var r = 'preconnect'; l.rel = r", "l.relList['add']('preconnect')", "l.setAttribute(k, 'preconnect')"]) assert.deepEqual(net.unstoppable(s), ['<link rel="preconnect">'], s);
   const RTC = ['WebRTC (RTCPeerConnection)'], PRE = ['<link rel="preconnect">'];
   for (const s of ['new RTCPeerConnection()', 'new webkitRTCPeerConnection()', "window['RTCPeer' + 'Connection']", 'window["\\x52TCPeerConnection"]', 'new \\u0052TCPeerConnection()', 'new \\u{52}TCPeerConnection()']) assert.deepEqual(net.unstoppable(`<script>${s}</script>`), RTC, s);
   for (const s of ['<link rel="preconnect" href="https://a.example.com">', '<LINK href=//a.example.com REL=PreConnect>', "<link rel='stylesheet preconnect' href=x>", '<link rel="pre&#99;onnect">', "l.rel = 'preconnect'", "l.rel='pre'+'connect'", "l.setAttribute('rel', 'preconnect')", 'h("link",{rel:"preconnect"})', 'x = "<link rel=\\"preconnect\\">"']) assert.deepEqual(net.unstoppable(s), PRE, s);

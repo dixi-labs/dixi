@@ -51,7 +51,8 @@ function tokens(dax: string): Token[] {
 /** `names`: [table or '', field] as written; `tables`: words that may be the name of a table (the caller knows which are). */
 function look(dax: string): Look {
   const t = tokens(dax), names: Look['names'] = [], tables = new Set<string>(), functions = new Set<string>(), why = new Set<string>(), vars = new Set<string>();
-  let level: Level = 'ok', inside: string[] = [], nestedVar = false;
+  const inside: string[] = [], open: Record<string, number> = { CALCULATE: 0, FILTER: 0 };      // the functions around this place, and how many of these two
+  let level: Level = 'ok', named = 0, nestedVar = false;
   const raise = (l: Level, text: string) => { if (RANK[l] > RANK[level]) level = l; if (text) why.add(text); };
   t.forEach((x, i) => {
     const next = t[i + 1], before = t[i - 1];
@@ -64,16 +65,16 @@ function look(dax: string): Look {
         else {
           raise(known[0], known[1]);
           // One condition is plain. A filter inside a filter depends on the order in which they apply.
-          if ((up === 'CALCULATE' || up === 'FILTER') && inside.includes(up)) raise('review', 'Conditions inside conditions');
+          if (open[up] > 0) raise('review', 'Conditions inside conditions');
         }
-      } else if (up === 'VAR') { if (next && next.k === 'word') vars.add(next.v.toLowerCase()); if (inside.some(Boolean)) nestedVar = true; }
+      } else if (up === 'VAR') { if (next && next.k === 'word') vars.add(next.v.toLowerCase()); if (named) nestedVar = true; }
       else if (next && next.k === 'field') names.push([x.v, next.v]);
       else if (!KEYWORDS.has(up) && !vars.has(x.v.toLowerCase())) tables.add(x.v);
     } else if (x.k === 'table') { if (next && next.k === 'field') names.push([x.v, next.v]); else tables.add(x.v); }
     else if (x.k === 'field') { if (!(before && (before.k === 'table' || (before.k === 'word' && !KEYWORDS.has(before.v.toUpperCase()))))) names.push(['', x.v]); }
     else if (x.k === 'op') {
-      if (x.v === '(') inside.push(before && before.k === 'word' ? before.v.toUpperCase() : '');
-      else if (x.v === ')') inside = inside.slice(0, -1);
+      if (x.v === '(') { const f = before && before.k === 'word' ? before.v.toUpperCase() : ''; inside.push(f); if (f) named++; if (f in open) open[f]++; }
+      else if (x.v === ')') { const f = inside.pop(); if (f) named--; if (f && f in open) open[f]--; }
     }
   });
   if (nestedVar || vars.size > 4) raise('review', 'Calculates in several steps (VAR)');

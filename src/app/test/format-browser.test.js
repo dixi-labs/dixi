@@ -141,7 +141,7 @@ it('the same format gives the same chart in Edit, in View, in the .html file and
   const file = path.join(work, 'looks.html'); fs.writeFileSync(file, await (await fetch(`${base}/_dash/download?id=${id}&as=html`, { headers: as(ADMIN) })).text());
   await page.goto(require('node:url').pathToFileURL(file).href); await page.until('document.querySelectorAll("#grid .bd svg").length===2', 'the file'); assert.deepEqual(await see('#grid .blk:first-child .bd'), edit.Bars, '.html'); await shot('format-file');
   const r = await post('/_dash/draft', { id, n: 1 }); let ph = ''; for (let i = 0; i < 400 && !['san-sang', 'loi'].includes(ph); i++) { await page.sleep(100); ph = ((await (await fetch(base + '/_status', { headers: as(ADMIN) })).json())[r.report + '-preview'] || {}).phase || ''; } assert.equal(ph, 'san-sang');
-  await page.goto(`${base}/r/${r.report}-preview?frame=1`); await page.until('document.querySelector("svg.vz [data-k]")', 'the report'); await page.sleep(300); assert.deepEqual(await see('[data-dxb]'), edit.Shops, 'report draft'); await shot('format-report');
+  await page.goto(`${base}/r/${r.report}-preview`); page.inside(true); await page.until('document.querySelector("svg.vz [data-k]")', 'the report'); await page.sleep(300); assert.deepEqual(await see('[data-dxb]'), edit.Shops, 'report draft'); await shot('format-report'); page.inside(false);
 });
 
 it('row-level security: the panel, the page and the answers never name a value outside the rows of the person', async () => {

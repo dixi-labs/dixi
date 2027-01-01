@@ -65,6 +65,13 @@ test('the request for an AI has the formulas; values in them only when asked', (
   assert.ok(!yes.includes('Secret region'), 'never what a row rule says');
 });
 
+test('a formula with very many brackets is read at once', () => {
+  const D = require('../move/dax.js'), t = Date.now(), n = 300000;
+  assert.equal(D.look('('.repeat(n) + ')'.repeat(n)).level, 'ok'); assert.equal(D.look('FILTER('.repeat(n / 6)).level, 'review');
+  assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`);          // it was minutes: the open brackets were copied at every closing one
+  assert.ok(D.look('CALCULATE(SUM(T[a]), FILTER(T, CALCULATE(1)))').why.includes('Conditions inside conditions')); assert.ok(!D.look('CALCULATE(1) + CALCULATE(2)').why.includes('Conditions inside conditions'));
+});
+
 test('formulas: what is unknown is never called easy', () => {
   const l = (d) => D.look(d).level;
   assert.equal(l('SUM(Sales[Amount]) / 1000'), 'ok');

@@ -7,8 +7,10 @@ import path = require('node:path');
 import cockpit = require('../cockpit.js');
 import exportx = require('../reports/exportx.js');
 import brandmark = require('../system/brandmark.js');
+import branding = require('../system/branding.js');
 import rls = require('../access/rls.js');
 import live = require('../reports/live.js');
+import closedframe = require('../lib/closedframe.js');
 import assistant = require('../ai/assistant.js');
 
 export = (server: Dict) => {
@@ -103,11 +105,16 @@ export = (server: Dict) => {
       res.writeHead(302, { location: `${encodeURIComponent(m[1])}${q.size ? '?' + q : ''}`, 'cache-control': 'no-store' });
       return res.end();
     }
+    // A closed page may not take the frame it stands in to another address (lib/closedframe.ts says so for the third kind of frame).
+    const inFrame = () => {
+      if (canSandbox(m[1]) && cockpit.netPolicy(m[1], asked)) res.setHeader('content-security-policy', `${res.getHeader('content-security-policy')}; ${closedframe.frameSrc(cockpit.hostsOf(m[1]))}`);
+    };
     // Reports with the assistant open inside Dixi's page with the Ask button; the report itself is asked for again with ?ask=0.
-    if (assistant.frames(user, m[1], url.searchParams)) return send(200, 'text/html; charset=utf-8', assistant.framePage(m[1], url.search));
+    if (assistant.frames(user, m[1], url.searchParams)) { inFrame(); return send(200, 'text/html; charset=utf-8', assistant.framePage(m[1], url.search)); }
     // A live report (today's numbers) opens in the live frame: Dixi's own page with the status bar, the report in an
     // iframe below (?frame=1 = the iframe's own request, served as usual below). Must come BEFORE the sandbox header.
     if (!url.searchParams.has('frame') && live.wants(m[1], String(url.searchParams.get('period') || ''))) {
+      inFrame();
       return send(200, 'text/html; charset=utf-8', live.framePage(m[1], { search: url.search, edit: cockpit.canEdit(user, m[1].replace(/-preview$/, '')) }));
     }
     const ownCsp = res.getHeader('content-security-policy');
@@ -149,7 +156,17 @@ export = (server: Dict) => {
       // An app, a draft and a report an AI sent may not talk to other addresses either (lib/appnet.ts). Asked here, when it is known which
       // period goes out: a live refresh above may just have made it.
       const net = canSandbox(m[1]) ? cockpit.netPolicy(m[1], wantedPeriod) : '';
-      if (net) res.setHeader('content-security-policy', `${ownCsp}; ${net}; ${SANDBOX_CSP}`);
+      if (net) {
+        res.setHeader('vary', 'accept-encoding, sec-fetch-dest');
+        // «Download .html»: a file, never a page that opens.
+        if (url.searchParams.has('download')) res.setHeader('content-disposition', 'attachment');
+        else if (closedframe.alone(req, url)) {
+          res.setHeader('content-security-policy', `${ownCsp}; ${closedframe.policy(cockpit.hostsOf(m[1]))}`);
+          const r = REPORTS.find((x: Dict) => x.id === m[1]);
+          return send(200, 'text/html; charset=utf-8', closedframe.page(m[1], url, String(cockpit.titleOf(m[1]) || (r && r.title) || m[1]), branding.faviconTag()));
+        }
+        res.setHeader('content-security-policy', `${ownCsp}; ${net}; ${SANDBOX_CSP}`);
+      }
       // Row-level security (rls.js, the row-level security design notes): a scoped viewer gets a file holding ONLY their rows,
       // built from the period's kept data. Never fall back to the full file: no kept data = refuse.
       // ?as=<email> (report owner / admin only) shows exactly the file that person would receive.
@@ -177,7 +194,7 @@ export = (server: Dict) => {
         // all those bytes again. Now: ETag by (size, modification time) so the next time returns 304, and use the
         // precompressed copy if there is one (compressed in the background after the first open, see ensureGz — never blocks someone waiting).
         const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${brandmark.on() ? '-b2' : '-2'}${net ? '-n' + crypto.createHash('sha256').update(net).digest('hex').slice(0, 8) : ''}"`;   // the tail after the file, with or without the badge; and a copy kept by a browser follows what the app may reach
-        const cacheHdr = 'private, max-age=0, must-revalidate';
+        const cacheHdr = 'private, max-age=0, must-revalidate', vary = net ? 'accept-encoding, sec-fetch-dest' : 'accept-encoding';
         const t0 = Date.now();
         const period = wantedPeriod;
         const gz = `${f}.gz`;
@@ -208,7 +225,7 @@ export = (server: Dict) => {
       if (wantGz && gzReady) {
         const gst = fs.statSync(gz);
         if (brandmark.gzOk(gz, st)) {
-          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip', 'content-length': gst.size, etag, 'cache-control': cacheHdr, vary: 'accept-encoding' });
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip', 'content-length': gst.size, etag, 'cache-control': cacheHdr, vary });
           recordServe(200, 'gzip', gst.size, false);
           return fs.createReadStream(gz).pipe(res);
         }
@@ -216,7 +233,7 @@ export = (server: Dict) => {
       const startedGzip = wantGz && !gzReady;
       if (wantGz) ensureGz(f, gz);
       const size = st.size + brandmark.tail().length;
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': size, etag, 'cache-control': cacheHdr, vary: 'accept-encoding' });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': size, etag, 'cache-control': cacheHdr, vary });
       recordServe(200, 'plain', size, startedGzip);
       return brandmark.pipeTo(f, res);
       };
