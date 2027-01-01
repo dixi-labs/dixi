@@ -38,7 +38,7 @@ at that moment sees an empty report.
 Skip this part if you want to change your own report right away.
 
 1. In the **Library**, click **Load samples**. This adds the table `sample_sales`: nine stores in three regions, two years.
-2. Click **Build with AI → New report** and paste this under **What should the report show?**
+2. Click **Library → ＋ Add → Build with AI → New report** and paste this under **What should the report show?**
 
    ```text
    Store sales of Harbor Lane Market: total revenue and total orders, revenue by month,
@@ -90,7 +90,7 @@ What to write in each column:
 | `valid_to` | No | The last day of access. Empty means no end | Dixi does not read this column. The query in step 4 does |
 | `note` | No | Why the person has this row | For you, a year from now |
 
-For somebody outside your company, always set `valid_to`. In rows that you type in or upload under **Data scopes** Dixi insists on an end date for them. In rows from a database it does not.
+For somebody outside your company, always set `valid_to`. In rows that you type in or upload under **Access → Row-level security** Dixi insists on an end date for them. In rows from a database it does not.
 
 Rows add up: more rows show more. To take access away, remove the row or set `valid_to`.
 
@@ -102,7 +102,7 @@ One row in the example has a mistake. Leave it in for now: step 5 shows how Dixi
 |---|---|---|
 | **In your database** | People change often, or HR already has the list | Continue here |
 | **In Dixi, as an uploaded file** | You have no database, or you want to practice | [Skip to the file](#no-database-keep-the-table-in-dixi) |
-| **Typed in** | There are only a few people | **People → Data scopes → + Add access**, then go on with step 5 |
+| **Typed in** | There are only a few people | **Access → Row-level security → + Add access**, then go on with step 5 |
 
 ### In your database
 
@@ -155,7 +155,7 @@ Leave **Who can upload** empty. Then only admins can change the list.
 
 ## 4. Let Dixi read the table every day
 
-Open **People → Data scopes → Database sync**.
+Open **Access → Row-level security → Database sync**.
 
 1. **Connection:** your database. For the uploaded file: **Dixi tables**.
 2. **Query:**
@@ -195,7 +195,7 @@ UPDATE row_access SET value = 'South' WHERE email = 'eva.stone@harborlane.exampl
 
 ## 6. Ask the AI to change the report
 
-**Build with AI → Change a report**, choose the report and describe the change. Three sentences are enough:
+**Library → ＋ Add → Build with AI → Change a report**, choose the report and describe the change. Three sentences are enough:
 
 ```text
 Each regional manager must see only the stores of their own region.
@@ -243,7 +243,7 @@ Click **Publish**.
 
 ## 8. Check it like the reader
 
-**People → Data scopes → Check a person**, enter Ana's address.
+**Access → Row-level security → Check a person**, enter Ana's address.
 
 ![Check a person: Ana sees 24 of 72 rows by month and 72 of 216 rows by store](img/rows-check.png)
 

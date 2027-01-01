@@ -130,10 +130,42 @@
     }).join('');
   }
 
-  /** Reports, Apps and Drafts are tabs of the Library, so its menu item stays highlighted on them. */
+  /** One menu item, several pages: they are tabs of each other. The key is the item, its first tab the person may open is where it leads. */
+  var NAV_TABS: Record<string, string[][]> = {
+    access: [['people', 'People'], ['nhom', 'Groups'], ['shares', 'Share links'], ['acl', 'By report'], ['scopes', 'Row-level security'], ['admins', 'Admins']],
+    lich: [['lich', 'Schedules'], ['tele', 'Channels']],
+    health: [['health', 'Health'], ['usage', 'Usage']],
+  };
+  var NAV_TITLE: Record<string, string> = { access: 'Access', lich: 'Schedules', health: 'Health' };
+  /** The menu item a page belongs to, '' for a page without tabs. */
+  function tabsOf(view: any) { return Object.keys(NAV_TABS).filter(function (k) { return NAV_TABS[k].some(function (t) { return t[0] === view; }); })[0] || ''; }
+  /** Report owners make share links; Schedules is for everybody; the other tabs are for admins. In the live demo they are locked. */
+  function tabOpen(view: string) {
+    var d = S.data, me = d.me;
+    if (me.isGuest) return false;
+    if (view === 'shares') return d.env.share !== false && (me.isAdmin || (d.reports || []).some(function (r: any) { return r.canOwn && !r.isPreview; }));
+    return view === 'lich' || !!me.isAdmin;
+  }
+  function openTabs(item: string) { return NAV_TABS[item].filter(function (t) { return tabOpen(t[0]); }); }
+  /** The heading and the tabs of the open page. A person with one tab reads its name as the heading, without a strip of one. */
+  function drawNavTabs(view: string) {
+    var locked = view === 'lock', cur = locked ? S.lock : view, item = tabsOf(cur), box = $('.view[data-view="' + view + '"]'), el = box && box.querySelector('[data-ptabs]'); if (!el) return;
+    if (!item) { el.hidden = true; return; }
+    var tabs = locked ? NAV_TABS[item].filter(function (t) { return LOCKS[t[0]]; }) : openTabs(item);
+    box.querySelector('h1').textContent = tabs.length > 1 ? NAV_TITLE[item] : tabs.length ? tabs[0][1] : NAV_TITLE[item];
+    el.hidden = tabs.length < 2;
+    redraw(el, tabs.map(function (t) {
+      return '<button data-go="' + (locked ? 'lock" data-lock="' : '') + t[0] + '"' + (t[0] === cur ? ' aria-current="page"' : '') + '>' + esc(t[1]) + '</button>';
+    }).join(''));
+    showOpenTab(el);
+  }
+  /** On a phone a strip of tabs scrolls sideways: the open tab is the one to see. */
+  function showOpenTab(el: any) {
+    var on: any = el.querySelector('[aria-current]'); if (on && el.scrollWidth > el.clientWidth) el.scrollLeft = on.offsetLeft - el.offsetLeft - 24;
+  }
+  /** A menu item stays highlighted on all its tabs: those of the Library, and those of NAV_TABS. */
   function navActive(view: any) {
-    return S.view === view || (view === 'catalog' && isLibrary(S.view))
-      || (view === 'people' && (S.view === 'acl' || S.view === 'admins' || S.view === 'scopes'));
+    return S.view === view || (view === 'catalog' && isLibrary(S.view)) || (!!tabsOf(view) && tabsOf(view) === tabsOf(S.view));
   }
   // Frame pages ask the cockpit to open another view, e.g. {dixi:'open', view:'entry', frame:'entry#fill=…'}.
   window.addEventListener('message', function (e) {
@@ -150,19 +182,21 @@
   }
   /** One menu group: heading + items. A group with no visible item is not drawn at all. */
   function navGroup(heading: string, html: string) { return html ? '<h4>' + esc(heading) + '</h4><div>' + html + '</div>' : ''; }
-  /** Menu (14.12.2026): five groups named by what is inside them - REPORTS, DATA, AUTOMATION, SHARING,
-   *  SYSTEM. Design rules, kept for every future item:
-   *   1. 2-4 items per group, no group of one; a variant of a page is a TAB of that page, not a new item.
-   *   2. One icon per item, never reused.
-   *   3. A number has one of two meanings only: grey = how many objects the page lists; red = problems to
-   *      handle (Health). Nothing else gets a number.
-   *   4. Hidden by role, never shown greyed out: viewers see REPORTS; editors also see the builder and DATA;
-   *      admins see everything. Kept from earlier decisions: Workspaces and Schedules ALWAYS show
-   *      (12.12.2026), Workspaces first (01.12.2026).
-   *   5. Daily items on top, settings at the bottom. */
+  /** Menu (01.01.2027): three groups named by what is inside them: CONTENT to read and build, DATA behind it, SYSTEM around it.
+   *  Twelve items at most, so an admin sees all of them without scrolling. Rules for every future item:
+   *   1. A page about the same thing as another one is a TAB of it (NAV_TABS, and LIBRARY in reports.ts), not a new item.
+   *      An item of its own needs its own question: «who may see what» is Access, whether by person, group or link.
+   *   2. What belongs to a tool is inside the tool: the charts to choose from and the templates are in Dashboard builder.
+   *   3. One icon per item, never reused.
+   *   4. A number has one of two meanings only: grey = how many objects the page lists; red = problems to handle (Health).
+   *   5. Hidden by role, never shown greyed out (except in the live demo). Workspaces and Schedules ALWAYS show
+   *      (12.12.2026), Workspaces first (01.12.2026). Trash stays an item: people look for it when something is gone.
+   *   6. An address never dies: a page that becomes a tab keeps the one it had (HASH in navigation.ts). */
+  function lockActive(key: any) { return S.view === 'lock' && (S.lock === key || (!!tabsOf(key) && tabsOf(key) === tabsOf(S.lock))); }
+  function navBuilder() { return '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>'; }
   /** A menu item of the live demo that a guest sees but cannot use: it opens the locked page of that feature. */
   function navLock(key: any, icon: any, label: any) {
-    return '<button class="nav-i nav-lock" data-go="lock" data-lock="' + key + '" aria-current="' + (S.view === 'lock' && S.lock === key ? 'true' : 'false') + '" title="Locked in the live demo">'
+    return '<button class="nav-i nav-lock" data-go="lock" data-lock="' + key + '" aria-current="' + (lockActive(key) ? 'true' : 'false') + '" title="Locked in the live demo">'
       + '<span>' + ic(icon) + esc(label) + '</span><span class="n">' + ic('lock') + '</span></button>';
   }
   /** Live demo (guest): the same menu as an admin. Reports, dashboards, Explore and the Builder work on sample data;
@@ -173,18 +207,19 @@
     $('#nav').innerHTML = navGroup('Content',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)
         + navBtn('catalog', 'list', 'Library', all.length)
-        + (t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : '')
-        + navBtn('charts', 'pie', 'Chart gallery', ''))
-      + navGroup('Data', L('conn', 'db', 'Connections') + navBtn('explore', 'explore', 'Explore', '') + L('entry', 'form', 'Data entry'))
-      + navGroup('Automation', L('lich', 'cal', 'Schedules') + L('tele', 'send', 'Channels'))
-      + navGroup('Sharing', L('people', 'person', 'People') + L('nhom', 'users', 'Groups') + L('shares', 'link', 'Share links'))
-      + navGroup('System', L('health', 'pulse', 'Health') + L('usage', 'chart', 'Usage') + L('trash', 'trash', 'Trash') + L('settings', 'gear', 'Settings'));
+        + (t.builder ? navBuilder() : ''))
+      + navGroup('Data', L('conn', 'db', 'Connections') + navBtn('explore', 'explore', 'Explore', '')
+        + L('metrics', 'book', 'Catalog') + L('entry', 'form', 'Data entry'))
+      + navGroup('System', L('lich', 'cal', 'Schedules') + L('people', 'users', 'Access') + L('health', 'pulse', 'Health')
+        + L('trash', 'trash', 'Trash') + L('settings', 'gear', 'Settings'));
   }
   // What each locked page says, and the sample rows drawn (blurred) behind the card. Sample names only (Harbor Lane).
   // g = the setup guide (help.js, docs/customer) the card links to: how to do this in your own copy.
   var LOCKS: Dict = {
     conn: { t: 'Connections', g: 'connect-your-data', d: 'Connect a database (Postgres, MySQL, SQL Server, Oracle, ClickHouse), a data warehouse (BigQuery, Snowflake, Databricks, Redshift, Athena, Trino), files on S3 or Google Cloud Storage, Google Sheets, Excel 365 or a CSV / JSON link. Passwords are encrypted and never shown again. Reports read data through a read-only account.',
       h: ['Connection', 'Type', 'Status', 'Used by'], r: [['Sales warehouse', 'Postgres', 'OK · tested 09:30', 'Weekly sales review'], ['Store budget', 'Google Sheets', 'OK', 'Store scorecard'], ['Inventory', 'SQL Server', 'OK', 'Inventory health'], ['Finance lake', 'Databricks', 'OK', '—']] },
+    metrics: { t: 'Catalog', d: 'One definition for each metric, certified by its owner, and the list of reports that read each table. Reports and AI assistants use the same definitions.',
+      h: ['Metric', 'Definition', 'Status', 'Used by'], r: [['Net revenue', 'Sales after returns, without tax', 'Certified', '6 reports'], ['Orders', 'Number of paid orders', 'Certified', '4 reports'], ['Average basket', 'Net revenue per order', 'Draft', '—']] },
     entry: { t: 'Data entry', g: 'data-entry', d: 'Teams upload Excel or CSV files, or fill in a web form: targets, weekly stock counts, price lists. Every row is checked before it is saved, recorded with its author, and available to reports.',
       h: ['Name', 'Rows', 'Last entry', 'Source'], r: [['Store targets 2027', '1,240', '15/12 08:10', 'Excel file'], ['Weekly stock count', '42', 'today', 'Form'], ['Price list', '9,812', '12/12 10:05', 'Excel file']] },
     lich: { t: 'Schedules', d: 'Refresh each report daily, weekly or monthly. Past periods are retained, so viewers can open last month as it was reported.',
@@ -225,13 +260,11 @@
     if (d.me.isGuest) return renderNavGuest(d);
     var all = d.reports || [];
     var mine = all.filter(function (r: any) { return r.canManage; });
-    var prev = all.filter(function (r: any) { return r.isPreview; });
-    var list = all.length - prev.length;
     var sets = d.bos || [];
     var viewSets = sets.filter(function (b: any) { return (b.items || []).length; });
     var adm = d.me.isAdmin, canEdit = adm || mine.length > 0;
     var t = d.env.tools || {};
-    var hn = Number(d.env.healthN) || 0;
+    var hn = Number(d.env.healthN) || 0, access = openTabs('access');
     // People who edit nothing still get Explore when a team shares a connection with them: ask once.
     if (S.exploreN === undefined && !canEdit && !d.me.isGuest) {
       S.exploreN = 0;
@@ -239,9 +272,8 @@
     }
     $('#nav').innerHTML = navGroup('Content',
         navBtn('bo', 'folder', 'Workspaces', viewSets.length)
-        + navBtn('catalog', 'list', 'Library', list)
-        + (canEdit && t.builder ? '<a class="nav-i" href="builder/"><span>' + ic('layout') + 'Dashboard builder</span><span class="n"></span></a>' : '')
-        + (canEdit ? navBtn('charts', 'pie', 'Chart gallery', '') : ''))
+        + navBtn('catalog', 'list', 'Library', all.length)
+        + (canEdit && t.builder ? navBuilder() : ''))
       + navGroup('Data',
         // Connections: admins, and (DIXI_CONNECTIONS_BY) people who may add their team's connections.
         ((adm || (d.env.connBy === 'editors' && canEdit) || (d.env.connBy === 'everyone' && !d.me.isGuest)) ? navBtn('conn', 'db', 'Connections', '') : '')
@@ -251,17 +283,10 @@
         + (t.metrics ? navBtn('metrics', 'book', 'Catalog', '') : '')
         // Data entry: data that people send in, by file or by form (Connections = data from systems).
         + (t.entry ? navBtn('entry', 'form', 'Data entry', '') : ''))
-      + navGroup('Automation',
-        navBtn('lich', 'cal', 'Schedules', all.filter(function (r: any) { return r.sched && r.sched.enabled; }).length)
-        // Channels = WHERE reports are sent (Telegram today). WHEN they are sent shows on Schedules too.
-        + (adm ? navBtn('tele', 'send', 'Channels', '') : ''))
-      + navGroup('Sharing',
-        // People has three tabs: People, By report (the old Access page), Admins (granting admin stays apart).
-        (adm ? navBtn('people', 'person', 'People', '') + navBtn('nhom', 'users', 'Groups', (d.nhoms || []).length) : '')
-        + ((adm || mine.some(function (r: any) { return r.canOwn && !r.isPreview; })) && d.env.share !== false ? navBtn('shares', 'link', 'Share links', '') : ''))
       + navGroup('System',
-        (adm ? navBtn('health', 'pulse', 'Health', hn ? '<span class="n-bad">' + hn + '</span>' : '')
-          + navBtn('usage', 'chart', 'Usage', '') : '')
+        navBtn('lich', 'cal', 'Schedules', all.filter(function (r: any) { return r.sched && r.sched.enabled; }).length)
+        + (access.length ? navBtn(access[0][0], 'users', 'Access', '') : '')
+        + (adm ? navBtn('health', 'pulse', 'Health', hn ? '<span class="n-bad">' + hn + '</span>' : '') : '')
         // Trash always shows for people who can delete something (14.12.2026), even when empty.
         + (canEdit ? navBtn('trash', 'trash', 'Trash', (d.trash || []).length || '') : '')
         + (adm ? navBtn('settings', 'gear', 'Settings', '') : ''));

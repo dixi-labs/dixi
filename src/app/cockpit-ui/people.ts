@@ -1,12 +1,6 @@
-/* Sharing → People. Part of the cockpit page: see index.js. */
+/* Access → People. Part of the cockpit page: see index.js. */
   // People (14.12.2026): person-centric - who Dixi knows, what each can open, admin label, last sign-in.
-  // The report-centric list (old Access) and Admins are tabs of the same menu item.
-  function drawPeopleTabs(cur: any) {
-    var tabs = [['people', 'People'], ['acl', 'By report'], ['scopes', 'Data scopes'], ['admins', 'Admins']];
-    $$('[data-ptabs]').forEach(function (el) {
-      el.innerHTML = tabs.map(function (t) { return '<button data-go="' + t[0] + '" aria-pressed="' + (t[0] === cur) + '">' + t[1] + '</button>'; }).join('');
-    });
-  }
+  // Groups, share links, the list by report, row rules and admins are the other tabs of Access (NAV_TABS in shell.ts).
   function renderPeople() {
     var box = $('#pplWrap'); if (!box) return;
     fetch('_people').then(readJson).then(function (d: any) {
@@ -86,11 +80,11 @@
       .catch(function (e: any) { S.pplCt = '<p class="note" style="color:var(--err)">' + esc(e.message) + '</p>'; if ($('#pplChiTiet')) $('#pplChiTiet').innerHTML = S.pplCt; });
   }
 
-  /** Where a person's rows come from: the rules of the report, or «Data scopes» (your database, a file, by hand). */
+  /** Where a person's rows come from: the rules of the report, or the rules for all reports (your database, a file, by hand). */
   function sourceText(r: any) {
     var ds = (r.rls && r.rls.rules) || [], TEN: Record<string, string> = { sync: 'database', file: 'file', manual: 'manual entry' }, out: any[] = [];
     ds.forEach(function (g: any) {
-      var t = g.free ? 'not limited by ' + g.dimension : !g.shared ? 'rule of this report' : 'Data scopes, ' + (TEN[g.source] || g.source) + (g.via ? ', group ' + g.via : '') + (g.from ? ', through ' + g.from.dimension + ' = ' + (g.from.value === '*' ? 'all' : g.from.value) : '') + (g.until ? ', until ' + fmtD(g.until) : '');
+      var t = g.free ? 'not limited by ' + g.dimension : !g.shared ? 'rule of this report' : 'rule for all reports, ' + (TEN[g.source] || g.source) + (g.via ? ', group ' + g.via : '') + (g.from ? ', through ' + g.from.dimension + ' = ' + (g.from.value === '*' ? 'all' : g.from.value) : '') + (g.until ? ', until ' + fmtD(g.until) : '');
       if (out.indexOf(t) < 0) out.push(t);
     });
     return out.length ? '<div class="note" style="font-size:12px">' + out.map(esc).join('<br>') + '</div>' : '';

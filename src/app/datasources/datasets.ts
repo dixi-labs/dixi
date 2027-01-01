@@ -1362,6 +1362,6 @@ function createSampleTable(code: any, name: any, columns: any, rows: any, by: an
 }
 
 export = { init, api, tools, _convert: convert, serveLink, createSampleTable,
-  // For the files of «Data scopes» (scopes.js): rows of an .xlsx / .csv, and a date cell → { value } or { error }.
+  // For the files of Access → Row-level security (scopes.js): rows of an .xlsx / .csv, and a date cell → { value } or { error }.
   readFile: parseFile, toDate: (x: any) => convert({ type: 'DATE' }, x, String(x).trim()),
   dbPath: () => (ctx ? dbPath() : ''), any: () => book.items.length > 0, enabled: () => !!DatabaseSync };

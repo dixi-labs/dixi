@@ -93,7 +93,7 @@ The **Catalog** is where a metric lives once, for all reports. First Dixi must k
 
    Click **Save draft**, and repeat for the others.
 
-> **Your AI is connected to Dixi?** (**Build with AI → How to connect**.) Then skip the typing. Say: *“Save these five metrics as drafts in the Dixi catalog, with the model
+> **Your AI is connected to Dixi?** (**Library → ＋ Add → Build with AI → How to connect**.) Then skip the typing. Say: *“Save these five metrics as drafts in the Dixi catalog, with the model
 > Deliveries.”* It can also look at the table itself during the interview.
 
 ## 5. Check, then certify
@@ -116,7 +116,7 @@ dialog, and blocked when Dixi is sure of the difference. Nobody has to argue in 
 
 ## 6. Build the report
 
-**Build with AI → Start** under **Use any AI chat**. The definitions go into the request:
+**Library → ＋ Add → Build with AI → Start** under **Use any AI chat**. The definitions go into the request:
 
 ```text
 Who reads it, and when: Lena, every Monday, before she talks to the drivers.

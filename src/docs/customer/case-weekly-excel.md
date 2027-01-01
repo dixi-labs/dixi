@@ -81,7 +81,7 @@ Try week 48 once more. Dixi refuses it, and nothing is saved:
 
 ## 6. Build the report
 
-**Library → Build with AI → Start** under **Use any AI chat**:
+**Library → ＋ Add → Build with AI → Start** under **Use any AI chat**:
 
 ```text
 Who reads it, and when: Tom, every Monday.

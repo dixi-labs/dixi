@@ -30,7 +30,7 @@ People whose rows are limited by row-level security see the changes, not the num
 
 ## Who may send a new report
 
-Anyone who can edit at least one report can build a new one with **Build with AI**, a connected AI, git or **Make report draft**.
+Anyone who can edit at least one report can build a new one with **Library → ＋ Add → Build with AI**, a connected AI, git or **Make report draft**.
 
 - **What it may contain:** SQL that only reads, and a page. Code that runs on the server is refused. It reads only connections the person may use.
 - **Who sees the draft:** the sender and the admins, under **Library → Drafts**. The sender can send a corrected version with the same code, let an AI

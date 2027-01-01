@@ -34,10 +34,14 @@
 
   /* ── helpers ─────────────────────────────────────────────────────────── */
   /** back: the message is about a step that its Undo button takes back. */
-  function toast(msg: any, err?: boolean, back?: boolean) {
-    var t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : '') + (back ? ' back' : '');
-    if (back) { var b = document.createElement('button'); b.type = 'button'; b.textContent = 'Undo'; b.onclick = function () { step(-1); }; t.appendChild(b); }
-    clearTimeout((toast as any).t); (toast as any).t = setTimeout(function () { t.className = 'toast'; }, err || back ? 6000 : 3000);
+  /** `back`: with Undo. `next`: { label, act }, what people usually do after this. */
+  function toast(msg: any, err?: boolean, back?: boolean, next?: any) {
+    var t = $('#toast'); t.textContent = msg; t.className = 'toast on' + (err ? ' err' : '') + (back || next ? ' back' : '');
+    if (back || next) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = next ? next.label : 'Undo';
+      b.onclick = function () { t.className = 'toast'; if (next) next.act(); else step(-1); }; t.appendChild(b);
+    }
+    clearTimeout((toast as any).t); (toast as any).t = setTimeout(function () { t.className = 'toast'; }, next ? 12000 : err || back ? 6000 : 3000);
   }
   function api(path: string, body?: any) {
     var o = body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {};
@@ -893,10 +897,12 @@
   var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) {
     es.forEach(function (e) { if (e.isIntersecting) { tplPreview(e.target); io!.unobserve(e.target); } });
   }, { rootMargin: '200px' }) : null;
+  var GALLERY = '';      // the public templates, only on usedixi.com (list → templatesUrl)
   function showTab(tab: any) {
     [].forEach.call(document.querySelectorAll('#dlgAdd .tab'), function (b: any) { b.classList.toggle('on', b.dataset.tab === tab); });
     $('#addList').hidden = tab !== 'charts'; $('#tplList').hidden = tab !== 'templates'; $('#mineList').hidden = tab !== 'mine';
     $('#addSearch').value = ''; filterAdd();
+    $('#addCharts').hidden = tab !== 'charts'; $('#addGallery').hidden = tab !== 'templates' || !GALLERY; $('#addGallery a').href = GALLERY;
     if (tab === 'mine') drawMine();
     if (tab === 'templates') {
       loadTemplates().then(function () {
@@ -988,6 +994,10 @@
   document.addEventListener('keydown', function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); openSave(); }
   });
+  /** A saved version is usually on its way to a report: charts from Explore become a draft here, the others are for an AI. */
+  function afterSave(n: number) {
+    return S.blocks.some(function (b: any) { return b.view && b.view.model; }) ? { label: 'Make report draft', act: function () { openDraft(n); } } : { label: 'Build with AI', act: function () { openAi(n); } };
+  }
   $('#saveOk').onclick = function () {
     var note = $('#saveNote').value.trim();
     if (!note) { $('#saveNote').focus(); return toast('Enter a change note.', true); }
@@ -996,9 +1006,10 @@
     api('save', { id: S.id, name: S.name, note: note, spec: spec() }).then(function (j: any) {
       try { localStorage.removeItem(was); } catch (e) { /* ignore */ }
       S.id = j.id; S.n = j.n; S.current = j.current; S.dirty = false; S.code = j.code || S.code;
+      S.versions = (S.versions || []).concat({ n: j.n, status: 'draft' });
       clearDraft();
       history.replaceState(null, '', '?id=' + encodeURIComponent(S.id));
-      $('#dlgSave').close(); status(); toast('Saved version ' + j.n + '.');
+      $('#dlgSave').close(); status(); toast('Saved version ' + j.n + '.', false, false, afterSave(j.n));
     }).catch(function (e: any) { toast(e.message, true); }).then(function () { b.disabled = false; });
   };
   $('#saveNote').addEventListener('keydown', function (e: any) { if (e.key === 'Enter') $('#saveOk').click(); });
@@ -1028,6 +1039,8 @@
       }).join('') || '<div class="row note">No versions.</div>';
     }).catch(function (e: any) { $('#verList').innerHTML = '<div class="row note">' + esc(e.message) + '</div>'; });
   }
+  /** After a change to a version: the list, when it is on the screen. */
+  function redrawVersions() { if ($('#dlgVersions').open) openVersions(); }
   $('#btnVersions').onclick = openVersions;
   function vLabel(n: any) { return (S.code || S.id) + '-v' + n; }
   // «Build with AI»: the prompt for Claude with the Dixi connector (skill «dixi-build-dashboard»), or the .md brief.
@@ -1041,7 +1054,7 @@
     $('#dlgAI').showModal();
   }
   function setStatus(n: any, status: string, report?: any) {
-    return api('status', { id: S.id, n: n, status: status, report: report }).then(function () { openVersions(); });
+    return api('status', { id: S.id, n: n, status: status, report: report }).then(redrawVersions);
   }
   $('#aiCopy').onclick = function () {
     var t = $('#aiPrompt').value;
@@ -1051,7 +1064,10 @@
     var v = (S.versions || []).filter(function (x: any) { return x.n === S.aiN; })[0];
     if (v && v.status === 'draft') setStatus(S.aiN, 'sent').catch(function () { /* the list stays as it was */ });
   };
-  $('#aiMd').addEventListener('click', function () { setTimeout(openVersions, 800); });
+  $('#aiMd').addEventListener('click', function () { setTimeout(redrawVersions, 800); });
+  function openDraft(n: number) {
+    S.draftN = n; $('#draftLabel').textContent = vLabel(n); $('#draftOut').innerHTML = ''; $('#draftOk').disabled = false; $('#dlgDraft').showModal();
+  }
   $('#draftOk').onclick = function () {
     var btn = this; btn.disabled = true;
     $('#draftOut').innerHTML = 'Counting the rows at the source and building the package…';
@@ -1061,7 +1077,7 @@
         + '. The preview is being built with real data. <a href="../r/' + encodeURIComponent(j.preview) + '" target="_blank" rel="noopener">Open the preview</a>, then click Publish in Library › Drafts.'
         + ' <a href="../#ai-draft=' + encodeURIComponent(j.report) + '">Continue with AI</a> to change it first.'
         + (j.warnings && j.warnings.length ? '<br>' + j.warnings.map(esc).join('<br>') : '');
-      openVersions();
+      redrawVersions();
     }).catch(function (e: any) { $('#draftOut').innerHTML = '<span style="color:#d64545">' + esc(e.message) + '</span>'; btn.disabled = false; });
   };
   $('#builtOk').onclick = function () {
@@ -1073,7 +1089,7 @@
   $('#verList').addEventListener('click', function (e: any) {
     var b = e.target.closest('button'); if (!b) return;
     if (b.dataset.ai) return openAi(+b.dataset.ai);
-    if (b.dataset.mkdraft) { S.draftN = +b.dataset.mkdraft; $('#draftLabel').textContent = vLabel(S.draftN); $('#draftOut').innerHTML = ''; $('#draftOk').disabled = false; $('#dlgDraft').showModal(); return; }
+    if (b.dataset.mkdraft) return openDraft(+b.dataset.mkdraft);
     if (b.dataset.built) { S.builtN = +b.dataset.built; $('#builtLabel').textContent = vLabel(S.builtN); $('#builtReport').value = ''; $('#dlgBuilt').showModal(); $('#builtReport').focus(); return; }
     if (b.dataset.draft) { setStatus(+b.dataset.draft, 'draft').catch(function (er: any) { toast(er.message, true); }); return; }
     if (b.dataset.openv) {
@@ -1149,7 +1165,7 @@
     history.replaceState(null, '', location.pathname);
     $('#dashName').focus();
   }
-  /** «My dashboards» tab of the library (the old Open dialog). */
+  /** The Dashboards tab of the library: everything this person saved or may edit. */
   function openList() { openAdd('mine'); }
   function drawMine() {
     $('#mineList').innerHTML = '<div class="row note">Loading…</div>';
@@ -1206,6 +1222,7 @@
   // in this browser.
   var q = new URLSearchParams(location.search), QUERY = location.search, LISTED = api('list');
   HOOK.ready = LISTED.then(function (j: any) {
+    if (j.templatesUrl) { GALLERY = j.templatesUrl.replace(/\/$/, ''); if (!$('#tplList').hidden) { $('#addGallery').hidden = false; $('#addGallery a').href = GALLERY; } }
     if (j.templatesUrl) return loadTemplateSite(j.templatesUrl, j.guest);
   }).catch(function () { /* the list opens later anyway */ });
   function loadTemplateSite(url: any, guest: any) {
@@ -1227,6 +1244,8 @@
       var d0 = JSON.parse(localStorage.getItem('dixi-builder-draft:new') || 'null');
       if (d0 && d0.spec && (d0.spec.blocks || []).length && confirm('Restore the unsaved dashboard from ' + when(d0.at) + '?')) { load(d0.spec); S.dirty = true; status(); return; }
     } catch (e) { /* ignore */ }
-    openAdd('templates');      // the builder starts on its library
+    // The builder starts on its library: what this person saved, or the templates while there is nothing of theirs yet.
+    LISTED.then(function (j: any) { return j.dashboards.length ? 'mine' : 'templates'; }, function () { return 'templates'; })
+      .then(function (tab: string) { if (!S.blocks.length && !document.querySelector('dialog[open]')) openAdd(tab); });
   }
 })();

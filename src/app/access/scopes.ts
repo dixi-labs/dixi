@@ -1,4 +1,4 @@
-// scopes.ts — «Data scopes»: ONE table that says who sees which rows, read by every report and model with row-level
+// scopes.ts — Access → Row-level security: ONE table that says who sees which rows, read by every report and model with row-level
 // security (the RLS scope table design notes).
 //
 // A row = principal (a person or a Dixi group) · dimension («region») · value («North», or «*» = all) · where it came from:
@@ -49,7 +49,7 @@ const bad = (m: string | undefined, code?: number | undefined) => Object.assign(
 // ── the file ──────────────────────────────────────────────────────────────────
 function open() {
   if (db) return db;
-  if (!DatabaseSync) throw bad('Data scopes require a Node version with built-in SQLite.', 503);
+  if (!DatabaseSync) throw bad('Row-level security for all reports requires a Node version with built-in SQLite.', 503);
   const f = path.join(ctx.DATA, 'rls.sqlite');
   fs.mkdirSync(path.dirname(f), { recursive: true });
   const d = new DatabaseSync(f);
@@ -186,7 +186,7 @@ function readValue(x: any) {
 const LIVE = "(until = '' OR until >= ?)";
 const EVERY = { kieu: 'all', id: '' };
 /** Rules of one report's Sharing tab. One dimension: [{ kieu, id, values }]. Several: [{ kieu, id, scope: { region: [...] } }].
- *  Rows on any other dimension are not rules of the tab: those above are made in Data scopes, and those the report no longer uses
+ *  Rows on any other dimension are not rules of the tab: those above are made in Access → Row-level security, and those the report no longer uses
  *  count for nothing («category = *» must not become «region = *» when a package drops category). `beyond` counts both. */
 function own(report: any, dims: any) {
   if (!DatabaseSync) return [];
@@ -594,9 +594,9 @@ function issues() {
   const push = (k: string, title: string, detail: string, at: any) => out.push({ key: `scopes:${k}`, sev: 'warn', kind: 'scopes', title, detail, at, action: 'none' });
   for (const i of LV.issues()) push(i.k, i.title, i.detail, i.at);
   if (!s.enabled) return out;
-  if (s.error) push('error', 'Data scopes: sync failed', `${s.error.message} Access from the last successful sync remains in force.`, s.error.at);
-  else if (s.held) push('held', 'Data scopes: sync requires review', `${s.held.why} No changes were applied.`, s.held.at);
-  else if (s.last && Date.now() - s.last.at > 3 * 86400000) push('old', 'Data scopes: no sync for more than 3 days', 'Users who changed position or left retain their previous access.', s.last.at);
+  if (s.error) push('error', 'Row-level security: sync failed', `${s.error.message} Access from the last successful sync remains in force.`, s.error.at);
+  else if (s.held) push('held', 'Row-level security: sync requires review', `${s.held.why} No changes were applied.`, s.held.at);
+  else if (s.last && Date.now() - s.last.at > 3 * 86400000) push('old', 'Row-level security: no sync for more than 3 days', 'Users who changed position or left retain their previous access.', s.last.at);
   return out;
 }
 
@@ -641,7 +641,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
   if (p !== '/_scopes' && !p.startsWith('/_scopes/')) return false;
   const json = jsonTo(res);
   const fail = (e: Dict) => { if (!e.user) console.log(`[scopes] ${p}: ${e.stack || e}`); json(e.user ? e.code : 500, { error: e.user ? e.message : 'An unexpected error occurred. See the server log for details.' }); };
-  if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can open Data scopes.' }); return true; }
+  if (!ctx.isAdmin(user)) { json(403, { error: 'Only admins can open this page.' }); return true; }
   const part = p.slice('/_scopes'.length), email = mail(user.email);
   if (req.method === 'GET') {
     try {
@@ -673,7 +673,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
         const dim1 = (dimNames()[0] || { name: 'region' }).name;
         const rows = part === '/export' ? list({ all: true }).rows.map((r: Dict) => [r.group ? `group:${r.who}` : r.who, r.dimension, r.value, r.report, r.until, r.note, r.source])
           : [['ana@example.com', dim1, 'North', '', '', 'Example, delete this row'], ['group:Finance', dim1, '*', '', '', 'Example: * means all data']];
-        const buf = ctx.xlsx([{ name: 'Data scopes', columns: part === '/export' ? COLS.concat(['source']) : COLS, rows }]);
+        const buf = ctx.xlsx([{ name: 'Row-level security', columns: part === '/export' ? COLS.concat(['source']) : COLS, rows }]);
         if (part === '/export') log(email, 'export', `Table downloaded (${rows.length} rows)`);
         res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="data-scopes${part === '/export' ? '-' + today() : '-template'}.xlsx"`, 'content-length': buf.length, 'cache-control': 'no-store' });
         res.end(buf);

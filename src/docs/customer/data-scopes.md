@@ -3,7 +3,7 @@
 Set up row-level security (RLS) once, in one table, for every report.
 
 **For** admins. A report with row-level security shows each person only their own rows: a store manager sees one
-store, a regional manager sees one region. **People → Data scopes** is a single table that defines row access for every
+store, a regional manager sees one region. **Access → Row-level security** is a single table that defines row access for every
 report and every model that uses the same dimension. Rows are added manually, from an Excel file, from your own
 database, or from all three.
 
@@ -12,7 +12,7 @@ Permission to **open** a report is separate and is managed on the report's **Sha
 Is the report already in use, and does everyone still see everything? [add-row-security.md](add-row-security.md) shows the whole way with an example,
 from an empty table in the database to the check that each person sees the right numbers.
 
-![Data scopes: two groups see all data, three store managers see one region each](img/scopes.png)
+![Access, Row-level security: two groups see all data, three store managers see one region each](img/scopes.png)
 
 ## How a row works
 
@@ -24,7 +24,7 @@ from an empty table in the database to the check that each person sees the right
 
 - **Dimension** is the name a report uses for the column it limits rows by, for example `region`. It is not
   case-sensitive.
-- **Allowed values** must match the report's data: upper and lower case, spaces and accents count. Data scopes marks values that
+- **Allowed values** must match the report's data: upper and lower case, spaces and accents count. Dixi marks values that
   are not found in any report. Some programs store an accented letter as one character, others as a letter and a separate mark. They look
   the same, and Dixi treats them as the same value.
 - **Rows are cumulative.** North from your database and South added manually give access to North and South. To reduce
@@ -64,7 +64,7 @@ figures.
 
 Let a lower dimension belong to an upper one, and give people the upper one only:
 
-1. Open **Data scopes → Dimensions**, click **store**, and under **Belongs to** select the **Upper dimension** region.
+1. Open **Access → Row-level security → Dimensions**, click **store**, and under **Belongs to** select the **Upper dimension** region.
 2. Provide the list of stores and their region: paste two columns from Excel, upload a file, or enter a query that returns
    `value` and `parent` and runs once a day.
 3. Check the result, then **Save list**.
@@ -110,7 +110,7 @@ For several dimensions, combine them with `UNION ALL`. A person with two regions
 all data.
 
 **2. Connect it.** Add the database under **Data → Connections** with a read-only account that may select from this view
-(see [connect-your-data.md](connect-your-data.md)). Then **People → Data scopes → Database sync**: choose the connection,
+(see [connect-your-data.md](connect-your-data.md)). Then **Access → Row-level security → Database sync**: choose the connection,
 enter `SELECT email, dimension, value FROM v_dixi_scope`, click **Test query**, save, and click **Sync now**.
 
 **3. Daily sync.** Dixi copies the view once a day at the time you choose. Opening a report does not query your database, so
@@ -131,10 +131,10 @@ After a genuine change, such as a reorganization, click **Apply changes…**. An
 
 ## Checking
 
-- **Data scopes → Check a person**: enter an address to see the values this person has, where they come from, and the number
+- **Access → Row-level security → Check a person**: enter an address to see the values this person has, where they come from, and the number
   of rows in each report. **Open as this person** shows the report exactly as they receive it.
-- **Data scopes → Reports**: every report that limits rows, and who would open it and see nothing. Check it before you share.
-- **Data scopes → Dimensions**: values given to people that exist in no report (usually a spelling mistake), and values in a
+- **Access → Row-level security → Reports**: every report that limits rows, and who would open it and see nothing. Check it before you share.
+- **Access → Row-level security → Dimensions**: values given to people that exist in no report (usually a spelling mistake), and values in a
   report that are missing from the list of regions and stores.
 - A report **→ Sharing → Row-level security**: its own rules, and the people who have access but would see no data.
 - **In the report itself**, a person who sees part of the data gets a small label, “Your data: region North”, also on paper,

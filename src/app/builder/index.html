@@ -17,7 +17,7 @@
   <input id="dashName" class="name" placeholder="Untitled dashboard" maxlength="120" aria-label="Dashboard name">
   <span class="status" id="status"></span>
   <span class="grow"></span>
-  <button class="btn" id="btnOpen" title="Templates, charts and your dashboards">Library</button>
+  <button class="btn" id="btnOpen" title="Open a dashboard, or start from a template">Open</button>
   <button class="btn ico" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button>
   <button class="btn ico" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>↷</button>
   <button class="btn" id="btnAdd" title="Add a chart">＋ Add chart</button>
@@ -57,9 +57,11 @@
   <div class="tabs" role="tablist">
     <button class="tab" data-tab="templates" role="tab">Templates</button>
     <button class="tab on" data-tab="charts" role="tab">Charts</button>
-    <button class="tab" data-tab="mine" role="tab">My dashboards</button>
+    <button class="tab" data-tab="mine" role="tab">Dashboards</button>
   </div>
   <input id="addSearch" class="search" placeholder="Search templates, charts or dashboards…" aria-label="Search" autocomplete="off">
+  <p class="note" id="addCharts">Not sure which chart to choose? <a href="../#charts" target="_blank" rel="noopener">Open the Chart gallery</a></p>
+  <p class="note" id="addGallery" hidden>More templates, published by other people: <a href="#" target="_blank" rel="noopener">Browse templates</a></p>
   <div id="addList" class="types"></div>
   <div id="tplList" class="types tpls" hidden></div>
   <div id="mineList" class="list" hidden></div>

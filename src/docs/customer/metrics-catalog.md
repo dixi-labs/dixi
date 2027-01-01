@@ -50,7 +50,7 @@ newer version exists.
 
 A report package contains a `model` block in `spec.json`: the meaning of each number, its formula, the rows counted, the basis
 of comparison and the charts that show it. Your AI writes this block; for reports created with **Make report draft**, it is
-generated automatically. For an older report, open **Data → Metrics** and click **Copy AI request for metric definitions**.
+generated automatically. For an older report, open **Data → Catalog** and click **Copy AI request for metric definitions**.
 
 Readers see the description through the ⓘ of a number and under “Metric definitions”. Table names and SQL are not shown to
 them. People who can edit the report see both in the **Data** tab, along with any difference between the description and the
@@ -170,7 +170,7 @@ from a build pipeline is not available.
 | What you see | Why, and what to do |
 |---|---|
 | **Publish** is blocked by a metric | The report calculates a certified metric differently. Correct the report, or as an admin enter a reason |
-| Readers see no ⓘ beside a number | The report has no description for it. Open **Data → Metrics** and click **Copy AI request for metric definitions** |
+| Readers see no ⓘ beside a number | The report has no description for it. Open **Data → Catalog** and click **Copy AI request for metric definitions** |
 | A certified metric cannot be changed | Certified versions stay as they are. Edit it to make a new version, then certify that |
 | A report still uses the old definition | Reports keep the version they were built with. Send a new draft of the report |
 | **Check figures** although the numbers are right | A finished month really was corrected, or the business changed. The report owner clicks **Accept** and says why |

@@ -1,4 +1,4 @@
-/* System → Usage. Part of the cockpit page: see index.js. */
+/* Health → Usage. Part of the cockpit page: see index.js. */
   // ── Usage (UI review 14.12.2026): «Which reports are used, and by whom?» — one question per page. Server
   // health, build runs and resources moved to Health. Data: GET _usage?days= (usage.js), from the durable
   // per-day ledger (120 days), so the numbers no longer depend on the last restart.

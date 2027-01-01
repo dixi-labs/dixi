@@ -593,7 +593,10 @@
     return ov;
   }
   var toastTimer: any;
-  function toast(s: any) { var t = $('#xcToast'); if (!t) { t = document.createElement('div'); t.id = 'xcToast'; t.className = 'xc-toast'; document.body.appendChild(t); } t.textContent = s; t.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.opacity = 0; }, 3200); }
+  /** `go`: { href, label }: where the result is. That toast stays longer and can be clicked. */
+  function toast(s: any, go?: any) { var t = $('#xcToast'); if (!t) { t = document.createElement('div'); t.id = 'xcToast'; t.className = 'xc-toast'; document.body.appendChild(t); } t.textContent = s;
+    if (go) { var a = document.createElement('a'); a.href = go.href; a.textContent = go.label; t.appendChild(a); }
+    t.classList.toggle('go', !!go); t.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.opacity = 0; t.classList.remove('go'); }, go ? 12000 : 3200); }
 
   /** «Compare with» and «Over time» of a measure (query/timecalc.js): needs a date on the axis, or a date filter. */
   function timeMenu(it: any, p: any, set: any) {
@@ -973,7 +976,7 @@
       modal('Add to dashboard', '<div class="xc-row"><select class="sel" id="xdd" style="flex:1"><option value="">＋ New dashboard</option>' + ds.map(function (d: any) { return '<option value="' + esc(d.id) + '">' + esc(d.name ? own((d.code ? d.code + ' · ' : '') + d.name) : 'Untitled') + '</option>'; }).join('') + '</select></div>'
         + '<div class="xc-row" id="xddn"><input class="btn" id="xddname" style="flex:1;text-align:left" placeholder="Name of the new dashboard" value="' + esc(C.model.name + ' (Explore)') + '"></div>'
         + '<div class="xc-row"><input class="btn" id="xdtitle" style="flex:1;text-align:left" value="' + esc(V.shown(viewTitle())) + '" placeholder="Title of the chart"></div>'
-        + '<p class="note">The block stores this view (model, fields, filters) and shows live data in the Dashboard Builder. The dashboard is saved as a new version. To create a report from it, use "Make report draft" in its versions.</p>'
+        + '<p class="note">The block stores this view (model, fields, filters) and shows live data in the Dashboard Builder. The dashboard is saved as a new version. To create a report from it, click "Make report draft" after you save a version.</p>'
         + (viewPills().some(function (p: any) { return C.F[p.f] && C.F[p.f].fact; }) ? '<p class="note"><b>This chart reads a further fact table.</b> It works in the dashboard, but not in a report made from it.</p>' : ''),
         [{ label: 'Cancel' }, { label: 'Add', pri: 1, act: function (ov: any) {
           var id = $('#xdd', ov).value, title = $('#xdtitle', ov).value.trim() || V.shown(viewTitle());
@@ -981,7 +984,7 @@
           var block = { chart: chart, title: title, w: chart === 'kpi' ? 3 : chart === 'gantt' ? 12 : 6, h: chart === 'kpi' ? (C.S.kpi && C.S.kpi.line ? 208 : 160) : 320, meta: { metric: m.join(', '), by: d.join(', '), filter: V.bare(C.S.sh.filters.map(filterName).join('; ')), note: 'From Explore · model ' + C.model.name }, view: specOut() };
           var p = id ? get('_dash/get?id=' + encodeURIComponent(id)).then(function (x: any) { var sp = x.spec; sp.blocks.push(block); return post('_dash/save', { id: id, spec: sp, note: 'Added "' + title + '" from Explore' }); })
             : post('_dash/save', { id: '', spec: { format: 'dixi-dashboard', version: 1, name: $('#xddname', ov).value.trim() || 'Explore', blocks: [block] }, note: 'Created from Explore' });
-          return p.then(function (r: any) { toast('Added to ' + (r.code ? own(r.code) : part('the dashboard')) + ' (version ' + own(r.n) + '). Open it from Content → Dashboard builder.'); return true; }).catch(function (e: any) { toast(e.message); return false; });
+          return p.then(function (r: any) { toast('Added to ' + (r.code ? own(r.code) : part('the dashboard')) + ' (version ' + own(r.n) + ').', { href: 'builder/?id=' + encodeURIComponent(r.id), label: 'Open dashboard' }); return true; }).catch(function (e: any) { toast(e.message); return false; });
         } }], function (ov: any) { var s = $('#xdd', ov); s.addEventListener('change', function () { $('#xddn', ov).style.display = s.value ? 'none' : ''; }); });
     }).catch(function (e: any) { toast(e.message); });
   }
@@ -1249,7 +1252,7 @@
       + '.xc-vals label,.xc-radio{display:flex;gap:8px;padding:3px 0;cursor:pointer;align-items:center}.xc-row{display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap}.xc-calc{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:12px}.xc-cg{display:block;padding:8px 8px 2px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}@media(max-width:700px){.xc-calc{grid-template-columns:1fr}}'
       + '.xc-code{width:100%;height:120px;border:1px solid var(--line);border-radius:8px;padding:8px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:var(--surface);color:var(--text)}.xc-lst{border:1px solid var(--line);border-radius:8px;max-height:220px;overflow:auto;font-size:12px}.xc-lst div{padding:3px 8px;cursor:pointer}.xc-lst div:hover{background:var(--brand-soft)}'
       + '.xc-tip{position:fixed;z-index:1002;pointer-events:none;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:8px 10px;font-size:12px;display:none;min-width:180px}.xc-tip div{display:flex;justify-content:space-between;gap:16px}.xc-tip span{color:var(--muted)}.xc-tip .muted{display:block;margin-top:4px;font-size:11px}'
-      + '.xc-toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--surface);padding:9px 16px;border-radius:8px;font-size:12.5px;opacity:0;transition:opacity .2s;z-index:1003;pointer-events:none;max-width:80vw}'
+      + '.xc-toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--surface);padding:9px 16px;border-radius:8px;font-size:12.5px;opacity:0;transition:opacity .2s;z-index:1003;pointer-events:none;max-width:80vw}.xc-toast.go{pointer-events:auto}.xc-toast a{color:inherit;font-weight:700;margin-left:12px}'
       + '@media (max-width:1100px){.xc-main{grid-template-columns:190px 180px minmax(0,1fr)}.xc-right{display:none}}'
       // phones: one panel at a time behind the switch bar; the toolbar scrolls sideways instead of wrapping
       + '.xc-mtabs{display:none}'

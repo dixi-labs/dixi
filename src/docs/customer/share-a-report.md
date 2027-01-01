@@ -41,19 +41,19 @@ may see, then click **＋ Add**. A person with access and without a rule sees no
 
 A **share link** opens one report without signing in. Whoever has the link can read it, so send it only to the people it is meant for.
 
-1. Open **Share links** in the left menu and click **+ New link**. The menu shows this page to report owners and admins.
+1. Open **Access → Share links** and click **+ New link**. Report owners and admins see this page.
 2. Select the report. **Period** is *Latest*, which follows new data, or one pinned period.
 3. Select when the link **expires**: after 1, 7, 30 or 90 days. No link lasts forever.
 4. A report with row-level security asks for the **Data scope**: the rows this link shows, e.g. `North`.
 5. Add a note such as *Board pack, March*, and click **Create link**. Copy it and send it.
 
-**Revoke** ends a link at once, and this cannot be undone. A link also stops when the person who made it loses access to the report. **Usage** counts the views
+**Revoke** ends a link at once, and this cannot be undone. A link also stops when the person who made it loses access to the report. **Health → Usage** counts the views
 through share links, with the note of the link. A report can have 50 active links. An admin can turn the feature off (`DIXI_SHARE=0`) or allow longer links
 (`DIXI_SHARE_MAX_DAYS`): see [settings.md](settings.md#share-links).
 
 ## Groups
 
-Whoever joins a group gets its reports. Admins open **Groups → ＋ New group**, enter a code and a
+Whoever joins a group gets its reports. Admins open **Access → Groups → ＋ New group**, enter a code and a
 name, then choose who belongs to it:
 
 - **Email list:** the addresses you type.
@@ -85,7 +85,7 @@ A workspace gives nobody access. People see only the reports that were shared wi
 |---|---|
 | “No access” for a colleague | They are not in the list or in a group of it, or their access has ended. Check the spelling of the email address. |
 | A person opens the report and sees no numbers | They have no rule in row-level security, or its value is spelled differently from the data. |
-| **Share links** is missing in the menu | You own no report, or an admin has turned share links off. |
+| **Access → Share links** is missing | You own no report, or an admin has turned share links off. |
 | A share link says that it is no longer valid | It has expired or was revoked. Create a new one. |
 
 ## Next

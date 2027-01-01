@@ -1,4 +1,4 @@
-/* Automation → Schedules, and the schedule rules shown everywhere else. Part of the cockpit page: see index.js. */
+/* System → Schedules, and the schedule rules shown everywhere else. Part of the cockpit page: see index.js. */
   var DOW_EN = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   /** Four rules (daily / weekly / monthly / specific dates), also reads old schedules that only have freq/time.
    *  Returns exactly the shape the Schedule view uses. */

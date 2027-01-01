@@ -343,9 +343,8 @@ tr.dim td{opacity:.6}
 #flash.ok{background:var(--ok-soft);color:var(--ok)}#flash.bad{background:var(--err-soft);color:var(--err)}
 </style></head><body>
 <div id="flash" role="status" aria-live="polite"></div>
-<div class="toolbar"><h1>Share links</h1><span class="sub">For people without a Dixi account</span><span class="spacer"></span><button class="pri" id="moi">+ New link</button></div>
+<div class="toolbar"><span class="sub">Anyone with the link can open the report without signing in until it expires or is revoked.</span><span class="spacer"></span><button class="pri" id="moi">+ New link</button></div>
 <div id="warn"></div>
-<p class="note">Anyone with the link can open the report without signing in until it expires or is revoked.</p>
 
 <div id="out"></div>
 <!-- The create form stays folded behind «+ New link» so the list of links comes first (UX review 12.12.2026). -->

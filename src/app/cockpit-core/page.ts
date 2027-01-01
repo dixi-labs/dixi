@@ -62,9 +62,12 @@ function page(user: User) {
               </select></label>
               <label>Sort by<select class="sel" id="sort"><option value="attention">Needs attention first</option><option value="fresh">Recently refreshed first</option><option value="stale">Oldest data first</option><option value="name">Name A–Z</option><option value="id">Code A–Z</option></select></label>
               <button type="button" id="filterReset">Reset</button></div></div>
-          <div class="more" id="catAdd" style="display:none"><button class="btn" data-more="add" aria-expanded="false">＋ Add</button>
-            <div class="more-menu" id="mm-add"><button type="button" data-addrep>Report</button><button type="button" data-addrep="app">App</button></div></div>
-          <button class="btn primary" id="aiOpen" style="display:none" title="Build a report with Claude, ChatGPT, Gemini or another AI assistant">✦ Build with AI</button>
+          <div class="more" id="catAdd" style="display:none"><button class="btn primary" data-more="add" aria-expanded="false">＋ Add</button>
+            <div class="more-menu" id="mm-add">
+              <button type="button" data-new="ai" id="aiOpen" title="Build a report with Claude, ChatGPT, Gemini or another AI assistant">Build with AI</button>
+              <button type="button" data-new="report" data-addrep>Report</button>
+              <button type="button" data-new="app" data-addrep="app">App</button>
+              <a data-new="dash" href="builder/">Dashboard</a></div></div>
           <div class="more" id="catMore" style="display:none"><button class="btn" data-more="cat" title="More actions" aria-label="More actions for the report list">⋯</button>
             <div class="more-menu" id="mm-cat"><button id="syncBtn" title="Reload reports from storage">⟲ Sync from storage</button></div></div>
         </div>
@@ -82,24 +85,24 @@ function page(user: User) {
     </section>
 
     <section class="view" data-view="people">
-      <div class="toolbar"><h1>People</h1><span class="seg" data-ptabs></span><span class="sub" id="pplSub"></span><span class="spacer"></span></div>
+      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub" id="pplSub"></span><span class="spacer"></span></div>
       <div id="pplWrap"><div class="empty">Loading…</div></div>
     </section>
 
     <section class="view" data-view="acl">
-      <div class="toolbar"><h1>People</h1><span class="seg" data-ptabs></span><span class="sub">Report access list</span><span class="spacer"></span>
+      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">Report access list</span><span class="spacer"></span>
         <a class="btn" href="_acl_export">Download access file</a></div>
       <div id="aclGroups"></div>
       <div id="aclReports"></div>
     </section>
 
     <section class="view" data-view="scopes">
-      <div class="toolbar"><h1>People</h1><span class="seg" data-ptabs></span><span class="sub">Row access by person or group</span><span class="spacer"></span></div>
+      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">Who sees which rows, for all reports</span><span class="spacer"></span></div>
       <div id="scopesWrap"></div>
     </section>
 
     <section class="view" data-view="nhom">
-      <div class="toolbar"><h1>User groups</h1><span class="sub">Grant access to multiple people at once</span><span class="spacer"></span>
+      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">Grant access to multiple people at once</span><span class="spacer"></span>
         <button class="btn primary" id="nhomMoi">＋ New group</button></div>
       <div id="nhomWrap"></div>
     </section>
@@ -126,7 +129,7 @@ function page(user: User) {
     </section>
 
     <section class="view" data-view="lock">
-      <div class="toolbar"><h1 id="lockTitle">Locked</h1><span class="sub">Locked in the live demo</span><span class="spacer"></span></div>
+      <div class="toolbar"><h1 id="lockTitle">Locked</h1><span class="seg" data-ptabs role="group" aria-label="Tabs"></span><span class="sub">Locked in the live demo</span><span class="spacer"></span></div>
       <div id="lockWrap"></div>
     </section>
 
@@ -136,14 +139,14 @@ function page(user: User) {
     </section>
 
     <section class="view" data-view="usage">
-      <div class="toolbar"><h1>Usage</h1><span class="sub">Views and data refreshes</span><span class="spacer"></span>
+      <div class="toolbar"><h1>Health</h1><span class="seg" data-ptabs role="group" aria-label="Health"></span><span class="sub">Views and data refreshes</span><span class="spacer"></span>
         <span class="seg" id="usageDays" role="group" aria-label="Period"><button data-ud="7">7 days</button><button data-ud="30" aria-pressed="true">30 days</button><button data-ud="90">90 days</button></span>
         <button class="btn" id="usageReload">Reload</button></div>
       <div id="usageWrap"><div class="empty">Loading…</div></div>
     </section>
 
     <section class="view" data-view="lich">
-      <div class="toolbar"><h1>Schedules</h1>
+      <div class="toolbar"><h1>Schedules</h1><span class="seg" data-ptabs role="group" aria-label="Schedules"></span>
         <span class="spacer"></span><button class="btn" id="lichReload">Reload</button></div>
       <div id="lichWrap"><div class="empty">Loading…</div></div>
     </section>
@@ -154,7 +157,7 @@ function page(user: User) {
     </section>
 
     <section class="view" data-view="admins">
-      <div class="toolbar"><h1>People</h1><span class="seg" data-ptabs></span><span class="sub">Admins have full access to Dixi</span><span class="spacer"></span></div>
+      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">Admins have full access to Dixi</span><span class="spacer"></span></div>
       <div id="admWrap"></div>
     </section>
 
@@ -167,9 +170,9 @@ function page(user: User) {
     </section>
 
     <section class="view khung" data-view="conn"><iframe class="khung-f" data-src="connections" title="Connections"></iframe></section>
-    <section class="view khung" data-view="tele"><iframe class="khung-f" data-src="telegram" title="Telegram"></iframe></section>
-    <section class="view khung" data-view="shares"><iframe class="khung-f" data-src="shares" title="Share links"></iframe></section>
-    <section class="view khung" data-view="health"><iframe class="khung-f" data-src="health" title="Health"></iframe></section>
+    <section class="view khung" data-view="tele"><div class="toolbar"><h1>Schedules</h1><span class="seg" data-ptabs role="group" aria-label="Schedules"></span><span class="sub">Report delivery · Telegram, Slack, Microsoft Teams</span></div><iframe class="khung-f" data-src="telegram" title="Channels"></iframe></section>
+    <section class="view khung" data-view="shares"><div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">For people without a Dixi account</span></div><iframe class="khung-f" data-src="shares" title="Share links"></iframe></section>
+    <section class="view khung" data-view="health"><div class="toolbar"><h1>Health</h1><span class="seg" data-ptabs role="group" aria-label="Health"></span><span class="sub">System and data status</span></div><iframe class="khung-f" data-src="health" title="Health"></iframe></section>
     <section class="view khung" data-view="entry"><iframe class="khung-f" data-src="entry" title="Data entry"></iframe></section>
 
   </main>

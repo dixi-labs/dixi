@@ -422,12 +422,11 @@ function api(req: Req, res: Res, url: URL, user: User) {
 // The page order follows the order of the work: Bots → Schedules → Delivery log.
 function page() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Telegram delivery</title>
+<title>Channels</title>
 <script src="_i18n.js"></script>
 <script>if (window.top === window) location.replace('./#telegram');</script>
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}${FRAME_CSS()}</style></head><body>
 <div id="flash" role="status" aria-live="polite"></div>
-<div class="toolbar"><h1>Channels</h1><span class="sub">Report delivery · Telegram, Slack, Microsoft Teams</span></div>
 <p class="note">A message when a number crosses a limit is set in the report itself: open its panel, <b>Schedule → Alerts</b>. It uses the channels below.</p>
 <div id="warn"></div>
 

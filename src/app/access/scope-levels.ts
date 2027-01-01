@@ -1,4 +1,4 @@
-// scope-levels.ts — «Belongs to»: one dimension rolls up into another (store → region → country), for Data scopes
+// scope-levels.ts — «Belongs to»: one dimension rolls up into another (store → region → country), for row-level security
 // (the row-level security v2 design notes §3.2). A person who may see region = North then sees every store of North, in reports that
 // limit rows by store, without one row per store.
 //
@@ -223,8 +223,8 @@ export = function levels(h: Dict) {
     for (const [d, s] of Object.entries<any>(all())) {
       if (s.source !== 'sync') continue;
       const name = `${s.name} → ${s.parentName}`;
-      if (s.error) out.push({ k: `level-error-${d}`, title: `Data scopes: list ${name} failed`, detail: `${s.error.message} The last list remains in force.`, at: s.error.at });
-      else if (s.held) out.push({ k: `level-held-${d}`, title: `Data scopes: list ${name} requires review`, detail: `${s.held.why} No changes were applied.`, at: s.held.at });
+      if (s.error) out.push({ k: `level-error-${d}`, title: `Row-level security: list ${name} failed`, detail: `${s.error.message} The last list remains in force.`, at: s.error.at });
+      else if (s.held) out.push({ k: `level-held-${d}`, title: `Row-level security: list ${name} requires review`, detail: `${s.held.why} No changes were applied.`, at: s.held.at });
     }
     return out;
   }

@@ -53,7 +53,7 @@ from the same run on the previous day, and a .csv download.
 
 A refresh runs the same queries again. To change them, send a new version:
 
-- with an AI: **Build with AI → Change a report**, see [build-reports.md](build-reports.md#6-change-a-report-that-is-in-use);
+- with an AI: **Library → ＋ Add → Build with AI → Change a report**, see [build-reports.md](build-reports.md#6-change-a-report-that-is-in-use);
 - as a package: **Update report package → Upload new package**, check the preview, then **Publish**;
 - from git: see [git.md](git.md).
 

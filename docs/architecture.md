@@ -84,7 +84,7 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | Workspaces | `cockpit-ui/workspaces.ts` | `cockpit-api/workspaces.ts`, the `/a/…` page in `server-routes/workspace.ts` |
 | Schedules | `cockpit-ui/schedules.ts` | `cockpit-core/schedule.ts`, `reports/period.ts` |
 | People, Groups, access overview | `cockpit-ui/people.ts`, `groups.ts`, `access.ts` | `cockpit-api/people.ts`, `access.ts` |
-| Data scopes, row-level security | `access/scopes.client.ts`, `access/rls.client.ts` | `access/scopes.ts`, `access/scope-levels.ts`, `access/rls.ts` |
+| Row-level security, for one report and for all | `access/scopes.client.ts`, `access/rls.client.ts` | `access/scopes.ts`, `access/scope-levels.ts`, `access/rls.ts` |
 | Usage | `cockpit-ui/usage.ts` | `system/usage.ts` |
 | Settings, Trash, branding, backup | `cockpit-ui/settings.ts` | `cockpit-api/reports.ts`, `people.ts`, `system/branding.ts`, `system/backup.ts` |
 | Account settings, personal AI tokens | `cockpit-ui/account.ts` | `cockpit-api/people.ts`, `ai/mcp.ts` |

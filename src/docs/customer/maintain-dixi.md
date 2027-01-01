@@ -63,9 +63,9 @@ For charts that color your own areas, such as sales regions, provinces or store 
 
 ## Remove old things
 
-- **Reports nobody opens:** the page **Usage** lists the views of each report. See [manage-reports.md](manage-reports.md#see-who-reads-it).
+- **Reports nobody opens:** **Health → Usage** lists the views of each report. See [manage-reports.md](manage-reports.md#see-who-reads-it).
 - **People who left:** remove their sign-in ([install.md](install.md#4-people-and-sign-in)), then look in **Connections** for one that uses their account.
-- **Share links:** **Share links** lists every active link and when it ends.
+- **Share links:** **Access → Share links** lists every active link and when it ends.
 
 ## Common problems
 

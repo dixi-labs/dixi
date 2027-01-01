@@ -35,7 +35,7 @@ sample report to see what a finished one looks like. To look at the sales yourse
 
 ## 2. Describe the report
 
-1. Click **Build with AI**, then **Start** under **Use any AI chat**.
+1. Click **Library → ＋ Add → Build with AI**, then **Start** under **Use any AI chat**.
 2. Paste this under **What should the report show?**
 
    ```text
@@ -87,7 +87,7 @@ back to the AI**. To change something you do not like, describe it under **Reque
 
 Nobody but you has seen the report so far. Look at the numbers first: the total revenue should be **$15.0M**.
 
-1. Close the dialog. In the **Library**, open **Drafts** and click **Publish** next to *Regional sales*.
+1. Close the dialog. In the **Library**, under **Drafts**, click **Publish** next to *Regional sales*.
 2. Read the dates the report will cover, select **I confirm that this report should cover these dates**, and click **Publish**.
 
 Leave **Refresh every day at 07:00** selected. From now on Dixi runs the query every morning by itself. The AI is no longer involved.
@@ -147,7 +147,7 @@ this step: people use the account they already have.
 | Agree on one definition of revenue for every report | [metrics-catalog.md](metrics-catalog.md) |
 | Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones | [move-a-report.md](move-a-report.md) |
 
-If you build reports often, connect the AI once: **Build with AI → How to connect**. It then reads your tables and sends the draft
+If you build reports often, connect the AI once: **Library → ＋ Add → Build with AI → How to connect**. It then reads your tables and sends the draft
 to Dixi, without copying and pasting. An AI that runs in the cloud must be able to reach your Dixi address, so this does not work with
 `localhost`.
 
@@ -157,7 +157,7 @@ to Dixi, without copying and pasting. An AI that runs in the cloud must be able 
 |---|---|
 | **No files found in this answer** | The reply was copied without the lines `===== FILE: … =====`. Use the **Copy** button of the chat. |
 | **The answer is cut off** | Enter “Continue exactly where you stopped” in the chat, then paste both parts, in order. |
-| No **Row-level security** card under **Sharing** | The AI left out the `rls` block, so the report shows all rows to everyone who can open it. Ask for the block: **Build with AI → Change a report**, and enter “Each regional manager must see only their own region”. Publish the new draft, then share. |
+| No **Row-level security** card under **Sharing** | The AI left out the `rls` block, so the report shows all rows to everyone who can open it. Ask for the block: **Library → ＋ Add → Build with AI → Change a report**, and enter “Each regional manager must see only their own region”. Publish the new draft, then share. |
 | Ana sees a page without data | She has access but no rule, or the value does not match the data. Regions are written `North`, `Central` and `South`. |
 | Your numbers differ from this guide | The AI may show the latest month only. Compare the period under each number, or paste the answer below. |
 

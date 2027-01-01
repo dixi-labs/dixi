@@ -201,7 +201,7 @@ A new report that reads a connection must say from which day to which day each r
 - `history`: `false` when the source cannot return an earlier date.
 - In the SQL: `col >= '{{from}}' AND col < '{{to}}'`; for DATE columns `{{from_date}}` and `{{to_date}}`.
 
-The easiest way to a first package is **Library → Build with AI**. Publish the report, then `pull` it.
+The easiest way to a first package is **Library → ＋ Add → Build with AI**. Publish the report, then `pull` it.
 
 ## Limits
 

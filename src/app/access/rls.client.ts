@@ -73,7 +73,7 @@
     if (g.kieu === 'nhom') return '<span class="rls-who">' + IC_GROUP + '<b>' + esc(groupName(c, g.id)) + '</b></span>';
     return '<span class="rls-who" translate="no">' + IC_PERSON + esc(g.id) + '</span>';
   }
-  /** People with view access who would open an empty report, as the server sees them (rules of the report and Data scopes
+  /** People with view access who would open an empty report, as the server sees them (rules of the report and rules for all reports
    *  together). Asked again after every save and after every change of the access list. */
   function uncovered(id: any, c: any) {
     var opens: Dict = {}; grants(id).forEach(function (x: any) { if (x.vai !== 'chu') opens[x.kieu + ':' + mail(x.id)] = 1; });
@@ -238,14 +238,14 @@
       + '<div class="rls-head"><h3>Row-level security</h3><span class="r-info" title="' + esc(tip) + '">i</span></div>'
       + (multi(c) ? '<p class="rls-sum">Viewers see only rows that match all of these: <b translate="no">' + esc(dims(c).join(', ')) + '</b>. Nothing for one of them means no data' + ((d.free || []).length ? ', except <b translate="no">' + esc(d.free.join(', ')) + '</b>, which does not limit people without a row' : '') + '. Owners and admins always see all rows.</p>'
         : '<p class="rls-sum">Viewers see only rows whose <b translate="no">' + esc(d.dimension) + '</b> matches their rule. No rule means no data. Owners and admins always see all rows.</p>')
-      + (d.shared ? '<p class="rls-sum">' + (d.shared.rows ? 'Also from <b>Data scopes</b>: ' + fmt(d.shared.rows) + (d.shared.rows === 1 ? ' row for ' : ' rows for ') + fmt(d.shared.people) + (d.shared.people === 1 ? ' user or group' : ' people and groups') + ', shared by all reports that use <b translate="no">' + esc(dims(c).join(', ')) + '</b>' + ((d.shared.above || []).length ? ', given through <b translate="no">' + esc(d.shared.above.join(', ')) + '</b> too' : '') + '. The rules below apply to this report only.'
-        : 'The rules below apply to this report only.' + (d.admin ? ' To set rules for all reports, use <b>Data scopes</b>.' : '')) + (d.admin ? ' <button type="button" class="lk" data-go="scopes">Open Data scopes</button>' : '') + '</p>' : '')
+      + (d.shared ? '<p class="rls-sum">' + (d.shared.rows ? 'Also from <b>Access → Row-level security</b>: ' + fmt(d.shared.rows) + (d.shared.rows === 1 ? ' row for ' : ' rows for ') + fmt(d.shared.people) + (d.shared.people === 1 ? ' user or group' : ' people and groups') + ', shared by all reports that use <b translate="no">' + esc(dims(c).join(', ')) + '</b>' + ((d.shared.above || []).length ? ', given through <b translate="no">' + esc(d.shared.above.join(', ')) + '</b> too' : '') + '. The rules below apply to this report only.'
+        : 'The rules below apply to this report only.' + (d.admin ? ' To set rules for all reports, use <b>Access → Row-level security</b>.' : '')) + (d.admin ? ' <button type="button" class="lk" data-go="scopes">Rules for all reports</button>' : '') + '</p>' : '')
       + '<p class="rls-sum">Applies to: ' + (filters || '—') + (publicKeys ? ' · Not filtered: ' + publicKeys : '') + '</p>'
-      + ((d.beyond || []).length ? '<p class="rls-sum">' + d.beyond.map(function (b: any) { return (b.rows === 1 ? '1 more row' : fmt(b.rows) + ' more rows') + ' by <b translate="no">' + esc(b.name) + '</b>' + (b.used ? '' : ', which this report no longer uses'); }).join('; ') + '. Managed in Data scopes.</p>' : '')
+      + ((d.beyond || []).length ? '<p class="rls-sum">' + d.beyond.map(function (b: any) { return (b.rows === 1 ? '1 more row' : fmt(b.rows) + ' more rows') + ' by <b translate="no">' + esc(b.name) + '</b>' + (b.used ? '' : ', which this report no longer uses'); }).join('; ') + '. Managed in Access → Row-level security.</p>' : '')
       + (notReady.length ? '<div class="rls-warn">Viewers with a limited scope cannot open ' + esc(notReady.slice(0, 6).join(', ')) + (notReady.length > 6 ? ' …' : '')
         + ' until these periods are refreshed.</div>' : '')
       + '<div style="overflow-x:auto"><table class="rls-t"><thead><tr><th>User or group</th><th>Allowed values' + (multi(c) ? '' : ' (<span class="rls-col" translate="no">' + esc(d.dimension) + '</span>)') + '</th><th></th></tr></thead><tbody>'
-      + (rows || '<tr><td colspan="3" class="note">' + (d.shared && d.shared.rows ? 'No rules for this report. Data scopes apply.' : 'No rules. Only owners and admins see any rows.') + '</td></tr>')
+      + (rows || '<tr><td colspan="3" class="note">' + (d.shared && d.shared.rows ? 'No rules for this report. The rules for all reports apply.' : 'No rules. Only owners and admins see any rows.') + '</td></tr>')
       + '</tbody></table></div>'
       + (missing.length ? '<div class="rls-warn" title="' + esc(missing.map(function (x: any) { return grantLabel(c, x); }).join(', ')) + '">⚠ <span>'
         + esc(missing.length === 1 ? '1 viewer has no rule and will see no data' : missing.length + ' viewers have no rule and will see no data')
@@ -390,7 +390,7 @@
     refresh: function () {
       var el = document.getElementById('paneRls'), id = el && el.getAttribute('data-rls-id'), c = id && cache[id]; if (!el) return;
       paint(id);
-      // The list saves itself a moment later; then ask again whom «Data scopes» reaches.
+      // The list saves itself a moment later; then ask again whom the rules for all reports reach.
       if (c && c.d && c.d.on) { clearTimeout(c.hoi); c.hoi = setTimeout(function () { fetchData(id).then(function (d: any) { c.d.shared = d.shared; var before = uncovered(id, c).length; c.d.without = d.without; paint(id);
         // Said beside «Saved» too: the warning itself stands further down and is easy to miss.
         var st = document.getElementById('qSt');

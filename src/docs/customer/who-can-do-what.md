@@ -23,7 +23,7 @@ rows belong to whom, and nobody has checked it yet.
 
 The draft of a **new** report is seen only by its sender and the admins, until it is published.
 
-Data scopes work beside the role: they limit the **rows**, also for editors. See [data-scopes.md](data-scopes.md).
+Row-level security works beside the role: it limits the **rows**, also for editors. See [data-scopes.md](data-scopes.md).
 
 ![The Sharing tab: the owner, two groups as viewers and one as editor](img/panel-sharing.png)
 

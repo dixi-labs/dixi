@@ -103,7 +103,7 @@ wait here until you click **Approve**. See [calculated-fields.md](calculated-fie
 **Build access** lists the people and groups who may explore the model, use it on dashboards and query it through an AI. The owner and admins always may.
 
 **Row-level security** limits the rows. Select the column that decides, such as *Region*, then add a rule per person or group: allowed values,
-separated by commas, or `*` for all rows. With **Shared table**, the model also uses the rows of **People → Data scopes**, so you enter them once for all
+separated by commas, or `*` for all rows. With **Shared table**, the model also uses the rows of **Access → Row-level security**, so you enter them once for all
 reports and models: see [data-scopes.md](data-scopes.md).
 
 **As soon as a column is selected, a person without a rule sees no rows.** The owner of the model and admins see all rows.

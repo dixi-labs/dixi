@@ -234,9 +234,11 @@ nav h4:first-child{margin-top:0}
 a.nav-i{text-decoration:none}
 .view{display:none}.view.on{display:block}
 /* Frame pages (Connections, Telegram): fill the whole main area, no padding so the child page aligns itself. */
-.view.khung.on{margin:-20px -24px -48px}.khung-f{display:block;width:100%;border:0;height:calc(100vh - 70px);height:calc(100dvh - 70px);background:var(--bg)}
+.view.khung.on{margin:-20px -24px -48px}.view.khung>.toolbar{margin:0;padding:20px 24px 0}.khung-f{display:block;width:100%;border:0;height:calc(100vh - 70px);height:calc(100dvh - 70px);background:var(--bg)}
 .row[data-row]{cursor:pointer}.row[data-row]:hover{border-color:var(--brand)}
-#catTabs[hidden]{display:none}
+#catTabs[hidden],[data-ptabs][hidden]{display:none}
+/* More tabs than fit: the strip scrolls sideways, it never pushes the page wider. */
+.toolbar .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}.seg button{white-space:nowrap;flex:none}
 /* The bar of the Library: tabs on the left, Filter and Add on the right, the same height on every tab. The line of text between them
    shows only when there is room for all of it: the empty first item makes it wrap out of sight instead of being cut. */
 .cat-l,.cat-r{display:flex;align-items:center;gap:8px}.cat-l{gap:14px}.cat-r{margin-left:auto}
@@ -323,7 +325,7 @@ details.tech[open] summary::before{content:"▾ "}
 details.tech .note{margin:8px 0 0}
 details.tech code{background:var(--surface-2);padding:1px 5px;border-radius:4px}
 @media (max-width:860px){
-  main{padding:16px}.view.khung.on{margin:-16px}.me{display:none}.row{grid-template-columns:1fr;gap:8px}.grid2{grid-template-columns:1fr}
+  main{padding:16px}.view.khung.on{margin:-16px}.view.khung>.toolbar{padding:16px 16px 0}.me{display:none}.row{grid-template-columns:1fr;gap:8px}.grid2{grid-template-columns:1fr}
   .app{grid-template-columns:1fr}
   nav{position:fixed;left:0;top:56px;width:240px;z-index:28;transform:translateX(-100%);transition:.2s}
   nav.on{transform:none;box-shadow:8px 0 24px rgba(0,0,0,.15)}

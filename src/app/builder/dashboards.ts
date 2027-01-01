@@ -370,7 +370,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
     json(200, { dashboards: ds.map((d) => {
       const v = d.versions.find((x: Dict) => x.n === d.current) || {};
       return { id: d.id, code: d.code, name: d.name, owner: d.owner, current: d.current, versions: d.versions.length, updatedAt: d.updatedAt,
-        status: STATUS.includes(v.status) ? v.status : 'draft', report: v.report || '', canDelete: canPin(user, d) };
+        status: STATUS.includes(v.status) ? v.status : 'draft', report: v.report || '', reportId: d.reportId || '', canDelete: canPin(user, d) };
     }), deleted: allIncl().filter((d) => d.archived && canPin(user, d)).length, templatesUrl: TEMPLATES_URL,
       guest: liveDemo.ON || undefined });          // the Builder of the live demo keeps its drafts in the browser
     return true;

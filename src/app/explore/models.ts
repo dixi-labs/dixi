@@ -718,7 +718,7 @@ async function saveModel(user: User, b: Dict, dry?: any) {
     return { kieu: g.kieu, id: g.id, values: values.map((v) => v.slice(0, 200)) };
   }) : [] };
   const shared = rc ? String(rls.shared || '').trim() : '';
-  if (shared && !/^[A-Za-z0-9_][A-Za-z0-9_ -]{0,39}$/.test(shared)) throw new Error('Invalid Data scopes dimension name.');
+  if (shared && !/^[A-Za-z0-9_][A-Za-z0-9_ -]{0,39}$/.test(shared)) throw new Error('Invalid row-level security dimension name.');
   if (shared) m.rls.shared = shared;
   if (dry) return { facts: m.facts || [], warnings: FX.warnings(m), columns: m.columns.filter((c: Dict) => c.fact) };
   // Changing a model never breaks a view silently: the answer names the fields that disappeared or got hidden.

@@ -81,7 +81,7 @@ The result is **39,879.60**. Write it down, it is your proof for later. (In some
 
 ## 6. Describe the report
 
-Open **Library → Build with AI**, then **Start** under **Use any AI chat**. Paste this:
+Open **Library → ＋ Add → Build with AI**, then **Start** under **Use any AI chat**. Paste this:
 
 ```text
 Who reads it, and when: Mia runs three coffee corners. Every Sunday she plans the shifts of next week.

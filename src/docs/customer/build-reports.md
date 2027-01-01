@@ -26,7 +26,7 @@ To practice with sample data and a ready answer to paste, follow [first-report.m
 
 ## 2. Describe the report
 
-Click **Build with AI**, then **Start** under **Use any AI chat**. Write as if you gave the task to a new colleague. Any language works.
+Click **Library → ＋ Add → Build with AI**, then **Start** under **Use any AI chat**. Write as if you gave the task to a new colleague. Any language works.
 
 ![Describe the report and choose the data](img/first-report-describe.png)
 
@@ -54,7 +54,7 @@ Click **Next: choose the data**, name the report, select the connection and the 
 
 ![The preview appears in Dixi](img/first-report-preview.png)
 
-**You want a certain chart?** Open **Content → Chart gallery** to see which one fits your question and what data it needs. Then write its name in
+**You want a certain chart?** Open **Dashboard builder → ＋ Add chart → Chart gallery** to see which one fits your question and what data it needs. Then write its name in
 **Requested change**, for example *show the complaints as a Pareto*. You can also ask for:
 
 - **one small chart per region** (or team, product, month), all on one scale: *show the revenue per month, one chart per region*;
@@ -92,14 +92,14 @@ On the row of the report, choose **⋯ → Manage** and open the **Sharing** tab
 ![One address: Ana sees the North, Ben sees the South](img/first-report-two-people.png)
 
 > The report should be split by person, but there is no **Row-level security** box? **Do not share it yet.** This report shows all the data
-> to everybody. Open **Build with AI → Change a report**, write “each person sees only their own region”, and publish the new version.
+> to everybody. Open **Library → ＋ Add → Build with AI → Change a report**, write “each person sees only their own region”, and publish the new version.
 > If people already use the report, follow [add-row-security.md](add-row-security.md), so that nobody suddenly sees an empty page.
 
 A person who is added to the report but has no rule sees no numbers.
 
 ## 6. Change a report that is in use
 
-Open **Build with AI → Change a report**. The change is a draft too: readers keep the current version until the new one is published. The
+Open **Library → ＋ Add → Build with AI → Change a report**. The change is a draft too: readers keep the current version until the new one is published. The
 **Publish** dialog lists what changed and which numbers are different now.
 
 ![The Publish dialog: a row filter changed, and revenue of November is 18.5% lower than in the published version](img/publish-changes.png)

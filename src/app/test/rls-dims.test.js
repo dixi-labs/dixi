@@ -197,7 +197,7 @@ test('rules of one report with two dimensions', async () => {
   let r = await ok(save(me({ region: ['North'], category: ['Dairy'] }), OWNER));
   assert.deepEqual(r.rules, me({ region: ['North'], category: ['Dairy'] }));
   assert.equal(await sees(ANA, 'two'), 's#n-dairy t#n'); assert.equal(await sees(ANA, 'bystore'), '', 'this report only');
-  // A row on the level above, for this report only, is made in Data scopes and survives «Save» on the Sharing tab.
+  // A row on the level above, for this report only, is made in Access → Row-level security and survives «Save» on the Sharing tab.
   await no(sc('/add', { who: ANA, report: 'bystore', dimension: 'category', values: ['Fresh'] }), 422, /limits rows by store/);
   await ok(sc('/add', { who: ANA, report: 'bystore', dimension: 'region', values: ['North'] }));
   assert.equal(await sees(ANA, 'bystore'), 's#n-fresh');

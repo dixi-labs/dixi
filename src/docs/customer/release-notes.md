@@ -6,6 +6,25 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## Next version
+
+**A shorter menu**
+- Twelve items instead of eighteen, in three groups: **Content**, **Data** and **System**. Every page is still there, and saved addresses still work.
+
+| You look for | It is now in |
+|---|---|
+| People, Groups, Share links | **Access**, as tabs. The list by report, row-level security and admins are there too |
+| Channels | **Schedules → Channels** |
+| Usage | **Health → Usage** |
+| Chart gallery | **Dashboard builder → ＋ Add chart → Chart gallery** |
+| **✦ Build with AI** in the Library | **Library → ＋ Add → Build with AI** |
+| Data scopes | **Access → Row-level security**. Same page, same rules, one name |
+
+- **Library:** the tabs are **All · Reports · Apps**. Drafts have no tab of their own any more: they stand first in the tab of their type, under **Drafts**.
+- **Dashboard builder** opens on the dashboards you saved. Without any, it opens on the templates.
+- **Explore:** after **Add to dashboard**, one click opens the dashboard.
+- **Dashboard Builder:** after **Save version**, **Make report draft** is one click away. The button **Library** is now called **Open**.
+
 ## 1.7.1 — 31 December 2026
 
 **Before you upgrade:** two fixes in the Dashboard Builder, no new settings. Coming from 1.6.0 or earlier? Read the notes of 1.7.0 too.

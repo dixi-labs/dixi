@@ -167,7 +167,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
     info.push({ name: m.name, rows, label });
     if (rc) {
       if (rls && rls.column !== rc) throw fail('Two models of this dashboard use different row-level security columns. A report made from a dashboard supports only one. Use one model, or models secured by the same column.');
-      if (rls && (rls.shared || '') !== (m.rls.shared || '')) throw fail('The models of this dashboard use different Data scopes dimensions. A report made from a dashboard supports only one.');
+      if (rls && (rls.shared || '') !== (m.rls.shared || '')) throw fail('The models of this dashboard use different shared row-level security dimensions. A report made from a dashboard supports only one.');
       rls = { column: rc, shared: m.rls.shared || '', label, rules: m.rls.rules || [], model: m.name, dims: Object.assign(rls ? rls.dims : {}, { [label]: g.dims.find((x) => x.col === rc)!.name }) };
     }
   }

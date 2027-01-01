@@ -183,7 +183,7 @@ function board() {
 
   if (ctx.assistant) issues.push(...ctx.assistant.issues());    // the AI provider refuses the key, or the month's money is spent
   if (ctx.references) issues.push(...ctx.references.issues());  // metrics that no longer match a closed number
-  if (ctx.scopes) issues.push(...ctx.scopes.issues());          // the sync of «Data scopes»
+  if (ctx.scopes) issues.push(...ctx.scopes.issues());          // the sync of the row-level security table
   if (ctx.alerts) issues.push(...ctx.alerts.issues());          // alerts that cannot be calculated or sent
 
   issues.sort((a, b) => (a.sev === b.sev ? (b.at || 0) - (a.at || 0) : a.sev === 'error' ? -1 : 1));
@@ -325,7 +325,7 @@ details.res summary{cursor:pointer;font-weight:600}
 .al input,.al select{height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--surface);color:var(--text)}
 </style></head><body>
 <div id="flash" role="status" aria-live="polite"></div>
-<div class="toolbar"><h1>Health</h1><span class="sub">System and data status</span><span class="spacer"></span><button id="reload">Reload</button></div>
+<div class="toolbar"><span class="spacer"></span><button id="reload">Reload</button></div>
 <div id="tong" class="tong"><span class="dot"></span><span>Loading…</span></div>
 
 <section id="secIss" hidden><div class="sec-h"><h2>Needs attention</h2></div><div id="iss"></div></section>

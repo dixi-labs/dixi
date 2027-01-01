@@ -1,6 +1,6 @@
-/* Sharing → Groups. Part of the cockpit page: see index.js. */
+/* Access → Groups. Part of the cockpit page: see index.js. */
   // ── «Your access just changed» banner ────────────────────────────────────
-  // ── User groups page ────────────────────────────────────────────────────
+  // ── Access → Groups ────────────────────────────────────────────────────
   function renderGroups() {
     var box = $('#nhomWrap'); if (!box) return;
     var ds = S.data.nhoms || [];

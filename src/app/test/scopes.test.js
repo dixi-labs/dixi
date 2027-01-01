@@ -1,4 +1,4 @@
-// «Data scopes» (scopes.js): one table of who sees which rows, read by every report and model — filled by hand, from a
+// Access → Row-level security (scopes.js): one table of who sees which rows, read by every report and model — filled by hand, from a
 // file, from the customer's database. Through the real server.
 //
 //   cd app && node --test test/scopes.test.js

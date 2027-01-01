@@ -1,10 +1,10 @@
 /* Going from one screen to another, framed pages, data-age labels. Part of the cockpit page: see index.js. */
   // The address of each page, so F5, Back and a sent link land on the page that was open. The Library has none (it is the first page),
   // except for somebody whose start page is another one: #library. Explore writes its own #explore=… (the question being asked).
-  var HASH: Record<string, string> = { reports: 'reports', apps: 'apps', preview: 'drafts', bo: 'workspaces', people: 'people', acl: 'access', scopes: 'scopes', admins: 'admins', nhom: 'groups', lich: 'schedules',
+  var HASH: Record<string, string> = { reports: 'reports', apps: 'apps', bo: 'workspaces', people: 'people', acl: 'access', scopes: 'scopes', admins: 'admins', nhom: 'groups', lich: 'schedules',
     usage: 'usage', trash: 'trash', settings: 'settings', account: 'account', metrics: 'catalog', charts: 'charts', explore: 'explore', conn: 'connections', tele: 'telegram', shares: 'shares', entry: 'entry', health: 'health' };
   // Older addresses that still work.
-  var HASH_OLD: Record<string, string> = { library: 'catalog', tools: 'apps', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore' };
+  var HASH_OLD: Record<string, string> = { library: 'catalog', drafts: 'catalog', tools: 'apps', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore' };
   function startPage() { return (((S.data || {}).me || {}).profile || {}).start || 'catalog'; }
   function hashOf(view: any) {
     var h = view === 'lock' ? HASH[S.lock] : view === 'catalog' ? (startPage() === 'catalog' ? '' : 'library') : HASH[view];
@@ -21,16 +21,16 @@
     var d = S.data, t = d.env.tools || {}, me = d.me;
     if (view === 'catalog' || view === 'reports' || view === 'apps' || view === 'explore') return true;
     if (view === 'account') return !me.isGuest;
-    if (view === 'preview') return (d.reports || []).some(function (r: any) { return r.isPreview; });
-    if (view === 'acl' || view === 'scopes' || view === 'admins') return !!me.isAdmin;
+    if (view === 'charts') return !!me.isGuest || mayDash();       // outside the menu: linked from Dashboard builder and the guides
+    if (tabsOf(view)) return tabOpen(view);
     if (view === 'entry' && !me.isGuest) return !!t.entry;
     return !!$('#nav [data-go="' + view + '"]');
   }
   /** Open the page of the current address. In the live demo a locked page is an address too. */
   function goToAddress(how: string) {
-    var view = location.hash ? viewOfHash(location.hash) : startPage();
+    var view = location.hash ? viewOfHash(location.hash) : startPage(); if (location.hash === '#drafts') unfoldDrafts();
     if (view && mayOpen(view)) return go(view, how);
-    if (view && $('#nav [data-lock="' + view + '"]')) { S.lock = view; return go('lock', how); }
+    if (view && S.data.me.isGuest && LOCKS[view]) { S.lock = view; return go('lock', how); }
     go('catalog', 'replace');
   }
   // Back and Forward (and an address typed over this one): the page changes with it, whatever lies on top of it closes first.
@@ -57,20 +57,20 @@
     if (how !== 'stay' && addr !== location.hash && !(view === 'explore' && viewOfHash(location.hash) === 'explore')) {
       try { history[how === 'replace' ? 'replaceState' : 'pushState'](null, '', addr || location.pathname + location.search); } catch (e) {}
     }
-    var section = isLibrary(view) ? 'catalog' : view;   // one page, four tabs
+    var section = isLibrary(view) ? 'catalog' : view;   // one page, three tabs
     $$('.view').forEach(function (s) { s.classList.toggle('on', s.dataset.view === section); });
-    $$('#nav .nav-i').forEach(function (b) { b.setAttribute('aria-current', navActive(b.dataset.go) && (!b.dataset.lock || b.dataset.lock === S.lock) ? 'true' : 'false'); });
+    $$('#nav .nav-i').forEach(function (b) { b.setAttribute('aria-current', (b.dataset.lock ? lockActive(b.dataset.lock) : navActive(b.dataset.go)) ? 'true' : 'false'); });
     $('#nav').classList.remove('on');
     if ($('#meMenu')) $('#meMenu').classList.remove('on');
-    if ($('#helpLink')) $('#helpLink').href = 'help/' + (GUIDES[section] || '');
+    if ($('#helpLink')) $('#helpLink').href = 'help/' + (GUIDES[view] || GUIDES[section] || '');
     if (section === 'account') renderAccount();
     if (section === 'people') renderPeople();
-    if (section === 'acl' || section === 'admins' || section === 'people' || section === 'scopes') drawPeopleTabs(section);
     if (section === 'scopes' && window.DIXI_SCOPES) window.DIXI_SCOPES.render($('#scopesWrap'), { confirm: confirmBox, toast: toast });
     if (section === 'catalog') renderCatalog();
     if (section === 'usage') renderUsage();
     if (section === 'trash') renderTrash();
     if (section === 'lock') renderLock();
+    drawNavTabs(section);
     // Explore = the hub: drag-and-drop on models · a connection's tables · models (explore-canvas.client.ts).
     if (section === 'explore') { if (window.DIXI_HUB) window.DIXI_HUB.render($('#exWrap')); else if (window.DIXI_EXPLORE) window.DIXI_EXPLORE.render($('#exWrap')); }
     if (section === 'metrics' && window.DIXI_CATALOG) window.DIXI_CATALOG.render($('#ctWrap'));

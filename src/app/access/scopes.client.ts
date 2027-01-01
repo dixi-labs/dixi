@@ -1,4 +1,4 @@
-// scopes.client.ts — People → Data scopes (server side: scopes.js, scope-levels.js, rls.js; the row-level security v2 design notes).
+// scopes.client.ts — Access → Row-level security (server side: scopes.js, scope-levels.js, rls.js; the row-level security v2 design notes).
 // Four questions, four tabs: who may see what (Access) · by what the company splits its data (Dimensions) · which reports would
 // open empty for somebody (Reports) · who changed what (History). «Check a person» answers the one people ask most.
 // The cockpit calls DIXI_SCOPES.render(element, { confirm, toast }). Forms open in the page, not in a dialog, so a mistake keeps
@@ -341,7 +341,7 @@
     var o = document.activeElement, id = o && EL.contains(o) ? o.id : '', at: any = null;
     try { at = id && o!.selectionStart !== null ? [o!.selectionStart, o!.selectionEnd] : null; } catch (e) { at = null; }
     var w = D.dims.reduce(function (s: any, d: any) { return s + (warnsOf(d) ? 1 : 0); }, 0);
-    var tabs = [['access', 'Access'], ['dims', 'Dimensions' + (w ? '<span class="sc-n">' + w + '</span>' : '')], ['reports', 'Reports'], ['log', 'History']];
+    var tabs = [['access', 'Rules'], ['dims', 'Dimensions' + (w ? '<span class="sc-n">' + w + '</span>' : '')], ['reports', 'Reports'], ['log', 'History']];
     EL.innerHTML = '<div class="sc-top"><div class="sc-tabs" role="tablist">' + tabs.map(function (t) { return '<button type="button" role="tab" data-sc="tab" data-t="' + t[0] + '" aria-selected="' + (S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div><span class="sp"></span>'
       + '<div class="acts"><button type="button" class="btn" data-sc="open" data-p="check" aria-expanded="' + (S.panel === 'check') + '">Check a person</button><button type="button" class="btn' + (S.panel === 'add' ? '' : ' primary') + '" data-sc="open" data-p="add" aria-expanded="' + (S.panel === 'add') + '">+ Add access</button></div></div>'
       + (S.panel === 'add' ? addPanel() : S.panel === 'check' ? checkPanel() : '')

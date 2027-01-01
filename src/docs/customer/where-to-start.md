@@ -70,7 +70,7 @@ It is much harder to doubt a number that is already on a nice page.
 
 ## 5. Tell the AI
 
-Fill in this text. It is the request you paste into Dixi, under **Build with AI**:
+Fill in this text. It is the request you paste into Dixi, under **Library → ＋ Add → Build with AI**:
 
 ```text
 Who reads it, and when:

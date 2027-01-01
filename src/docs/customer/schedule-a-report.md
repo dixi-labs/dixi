@@ -31,12 +31,12 @@ Only people who have access to the report receive it. A report with row-level se
 
 ## Send to Telegram, Slack or Teams
 
-For admins. **Channels** holds the ways out.
+For admins. **Schedules → Channels** holds the ways out.
 
 **Telegram**
 
 1. In Telegram, create a bot with **@BotFather** and copy its token.
-2. In Dixi, open **Channels → + Add bot**, enter the token and click **Save & check**.
+2. In Dixi, open **Schedules → Channels → + Add bot**, enter the token and click **Save & check**.
 3. Add the bot to your group. For a channel, make it an administrator.
 4. Send `/start@bot_name` in the group. Then click **+ Add schedule** in Dixi, select the report and the bot, click **Find chat ID** and select the chat.
 5. Choose the time and what to send: the report file, which opens without signing in, or a link only. Click **Send test**, then **Save**.

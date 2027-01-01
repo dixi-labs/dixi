@@ -23,7 +23,7 @@ the chart follows from it.
 
 ## See every chart with an example
 
-Open **Content → Chart gallery**. It shows the charts that reports and the Dashboard Builder draw, in groups by the question they answer.
+Open **Dashboard builder → ＋ Add chart → Chart gallery**. It shows the charts that reports and the Dashboard Builder draw, in groups by the question they answer.
 
 ![Chart gallery: groups on the left, one card for each chart](img/chart-library.png)
 

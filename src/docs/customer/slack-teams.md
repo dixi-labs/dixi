@@ -37,7 +37,7 @@ Notes:
 
 ## Add it to Dixi
 
-**Channels → Slack and Teams → + Add channel**: select the service, enter a name such as `#sales-daily`, paste the URL, click
+**Schedules → Channels → Slack and Teams → + Add channel**: select the service, enter a name such as `#sales-daily`, paste the URL, click
 **Send test**, then **Save**. The URL is stored encrypted and is not displayed again. To replace it, edit the channel and paste
 a new one.
 
@@ -46,7 +46,7 @@ a new one.
 Then use it:
 
 - **Alerts:** report → **Schedule → Alerts → + Add alert**, and select the channel under **To**.
-- **Scheduled link:** **Channels → Schedules → + Add schedule**, and select the channel under **Send to**.
+- **Scheduled link:** **Schedules → Channels → + Add schedule**, and select the channel under **Send to**.
 
 ![An alert that writes to the channel Leadership when revenue of the latest month falls below 600,000](img/alert.png)
 

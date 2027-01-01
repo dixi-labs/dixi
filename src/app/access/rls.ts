@@ -263,7 +263,7 @@ function scopeText(sc: Scope, id: string): string {
   const name = (k: string) => dimsOf(id).find((d: any) => dk(d) === k) || k;
   return Array.isArray(sc) ? `${dimOf(id) || 'scope'}: ${l(sc)}` : Object.keys(sc).map((k) => `${name(k)}: ${l(sc[k])}`).join(' · ');
 }
-/** Why a person gets their scope — for «View as» and Data scopes. Values that share a reason are one line. */
+/** Why a person gets their scope — for «View as» and the rules for all reports. Values that share a reason are one line. */
 function explain(email: string, id: string) {
   const base = baseIdOf(id), m = new Map();
   for (const d of limits(mail(email), base).dims) {
@@ -350,7 +350,7 @@ function without(id: string) {
   }
   return { viewers: grants.length, list };
 }
-/** Every report with row-level security, for Data scopes → Reports. */
+/** Every report with row-level security, for Access → Row-level security → Reports. */
 function audit() {
   const groups = ctx.cockpit.listGroups() || [];
   return secured().map((r: Dict) => {
@@ -666,7 +666,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
       free: multi ? cfg.dimensions.filter((d: any) => scopes.missing(d) === 'all') : [], without: cfg ? without(id).list : [], groups: ctx.cockpit.listGroups(),
       // Row counts of the published period, per dataset and scope value — older periods (built before 14.12.2026) have none.
       rows: (m && m.rows) || {}, counts: (m && m.counts) || null,
-      // What «Data scopes» adds for this report's dimension, and whom of the people with access it reaches.
+      // What the rules for all reports add for this report's dimension, and whom of the people with access it reaches.
       shared: cfg ? sharedSummary(cfg.dimensions) : null, admin: !!ctx.isAdmin(user) });
     return true;
   }

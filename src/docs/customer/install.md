@@ -162,7 +162,7 @@ provider.
 
 Signing in only confirms a person's identity. Inside Dixi, a new report is visible to admins only until you
 grant access (per report, per person or group). Root admins come from `ADMIN_EMAILS`; more admins can be
-added in **People → Admins**.
+added in **Access → Admins**.
 
 ## 5. First steps in Dixi
 

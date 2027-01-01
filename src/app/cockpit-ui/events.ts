@@ -434,7 +434,7 @@
     }
     var groupBy = t!.closest('[data-nhom]');
     if (groupBy) {
-      var groupMode = S.nhom && S.nhom !== 'type' ? S.nhom : 'type';
+      var groupMode = S.groupedBy || 'type';
       var ds = foldedGroups(groupMode), k = groupBy.dataset.nhom, i = ds.indexOf(k);
       if (i >= 0) ds.splice(i, 1); else ds.push(k);
       setFolded(groupMode, ds);

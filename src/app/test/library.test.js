@@ -21,16 +21,16 @@ const state = (reports, more) => Object.assign({ view: 'catalog', q: '', topic: 
 
 test('every tab has an address, and the ones of before still open something', () => {
   const S = state([]), L = screen(S);
-  assert.deepEqual(Object.keys(L.LIBRARY), ['catalog', 'reports', 'apps', 'preview']);
-  for (const v of ['reports', 'apps', 'preview']) assert.equal(L.viewOfHash(L.hashOf(v)), v);
+  assert.deepEqual(Object.keys(L.LIBRARY), ['catalog', 'reports', 'apps']);
+  for (const v of ['reports', 'apps']) assert.equal(L.viewOfHash(L.hashOf(v)), v);
   assert.equal(L.hashOf('catalog'), ''); S.data.me.profile.start = 'bo'; assert.equal(L.hashOf('catalog'), '#library'); assert.equal(L.viewOfHash('#library'), 'catalog');
-  assert.equal(L.viewOfHash('#reports'), 'reports'); assert.equal(L.viewOfHash('#tools'), 'apps'); assert.equal(L.viewOfHash('#drafts'), 'preview');
+  assert.equal(L.viewOfHash('#reports'), 'reports'); assert.equal(L.viewOfHash('#tools'), 'apps'); assert.equal(L.viewOfHash('#drafts'), 'catalog');
   assert.equal(L.viewOfHash('#catalog'), 'metrics', 'the catalog of metrics keeps its address'); assert.equal(L.isLibrary('constructor'), false);
 });
 
-test('a tab holds its type, and drafts are only in Drafts', () => {
+test('a tab holds its type, drafts included', () => {
   const all = [item('a'), app('b'), app('b-preview', { isPreview: true })], L = screen(state(all)), ids = (v) => all.filter((r) => L.inTab(v, r)).map((r) => r.id);
-  assert.deepEqual([ids('catalog'), ids('reports'), ids('apps'), ids('preview')], [['a', 'b'], ['a'], ['b'], ['b-preview']]);
+  assert.deepEqual([ids('catalog'), ids('reports'), ids('apps')], [['a', 'b', 'b-preview'], ['a'], ['b', 'b-preview']]);
 });
 
 test('what needs attention comes first, then the latest; apps by name', () => {
@@ -40,10 +40,10 @@ test('what needs attention comes first, then the latest; apps by name', () => {
   assert.deepEqual(L.sortRows([app('zebra', { builtAt: 9 }), app('dice'), app('Loan')]).map((r) => r.id), ['dice', 'Loan', 'zebra'], 'an upload does not move the apps around');
 });
 
-test('reports are rows and apps are cards; in Drafts everything is a row', () => {
+test('reports are rows and apps are cards; the draft of an app is a row', () => {
   const S = state([item('a'), app('b')]), L = screen(S), html = L.itemsHtml(S.data.reports);
   assert.equal(html.match(/class="row lib"/g).length, 1); assert.equal(html.match(/class="app-card"/g).length, 1); assert.ok(html.indexOf('class="row lib"') < html.indexOf('app-card'));
-  S.view = 'preview'; assert.doesNotMatch(L.itemsHtml(S.data.reports), /app-card/);
+  assert.doesNotMatch(L.itemsHtml([app('b-preview', { isPreview: true })]), /app-card/);
 });
 
 test('the row: its name opens it, only Publish is a strong button, and the code is for editors', () => {

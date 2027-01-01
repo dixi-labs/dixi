@@ -32,7 +32,7 @@ Click **✎** next to the name in the management panel.
 ## See who reads it
 
 **Activity** shows the views in the last 30 days, the viewers, and the recent refreshes with their
-results. For all reports together, admins open **Usage** in the menu. A report without views is a candidate for retirement: ask its owner, then delete it.
+results. For all reports together, admins open **Health → Usage**. A report without views is a candidate for retirement: ask its owner, then delete it.
 
 ![The Activity tab: views in the last 30 days, the people who opened the report, and the latest refreshes](img/panel-activity.png)
 

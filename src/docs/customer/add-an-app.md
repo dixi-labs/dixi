@@ -9,12 +9,12 @@ the app, or its `.html` file.
 
 ## Let an AI write it
 
-1. Open **Library → Build with AI** and choose **New app**.
+1. Open **Library → ＋ Add → Build with AI** and choose **New app**.
 2. Enter a name and say what people should do with it.
 3. Paste the brief into your AI chat, and its answer into Dixi. An AI that is connected to Dixi needs only the request.
 4. The app is a draft, like a new report. Try it. An admin then publishes it.
 
-To change it later, use **Build with AI → Change a report**. Every version is kept in **History**.
+To change it later, use **Library → ＋ Add → Build with AI → Change a report**. Every version is kept in **History**.
 
 ## Upload a finished page
 
