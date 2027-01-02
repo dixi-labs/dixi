@@ -39,6 +39,7 @@ for their turn, and whoever has the fewest running goes first, so one busy team 
 | **Approvals** | Asks for a second person before numbers change: [publish-a-report.md](publish-a-report.md#ask-for-a-second-person-approvals) |
 | **Topics** | The topics in use. Rename one everywhere, or remove it |
 | **Branding** | Your name, main color, top bar, logo and favicon. Upgrades keep them |
+| **Design of reports** | The DESIGN.md an AI follows and dashboards are drawn in: [design-reports.md](design-reports.md) |
 | **Maps** | The areas for filled maps: see [Add a map](#add-a-map) |
 | **AI assistant** | Your own account with an AI provider: [ai-assistant.md](ai-assistant.md) |
 | **About** | The version that is running |

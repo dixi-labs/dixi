@@ -23,6 +23,7 @@ administrator: English, no internal names, example addresses only (`dixi.example
 | **Users** · Build reports | [`build-reports.md`](build-reports.md) | Describe a report, check the preview, publish it and share it. |
 |  | [`create-a-model.md`](create-a-model.md) | Name the fields of a table, connect tables, and decide who explores them. |
 |  | [`data-entry.md`](data-entry.md) | Upload a file, clean it, or collect rows with a form. |
+|  | [`design-reports.md`](design-reports.md) | Your colors in every dashboard and report, and a DESIGN.md that every AI follows. |
 |  | [`add-an-app.md`](add-an-app.md) | A calculator, a checklist or another small tool beside the reports. |
 |  | [`use-a-template.md`](use-a-template.md) | Start from a report that already works, and show yours to others. |
 |  | [`move-a-report.md`](move-a-report.md) | Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones. |

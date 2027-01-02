@@ -277,9 +277,9 @@ function aiMd(d: Dict, v: Dict, sp: Dict) {
     if (m.note) L.push(`   - note: ${m.note}`);
     const s = Object.assign({}, b.style); delete s.kept; if (Object.keys(s).length) L.push(`   - look, set in the Builder: ${JSON.stringify(s)}`);
   });
-  if (sp.theme) L.push('', `Theme of the dashboard: ${JSON.stringify(sp.theme)}. A declared page has the colors, font and cards of Dixi instead: say so.`);
+  if (sp.theme) L.push('', `Theme of the dashboard: ${JSON.stringify(sp.theme)}. The block below has it too${sp.theme.text ? ', except the size of the text: say so' : ''}.`);
   if (blocks.some((b: Dict) => b.style)) L.push('', 'A look says how the chart was formatted: the value that stands out, a reference line, labels, legend, numbers, axis and main color. '
-    + 'A declared page draws its charts in the style of Dixi: say which of these wishes it cannot follow.');
+    + 'A declared page formats its charts by itself: say which of these wishes it cannot follow.');
   L.push('');
   if (missing.length) {
     L.push('## Ask the user first', '', 'These charts have no metric yet. Ask which metric each one shows, or whether to keep it without one — do not guess:', '');
@@ -318,9 +318,9 @@ function htmlOf(sp: Dict, foot: any) {
   const on = sp.blocks.map((b: Dict) => (pages.length ? FILTERS.pageOf(b, pages.length) : 0));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(sp.name || 'Dashboard')}</title><style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}${css}
-.hdr{padding:18px 20px 4px}.hdr h1{margin:0;font-size:20px;color:#16123F}.foot{padding:14px 20px 24px;font-size:12px;color:#7a849c}
-.blk .ttl{display:block;padding:3px 6px}.blk .info{cursor:help}${pages.length ? FILTERS.CSS : ''}</style></head>
-<body class="view"${skin ? ` style="${esc(skin.css)}"` : ''}><div class="hdr"><h1>${esc(sp.name || 'Dashboard')}</h1></div><main>${pages.length ? '<div id="tabs" class="dxt" role="tablist" aria-label="Pages"></div>' : ''}<div id="grid" class="grid"></div></main>
+.hdr{padding:18px 20px 4px}.hdr h1{margin:0;font-size:20px;color:var(--dx-ink,#16123F)}.foot{padding:14px 20px 24px;font-size:12px;color:var(--dx-muted,#7a849c)}
+.blk .ttl{display:block;padding:3px 6px}.blk .info{cursor:help}${pages.length ? FILTERS.CSS : ''}${STYLE.sheet(skin)}</style></head>
+<body class="view${skin && skin.ground ? ' look' : ''}"${skin ? ` style="${esc(skin.css)}"` : ''}><div class="hdr"><h1>${esc(sp.name || 'Dashboard')}</h1></div><main>${pages.length ? '<div id="tabs" class="dxt" role="tablist" aria-label="Pages"></div>' : ''}<div id="grid" class="grid"></div></main>
 <div class="foot">${esc(foot)} · Sample values. Layout and metric notes are real. Made with Dixi.</div>
 <script>${lib}</script><script>
 (function(){var C=window.DixiCharts,L=window.DixiLayout,S=${data},N=${inJson(pages)},P=${inJson(on)}${skin ? `,K=${inJson(skin)}` : ''},page=1,on=[],
@@ -364,7 +364,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
     if (!STATIC[f]) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('not found'); return true; }
     res.writeHead(200, { 'content-type': STATIC[f], 'cache-control': 'no-cache' });
     const pageFile = fs.readFileSync(path.join(__dirname, f), f === 'index.html' ? 'utf8' : undefined);
-    const values: Dict = { LOGO: branding.logoHtml, NAME: branding.name, ICON: branding.faviconTag, BRAND: branding.brand, BAR: branding.builderCss };
+    const values: Dict = { LOGO: branding.logoHtml, NAME: branding.name, ICON: branding.faviconTag, BRAND: () => esc(branding.brand()), BAR: branding.builderCss };
     res.end(f === 'index.html' ? String(pageFile).replace(/<!--(LOGO|NAME|ICON|BRAND|BAR)-->|\/\*(BAR)\*\//g, (m: any, a: any, b: any) => values[a || b]()) : pageFile);
     return true;
   }

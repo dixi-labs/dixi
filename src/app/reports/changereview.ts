@@ -200,6 +200,7 @@ function pageChanges(x: Dict, y: Dict, add: any, names: any) {
   const at = by.map((b, i) => pair.get(i)).filter((j) => j !== undefined);
   if (at.some((j, n) => n > 0 && j < at[n - 1])) add('order', '', { field: 'charts' });
   if (!same([x.title, x.subtitle], [y.title, y.subtitle])) add('page-text', '', { from: [x.title, x.subtitle].filter(Boolean).join(' · '), to: [y.title, y.subtitle].filter(Boolean).join(' · ') });
+  if (!same(x.theme, y.theme)) add('page-look', '', { from: words(x.theme || 'dixi'), to: words(y.theme || 'dixi') });
   const wx = isObj(x.words) ? x.words : {}, wy = isObj(y.words) ? y.words : {}, ws = [...new Set(Object.keys(wx).concat(Object.keys(wy)))].filter((k) => wx[k] !== wy[k]);
   if (ws.some((k) => !UNITS.includes(k))) add('page-text', '', { field: 'words' });
   const units = ws.filter((k) => UNITS.includes(k));
@@ -229,7 +230,7 @@ function rest(spec: any) {
     if (isObj(m.columns)) Object.values<any>(m.columns).forEach((c) => drop(c, ['label', 'desc', 'order', 'colors'].concat(COLUMN_SETTINGS)));
     if (isObj(m.visuals)) Object.keys(m.visuals).forEach((k) => { if (Array.isArray(m.visuals[k])) delete m.visuals[k]; else drop(m.visuals[k], ['metrics', 'query', 'title']); });
   }
-  if (isObj(s.page)) { drop(s.page, ['title', 'subtitle', 'locale', 'currency', 'words', 'filters']); if (Array.isArray(s.page.blocks)) s.page.blocks = s.page.blocks.map((b: any) => drop(b, ['metric'].concat(BLOCK_NUMBERS, BLOCK_LOOK))).filter((b: Dict) => !isObj(b) || Object.keys(b).length); }
+  if (isObj(s.page)) { drop(s.page, ['title', 'subtitle', 'theme', 'locale', 'currency', 'words', 'filters']); if (Array.isArray(s.page.blocks)) s.page.blocks = s.page.blocks.map((b: any) => drop(b, ['metric'].concat(BLOCK_NUMBERS, BLOCK_LOOK))).filter((b: Dict) => !isObj(b) || Object.keys(b).length); }
   return s;
 }
 /** The names of what differs. An empty object on one side only (a query, metric or column that was added) already has its own line. */

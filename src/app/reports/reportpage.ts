@@ -20,6 +20,8 @@ import M = require('../query/metric.js');
 import LOOK = require('../query/look.js');
 import layout = require('../builder/layout.js');
 import SHAPES = require('../page-kit/shapes.js');
+import STYLE = require('../viz/style.js');               // the look of the page: "theme"
+import branding = require('../system/branding.js');      // the look of the organization
 
 // by: how many columns «by» takes (leastBy: at least) · keys: columns it needs besides · split: may have a second column · metrics: at most · parts: the items add up to a whole
 // w: preferred width out of 12 · min: narrowest · h: height in px
@@ -73,7 +75,17 @@ const FACET = ['line', 'area', 'bar', 'stacked', 'combo', 'hbar', 'rank', 'donut
 const LEVELS = ['average', 'median', 'value', 'range'], OVER = ['trend', 'moving', 'at'], LAYERS: Dict<string[]> = { line: LEVELS.concat(OVER), area: LEVELS.concat(OVER), bar: LEVELS.concat(OVER), stacked: LEVELS.concat(OVER), combo: LEVELS.concat(OVER), cumulative: ['value', 'range', 'at'], hbar: LEVELS, rank: LEVELS, scatter: ['average', 'median', 'trend'] };
 const LAYER_WORD: Dict<string> = { average: '"average"', median: '"median"', trend: '"trend"', moving: '"moving_average:3"', value: '{ "value": … }', range: '{ "from": …, "to": … }', at: '{ "at": "2026-07-01" }' };
 const MAX_LAYERS = 6, sizeOf = (b: Dict) => (b.facet ? FACET_SIZE : CHARTS[b.chart]);
-const TOP = ['title', 'subtitle', 'locale', 'currency', 'words', 'filters', 'blocks'];
+const TOP = ['title', 'subtitle', 'theme', 'locale', 'currency', 'words', 'filters', 'blocks'];
+/** What a theme of a page may say: as for a dashboard, without the size of the text. */
+const PAGE_THEME = Object.keys(STYLE.THEME).filter((k) => k !== 'text');
+/** "paper" · { "look": "paper", "mode": "dark" } → the theme as viz/style.ts stores it; undefined = the look of Dixi. Throws what to do. */
+function themeOf(x: any) {
+  const o = typeof x === 'string' ? { look: x } : x;
+  if (isObj(o) && o.text !== undefined) throw new Error('"text" works in a dashboard only. Leave it out of the theme of a page.');
+  return STYLE.cleanTheme(o);
+}
+/** The theme of a dashboard as a page can have it. */
+const forPage = (theme: any) => { const t = Object.fromEntries(Object.entries(theme || {}).filter(([k]) => PAGE_THEME.includes(k))); return Object.keys(t).length ? t : undefined; };
 const KEYS = ['id', 'chart', 'title', 'sub', 'metric', 'metrics', 'query', 'by', 'split', 'facet', 'layers', 'compare', 'time', 'end', 'lat', 'lon', 'grain', 'period', 'sort', 'top', 'w', 'h', 'text'];
 const GRAINS = ['day', 'week', 'month', 'quarter', 'year'], SORTS = ['value', 'asc', 'label', 'data'];
 const MAX_BLOCKS = 24, MAX_KPI = 8;
@@ -120,6 +132,7 @@ function check(spec: Dict) {
 
   Object.keys(p).filter((k) => !TOP.includes(k)).forEach((k) => E(`"${k.slice(0, 40)}" is not one of ${TOP.join(', ')}.`));
   text(p.title, '"title"', 120); text(p.subtitle, '"subtitle"', 200);
+  if (p.theme !== undefined) { try { themeOf(p.theme); } catch (e) { E(`"theme": ${(e as Error).message}`); } }
   if (p.locale !== undefined) { try { new Intl.NumberFormat(p.locale); if (typeof p.locale !== 'string') throw new Error('type'); } catch { E('"locale" must be a language tag, e.g. "en-US" or "vi-VN".'); } }
   if (p.currency !== undefined && !/^[A-Z]{3}$/.test(String(p.currency))) E('"currency" must be a currency code, e.g. "USD".');
   if (p.words !== undefined && !(isObj(p.words) && Object.keys(p.words).every((k) => WORDS.includes(k) && typeof p.words[k] === 'string' && p.words[k].length <= 60))) E(`"words" may translate only: ${WORDS.map((w) => `"${w}"`).join(', ')}.`);
@@ -287,7 +300,7 @@ function visuals(spec: any) {
 function fromLayout(sp: Dict) {
   const all = layout.told(sp.blocks || [], (sp.pages || []).length);
   const head = all.find((b: Dict) => b.chart === 'header'), filters = all.filter((b: Dict) => b.chart === 'filter');
-  return { title: (head && head.title) || sp.name || sp.title || '', filters: filters.map((b: Dict) => `<column of «${b.title || (b.meta || {} as Dict).metric || 'filter'}»>`),
+  return { title: (head && head.title) || sp.name || sp.title || '', theme: forPage(sp.theme), filters: filters.map((b: Dict) => `<column of «${b.title || (b.meta || {} as Dict).metric || 'filter'}»>`),
     blocks: all.filter((b: Dict) => b.chart !== 'header' && b.chart !== 'filter').map((b: Dict) => {
       const m = b.meta || {}, note = (x: string) => `<${x}>`;
       if (b.chart === 'note') return { chart: 'note', title: b.title || '', text: m.note || b.title || '', w: b.w, h: b.h };
@@ -298,7 +311,7 @@ function fromLayout(sp: Dict) {
 // ── the page file ───────────────────────────────────────────────────────────────────────────────
 const esc = (s: any) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Dict<string>)[c]);
 function html(spec: any) {
-  const p = plan(spec), read = (...f: string[]) => fs.readFileSync(path.join(__dirname, '..', ...f), 'utf8');
+  const skin = STYLE.skin(themeOf(spec.page.theme), branding.brand()), p: Dict = Object.assign(plan(spec), skin && skin.colors ? { colors: skin.colors.slice(0, 5) } : {}), read = (...f: string[]) => fs.readFileSync(path.join(__dirname, '..', ...f), 'utf8');
   const js = [read('builder', 'layout.js'), read('query', 'look.js'), read('page-kit', 'shapes.js'), read('page-kit', 'rows.js'), read('page-kit', 'draw.js'), read('page-kit', 'charts.js'), read('page-kit', 'page.js')].join('\n').replace(/<\/(script|head|body)/gi, '<\\/$1');
   return `<!DOCTYPE html>
 <html lang="${esc(p.locale.slice(0, 2))}">
@@ -307,7 +320,7 @@ function html(spec: any) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(p.title)}</title>
 <style>
-${read('page-kit', 'page.css')}</style>
+${read('page-kit', 'page.css')}${STYLE.pageSheet(skin)}</style>
 </head>
 <body>
 <div class="page">
@@ -386,6 +399,10 @@ A block: "chart", "metric" (or "metrics"), an id of model.metrics · "query", th
 - "end": the column of the last day (gantt) · "lat", "lon": the columns of a place (map).
 - "sort": value (default; a column with an "order" in model.columns stands in that order) | asc | label | data. "top": how many items; the others become Other (rank, bullet, funnel: they are left out).
 - "title", "sub", "text" (note), "id": Dixi fills in titles, dates, comparisons and ids; write a "title" only to say it better.
+- "theme", beside "blocks": how the page looks, in light and in dark. Call get_design first: it says which one this organization uses. Leave it out
+  for the look of Dixi. ${Object.keys(STYLE.LOOKS).filter((k) => k !== 'dixi').map((k) => `"${k}"`).join(', ')} or "company" · { "look": "paper", "mode": "dark" } always dark, "light" always light,
+  without it as the device of the reader is · "colors": "safe", "ocean", "earth", "sunset" or "company" changes the charts alone.
+  In every look a color-blind reader can tell the colors of the charts apart.
 - "w" (1–12) and "h": leave them out. Dixi fills the rows and fits laptop, tablet and phone. Give them only to follow a dashboard layout.
 Order: 3–6 kpi → the main trend → breakdowns → the table. One block = one question.
 The reader can hide a line with a click on its name in the legend, zoom with a drag over dates or dots, and open every chart large: declare nothing for it.
@@ -397,4 +414,4 @@ ${WORDS.map((w) => `"${w}"`).join(' ')}.
 search_charts (Dixi connector) with "id" tells more about one chart: when it fits, how people read it, the columns it needs, and a block to start from.
 Only when the person asks for something these charts cannot draw, write your own page instead ("builder").`;
 
-export { CHARTS, FACET, FACET_SIZE, LAYERS, WORDS, GUIDE, fromLayout, has, check, plan, visuals, html, builderFile, columnsError, additive as _additive };
+export { CHARTS, FACET, FACET_SIZE, LAYERS, WORDS, GUIDE, fromLayout, has, check, plan, visuals, html, builderFile, columnsError, forPage, additive as _additive };

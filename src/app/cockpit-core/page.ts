@@ -169,6 +169,7 @@ function page(user: User) {
       <div class="card" id="aiWrap"></div>
       <div class="card" id="mapWrap"></div>
       <div class="card" id="brWrap"></div>
+      <div class="card" id="dsWrap" hidden></div>
     </section>
 
     <section class="view khung" data-view="conn"><iframe class="khung-f" data-src="connections" title="Connections"></iframe></section>

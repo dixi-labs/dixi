@@ -8,8 +8,8 @@
      same for every such report: the layout below + the data Dixi embeds. Charts are recomputed in the browser from the
      embedded rows, so clicking a chart filters the others and ↓ drills down without asking any server. -->
 <style>
-:root{--bg:#f6f7fb;--surface:#fff;--surface-2:#f8f9fc;--line:#e3e6ef;--text:#16123F;--muted:#6b7590;--brand:#4C3FE0;--brand-ink:#2a1f9e;--brand-soft:#e9e7fd;--err:#c0392b;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1020;--surface:#181a2e;--surface-2:#1f2238;--line:#2c3050;--text:#e9eaf6;--muted:#9aa1bf;--brand:#8b80ff;--brand-ink:#d8d4ff;--brand-soft:#2a2650;--err:#ff7b6b;--good:#3ecf95;--bad:#ff8a7c;color-scheme:dark}}
+:root{--bg:var(--dx-bg,#f6f7fb);--surface:var(--dx-card,#fff);--surface-2:var(--dx-soft,#f8f9fc);--line:var(--dx-hair,#e3e6ef);--text:var(--dx-ink,#16123F);--muted:var(--dx-muted,#6b7590);--brand:var(--dx-brand,#4C3FE0);--brand-ink:var(--dx-deep,#2a1f9e);--brand-soft:var(--dx-tint,#e9e7fd);--err:var(--dx-bad,#c0392b);--good:var(--dx-good,#12805c);--bad:var(--dx-bad,#c2372f);color-scheme:var(--dx-scheme,light)}
+@media (prefers-color-scheme:dark){:root{--bg:var(--dx-bg,#0f1020);--surface:var(--dx-card,#181a2e);--surface-2:var(--dx-soft,#1f2238);--line:var(--dx-hair,#2c3050);--text:var(--dx-ink,#e9eaf6);--muted:var(--dx-muted,#9aa1bf);--brand:var(--dx-brand,#8b80ff);--brand-ink:var(--dx-deep,#d8d4ff);--brand-soft:var(--dx-tint,#2a2650);--err:var(--dx-bad,#ff7b6b);--good:var(--dx-good,#3ecf95);--bad:var(--dx-bad,#ff8a7c);color-scheme:var(--dx-scheme,dark)}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .wrap{max-width:1440px;margin:0 auto;padding:18px 20px 28px}
@@ -80,6 +80,7 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
   var esc = V.esc;
   document.getElementById('t').textContent = L.title || 'Dashboard';
   var css = document.createElement('style'); css.textContent = window.DixiBoard.CSS; document.head.appendChild(css);
+  if (L.skin && L.skin.ground) { var ground = document.createElement('style'); ground.textContent = window.DixiStyle.sheet(L.skin); document.head.appendChild(ground); }
   if (L.skin) document.body.style.cssText = L.skin.css;      // the theme of the dashboard, worked out when the draft was made (viz/style.ts)
 
   window.__dixiIngest = async function (list) {

@@ -84,7 +84,9 @@ function palette(col: any, uses: any, own: any) {
   return out;
 }
 // --c1 … --c5 of page.css, light and dark: to see which of them is (nearly) a colour somebody gave to a value.
-var KIT = [['#4C3FE0', '#7b70ff'], ['#f0612e', '#e8672f'], ['#1a9ab8', '#22a5c4'], ['#c98a00', '#c08a10'], ['#c2418f', '#d0559f']];
+// A page with a theme says its own (kit).
+var KIT: string[][] = [['#4C3FE0', '#7b70ff'], ['#f0612e', '#e8672f'], ['#1a9ab8', '#22a5c4'], ['#c98a00', '#c08a10'], ['#c2418f', '#d0559f']];
+function kit(list: string[]) { KIT = list.slice(0, 5).map(function (c) { return [c]; }); }
 /** Colour of each item shown now: a number, 0 = grey, or the «#…» the column gives this item. Items outside the palette take
  *  the numbers nobody uses; a number that looks like a given colour goes last. */
 function colours(ks: any, pal: any, given: any) {
@@ -393,4 +395,4 @@ function axis(values: any, count: any, line: any, metric: any) {
   return { from: a, to: t[t.length - 1], ticks: t, cut: cut && a > 0 };
 }
 
-export = { build: build, formats: formats, axis: axis, palette: palette, sortOf: sortOf, colouredBy: colouredBy, grainOf: grainOf, isDate: isDate, yearBefore: yearBefore, groupBy: groupBy, COLOURS: COLOURS };
+export = { build: build, formats: formats, axis: axis, palette: palette, kit: kit, sortOf: sortOf, colouredBy: colouredBy, grainOf: grainOf, isDate: isDate, yearBefore: yearBefore, groupBy: groupBy, COLOURS: COLOURS };

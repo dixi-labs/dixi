@@ -61,12 +61,17 @@ const theme = async (p) => (await spec(p)).theme, radio = (k, v) => `#theme [dat
 /** What a person sees of the charts: the colors of the marks, the font and the size of the letters, and the card around them. */
 const LOOK = `(()=>{const o={};document.querySelectorAll('.blk').forEach(b=>{const s=b.querySelector('.bd svg.vz, .bd .dxk svg, .bd svg');if(!s)return;const t=s.querySelector('text'),c=getComputedStyle(b),k=t&&t.getScreenCTM().a;
   o[/\\w+/.exec(b.querySelector('.ttl,h3').value||b.querySelector('.ttl,h3').textContent)[0]]={fills:[...new Set([...s.querySelectorAll('[data-k],path,circle')].map(e=>{const f=e.getAttribute('fill')||'';return /^var/.test(f)?getComputedStyle(e).fill:f}).filter(f=>/^(#|rgb)/.test(f)))].sort(),font:t&&getComputedStyle(t).fontFamily,line:c.borderTopColor,round:c.borderTopLeftRadius}});return o})()`;
+const FILE = '---\nname: Harbor Lane Market\ncolors:\n  primary: "#0b6e4f"\n  canvas: "#f0f7f4"\n  surface: "#ffffff"\n  ink: "#102a22"\n  mute: "#4d6a60"\n---\n\n# Harbor Lane Market\n\nQuiet cards.\n';
+/** The page, its cards, the title of a card and the words in a sample chart. */
+const GROUND = `(()=>{const n=c=>(c.match(/[\\d.]+/g)||[]).slice(0,3).map(Number),b=document.querySelector('.blk'),m=document.querySelector('#main.look')||document.body;return {bg:getComputedStyle(m).backgroundColor,card:getComputedStyle(b).backgroundColor,title:getComputedStyle(b.querySelector('.ttl,h3')).color,
+  words:[...document.querySelectorAll('[data-id="Mix"] .bd text,[data-id="Mix"] .bd .big')].map(t=>n(getComputedStyle(t).fill))}})()`;
 const pageCss = "(()=>{const s=getComputedStyle(document.querySelector('#grid'));return ['--brand','--dx-size','--dx-font'].map(k=>s.getPropertyValue(k).trim())})()";
 
 it('Theme opens where Format does, beside the dashboard; one of the two is open, and View closes it', async () => {
   await start(); const p = await page.box('#theme'), g = await page.box('#grid'); assert.ok(p.x + p.w >= 1424 && g.x + g.w <= p.x, 'it covers no chart'); await shot('theme-panel');
   assert.equal(await page.js('getComputedStyle(document.querySelector("#grid")).gridTemplateColumns.split(" ").length'), 12); assert.equal(await page.js('document.querySelector("#btnTheme").getAttribute("aria-expanded")'), 'true');
-  assert.deepEqual(await page.js('[...document.querySelectorAll("#theme .fmt-pals label")].map(l=>[l.innerText.trim().split("\\n")[0],l.querySelectorAll("svg path").length>3])'), [['Dixi', true], ['Ocean', true], ['Earth', true], ['Sunset', true], ['Accessible', true], ['Company', true]], 'each with a chart');
+  assert.deepEqual(await page.js('[...document.querySelectorAll("#theme .fmt-pals:not(.fmt-looks) label")].map(l=>[l.innerText.trim().split("\\n")[0],l.querySelectorAll("svg path").length>3])'), [['From the look', true], ['Ocean', true], ['Earth', true], ['Sunset', true], ['Accessible', true], ['Company', true]], 'each with a chart');
+  assert.deepEqual(await page.js('[...document.querySelectorAll("#theme .fmt-looks label")].map(l=>[l.innerText.trim().split("\\n")[0],l.querySelectorAll("svg path").length>3])'), ['Dixi', 'Harbor', 'Paper', 'Forest', 'Clay', 'Graphite', 'Plum', 'Company'].map((x) => [x, true])); assert.match(await page.js('document.querySelector("#theme [data-eyes]").innerText'), /look alike/, 'the set of Dixi itself promises neighbors only');
   await press('Mix'); assert.deepEqual(await page.js('[document.querySelector("#theme").hidden,document.querySelector("#fmt").hidden,document.querySelector("#btnTheme").getAttribute("aria-expanded")]'), [true, false, 'false']);
   await page.click('#btnTheme'); assert.deepEqual(await page.js('[document.querySelector("#theme").hidden,document.querySelector("#fmt").hidden]'), [false, true]);
   await page.click('#btnMode'); assert.ok(await page.js('document.querySelector("#theme").hidden&&getComputedStyle(document.querySelector("#btnTheme")).display==="none"&&!document.body.classList.contains("fmt-on")')); await page.click('#btnMode');
@@ -86,8 +91,8 @@ it('every choice shows at once and is one step of Undo, back to the very same pa
 
 it('the panel works with the keyboard: Enter opens it, the arrows choose, Escape goes back to the button', async () => {
   await open(await board()); await ready(); await page.js('document.querySelector("#btnTheme").focus()'); await page.key('Enter'); await page.sleep(100);
-  const at = () => page.js('(document.activeElement.dataset.t||document.activeElement.dataset.do||document.activeElement.id)+":"+(document.activeElement.value||"")'); assert.equal(await at(), 'colors:dixi');
-  await page.key('ArrowDown'); assert.equal(await at(), 'colors:ocean'); assert.equal((await theme()).colors, 'ocean'); await page.key('Tab'); assert.equal(await at(), 'text:medium'); await page.key('ArrowRight'); assert.equal((await theme()).text, 'large'); assert.equal(await at(), 'text:large');
+  const at = () => page.js('(document.activeElement.dataset.t||document.activeElement.dataset.do||document.activeElement.id)+":"+(document.activeElement.value||"")'); assert.equal(await at(), 'look:dixi');
+  await page.key('Tab'); assert.equal(await at(), 'mode:auto'); await page.key('Tab'); assert.equal(await at(), 'colors:dixi'); await page.key('ArrowDown'); assert.equal(await at(), 'colors:ocean'); assert.equal((await theme()).colors, 'ocean'); await page.key('Tab'); assert.equal(await at(), 'text:medium'); await page.key('ArrowRight'); assert.equal((await theme()).text, 'large'); assert.equal(await at(), 'text:large');
   assert.deepEqual(await page.js('[...document.querySelectorAll("#theme input,#theme select")].filter(e=>!(e.closest("label")&&e.closest("label").innerText.trim())).length'), 0, 'every control has a label one can see');
   await page.key('Escape'); assert.equal(await at(), 'btnTheme:'); assert.equal(await page.js('document.querySelector("#theme").hidden'), true);
 });
@@ -110,6 +115,23 @@ it('the same theme gives the same charts in Edit, in View, in the .html file and
   for (const mode of ['light', 'dark']) {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] }); await page.goto(`${base}/r/${r.report}-preview`); page.inside(true); await page.until('document.querySelectorAll("svg.vz [data-k]").length>3', 'the report'); await page.sleep(300);
     const seen = await page.js(LOOK); for (const k of ['Shops', 'Split']) assert.deepEqual(seen[k], edit[k], mode + ' report, ' + k); assert.deepEqual(await page.js(pageCss), css); await shot('theme-report-' + mode); page.inside(false);
+  }
+  await page.send('Emulation.setEmulatedMedia', { features: [] });
+});
+
+it('a look changes the page, the cards, their words and the charts, in the Builder, in View, in the .html file and in the report, and says that a color-blind reader can tell the colors apart', async () => {
+  const id = await start(), eyes = () => page.js('document.querySelector("#theme [data-eyes]").innerText'), seen = (p = page) => p.js(GROUND);
+  for (const l of ['harbor', 'paper', 'forest', 'clay', 'graphite', 'plum']) { await page.click(radio('look', l)); await page.sleep(80); assert.equal((await theme()).look, l); assert.match(await eyes(), /easy to tell apart for color-blind readers/, l); }
+  await page.click(radio('look', 'paper')); await page.sleep(80); const light = await seen(); assert.deepEqual([light.bg, light.card, light.title], ['rgb(246, 241, 231)', 'rgb(255, 253, 248)', 'rgb(43, 36, 25)']); assert.match(await bd('Shops'), /#1f7a85/); assert.match(await bd('Mix'), /#1f7a85/); await shot('look-paper');
+  await page.click(radio('mode', 'dark')); await page.sleep(80); const dark = await seen(); assert.deepEqual([dark.bg, dark.card, dark.title], ['rgb(23, 20, 15)', 'rgb(34, 30, 23)', 'rgb(247, 241, 230)']); assert.ok(dark.words.every((c) => c[0] + c[1] + c[2] > 400), 'words on a dark card are light ' + JSON.stringify(dark.words)); await shot('look-paper-dark');
+  await page.js('document.activeElement.blur()'); await page.key('z', 'ctrl'); await page.sleep(80); assert.deepEqual(await seen(), light, 'one step of Undo'); await page.click('#theme [data-do=close]');
+  await page.click('#btnSave'); await page.click('#saveNote'); await page.type('look'); await page.click('#saveOk'); await page.until('!document.querySelector("#dlgSave").open', 'the save'); await page.click('#btnMode'); await page.sleep(150); assert.deepEqual((({ bg, card, title }) => [bg, card, title])(await seen()), [light.bg, light.card, light.title], 'View');
+  const file = path.join(work, 'look.html'); fs.writeFileSync(file, await (await fetch(`${base}/_dash/download?id=${id}&as=html`, { headers: as(ADMIN) })).text());
+  const r = await post('/_dash/draft', { id, n: 2 }); let ph = ''; for (let i = 0; i < 400 && !['san-sang', 'loi'].includes(ph); i++) { await page.sleep(100); ph = ((await (await fetch(base + '/_status', { headers: as(ADMIN) })).json())[r.report + '-preview'] || {}).phase || ''; } assert.equal(ph, 'san-sang');
+  for (const mode of ['light', 'dark']) {
+    const want = mode === 'light' ? light : dark; await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
+    await page.goto(require('node:url').pathToFileURL(file).href); await page.until('document.querySelector("#grid .bd svg")', 'the file'); const a = await seen(); assert.deepEqual([a.bg, a.card, a.title], [want.bg, want.card, want.title], mode + ' .html follows the reader'); await shot('look-file-' + mode);
+    await page.goto(`${base}/r/${r.report}-preview`); page.inside(true); await page.until('document.querySelectorAll("svg.vz [data-k]").length>3', 'the report'); await page.sleep(200); const b = await seen(); assert.deepEqual([b.bg, b.card], [want.bg, want.card], mode + ' report'); assert.equal(await page.js('getComputedStyle(document.querySelector("svg.vz .vz-ink")||document.querySelector(".blk h3")).' + 'color'), want.title, mode + ' words of the report'); await shot('look-report-' + mode); page.inside(false);
   }
   await page.send('Emulation.setEmulatedMedia', { features: [] });
 });
@@ -147,11 +169,13 @@ it('the bar fits its window at every width: nothing is cut off, also with unsave
 });
 
 it('company: without a brand color it cannot be chosen and says where to set one; with one the charts take it, and a shade that is changed is named', async () => {
-  await start(); assert.equal(await page.js(`document.querySelector('${radio('colors', 'company')}').disabled`), true); assert.match(await page.js('document.querySelector("#theme [data-note]").innerText'), /Settings → Branding/);
+  await start(); assert.equal(await page.js(`document.querySelector('${radio('colors', 'company')}').disabled`), true); assert.match(await page.js('document.querySelector("#theme [data-note]").innerText'), /Settings → Branding/); assert.equal(await page.js(`document.querySelector('${radio('look', 'company')}').disabled`), true);
   await post('/_branding', { color: '#1f7ae0' }); try {
     await start(); await page.click(radio('colors', 'company')); await page.sleep(80); assert.match(await bd('Shops'), /#1f7ae0/); assert.equal((await page.js(pageCss))[0], '#1f7ae0'); assert.equal(await page.js('document.querySelector("#theme [data-note]").innerText'), ''); await shot('theme-company');
     await post('/_branding', { color: '#ffee00' }); await start(); await page.click(radio('colors', 'company')); await page.sleep(80); assert.match(await page.js('document.querySelector("#theme [data-note]").innerText'), /hard to see on a light card/); assert.doesNotMatch(await bd('Shops'), /#ffee00/);
-  } finally { await post('/_branding', { color: '' }); }
+    await post('/_branding/design', { text: FILE }); await start(); assert.match(await page.js('document.querySelector("#theme .fmt-looks label:last-child").innerText'), /Your design/); await page.click(radio('look', 'company')); await page.sleep(80);
+    const g = await page.js(GROUND); assert.deepEqual([g.bg, g.card, g.title], ['rgb(240, 247, 244)', 'rgb(255, 255, 255)', 'rgb(16, 42, 34)'], 'the colors of DESIGN.md'); assert.match(await bd('Shops'), /#0b6e4f/); await shot('look-company');
+  } finally { await post('/_branding/design', { remove: true }); await post('/_branding', { color: '' }); }
 });
 
 it('row-level security: a person limited to North and Riverside never sees another region in any theme', async () => {

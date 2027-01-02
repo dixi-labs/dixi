@@ -313,7 +313,7 @@
     var F = v.X.format, vals: any[] = []; v.items.forEach(function (x: any) { vals = vals.concat(x.cells); });
     var ok = (v.X.same ? v.X.same(vals) : vals).filter(function (x: any) { return x !== null; }), lo = Math.min.apply(null, ok), hi = Math.max.apply(null, ok), fmt = F.numbers(v.metric, vals), names = v.X.labels;
     el.innerHTML = '<div class="tw"><table class="heat"><thead><tr><th scope="col">' + esc(names[v.X.block.by[0]]) + '</th>' + v.cols.map(function (c: any) { return '<th scope="col">' + esc(label(v, c, v.colDates)) + '</th>'; }).join('') + '</tr></thead><tbody>'
-      + v.items.map(function (x: any) { return '<tr><th scope="row">' + esc(label(v, x.k, v.dates)) + '</th>' + x.cells.map(function (c: any) { var a = c === null ? 0 : hi === lo ? 0.4 : 0.06 + 0.8 * (c - lo) / (hi - lo); return '<td' + (c === null ? '' : ' style="background:rgba(var(--brand-rgb),' + r1(a * 10) / 10 + ')' + (a > 0.55 ? ';color:#fff' : '') + '"') + '>' + esc(fmt(c)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+      + v.items.map(function (x: any) { return '<tr><th scope="row">' + esc(label(v, x.k, v.dates)) + '</th>' + x.cells.map(function (c: any) { var a = c === null ? 0 : hi === lo ? 0.4 : 0.06 + 0.8 * (c - lo) / (hi - lo); return '<td' + (c === null ? '' : ' style="background:rgba(var(--brand-rgb),' + r1(a * 10) / 10 + ')' + (a > 0.55 ? ';color:var(--dx-o' + Math.floor(a * 10) + ',#fff)' : '') + '"') + '>' + esc(fmt(c)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
   }
   var ROWS = 200;
   function table(el: any, v: any) {

@@ -179,7 +179,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
   if (scopeOut.metrics.length && !RM.check(Object.assign({}, spec, { model: block }))) spec.model = block; else scopeOut.info = {};
   if (rls) spec.rls = { dimension: String(rls.shared || rls.column).replace(/[^A-Za-z0-9_ -]/g, '_').slice(0, 40) || 'scope', datasets: rls.dims, public: queries.map((q) => q.label).filter((l) => !rls.dims[l]) };
   const pages = FILTERS.pages(sp.pages);
-  const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(), pages: pages.length ? pages : undefined, skin: STYLE.skin(sp.theme, branding.brand()) || undefined,
+  const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(), pages: pages.length ? pages : undefined, theme: sp.theme, skin: STYLE.skin(sp.theme, branding.brand()) || undefined,
     models: lay, blocks: sp.blocks.map((b: Dict) => ({ id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, x: b.x, y: b.y, note: b.chart === 'note' ? (b.meta || {} as Dict).note || '' : undefined,
       info: scopeOut.info[b.id], page: pages.length ? b.page : undefined, nofilter: b.nofilter || undefined, filter: (flt.find((f: Dict) => f.id === b.id) || {} as Dict).filter,
       style: b.view && b.view.state ? lookOf(b.style) : undefined, view: b.view && b.view.state ? { model: b.view.model, state: b.view.state } : undefined,

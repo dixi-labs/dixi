@@ -6,6 +6,7 @@ var DixiPage = (function () {
   'use strict';
   var R = window.DixiRows, C = window.DixiChart, L = window.DixiLook, esc = C.esc, $ = function (s: string, el?: any): any { return (el || document).querySelector(s); };
   var P = JSON.parse($('#dixi-page').textContent), F = R.formats(P), W = F.word;
+  if (P.colors) R.kit(P.colors);                                                                       // the theme of the page (viz/style.ts)
   var LOOK = JSON.parse($('#dixi-look').textContent).page || {};        // own order and colours of values, per column
   var rows: Dict = {}, columns: Dict = {}, state: Dict = {}, sorts: Dict = {}, opened: Dict = {}, views: Dict = {}, metrics: Dict = {}, palettes: Dict = {}, loaded = false;
   (window.DIXI_MODEL ? window.DIXI_MODEL.metrics : []).forEach(function (m: any) { metrics[m.id] = m; });

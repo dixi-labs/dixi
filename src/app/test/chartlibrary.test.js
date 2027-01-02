@@ -122,7 +122,7 @@ test('the page gets its drawing code in one file and the look of a report for a 
   const page = vm.createContext({}); vm.runInContext('var self = this, window = this;', page); vm.runInContext(js.body, page);
   assert.equal(page.DixiLibrary.ENTRIES.length, L.ENTRIES.length); assert.equal(typeof page.DixiChart.draw, 'function');
   assert.equal(page.DixiDraw.DRAW.pareto(page.DixiLibrary.sample('pareto').v, 600, 340).html, D.DRAW.pareto(L.sample('pareto').v, 600, 340).html, 'the browser draws what the server draws');
-  const css = get('/_charts/kit.css').body; assert.match(css, /^:host\{color-scheme:light/); assert.match(css, /:host\(\[data-dark\]\)\{color-scheme:dark[^{}]*--c5:#d0559f\}/);
+  const css = get('/_charts/kit.css').body; assert.match(css, /^:host\{color-scheme:var\(--dx-scheme,light\)/); assert.match(css, /:host\(\[data-dark\]\)\{color-scheme:var\(--dx-scheme,dark\)[^{}]*--c5:var\(--dx-c5,#d0559f\)\}/);
   assert.doesNotMatch(css, /:root|^body|^html|prefers-color-scheme/m); assert.equal(css.split('{').length, css.split('}').length);
   assert.equal(get('/_charts/kit.js', { 'if-none-match': js.head.etag }).code, 304);
   assert.equal(get('/_charts/code?id=line'), null); assert.equal(get('/_charts/../server.js'), null);

@@ -182,6 +182,69 @@
       });
     }).catch(function () { el.hidden = true; });
   }
+  // ── Settings → Design of reports (system/design.ts): the DESIGN.md an AI reads and dashboards are drawn with. Its own card, for the same
+  // reason as the one of Branding. Nothing counts before Save: a file, a start or a change is checked by the server and shown first.
+  function drawDesign() {
+    var el = $('#dsWrap'); if (!el) return;
+    if (!S.data || !S.data.me || !S.data.me.isAdmin) { el.hidden = true; return; }
+    var page = function (g: any, colors: string[], name: string) {                                                        // g, colors: hex values the server read
+      var high = [34, 22, 28, 15, 25, 18];
+      return '<figure class="ds-p"><div style="background:' + esc(g.bg) + '"><div style="background:' + esc(g.card) + ';border:1px solid ' + esc(g.line) + ';color:' + esc(g.text) + '">'
+        + '<span style="color:' + esc(g.muted) + '">Net sales</span><b style="color:' + esc(g.ink) + '" translate="no">$1.24M</b><span class="ds-b" aria-hidden="true">'
+        + colors.map(function (c, i) { return '<i style="background:' + esc(c) + ';height:' + high[i % 6] + 'px"></i>'; }).join('') + '</span></div></div><figcaption>' + name + '</figcaption></figure>';
+    };
+    fetch('_branding/design').then(readJson).then(function (d: any) {
+      if (d.error) { el.hidden = true; return; }
+      el.hidden = false; var kept = d.text, timer: any = 0, turn = 0;
+      el.innerHTML = '<style>#dsWrap [hidden]{display:none!important}.ds-v{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.ds-p{margin:0;flex:0 1 260px;min-width:200px}.ds-p>div{padding:12px;border-radius:10px;border:1px solid var(--line)}.ds-p>div>div{padding:12px 14px;border-radius:10px;font-size:12.5px}'
+        + '.ds-p b{display:block;font-size:22px;margin:2px 0 8px}.ds-b{display:flex;gap:6px;align-items:flex-end;height:34px}.ds-b i{flex:1;border-radius:3px 3px 0 0}.ds-p figcaption{font-size:12px;color:var(--muted);margin-top:4px}'
+        + '#dsText{width:100%;height:260px;box-sizing:border-box;font:12.5px/1.5 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface);color:var(--text);resize:vertical}.ds-l{margin:8px 0;padding-left:18px;font-size:13px}.ds-l li{margin:3px 0}.ds-l .bad{color:var(--err)}</style>'
+        + '<h3>Design of reports</h3><p class="note" style="margin-top:0">A DESIGN.md says how reports look: colors, letters, spaces and rules. An AI reads it before it builds a page, '
+        + 'and dashboards and reports take its colors when their look is "Company". Use a file of your own, or start from a look of Dixi and change it.</p>'
+        + '<div class="actions"><label class="btn" style="cursor:pointer">Upload a file…<input type="file" id="dsFile" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden></label>'
+        + '<label class="note" for="dsStart">or start from</label><select class="btn" id="dsStart"><option value="">Choose…</option>' + (d.main ? '<option value="company">Your main color</option>' : '')
+        + d.looks.map(function (l: any) { return '<option value="' + esc(l.id) + '">' + esc(l.name) + '</option>'; }).join('') + '</select></div>'
+        + '<div id="dsBody" hidden><div id="dsView"></div><label for="dsText" style="display:block;font-weight:600;margin:0 0 6px">Text of DESIGN.md</label><textarea id="dsText" spellcheck="false" translate="no"></textarea>'
+        + '<div class="actions" style="margin-top:12px"><button class="btn primary" id="dsSave" disabled>Save</button><button class="btn" id="dsUndo" hidden>Discard changes</button>'
+        + '<a class="btn" id="dsGet" href="_branding/design.md">Download</a><button class="btn danger" id="dsDrop">Remove…</button>'
+        + '<span class="note" id="dsWhen"></span></div></div>';
+      var text = $('#dsText'), view = function (x: any) {
+        $('#dsView').innerHTML = (x.preview ? '<div class="ds-v">' + page(x.preview.light, x.preview.colors, 'Light') + page(x.preview.dark, x.preview.colors, 'Dark') + '</div>' : '')
+          + '<ul class="ds-l">' + (x.problems || []).map(function (s: string) { return '<li class="bad">' + esc(s) + '</li>'; }).join('') + (x.notes || []).map(function (s: string) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>';
+      };
+      var buttons = function (ok: boolean) {
+        var changed = text.value.trim() !== kept.trim(); $('#dsSave').disabled = !changed || !ok || !text.value.trim(); $('#dsUndo').hidden = !changed; $('#dsGet').hidden = $('#dsDrop').hidden = !kept; $('#dsBody').hidden = !kept && !changed;
+        $('#dsWhen').textContent = changed ? 'Not saved yet.' : d.at ? 'Last changed ' + String(d.at).slice(0, 10) + (d.by ? ' by ' + d.by : '') : '';
+      };
+      var check = function () {
+        var mine = ++turn; buttons(false); if (!text.value.trim()) { $('#dsView').innerHTML = ''; return; }
+        post('_branding/design/check', { text: text.value }).then(function (x: any) { if (mine !== turn) return; view(x); buttons(true); })
+          .catch(function (e: any) { if (mine !== turn) return; view({ problems: [e.message] }); buttons(false); });
+      };
+      var fill = function (s: string) { text.value = s; check(); };
+      if (kept) { text.value = kept; view(d); } buttons(true);
+      text.addEventListener('input', function () { clearTimeout(timer); turn++; buttons(false); timer = setTimeout(check, 500); });
+      var mayReplace = function () { return text.value.trim() === kept.trim() || confirm('Replace the text that is not saved yet?'); };
+      $('#dsFile').addEventListener('change', function (e: any) {
+        var file = e.target.files && e.target.files[0]; e.target.value = ''; if (!file) return;
+        if (file.size > d.maxKb * 1024 * 2) return toast('The file exceeds ' + d.maxKb + ' KB.', true);
+        if (mayReplace()) file.text().then(fill);
+      });
+      $('#dsStart').addEventListener('change', function (e: any) {
+        var id = e.target.value; e.target.value = ''; if (!id || !mayReplace()) return;
+        fetch('_branding/design.md?look=' + encodeURIComponent(id)).then(function (r) { if (!r.ok) throw new Error('This look could not be read.'); return r.text(); }).then(fill).catch(function (x) { toast(x.message, true); });
+      });
+      $('#dsUndo').addEventListener('click', function () { clearTimeout(timer); turn++; text.value = kept; view(kept ? d : {}); buttons(true); });
+      $('#dsSave').addEventListener('click', function () {
+        $('#dsSave').disabled = true;
+        post('_branding/design', { text: text.value }).then(function (x: any) { d = x; kept = x.text; text.value = kept; view(x); buttons(true); toast('Design saved.'); }).catch(function (e: any) { toast(e.message, true); buttons(true); });
+      });
+      $('#dsDrop').addEventListener('click', function () {
+        if (!confirm('Remove the DESIGN.md? Dashboards with the look "Company" go back to your main color.')) return;
+        post('_branding/design', { remove: true }).then(function () { toast('Design removed.'); drawDesign(); }).catch(function (e: any) { toast(e.message, true); });
+      });
+    }).catch(function () { el.hidden = true; });
+  }
   function renderSettings() {
     if (!$('#setWrap') || !S.data) return;
     var topics = topicsOf((S.data.reports || []).filter(function (r: any) { return !r.isPreview; }));

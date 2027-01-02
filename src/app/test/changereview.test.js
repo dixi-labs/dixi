@@ -48,6 +48,7 @@ test('every kind of change has a name and a level; what one person may publish i
     [(s) => { s.model.columns.net.label = 'Net sales'; }, ['label/one']],
     [(s) => { s.title = 'Shop'; }, ['title/one']],
     [(s) => { s.page.subtitle = 'Shop'; }, ['page-text/one']],
+    [(s) => { s.page.theme = { look: 'paper', mode: 'dark' }; }, ['page-look/one']],
     [(s) => { s.page.blocks[0].title = 'Card'; }, ['chart-look:title/one']],
     [(s) => { s.page.blocks[1].chart = 'area'; }, ['chart-look:chart/one']],
     [(s) => { s.page.blocks[1].by = 'region'; }, ['chart-look:by/one']],

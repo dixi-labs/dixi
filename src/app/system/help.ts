@@ -40,6 +40,7 @@ const GROUPS: [string, string, [string, string][]][] = [
     ['build-reports', 'Describe a report, check the preview, publish it and share it.'],
     ['create-a-model', 'Name the fields of a table, connect tables, and decide who explores them.'],
     ['data-entry', 'Upload a file, clean it, or collect rows with a form.'],
+    ['design-reports', 'Your colors in every dashboard and report, and a DESIGN.md that every AI follows.'],
     ['add-an-app', 'A calculator, a checklist or another small tool beside the reports.'],
     ['use-a-template', 'Start from a report that already works, and show yours to others.'],
     ['move-a-report', 'Rebuild a Power BI, Tableau or Excel report and compare the old numbers with the new ones.'],

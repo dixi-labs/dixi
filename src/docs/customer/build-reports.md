@@ -159,16 +159,20 @@ at once. Click another chart to format that one, and press **Esc** to close the 
 
 Click **Theme** in the bar at the top. The panel opens where **Format** does. Format is about one chart, Theme about all of them, on every page.
 
+![The Theme panel beside a dashboard in the look Harbor, with the note about color-blind readers](img/theme-looks.png)
+
 | Group | What you can set |
 |---|---|
-| Colors | **Dixi**, **Ocean**, **Earth**, **Sunset**, **Accessible** or **Company**. Each shows a small chart in its colors |
+| Look | The page, the cards, the words and the chart colors in one choice: **Dixi**, **Harbor**, **Paper**, **Forest**, **Clay**, **Graphite**, **Plum**, or **Company** for [your own](design-reports.md). **Light or dark**: always one of them, or **Auto**, which follows the device of the reader |
+| Chart colors | **From the look**, or another set on the same page: **Ocean**, **Earth**, **Sunset**, **Accessible** or **Company** |
 | Text | **Size**: small, medium or large. One **font** for the whole dashboard: Arial, Tahoma, Times New Roman, or the one of Dixi |
 | Cards | **Border** or no border, **round** or **square** corners |
 
-- **Accessible** is for color-blind readers: every two of its first six colors look different to them, whatever the kind of color blindness.
-- **Company** starts from the main color in **Settings → Branding**, which an admin sets. If that shade is hard to see on a light or a dark card, the
+- **Easy to tell apart for color-blind readers:** in Harbor, Paper, Forest, Clay, Graphite and Plum, and in the set **Accessible**, every two of the six chart colors
+  look different to them, whatever the kind of color blindness. In the other sets this holds for colors side by side. The panel says which of the two you have.
+- **Company** uses your DESIGN.md, or else the main color in **Settings → Branding**. An admin sets both. If a shade is hard to see on a light or a dark card, the
   nearest one that reads well is drawn, and the panel says so.
-- **A value with its own color in the model keeps it** in every theme. With other colors than **Dixi**, charts with one bar for each value show it too.
+- **A value with its own color in the model keeps it** in every theme. With other colors than those of Dixi, charts with one bar for each value show it too.
 - **Larger text needs room.** The cards keep their size, so a table shows fewer rows and a legend may take a second line.
 - The theme changes no font or color of a single chart. For that use [Format](#format-a-chart).
 - **Ctrl+Z** takes back each choice. **Reset** goes back to the look of Dixi.

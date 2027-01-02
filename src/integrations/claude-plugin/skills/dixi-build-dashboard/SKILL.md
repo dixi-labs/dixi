@@ -21,6 +21,7 @@ If the person already made a report draft from the dashboard (`list_reports` →
 
 0. **Read `references/layout-standard.md` first**: which chart for which question, comparisons, data shape, row-level security.
 1. `get_authoring_guide` once per conversation (package format, the `page` and `model` blocks, SQL placeholders).
+   Then `get_design`: how pages of this organization look. Put its `page_theme` into `page.theme`, unless the version or the person asks for another look.
 2. `get_version` with the code (e.g. `dashboard: "DB-0012", version: 3`) and `for_build: true`. This marks the
    version «sent to AI» so the team sees it is being built. The answer has `page`: the layout as a declared page to start from.
    A version can have pages (`pages`, and `page` of a block: 0 = every page) and real filters (`filter` of a block: its field and what it opens

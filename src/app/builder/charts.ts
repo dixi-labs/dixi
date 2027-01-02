@@ -23,7 +23,7 @@ import L = require('../query/look.js');
 import Y = require('../viz/style.js');
 
 var COLORS = ['#4C3FE0', '#f0612e', '#1a9ab8', '#c98a00', '#c2418f', '#8f86f0', '#98a0b3'];        // --c1 … --c5, --brand-2 and --ly of page-kit/page.css
-var INK = '#16123F', MUTED = '#7a849c', GRID = '#e6e9f1';
+var INK = '#16123F', DARK = '#16123f', MUTED = '#7a849c', GRID = '#e6e9f1';
 
 function esc(s: any) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -286,7 +286,7 @@ function series(o: any, mode: string) {
     var r = rows[i], inside = function (from: number, v: number, c: string) {
       var t = write(v), fits = wide(t, 9) <= bw - 2;
       return ih * v / max < 13 ? '' : put(X(i), (at(from) + at(from + v)) / 2 + 3.5, t,
-        { size: 9, max: iw / n * 2.2, bare: fits, box: !fits, fill: fits && L.contrast(c, '#ffffff') >= 3 ? '#ffffff' : INK });
+        { size: 9, max: iw / n * 2.2, bare: fits, box: !fits, fill: fits && L.contrast(c, '#ffffff') >= 3 ? '#ffffff' : DARK });
     };
     if (mode === 'stacked') labels += inside(0, r[1], c0) + inside(r[1], r[2], c1);
     else if (mode === 'combo') labels += put(X(i), at(r[2]) - 6, write(r[2]), { size: 9, box: true, max: iw / n * 2.2 }) + inside(0, r[1], c0);
@@ -565,6 +565,11 @@ TYPES.push(
 var BY_ID: Dict = {};
 TYPES.forEach(function (t) { BY_ID[t.id] = t; });
 
+/** On a card of another color (the look of a theme) the words, lines and edges take theirs from the page. What stands on a mark keeps its own:
+ *  it is written '#ffffff' or DARK, which this leaves alone. */
+var THEIRS: [RegExp, string][] = [[/(fill|stroke)="#16123F"/g, '$1="var(--dx-ink,#16123F)"'], [/(fill|stroke)="#7a849c"/g, '$1="var(--dx-muted,#7a849c)"'], [/(fill|stroke)="#e6e9f1"/g, '$1="var(--dx-grid,#e6e9f1)"'], [/(fill|stroke)="#fff"/g, '$1="var(--dx-card,#fff)"'],
+  [/(="|color:)#12805c/g, '$1var(--dx-good,#12805c)'], [/(="|color:)#c2372f/g, '$1var(--dx-bad,#c2372f)']];
+function onCard(html: string) { THEIRS.forEach(function (x) { html = html.replace(x[0], x[1]); }); return html; }
 /** Chart body for one block of a dashboard spec, at w×h pixels. skin: the theme of the dashboard (viz/style.ts), null without one. Larger
  *  text is a drawing for fewer pixels, shown larger: so everything in it keeps its room, and nothing is measured twice. */
 function renderBlock(block: any, w: any, h: any, skin?: any) {
@@ -572,6 +577,7 @@ function renderBlock(block: any, w: any, h: any, skin?: any) {
   if (!t) return '<div class="dx-note">Unknown chart type "' + esc(block.chart) + '"</div>';
   var o = { w: Math.max(60, Math.floor(w / k)), h: Math.max(40, Math.floor(h / k)), st: Y.use(block.style, block.chart), own: own,
     pal: own ? skin.colors.slice(0, 6).concat(COLORS[6]) : COLORS }, html = t.render(o, block);
+  if (skin && skin.ground) html = onCard(html);
   return k === 1 ? html : '<div class="dx-z" style="zoom:' + k + ';width:' + o.w + 'px;height:' + o.h + 'px">' + html + '</div>';
 }
 /** The values a person can highlight in the sample of a chart; none where the type has no Highlight. */

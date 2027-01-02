@@ -417,7 +417,7 @@
   }
   /** Draw the pictures that changed, at their real size (measured, so text never stretches). */
   function paint() {
-    var th = JSON.stringify(S.theme); if (th !== THEMED) { THEMED = th; SKIN = skinOf(S.theme); $('#main').style.cssText = SKIN ? SKIN.css : ''; }
+    var th = JSON.stringify(S.theme); if (th !== THEMED) { THEMED = th; SKIN = skinOf(S.theme); lay($('#main'), SKIN); }
     applyLayout();
     var fs = shown().filter(function (b: any) { return b.filter; }), key = JSON.stringify(fs.map(function (f: any) { return [f.id, f.title, asked(f.filter)]; }));
     if (board && key !== FILTERS) { FILTERS = key; DREW = {}; board.setFilters(fs); }      // the filters work on every chart
@@ -431,6 +431,8 @@
   }
   /** The theme as the drawings need it (viz/style.ts), null without one. */
   var THEMED = 'null', SKIN: any = null;
+  /** The canvas in the light of the theme, or dark when that was chosen: «as the reader has it» is light here, like the Builder itself. */
+  function lay(el: any, k: any) { var g = k && k.ground; el.style.cssText = [k ? k.css : '', g ? g.mode === 'dark' ? g.dark : g.light : ''].filter(Boolean).join(';'); el.classList.toggle('look', !!g); }
   function skinOf(theme: any) { return window.DixiStyle ? window.DixiStyle.skin(theme, document.documentElement.dataset.brand) : null; }
   /** A filter without what is chosen in it: the board knows that by itself. */
   function asked(f: any) { return f && Object.assign({}, f, { start: 0 }); }

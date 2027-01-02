@@ -229,3 +229,8 @@ test('change: the brief carries the files, the answer becomes a proposal; rights
   assert.equal((await post('/_ai/brief', ASK, GUEST)).status, 403);
   assert.equal((await call('/_ai/status?report=daily-sales', { as: GUEST })).status, 403);
 });
+
+test('the design of the organization is in the brief: one word for a page Dixi draws, and nothing when there is none', async () => {
+  const brief = async () => (await post('/_ai/brief', { ...ASK, title: 'Looks', want: 'Revenue per day and per region.' })).json.brief; assert.doesNotMatch(await brief(), /has its own look/);
+  assert.equal((await post('/_branding', { color: '#0b6e4f' })).status, 200); try { assert.match(await brief(), /This organization has its own look: put `"theme": "company"` into "page"/); } finally { await post('/_branding', { color: '' }); }
+});

@@ -1,7 +1,7 @@
 /* viz/style.ts — how a person formatted a chart, and the theme of a whole dashboard, said ONCE for every place that draws or stores them.
  *
  *   block.style      { highlight, line: { value, label }, labels, legend, numbers, decimals, prefix, unit, grid, axis, from, color }
- *   dashboard.theme  { colors, text, font, border, corners }
+ *   dashboard.theme  { look, mode, colors, text, font, border, corners }, also «theme» of a declared page (reports/reportpage.ts)
  *
  * Only what differs from the default is kept, so a dashboard nobody formatted holds neither and looks as it always did. Nothing here is
  * ever CSS, HTML or an address: a choice is one word of a list, a color is six digits, and a text is drawn as text.
@@ -13,7 +13,7 @@ import L = require('../query/look.js');
 /** The choices of each option; the first is the default and is never stored. */
 var STYLE: Dict<any[]> = { labels: ['auto', 'on', 'off'], legend: ['auto', 'top', 'bottom', 'off'], numbers: ['auto', 'full', 'compact'],
   decimals: ['auto', 0, 1, 2, 3], grid: [true, false], from: ['zero', 'fit'] };
-var THEME: Dict<any[]> = { colors: ['dixi', 'ocean', 'earth', 'sunset', 'safe', 'company'], text: ['medium', 'small', 'large'],
+var THEME: Dict<any[]> = { look: ['dixi', 'harbor', 'paper', 'forest', 'clay', 'graphite', 'plum', 'company'], mode: ['auto', 'light', 'dark'], colors: ['dixi', 'ocean', 'earth', 'sunset', 'safe', 'company'], text: ['medium', 'small', 'large'],
   font: ['system', 'arial', 'tahoma', 'times'], border: [true, false], corners: ['round', 'square'] };
 /** Texts a person writes: { option: [name on the screen, most characters] }. */
 var TEXT: Dict<[string, number]> = { prefix: ['Prefix', 6], unit: ['Unit', 12], axis: ['Axis title', 60] };
@@ -175,20 +175,93 @@ function company(brand: string): [string, string][] {
   }
   return out;
 }
-/** The six main colors a person can choose in this theme, with their names. brand: the color of the organization, '' = none is set. */
+/** What an organization said about its look. brand is its main color, or, when it has a DESIGN.md (system/design.ts), one line of JSON:
+ *  { color, charts: [«#…»], light: { bg, card, line, text, muted }, dark: the same }. One text, so it also fits in an attribute of a page. */
+interface Firm { color: string; charts: string[]; light: Ground | null; dark: Ground | null }
+function firm(brand?: string): Firm {
+  var o: Dict = { color: brand }; if (String(brand || '').charAt(0) === '{') { try { o = JSON.parse(brand!); } catch (e) { o = {}; } }
+  var ground = function (g: any): Ground | null { var x: any = g && { bg: L.hex(g.bg), card: L.hex(g.card), line: L.hex(g.line), ink: L.hex(g.text), text: L.hex(g.text), muted: L.hex(g.muted) }; return x && x.bg && x.card && x.line && x.text && x.muted ? x : null; };
+  var charts = (Array.isArray(o.charts) ? o.charts : []).map(L.hex).filter(Boolean).slice(0, 6);
+  return { color: L.hex(o.color) || charts[0] || '', charts: charts, light: ground(o.light), dark: ground(o.dark) };
+}
+/** The colors of the organization in the order they are given out: those of its DESIGN.md, filled up from the other themes. */
+function ofFirm(f: Firm): [string, string][] {
+  if (f.charts.length < 2) return company(f.charts[0] || f.color);
+  var out: [string, string][] = f.charts.map(function (c, i) { return [L.readable(c), 'Company ' + (i + 1)]; });
+  company(f.charts[0]).slice(1).forEach(function (c) { if (out.length < 6 && !out.some(function (x) { return L.near(x[0], c[0]); })) out.push(c); });
+  return out;
+}
+
+/* ── looks: the page, its cards and its charts in one choice ────────────── */
+/** The ground charts stand on. ink: titles and large numbers. */
+interface Ground { bg: string; card: string; line: string; ink: string; text: string; muted: string }
+interface Look { name: string; for: string; light: Ground; dark: Ground; colors: [string, string][] }
+/** Dixi's own looks. In each, EVERY two of the six colors look different to a color-blind reader, whatever the kind (test/theme.test.js holds
+ *  them to it, like the set «safe»), each color is seen on the light and on the dark card, and words have a contrast of 4.5 : 1 or more. */
+var LOOKS: Dict<Look> = {
+  dixi: { name: 'Dixi', for: 'The look of Dixi: violet on white', colors: PALETTES.dixi,
+    light: { bg: '#f5f6fa', card: '#ffffff', line: '#e4e7ef', ink: '#16123f', text: '#1d2238', muted: '#5f6880' }, dark: { bg: '#101018', card: '#1a1a24', line: '#2c2c3a', ink: '#f1f0ff', text: '#ecedf3', muted: '#a5abbd' } },
+  harbor: { name: 'Harbor', for: 'Cool and clear: blue on white, navy at night', colors: [['#1f6fb5', 'Harbor blue'], ['#a64b00', 'Rust'], ['#c8a747', 'Sand'], ['#7b566e', 'Mauve'], ['#00ade4', 'Sky'], ['#d36757', 'Coral']],
+    light: { bg: '#eef3f8', card: '#ffffff', line: '#d9e2ec', ink: '#0f2338', text: '#1c3046', muted: '#51657a' }, dark: { bg: '#0c1622', card: '#142233', line: '#26384d', ink: '#f0f6fc', text: '#dfe8f2', muted: '#9db0c4' } },
+  paper: { name: 'Paper', for: 'Warm and quiet, for reports people read or print', colors: [['#1f7a85', 'Sea green'], ['#a0832a', 'Ochre'], ['#afa4c6', 'Lavender'], ['#566609', 'Olive'], ['#7f84ce', 'Iris'], ['#e69275', 'Peach']],
+    light: { bg: '#f6f1e7', card: '#fffdf8', line: '#e6dccb', ink: '#2b2419', text: '#3a3226', muted: '#6b5f4d' }, dark: { bg: '#17140f', card: '#221e17', line: '#3a3327', ink: '#f7f1e6', text: '#ece4d6', muted: '#b5a994' } },
+  forest: { name: 'Forest', for: 'Calm greens, for nature, food and sustainability', colors: [['#4a7c2f', 'Leaf'], ['#a7808b', 'Heather'], ['#805789', 'Berry'], ['#b5a3c3', 'Lilac'], ['#e3966a', 'Apricot'], ['#7f84ce', 'Iris']],
+    light: { bg: '#f0f4ec', card: '#fdfefb', line: '#dbe4d3', ink: '#1a2a14', text: '#26361f', muted: '#566450' }, dark: { bg: '#101710', card: '#18221a', line: '#2b3a2c', ink: '#f0f6ec', text: '#dfe8da', muted: '#a3b39d' } },
+  clay: { name: 'Clay', for: 'Earthy and friendly, for shops, hotels and restaurants', colors: [['#b8622a', 'Clay'], ['#3c62a1', 'Denim'], ['#09b7dc', 'Turquoise'], ['#86525a', 'Wine'], ['#c8942d', 'Honey'], ['#2d8f9e', 'Lagoon']],
+    light: { bg: '#f8f1ec', card: '#fffcf9', line: '#ecddd2', ink: '#33201a', text: '#432e25', muted: '#705b50' }, dark: { bg: '#19110d', card: '#261b15', line: '#413027', ink: '#fbf1ea', text: '#f0e3da', muted: '#bfa89b' } },
+  graphite: { name: 'Graphite', for: 'Plain greys that leave the color to the charts', colors: [['#64748b', 'Slate'], ['#b77610', 'Amber'], ['#09b7dc', 'Cyan'], ['#cba63a', 'Gold'], ['#845922', 'Brown'], ['#929c89', 'Stone']],
+    light: { bg: '#f3f4f6', card: '#ffffff', line: '#dfe2e7', ink: '#16181d', text: '#262a31', muted: '#5a616d' }, dark: { bg: '#141518', card: '#1e2024', line: '#33363d', ink: '#f5f6f8', text: '#e4e6ea', muted: '#a6acb7' } },
+  plum: { name: 'Plum', for: 'Rich and modern, for fashion, beauty and events', colors: [['#8a3f8f', 'Plum'], ['#c09910', 'Gold'], ['#3284d0', 'Blue'], ['#797a08', 'Moss'], ['#16b3eb', 'Sky'], ['#c1587d', 'Rose']],
+    light: { bg: '#f7f1f8', card: '#fffdff', line: '#e8dbea', ink: '#2c1630', text: '#3a2440', muted: '#6b586f' }, dark: { bg: '#180f1b', card: '#241a28', line: '#3d2e43', ink: '#faf0fb', text: '#ecdfef', muted: '#bba7c0' } },
+};
+/** Good and bad, on a light and on a dark card. They mean the same in every look. */
+var SIGNS = { light: ['#12805c', '#c2372f'], dark: ['#45c98f', '#ff7b72'] };
+function mix(a: string, b: string, t: number) { return '#' + [1, 3, 5].map(function (i) { var x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16); return ('0' + Math.round(x + (y - x) * t).toString(16)).slice(-2); }).join(''); }
+/** The ground of a look, light or dark. «company» without a DESIGN.md that says it stands on the ground of Dixi. */
+function ground(look: string, mode: 'light' | 'dark', f: Firm): Ground { return (look === 'company' ? f[mode] : LOOKS[look] && LOOKS[look][mode]) || LOOKS.dixi[mode]; }
+/** The colors of Dixi itself on a light and on a dark card, as in page-kit/page.css: --brand and --c1 … --c5. Only for a mode that was chosen. */
+var KIT = { light: ['#4c3fe0', '#f0612e', '#1a9ab8', '#c98a00', '#c2418f'], dark: ['#7b70ff', '#e8672f', '#22a5c4', '#c08a10', '#d0559f'] };
+/** The ground as variables of a page (--dx-…). The style sheets of the pages say what stands in them: builder.css, report.html, page.css.
+ *  own: the theme has colors for the charts, else they are those of Dixi for this mode. */
+function grounds(g: Ground, mode: 'light' | 'dark', own: boolean) {
+  var o: Dict<string> = { scheme: mode, bg: g.bg, card: g.card, soft: mix(g.card, g.text, 0.04), hair: g.line, grid: mix(g.card, g.text, 0.08), track: mix(g.card, g.text, 0.1), ink: g.ink, text: g.text, muted: g.muted,
+    ly: mix(g.card, g.text, 0.46), other: mix(g.card, g.text, 0.4), good: SIGNS[mode][0], bad: SIGNS[mode][1] };
+  if (!own) { var k = KIT[mode]; Object.assign(o, { brand: k[0], rgb: rgb(k[0]), pale: mix(k[0], g.card, 0.42), tint: mix(k[0], g.card, 0.86), deep: mix(k[0], g.ink, 0.5) }); k.forEach(function (c, i) { o['c' + (i + 1)] = c; }); }
+  return Object.keys(o).map(function (k) { return '--dx-' + k + ':' + o[k]; }).join(';');
+}
+function rgb(c: string) { return [1, 3, 5].map(function (i) { return parseInt(c.slice(i, i + 2), 16); }).join(','); }
+/** The style sheet of a page that is read in the light or the dark mode of its reader, or in the one that was chosen. Paper is always light. */
+function sheet(k: Skin | null | undefined): string {
+  if (!k || !k.ground) return ''; var g = k.ground;
+  return ':root{' + (g.mode === 'dark' ? g.dark : g.light) + '}' + (g.mode === 'auto' ? '@media (prefers-color-scheme:dark){:root{' + g.dark + '}}' : '') + (g.mode === 'light' ? '' : '@media print{:root{' + g.light + '}}');
+}
+/** The same for a declared page (page-kit/page.css), which takes its charts' colors from variables too. */
+function pageSheet(k: Skin | null | undefined): string {
+  if (!k) return ''; var c = k.colors, own: string[] = []; if (k.css) own.push(k.css);
+  if (c) { var m = L.readable(c[0], 3); own.push('--dx-brand:' + m, '--dx-rgb:' + rgb(m), '--dx-pale:color-mix(in srgb,' + m + ' 58%,var(--card))'); c.slice(0, 5).forEach(function (x, i) { own.push('--dx-c' + (i + 1) + ':' + x); }); }
+  // A number on a full cell of a heatmap (--dx-o5 … o8, by how full it is) is white or dark, whichever is read better there.
+  var on = function (mode: 'light' | 'dark') { var card = k.ground ? /--dx-card:(#\w+)/.exec(k.ground[mode])![1] : LOOKS.dixi[mode].card, m = c ? L.readable(c[0], 3) : KIT[mode][0];
+    return [5, 6, 7, 8].map(function (n) { var cell = mix(card, m, n / 10 + 0.05); return '--dx-o' + n + ':' + (L.contrast(cell, '#ffffff') >= L.contrast(cell, '#16123f') ? '#fff' : '#16123F'); }).join(';'); };
+  var mode = k.ground ? k.ground.mode : 'auto', cells = c || mode !== 'auto' ? ':root{' + on(mode === 'dark' ? 'dark' : 'light') + '}' + (mode === 'auto' ? '@media (prefers-color-scheme:dark){:root{' + on('dark') + '}}' : '') : '';
+  return sheet(k) + cells + (own.length ? ':root{' + own.join(';').replace(/(^|;)--brand[^;]*/g, '').replace(/^;/, '') + '}' : '');
+}
+
+/** The six main colors a person can choose in this theme, with their names. brand: see firm, '' = nothing is set. */
 function palette(theme?: Dict | null, brand?: string): [string, string][] {
-  var c = theme && theme.colors; return c === 'company' ? L.hex(brand) ? company(brand!) : PALETTES.dixi : PALETTES[c] || PALETTES.dixi;
+  var t = theme || {}, c = t.colors || (t.look === 'company' ? 'company' : ''), f = firm(brand); if (c === 'company') return f.color ? ofFirm(f) : PALETTES.dixi;
+  return PALETTES[c] || (LOOKS[t.look] || LOOKS.dixi).colors;
 }
 /** A shade between a color and white (t > 0) or black (t < 0). */
 function shade(c: string, t: number) { return '#' + [1, 3, 5].map(function (i) { var v = parseInt(c.slice(i, i + 2), 16); return ('0' + Math.round(v + ((t > 0 ? 255 : 0) - v) * Math.abs(t)).toString(16)).slice(-2); }).join(''); }
 var SIZE: Dict<number> = { small: 0.9, large: 1.2 };
 var FONT: Dict<string> = { arial: 'Arial,Helvetica,sans-serif', tahoma: 'Tahoma,Geneva,sans-serif', times: "'Times New Roman',Times,serif" };      // fonts that are on the computer: nothing is loaded
-interface Skin { /** The colors one after the other; null = every drawing has its own. */ colors: string[] | null; /** How much larger text is drawn. */ size: number; /** Declarations for the page around the charts. */ css: string }
+interface Skin { /** The colors one after the other; null = every drawing has its own. */ colors: string[] | null; /** How much larger text is drawn. */ size: number; /** Declarations for the page around the charts. */ css: string;
+  /** The page and its cards, when they are not as always: declarations for light and for dark, and which of the two (sheet). */ ground?: { light: string; dark: string; mode: string } }
 /** A theme as the drawings and their page need it, and null without one: then every line is as it always was. The page gets variables, and
  *  its own style sheet says what they do (--dx-…; --brand is the name charts, tabs and filters use for the main color). */
 function skin(theme?: Dict | null, brand?: string): Skin | null {
   if (!theme || !Object.keys(theme).length) return null;
-  var own = theme.colors && theme.colors !== 'dixi' && !(theme.colors === 'company' && !L.hex(brand)), six = palette(theme, brand).map(function (x) { return x[0]; }), size = SIZE[theme.text] || 1, css = [];
+  var f = firm(brand), set = theme.colors || theme.look, own = set && set !== 'dixi' && !(set === 'company' && !f.color), six = palette(theme, brand).map(function (x) { return x[0]; }), size = SIZE[theme.text] || 1, css = [];
   // More values than colors: after grey come other shades of the same six, still seen on both cards.
   var more = six.map(function (c) { return L.readable(shade(c, L.contrast(c, '#ffffff') > 3.4 ? 0.38 : -0.38)); });
   if (own) { var m = L.readable(six[0], 3); css.push('--brand:' + m, '--brand-soft:color-mix(in srgb,' + m + ' 18%,var(--surface,#fff))', '--brand-ink:var(--text,#16123F)', '--dx-on:' + (L.contrast(m, '#ffffff') >= 3.5 ? '#fff' : '#16123F')); }
@@ -196,7 +269,9 @@ function skin(theme?: Dict | null, brand?: string): Skin | null {
   if (FONT[theme.font]) css.push('--dx-font:' + FONT[theme.font], 'font-family:' + FONT[theme.font]);
   if (theme.border === false) css.push('--dx-line:transparent');
   if (theme.corners === 'square') css.push('--dx-round:0px');
-  return { colors: own ? six.concat('#8a94ad', more) : null, size: size, css: css.join(';') };
+  var out: Skin = { colors: own ? six.concat('#8a94ad', more) : null, size: size, css: css.join(';') }, look = theme.look || 'dixi', mode = theme.mode || 'auto';
+  if (theme.look || theme.mode) out.ground = { light: grounds(ground(look, 'light', f), 'light', !!own), dark: grounds(ground(look, 'dark', f), 'dark', !!own), mode: mode };
+  return out;
 }
 
 /* ── numbers ───────────────────────────────────────────────────────────── */
@@ -216,4 +291,4 @@ function number(st: Dict, v: any, kind?: string, tick?: boolean): string {
   return s + pre + write(a / Math.pow(1000, i), most()) + ['', 'K', 'M', 'B'][i] + unit;
 }
 
-export = { STYLE, THEME, TEXT, LABEL, VALUE, CAN, PALETTES, GREY, PALE, clean, cleanTheme, can, use, tint, among, apart, palette, shade, skin, counts, number };
+export = { STYLE, THEME, TEXT, LABEL, VALUE, CAN, PALETTES, GREY, PALE, clean, cleanTheme, can, use, tint, among, apart, palette, shade, skin, counts, number, LOOKS, SIGNS, firm, ground, sheet, pageSheet, mix };

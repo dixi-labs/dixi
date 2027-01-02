@@ -6,6 +6,19 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## 1.9.0 — 2 January 2027
+
+**Before you upgrade:** no new settings, and nobody gains or loses access. Dashboards and reports you already have keep their colors. Coming from 1.8.2 or earlier?
+Version 1.8.3 closes two security gaps, so upgrade soon and read its notes too. Take a backup, as always.
+
+**Seven looks, in light and in dark, and your own DESIGN.md**
+- **Theme** in the Dashboard builder has looks: the page, the cards, the words and the chart colors in one choice, always light, always dark, or as the device of
+  the reader. Besides the look of Dixi there are Harbor, Paper, Forest, Clay, Graphite and Plum. In these six, **every two chart colors are easy to tell apart for
+  color-blind readers**.
+- An admin can keep a **DESIGN.md** in **Settings → Design of reports**. An AI reads it before it builds a page, and dashboards and reports with the look **Company**
+  take its colors. Dixi shows what it reads, and names colors that are hard to see or look alike. See [design-reports.md](design-reports.md).
+- A report with a declared page has "theme", and a report made from a dashboard keeps the look of the dashboard. Dashboards and reports you already have do not change.
+
 ## 1.8.3 — 2 January 2027
 
 **Before you upgrade:** this version closes two security gaps, so upgrade soon. No new settings are needed, and nobody gains or loses access. Coming from 1.8.0 or

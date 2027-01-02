@@ -103,7 +103,7 @@ function outline(files: any[], notes?: any[]) {
     if (Object.keys(said).length) x.asked = said;
     blocks.push(x);
   }
-  const start = { title: String(L.title || spec.title || '').slice(0, 120), blocks: page.slice(0, 24) }, ok = page.some((b) => b.chart !== 'note') && !RP.check(Object.assign({}, bare, { page: start }));
+  const start = { title: String(L.title || spec.title || '').slice(0, 120), theme: RP.forPage(L.theme), blocks: page.slice(0, 24) }, ok = page.some((b) => b.chart !== 'note') && !RP.check(Object.assign({}, bare, { page: start }));
   return { drawn_by_dixi: FILE, from_dashboard: { code: L.code, version: L.version }, shows: blocks, ...(ok ? { starting_page: start, ...(missing.length ? { not_in_starting_page: missing } : {}) } : {}),
     how: `The page of this report was made by Dixi from the dashboard and is not in "files". To change what people see: put a "page" block in spec.json${ok ? ' (start from "starting_page")' : ''}, leave out "builder" and "model.visuals", and Dixi draws it. `
       + `To keep the page and change only names, notes or SQL: leave "builder" as it is, send no ${FILE}, and keep every column the queries return. "asked" is what a person wrote on a chart in Dashboard Builder: follow it as part of the request, and ask when a chart has no data yet.` };
