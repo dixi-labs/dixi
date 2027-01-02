@@ -18,6 +18,7 @@ import ledger = require('../lib/ledger.js');
 import T = require('./assistant-tools.js');
 import G = require('./ai-gateway.js');
 import exportx = require('../reports/exportx.js');
+import rowsbridge = require('../lib/rowsbridge.js');
 import { readBody, jsonTo, mail } from '../lib/http-util.js';
 
 const MAX_CALLS = 6, MAX_SENDS = 10, QUESTION_MS = 60000, QUESTION_MAX = 500, AT_ONCE = 4, KEEP_TEXT = 90, KEEP_LINE = 400, TALK_MS = 3600000, MAX_FILE = 40 * 1048576;
@@ -305,6 +306,6 @@ function framePage(id: string, search: any) {
 <header class="ask-top"><h1>${esc(title)}</h1><button type="button" class="ask-btn" id="askOpen" aria-expanded="false" aria-controls="askPanel">Ask</button></header>
 <div class="ask-main"><iframe id="askReport" src="${esc(src)}" title="${esc(title)}"></iframe>
 <aside class="ask-panel" id="askPanel" aria-label="Ask about this report" hidden></aside></div>
-<script type="application/json" id="askCfg">${JSON.stringify({ report: id, period, src }).replace(/</g, '\\u003c')}</script><script src="../_assistant.client.js"></script></body></html>`;
+<script type="application/json" id="askCfg">${JSON.stringify({ report: id, period, src }).replace(/</g, '\\u003c')}</script><script src="../_assistant.client.js"></script><script>${rowsbridge.SCRIPT}</script></body></html>`;
 }
 export = { init, api, frames, framePage, forget, canAsk, issues: () => G.issues(), answer, suggestions, PROMPT, TOOLS };

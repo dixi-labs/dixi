@@ -134,6 +134,7 @@ body.edit #grid{margin-top:32px}
 .fld select{display:block;width:100%;margin-top:3px;padding:6px 8px;border:1px solid #d9deea;border-radius:6px;font:inherit;font-weight:400;color:#24304a;background:#fff}
 .tick{display:flex;gap:8px;align-items:center;font-size:12.5px;color:#24304a;margin-bottom:8px}.tick input{margin:0;flex:none;accent-color:#4C3FE0}
 .blk .meta .note{margin:0 0 8px}
+.dt-cols{max-height:220px;overflow:auto;border:1px solid #d9deea;border-radius:6px;padding:6px 8px;margin-top:3px}.dt-row{display:flex;align-items:center;gap:6px;min-height:26px}.blk .meta .dt-row .tick{display:flex;align-items:center;gap:8px;flex:1;min-width:0;margin:0;font-weight:400}.blk .meta .dt-row input{width:auto;flex:none;margin:0}.dt-row .tick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dt-row [aria-pressed=true]{background:#e9e7fd;color:#2a1f9e;border-color:#4C3FE0}.note.err{color:#b3261e}
 /* the pages of the dashboard (viz/filters.ts draws the tabs) */
 .pages{display:flex;align-items:flex-end;gap:10px;margin:0 0 12px}.pages[hidden]{display:none}.pages .dxt{flex:1;min-width:0;margin:0}.pgs{display:flex;gap:4px;flex:none;padding-bottom:4px;margin-left:auto}
 .pgname{font:inherit;font-weight:600;width:170px;padding:6px 10px;border:1px solid #4C3FE0;border-radius:6px;margin:0 4px 4px}

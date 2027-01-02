@@ -26,7 +26,7 @@ const B = (o) => Object.assign({ chart: 'kpi', metric: 'revenue', query: 'sales'
 const refused = (b, re, page) => assert.match(String(RP.check(spec([b], page))), re);
 
 test('every chart type of the dashboard builder can be declared', () => {
-  const layout = ['header', 'filter'];
+  const layout = ['header', 'filter', 'detail'];
   assert.deepEqual(charts.catalog().map((c) => c.id).filter((id) => !layout.includes(id)).sort(), Object.keys(RP.CHARTS).filter((id) => id !== 'x').sort());
   Object.keys(RP.CHARTS).forEach((id) => assert.ok(RP.GUIDE.includes(`- ${id}: `)));
 });

@@ -4,6 +4,9 @@ import type { Dict } from '../types/core.js';
 import cockpit = require('../cockpit.js');
 import branding = require('../system/branding.js');
 import period = require('../reports/period.js');
+import closedframe = require('../lib/closedframe.js');
+import detail = require('../query/detail.js');
+import rowsbridge = require('../lib/rowsbridge.js');
 
 export = (server: Dict) => {
   const {
@@ -19,7 +22,7 @@ export = (server: Dict) => {
   //   /a/<workspace id>              → opens the first report of the workspace
   //   /a/<workspace id>/<report id>  → opens that exact report, so direct links and F5 both keep it
   // The old form /a/<workspace id>?r=<technical key> is still accepted, so links already sent do not die.
-  function workspacePage({ url, user, send }: any, mSet: any[]) {
+  function workspacePage({ res, url, user, send }: any, mSet: any[]) {
     // The page sits one or TWO levels deep depending on the path form, and the app is served under a sub-
     // folder, so absolute paths CANNOT be used. Precompute the part that goes back to the app root and
     // paste it into every link — get this wrong and the report returns 404, which looks just like it is gone.
@@ -107,6 +110,8 @@ export = (server: Dict) => {
         + `<span class="dem">${g.items.length}</span></button>`
         + `<div class="ds" id="${idDs}">${ds}</div>`;
     }).join('');
+    // A report with a detail table may not take its frame to another site: that one could ask for the rows in its name (lib/rowsbridge.ts).
+    if (detail.has(cockpit.specOf(picked))) res.setHeader('content-security-policy', `${res.getHeader('content-security-policy')}; ${closedframe.frameSrc(cockpit.hostsOf(picked))}`);
     const src = `${baseId}r/${encodeURIComponent(picked)}${shownPeriod && cockpit.isSnap(picked) ? `?period=${encodeURIComponent(shownPeriod)}` : ''}`;
     // Dates are shown as 30/11/2026 to match the All reports page; the VALUE is still ISO because
     // the ?period= path and the /r/ route both read ISO.
@@ -398,6 +403,7 @@ iframe{flex:1;width:100%;height:100%;border:0;border-radius:8px;background:#fff;
     }).catch(embed);     // if detection fails, frame it anyway and let the browser sort it out
   } catch (e) { embed(); }
 })();
+${rowsbridge.SCRIPT}
 </script>
 </body></html>`);
   }

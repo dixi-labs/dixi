@@ -19,6 +19,8 @@ let H: Dict = {};
 export function init(helpers: Dict) { H = helpers; }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Stopped by the reader who asked (dixi-connect.mts, onStop). */
+const stopped = (req: Dict) => !!(req.signal && req.signal.aborted), STOPPED = 'The query was stopped.';
 const tooMany = () => new Error(`Over ${H.MAX_ROWS} rows. Aggregate in SQL first.`);
 
 /** One HTTP call. fetch cannot be told to accept the self-signed certificate of an internal server («require»: encrypted, not verified). */
@@ -35,6 +37,7 @@ function call(url: string, o: Dict): Promise<{ status: number; headers: Dict; te
     // A long query is silent until its first row: only the time of the whole query ends it.
     req.setTimeout(o.timeoutMs || 60 * 60_000, () => req.destroy(new Error('timed out')));
     req.on('error', reject);
+    if (o.signal) { const end = () => req.destroy(new Error(STOPPED)); if (o.signal.aborted) end(); else { o.signal.addEventListener('abort', end, { once: true }); req.on('close', () => o.signal.removeEventListener('abort', end)); } }
     req.end(o.body);
   });
 }
@@ -62,8 +65,8 @@ export async function queryClickHouse(c: Dict, req: Dict) {
   const at = base(c, 'ClickHouse', 8443, 8123), sql = H.readOnlySql(req.sql, 'ClickHouse'), ms = req.timeoutMs || 60 * 60_000;
   const go = (readonly: boolean) => {
     // readonly = 2: the server itself refuses everything but reading; settings may still be sent.
-    const p = new URLSearchParams({ ...(c.config.database ? { database: c.config.database } : {}), ...CH_SET, ...(readonly ? { readonly: 2 } : {}), default_format: 'JSONCompact', max_execution_time: Math.ceil(ms / 1000) } as any);
-    return call(`${at.url}/?${p}`, { method: 'POST', verify: at.verify, timeoutMs: ms + 30_000, body: sql, headers: { 'content-type': 'text/plain; charset=utf-8', 'user-agent': 'dixi',
+    const p = new URLSearchParams({ ...(c.config.database ? { database: c.config.database } : {}), ...CH_SET, ...(readonly ? { readonly: 2 } : {}), ...(req.signal ? { cancel_http_readonly_queries_on_client_close: 1 } : {}), default_format: 'JSONCompact', max_execution_time: Math.ceil(ms / 1000) } as any);
+    return call(`${at.url}/?${p}`, { method: 'POST', verify: at.verify, timeoutMs: ms + 30_000, signal: req.signal, body: sql, headers: { 'content-type': 'text/plain; charset=utf-8', 'user-agent': 'dixi',
       'x-clickhouse-user': c.config.user || 'default', ...(c.secret.password ? { 'x-clickhouse-key': c.secret.password } : {}) } });
   };
   let r = await go(true);
@@ -119,7 +122,7 @@ export async function queryTrino(c: Dict, req: Dict) {
     if (!cols && j.columns) cols = j.columns.map((x: Dict) => ({ name: x.name, raw: String(x.type), type: kindOf(String(x.type)) }));
     for (const a of j.data || []) { rows.push(Object.fromEntries(cols!.map((col, i) => [col.name, typed(col.raw, a[i])]))); if (rows.length > H.MAX_ROWS) { if (j.nextUri) call(here(j.nextUri), { method: 'DELETE', headers, verify: at.verify }).catch(() => {}); throw tooMany(); } }
     if (!j.nextUri) break;
-    if (Date.now() > end) { await call(here(j.nextUri), { method: 'DELETE', headers, verify: at.verify }).catch(() => {}); throw new Error('Trino: the query timed out.'); }
+    if (stopped(req) || Date.now() > end) { await call(here(j.nextUri), { method: 'DELETE', headers, verify: at.verify }).catch(() => {}); throw new Error(stopped(req) ? STOPPED : 'Trino: the query timed out.'); }
     if (j.data) wait = 50; else { await sleep(wait); wait = Math.min(1000, wait * 1.5); }
     j = await ask(here(j.nextUri), {});
   }
@@ -153,7 +156,7 @@ export async function queryAthena(c: Dict, req: Dict) {
     const q = (await api('GetQueryExecution', { QueryExecutionId: id })).QueryExecution || {}, s = q.Status || {};
     if (s.State === 'SUCCEEDED') break;
     if (s.State === 'FAILED' || s.State === 'CANCELLED') throw new Error(`Athena: ${s.StateChangeReason || s.State}`.slice(0, 500));
-    if (Date.now() > end) { await api('StopQueryExecution', { QueryExecutionId: id }).catch(() => {}); throw new Error('Athena: the query timed out.'); }
+    if (stopped(req) || Date.now() > end) { await api('StopQueryExecution', { QueryExecutionId: id }).catch(() => {}); throw new Error(stopped(req) ? STOPPED : 'Athena: the query timed out.'); }
   }
   let cols: any[] | null = null, token: any = null;
   const rows: Dict[] = [];
@@ -187,6 +190,7 @@ export async function queryOracle(c: Dict, req: Dict) {
   const db: any = load('oracledb'), ms = req.timeoutMs || 60 * 60_000;
   const conn = await db.getConnection({ user: k.user, password: c.secret.password || '', connectString: `${tls ? 'tcps' : 'tcp'}://${k.host}:${Number(k.port) || (tls ? 2484 : 1521)}/${k.database}`,
     ...(tls ? { sslServerDNMatch: String(k.sslMode).toLowerCase() === 'verify-full' } : {}), connectTimeout: 20, transportConnectTimeout: 20 });
+  const forget = H.onStop(req, () => conn.break());
   try {
     conn.callTimeout = ms;
     conn.module = 'dixi';
@@ -221,6 +225,7 @@ export async function queryOracle(c: Dict, req: Dict) {
     })));
     return { columns: cols, rows, meta: {} as Dict };
   } finally {
+    forget();
     await conn.rollback().catch(() => {});
     await conn.close().catch(() => {});
   }

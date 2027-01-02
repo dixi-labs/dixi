@@ -1,6 +1,7 @@
 // children.ts: one limit for everything Dixi runs outside its own process: queries, filtered pages, comparisons, refreshes.
 //
 //   run(mb, fn)       → waits until mb fits, runs fn, gives the room back. Throws «Dixi is busy» after 30 s for a person
+//   hold(mb, leave)   → room for a helper that stays (datasources/askpool.ts): answers with the way to give it back; leave() = somebody waits
 //   person(email)     → everything this request starts belongs to them; background(fn) → nobody is waiting for it
 //   heavy             → what the queue of refreshes (reports/build-queue.ts) needs: its share, and who goes first
 //   limits() · setLimit(mb) · issues()   → System → Health
@@ -82,10 +83,12 @@ function give(j: Job) {
   serve(); if (wanted) pump();
 }
 
-async function run<T>(mb: number, fn: () => Promise<T>): Promise<T> {
-  const me = asker.getStore() || { who: '' };
-  if (me.inside) return fn();                                   // a step of work that has its room already
-  const j: Job = { who: me.who, mb, at: Date.now(), go: () => {} };
+/** Helpers that stay after their work: each is asked to go, when it has nothing to do, as soon as somebody waits for room. */
+const holds = new Set<() => void>();
+const makeRoom = () => [...holds].forEach((leave) => leave());
+
+async function room(who: string, mb: number): Promise<Job> {
+  const j: Job = { who, mb, at: Date.now(), go: () => {} };
   if (!waiting.length && fits(mb)) take(j);
   else await new Promise<void>((ok, no) => {
     const t = !j.who ? null : setTimeout(() => {
@@ -94,8 +97,22 @@ async function run<T>(mb: number, fn: () => Promise<T>): Promise<T> {
       serve();
     }, WAIT_MS);
     j.go = () => { if (t) clearTimeout(t); ok(); };
-    waiting.push(j); serve();
+    waiting.push(j); serve(); if (waiting.includes(j)) makeRoom();
   });
+  return j;
+}
+/** Room for a process that outlives the question it was started for. It has no time limit: whoever holds it ends it. */
+async function hold(mb: number, leave: () => void): Promise<() => void> {
+  const j = await room((asker.getStore() || { who: '' }).who, mb), n = byPerson.get(j.who)! - 1;
+  if (n) byPerson.set(j.who, n); else byPerson.delete(j.who);     // from now on it serves everybody
+  j.who = ''; byPerson.set('', (byPerson.get('') || 0) + 1);
+  holds.add(leave);
+  return () => { if (holds.delete(leave)) give(j); };
+}
+async function run<T>(mb: number, fn: () => Promise<T>): Promise<T> {
+  const me = asker.getStore() || { who: '' };
+  if (me.inside) return fn();                                   // a step of work that has its room already
+  const j = await room(me.who, mb);
   let held = true;
   const back = () => { if (held) { held = false; clearTimeout(t); give(j); } };
   const t = setTimeout(() => { console.log(`[work] ${mb} MB taken back: the work did not end within ${HELD_MS / 60000} minutes`); back(); }, HELD_MS);
@@ -116,7 +133,7 @@ const heavy = {
   /** Room next to the queries of this moment? If not, new queries leave that room, so it comes within a query's time. */
   fits: (mb: number) => {
     if (used <= Math.max(FLOOR, cap() - reserved() - mb)) return true;
-    wanted = Math.max(wanted, mb); return false;
+    wanted = Math.max(wanted, mb); makeRoom(); return false;
   },
   /** A refresh has its room: what it starts does not ask again. */
   run: <T>(fn: () => T): T => asker.run({ who: '', inside: true }, fn),
@@ -144,4 +161,4 @@ function issues() {
     detail: `In the last hour ${n} ${n === 1 ? 'query was' : 'queries were'} refused after waiting ${Math.round(WAIT_MS / 1000)} seconds, because the memory for queries and refreshes was full. Refresh large reports at quieter times, or give Dixi more memory (DIXI_MEM_LIMIT).` }];
 }
 
-export { QUERY, FILES, PAGE, COMPARE, CGROUP, run, person, background, heavy, init, setLimit, limits, issues };
+export { QUERY, FILES, PAGE, COMPARE, CGROUP, run, hold, person, background, heavy, init, setLimit, limits, issues };

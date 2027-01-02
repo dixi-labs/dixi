@@ -14,6 +14,8 @@
 //   • A model's row-level security becomes the report's (same rule format); its rules are copied when the report has none.
 //   • Hidden columns never reach the package — the compiler refuses them, as in Explore.
 //   • The common level of detail is counted at the source first; over MAX_ROWS rows the draft is refused with what to cut.
+//   • A detail table embeds nothing. Its SQL and what a reader may ask of it go into spec.json «detail» (query/detail.ts), limited by the same
+//     row-level security as the charts, and reports/rows.ts asks the source.
 
 import type { Dict, User } from '../types/core.js';
 import fs = require('node:fs');
@@ -29,6 +31,7 @@ import M = require('../query/metric.js');
 import RM = require('../reports/reportmodel.js');
 import LOOK = require('../query/look.js');
 import MARKS = require('../viz/marks.js');
+import DETAIL = require('../query/detail.js');
 import STYLE = require('../viz/style.js');
 import branding = require('../system/branding.js');
 import LIC = require('../lib/template-license.js');
@@ -94,15 +97,52 @@ function lookOf(style: Dict | undefined) {
   const { highlight, kept, ...rest } = style; if (/^\d{4}(-\d\d){0,2}$/.test(String(highlight))) rest.highlight = highlight;
   return Object.keys(rest).length ? rest : undefined;
 }
+/** May this person put the rows of a model into a report? The reason why not, or ''. */
+function closedTo(user: User, m: Dict | null, name: string): string {
+  if (!m) return `The model "${name}" no longer exists. Remove its charts or restore the model.`;
+  const admin = ctx.isAdmin(user);
+  if (!admin && !ctx.models.canManage(user, m)) return `Only the owner of the model "${m.name}" or an admin can publish its data in a report.`;
+  if (!ctx.connectors.has(m.source.conn)) return `The connection of the model "${m.name}" no longer exists.`;
+  if (!admin && !ctx.connectors.canUse(user, m.source.conn)) return `You may no longer use the connection of the model "${m.name}". Ask its owner to share it with you.`;
+  return '';
+}
+/** The detail tables of this version → { detail: for spec.json, files, show: for the page }. rls: what the charts are limited by. */
+function details(user: User, blocks: Dict[], flt: Dict[], rls: Dict | null, head: string) {
+  const out = { detail: {} as Dict, files: [] as any[], show: {} as Dict };
+  if (blocks.length > DETAIL.MAX_BLOCKS) throw fail(`A report can have at most ${DETAIL.MAX_BLOCKS} detail tables.`);
+  blocks.forEach((b, i) => {
+    const whole = ctx.models.get(b.view.model), m = whole && FX.mainOf(whole), name = `Detail table "${b.title || 'Untitled'}"`, no = closedTo(user, m, b.view.modelName || b.view.model); if (no) throw fail(`${name}: ${no}`);
+    if (m.allowExport === false) throw fail(`${name}: the model "${m.name}" does not allow access to individual rows. Its owner can change this in the model, or remove the table.`);
+    const k = ctx.connectors.configOf(m.source.conn);
+    if (k.authMode === 'oauth') throw fail(`${name}: the connection of the model "${m.name}" works with the sign-in of one person. Readers need one with a service account.`);
+    const rc = m.rls && m.rls.column && m.columns.find((c: Dict) => c.name === m.rls.column);
+    if (rc && !rls) throw fail(`${name}: the model "${m.name}" limits who sees which rows, and no chart of this dashboard uses a model that does. Add a chart of this model, so that the report has the same row-level security.`);
+    if (rc && (rls!.column !== rc.name || rls!.shared !== (m.rls.shared || ''))) throw fail(`${name}: its model uses another row-level security column than the charts. A report made from a dashboard supports only one.`);
+    const on = flt.filter((f) => FILTERS.split([f] as any, { id: b.id, page: b.page, nofilter: b.nofilter, view: { model: m.id } } as any).on.length).map((f) => FILTERS.colOn(f.filter, m.id));
+    let x; try { x = DETAIL.fromModel(ctx.connectors.typeOf(m.source.conn), k, m, b.detail, on, ctx.models.utcMin ? ctx.models.utcMin() : 0); } catch (e) { throw fail(`${name}: ${e.message}`); }
+    const file = `queries/detail_${i + 1}.sql`;
+    out.files.push({ path: file, content: `${head}«${String(m.name).replace(/\s+/g, ' ')}» v${m.version}, the rows of detail table ${i + 1}. Read when somebody opens or filters it.\n-- Do not edit by hand: change the dashboard and press «Make report draft» again.\n${x.sql}\n` });
+    out.detail[b.id] = Object.assign({ title: String(b.title || '').slice(0, 120) || undefined, connection: m.source.conn, model: m.id, file }, x.def,
+      rls ? rc ? { rls: { [dimOf(rls)]: { col: rc.name, type: ['string', 'number', 'date', 'boolean'].includes(rc.type) ? rc.type : 'string' } } } : { public: true } : {});
+    out.show[b.id] = { model: m.id, columns: x.def.columns, date: x.def.date, find: x.def.find, days: x.def.days };
+  });
+  return out;
+}
+const dimOf = (rls: Dict) => String(rls.shared || rls.column).replace(/[^A-Za-z0-9_ -]/g, '_').slice(0, 40) || 'scope';
 /** Build the package of one dashboard version. → { id, files, title, models: [{ name, rows }], rls } (throws e.user) */
 async function build(user: User, d: Dict, n: any, sp: Dict) {
   const vb = sp.blocks.filter((b: Dict) => b.view && typeof b.view.model === 'string' && b.view.state);
+  const tables = sp.blocks.filter((b: Dict) => b.chart === 'detail' && b.detail && b.view && typeof b.view.model === 'string');
+  if (!vb.length && tables.length) throw fail('A report needs at least one chart from a model next to its detail table. Add one from Explore ("Add to dashboard").');
   if (!vb.length) throw fail('No chart in this version uses a model. Add charts from Explore ("Add to dashboard"). Charts with sample values have no data to publish.');
   const ids = [...new Set<any>(vb.map((b: Dict) => b.view.model))];
   if (ids.length > 10) throw fail('A report can read at most 10 models. This dashboard uses ' + ids.length + '.');
-  // The filters of the page that stand on a model of this report; one on a model none of its charts uses has nothing to filter.
-  const flt = sp.blocks.filter((b: Dict) => b.chart === 'filter').map((b: Dict) => { const f = FILTERS.clean(b.filter); if (f) f.on = f.on.filter((x) => ids.includes(x.model)); return f && f.on.length ? { id: b.id, title: b.title, page: b.page, filter: f } : null; }).filter(Boolean);
-  const admin = ctx.isAdmin(user);
+  // The filters of the page that stand on a model of this report; one on a model nothing in it uses has nothing to filter.
+  const known = [...ids, ...tables.map((b: Dict) => b.view.model)];
+  const flt = sp.blocks.filter((b: Dict) => b.chart === 'filter').map((b: Dict) => { const f = FILTERS.clean(b.filter); if (f) f.on = f.on.filter((x) => known.includes(x.model)); return f && f.on.length ? { id: b.id, title: b.title, page: b.page, filter: f } : null; }).filter(Boolean);
+  // The values of a list come from the data in the file, and a detail table has none there.
+  const alone = flt.find((f: Dict) => f.filter.kind === 'list' && !f.filter.on.some((x: Dict) => ids.includes(x.model)));
+  if (alone) throw fail(`The filter "${alone.title || 'Untitled'}" works only on a detail table, and its list of values comes from the charts. Select a field of a model that a chart uses, or remove the filter: the table has a search of its own.`);
   const files: any[] = [], queries: any[] = [], lay: Dict = {}, look: Dict = {}, info: any[] = [], scopeOut = { scope: [] as any[], columns: {} as Dict, metrics: [] as any[], visuals: {} as Dict, info: {} as Dict };
   let rls = null;
   // Filled maps: the shapes travel in the file, only of the maps its charts use. Which areas have numbers is worked out on the
@@ -116,10 +156,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
   for (let i = 0; i < ids.length; i++) {
     const whole = ctx.models.get(ids[i]), m = whole && FX.mainOf(whole);
     const modelName = (vb.find((b: Dict) => b.view.model === ids[i]).view.modelName) || ids[i];
-    if (!m) throw fail(`The model "${modelName}" no longer exists. Remove its charts or restore the model.`);
-    if (!admin && !ctx.models.canManage(user, m)) throw fail(`Only the owner of the model "${m.name}" or an admin can publish its data in a report.`);
-    if (!ctx.connectors.has(m.source.conn)) throw fail(`The connection of the model "${m.name}" no longer exists.`);
-    if (!admin && !ctx.connectors.canUse(user, m.source.conn)) throw fail(`You may no longer use the connection of the model "${m.name}". Ask its owner to share it with you.`);
+    const no = closedTo(user, m, modelName); if (no) throw fail(no);
     if (FX.has(whole)) m.calcs = (m.calcs || []).filter((c: Dict) => { try { E.parse(c.expr, Q.resolver(m, m.calcs), { rows: true }); return true; } catch { return false; } });       // formulas over the other tables stay out
     const pub = pubOf(m), rc = m.rls && m.rls.column && m.columns.some((c: Dict) => c.name === m.rls.column) ? m.rls.column : '';
     const mine = vb.filter((b: Dict) => b.view.model === m.id);
@@ -177,13 +214,15 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
     source: { dashboard: d.code, version: n } };
   const block = { scope: scopeOut.scope, columns: scopeOut.columns, metrics: scopeOut.metrics, visuals: scopeOut.visuals };
   if (scopeOut.metrics.length && !RM.check(Object.assign({}, spec, { model: block }))) spec.model = block; else scopeOut.info = {};
-  if (rls) spec.rls = { dimension: String(rls.shared || rls.column).replace(/[^A-Za-z0-9_ -]/g, '_').slice(0, 40) || 'scope', datasets: rls.dims, public: queries.map((q) => q.label).filter((l) => !rls.dims[l]) };
+  if (rls) spec.rls = { dimension: dimOf(rls), datasets: rls.dims, public: queries.map((q) => q.label).filter((l) => !rls.dims[l]) };
+  const rows = details(user, tables, flt, rls, `-- Generated by Dixi from dashboard ${d.code} v${n} — model `); files.push(...rows.files);
+  if (tables.length) spec.detail = rows.detail;
   const pages = FILTERS.pages(sp.pages);
   const layout = { title: d.name || d.code, code: d.code, version: n, made: new Date().toISOString(), pages: pages.length ? pages : undefined, theme: sp.theme, skin: STYLE.skin(sp.theme, branding.brand()) || undefined,
     models: lay, blocks: sp.blocks.map((b: Dict) => ({ id: b.id, chart: b.chart, title: b.title, w: b.w, h: b.h, x: b.x, y: b.y, note: b.chart === 'note' ? (b.meta || {} as Dict).note || '' : undefined,
       info: scopeOut.info[b.id], page: pages.length ? b.page : undefined, nofilter: b.nofilter || undefined, filter: (flt.find((f: Dict) => f.id === b.id) || {} as Dict).filter,
       style: b.view && b.view.state ? lookOf(b.style) : undefined, view: b.view && b.view.state ? { model: b.view.model, state: b.view.state } : undefined,
-      label: b.view ? Object.keys(lay).find((l) => lay[l].model.id === b.view.model) : undefined })) };
+      detail: rows.show[b.id], label: b.view && b.view.state ? Object.keys(lay).find((l) => lay[l].model.id === b.view.model) : undefined })) };
   files.push({ path: 'spec.json', content: JSON.stringify(spec, null, 2) });
   files.push({ path: 'builder/report.html', content: sp.license ? LIC.stampHtml(page(layout, look, maps), sp.license) : page(layout, look, maps) });
   return { files, spec, info, rls };
@@ -193,7 +232,7 @@ async function build(user: User, d: Dict, n: any, sp: Dict) {
 function page(layout: Dict, look: any, maps: any) {
   const rd = (...p: string[]) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/<\/script/gi, '<\\/script');
   const V = (require('../viz/viz.js') as typeof import('../viz/viz.js'));
-  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), STYLE: rd('viz', 'style.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), COHORT: rd('query', 'cohort.js'), COHORTCHART: rd('viz', 'retention.js'), TIMELINE: rd('viz', 'timeline.js'), FILTERS: rd('viz', 'filters.js'), TREND: rd('viz', 'trend.js'), FORECAST: rd('viz', 'forecast.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), PARAMS: rd('viz', 'params.js'), LAYOUTJS: rd('builder', 'layout.js'),
+  const parts: Dict = { ENGINE: rd('query', 'engine.js'), LOOKJS: rd('query', 'look.js'), LOOK: LOOK.block(look || {}), TIME: rd('query', 'timecalc.js'), GRAIN: rd('query', 'grain.js'), STYLE: rd('viz', 'style.js'), MARKS: rd('viz', 'marks.js'), STEPS: rd('viz', 'steps.js'), COHORT: rd('query', 'cohort.js'), COHORTCHART: rd('viz', 'retention.js'), TIMELINE: rd('viz', 'timeline.js'), FILTERS: rd('viz', 'filters.js'), DETAIL: layout.blocks.some((b: Dict) => b.detail) ? rd('viz', 'detail.js') : '', TREND: rd('viz', 'trend.js'), FORECAST: rd('viz', 'forecast.js'), VIZ: rd('viz', 'viz.js'), MAPS: MARKS.mapsBlock(maps || {}), PNG: rd('viz', 'png.js'), VIEW: rd('viz', 'view.js'), PARAMS: rd('viz', 'params.js'), LAYOUTJS: rd('builder', 'layout.js'),
     BOARD: rd('viz', 'board.js'), CSS: V.CSS, LAYOUT: JSON.stringify(layout).replace(/</g, '\\u003c'), TITLE: String(layout.title).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Dict<string>)[c]) };
   // The template itself is read as is — only what goes INSIDE its <script> tags is escaped.
   return fs.readFileSync(path.join(__dirname, '..', 'viz', 'report.html'), 'utf8').replace(/\/\*@(\w+)@\*\/|@@(\w+)@@/g, (all, a, b) => { const k = a || b; return k in parts ? parts[k] : all; });

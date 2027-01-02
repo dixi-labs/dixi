@@ -119,6 +119,10 @@ What the memory limit means for people: [install.md](install.md#2-requirements).
 | `DIXI_MEM_LIMIT` | `1g` | Memory of the whole app. Raise it when people read *Dixi is busy* |
 | `DIXI_WORK_MEM_MB` | the rest | Megabytes for queries and refreshes together. Wins over the Health page |
 | `DIXI_EXPLORE_PER_MIN` | `30` | Queries one person may start in Explore per minute |
+| `DIXI_ROWS_PER_MIN` | `60` | Questions one person may ask the detail tables of reports per minute |
+| `DIXI_ROWS_PER_DAY` | `5000` | The same, for everybody together, per report and day |
+| `DIXI_ROWS_CACHE_MB` | `200` | Disk space for answers of detail tables of the last 24 hours, so that the same question is asked once |
+| `DIXI_ROWS_MAX_GB` | `20` | BigQuery only: the most data one question of a detail table may read. A larger one is refused before it costs anything |
 | `DIXI_RETRY_MINUTES` | `5,15,45` | When a scheduled refresh that failed is tried again |
 | `DIXI_KEEP_RUNS_DAYS` | `14` | How long every run of a day is kept. After that, the last run of the day |
 | `DIXI_KEEP_REPLACED_DAYS` | `30` | How long a replaced version of a past period can be put back |

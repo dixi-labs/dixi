@@ -155,6 +155,7 @@ function check(spec: Dict) {
   p.blocks.forEach((b: Dict, i: number) => {
     if (!isObj(b)) return E(`block ${i + 1} must be an object.`);
     const at = `block ${i + 1}${b.title || b.id ? ` "${String(b.title || b.id).slice(0, 60)}"` : ''}`, T = Object.prototype.hasOwnProperty.call(CHARTS, b.chart) ? CHARTS[b.chart] : null, X = (t: string) => E(`${at}: ${t}`);
+    if (b.chart === 'detail') return X('a detail table can be made only in Dashboard Builder ("Make report draft"). Leave it out.');
     if (b.chart === 'header' || b.chart === 'filter') return X(`leave out the "${b.chart}" block: use "title" and "subtitle", or "filters", of "page".`);
     if (!T) return X(`"chart" must be one of ${Object.keys(CHARTS).join(', ')}.`);
     const no = Object.keys(b).find((k) => !KEYS.includes(k)); if (no) X(`"${no.slice(0, 40)}" is not one of ${KEYS.join(', ')}.`);
@@ -301,7 +302,7 @@ function fromLayout(sp: Dict) {
   const all = layout.told(sp.blocks || [], (sp.pages || []).length);
   const head = all.find((b: Dict) => b.chart === 'header'), filters = all.filter((b: Dict) => b.chart === 'filter');
   return { title: (head && head.title) || sp.name || sp.title || '', theme: forPage(sp.theme), filters: filters.map((b: Dict) => `<column of «${b.title || (b.meta || {} as Dict).metric || 'filter'}»>`),
-    blocks: all.filter((b: Dict) => b.chart !== 'header' && b.chart !== 'filter').map((b: Dict) => {
+    blocks: all.filter((b: Dict) => b.chart !== 'header' && b.chart !== 'filter' && b.chart !== 'detail').map((b: Dict) => {
       const m = b.meta || {}, note = (x: string) => `<${x}>`;
       if (b.chart === 'note') return { chart: 'note', title: b.title || '', text: m.note || b.title || '', w: b.w, h: b.h };
       return Object.assign({ chart: b.chart, title: b.title || '', w: b.w, h: b.h, query: '<query label>', metric: note(m.metric ? `metric id of: ${m.metric}` : 'ask the person') }, m.by ? { by: note(m.by) } : {});

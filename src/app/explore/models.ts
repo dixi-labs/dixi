@@ -20,6 +20,7 @@ import Q = require('../query/sql.js');
 import hide = require('../query/scopevalues.js');
 import { same } from '../lib/samevalue.js';
 import E = require('../query/engine.js');
+import DETAIL = require('../query/detail.js');
 import LOOK = require('../query/look.js');
 import TZ = require('../lib/tz.js');
 import liveDemo = require('../demo/livedemo.js');
@@ -274,6 +275,25 @@ async function runView(user: User, m: any, spec: any, kind: string) {
   return out;
 }
 
+// ── the rows of a detail table, while somebody draws it in Dashboard Builder ───────────────────────
+/** The same SQL a report will ask with (query/detail.ts), limited to the rows of the person who draws. */
+async function detailRows(user: User, whole: Dict, b: Dict): Promise<Dict> {
+  const m = FX.mainOf(whole), conn = m.source.conn, d = DETAIL.clean(b.detail); if (!d) throw new Error('Select at least one column.');
+  if (!ctx.connectors.has(conn)) throw new Error('The connection of this model no longer exists. Contact the model owner.');
+  const t = ctx.connectors.typeOf(conn), today = TZ.day(Date.now()), vals = scopeOf(user, m), at = m.rls && m.columns.find((c: Dict) => c.name === m.rls.column);
+  const x = DETAIL.fromModel(t, ctx.connectors.configOf(conn), m, d, (Array.isArray(b.extra) ? b.extra : []).map(String).slice(0, 20), utcMin());
+  const def = Object.assign(x.def, at ? { rls: { rows: { col: at.name, type: at.type } } } : {});
+  const q = DETAIL.compile(t, x.sql, def, { filters: b.filters, sort: b.sort }, { today, scope: vals && { rows: vals } });
+  if (q.none) return b.count ? { n: 0 } : { rows: [], more: false, at: Date.now(), none: true };
+  const key = JSON.stringify(['detail', m.id, m.version, today, b.count ? q.count : q.rows]), hit = b.fresh ? null : ctx.explore.fromCache(key); if (hit) return hit;
+  const t0 = Date.now(), a = await ctx.explore.run(conn, b.count ? q.count : q.rows, b.count ? 1 : q.max + 1); if (!a.ok) throw new Error(a.error || 'The source could not answer.');
+  // By name: a column called «2026» would come first among the values. By place where a source writes names its own way.
+  const named = !b.count && a.rows.length && q.cols.every((c: Dict) => c.name in a.rows[0]);
+  const rows = (a.rows || []).map((r: Dict) => (named ? q.cols.map((c: Dict) => r[c.name]) : Object.values<any>(r))), out = b.count ? { n: Number((rows[0] || [])[0]) || 0, at: Date.now() } : { rows: rows.slice(0, q.max), more: rows.length > q.max, at: Date.now() };
+  ctx.explore.toCache(key, out); ctx.explore.appendLog({ user: mail(user.email), model: m.id, version: m.version, mode: b.count ? 'detail-count' : 'detail', rows: rows.length, ms: Date.now() - t0, ok: true });
+  return out;
+}
+
 // ── Dixi's own questions (references.js) ──────────────────────────────────────────────────────────
 /** One answer over EVERY row of a model, asked by Dixi and by nobody's account: the same tonight and next year, whoever leaves the
  *  company. Never kept, not counted for anybody. Only references.js calls it: no route and no MCP tool leads here, because the
@@ -476,10 +496,10 @@ const mcp = {
 };
 
 // ── API ─────────────────────────────────────────────────────────────────────────────────────────
-const GUEST_OK = new Set(['list', 'get', 'query', 'rows', 'values', 'explain', 'spots']);
+const GUEST_OK = new Set(['list', 'get', 'query', 'rows', 'detail', 'values', 'explain', 'spots']);
 const GUEST_MSG = 'Live demo: read-only. This feature is available in your own installation of Dixi.';
 const guestOn = () => !!String(process.env.DIXI_GUEST_USER || '').trim();
-const STATIC_FILES: Dict = { 'engine.js': ['query', 'engine.js'], 'cohort.js': ['query', 'cohort.js'], 'cohortchart.js': ['viz', 'retention.js'], 'timeline.js': ['viz', 'timeline.js'], 'filters.js': ['viz', 'filters.js'], 'look.js': ['query', 'look.js'], 'values.js': ['explore', 'models-values.client.js'], 'ask.js': ['query', 'ask.js'], 'viz.js': ['viz', 'viz.js'], 'style.js': ['viz', 'style.js'], 'marks.js': ['viz', 'marks.js'], 'steps.js': ['viz', 'steps.js'], 'trend.js': ['viz', 'trend.js'], 'forecast.js': ['viz', 'forecast.js'], 'png.js': ['viz', 'png.js'], 'view.js': ['viz', 'view.js'], 'params.js': ['viz', 'params.js'], 'paramdialog.js': ['explore', 'explore-params.client.js'], 'board.js': ['viz', 'board.js'], 'grain.js': ['query', 'grain.js'], 'time.js': ['query', 'timecalc.js'], 'sqltext.js': ['query', 'sqltext.js'], 'sql-editor.js': ['datasources', 'sql-editor.client.js'], 'analyses.js': ['explore', 'explore-analyses.client.js'], 'select.js': ['viz', 'select.js'], 'pick.js': ['explore', 'explore-select.client.js'], 'spots.js': ['explore', 'explore-spots.client.js'], 'calc.js': ['explore', 'explore-calc.client.js'], 'groups.js': ['explore', 'explore-groups.client.js'], 'facts.js': ['explore', 'models-facts.client.js'], 'canvas.js': ['explore', 'explore-canvas.client.js'], 'manage.js': ['explore', 'models.client.js'] };
+const STATIC_FILES: Dict = { 'engine.js': ['query', 'engine.js'], 'cohort.js': ['query', 'cohort.js'], 'cohortchart.js': ['viz', 'retention.js'], 'timeline.js': ['viz', 'timeline.js'], 'filters.js': ['viz', 'filters.js'], 'detail.js': ['viz', 'detail.js'], 'look.js': ['query', 'look.js'], 'values.js': ['explore', 'models-values.client.js'], 'ask.js': ['query', 'ask.js'], 'viz.js': ['viz', 'viz.js'], 'style.js': ['viz', 'style.js'], 'marks.js': ['viz', 'marks.js'], 'steps.js': ['viz', 'steps.js'], 'trend.js': ['viz', 'trend.js'], 'forecast.js': ['viz', 'forecast.js'], 'png.js': ['viz', 'png.js'], 'view.js': ['viz', 'view.js'], 'params.js': ['viz', 'params.js'], 'paramdialog.js': ['explore', 'explore-params.client.js'], 'board.js': ['viz', 'board.js'], 'grain.js': ['query', 'grain.js'], 'time.js': ['query', 'timecalc.js'], 'sqltext.js': ['query', 'sqltext.js'], 'sql-editor.js': ['datasources', 'sql-editor.client.js'], 'analyses.js': ['explore', 'explore-analyses.client.js'], 'select.js': ['viz', 'select.js'], 'pick.js': ['explore', 'explore-select.client.js'], 'spots.js': ['explore', 'explore-spots.client.js'], 'calc.js': ['explore', 'explore-calc.client.js'], 'groups.js': ['explore', 'explore-groups.client.js'], 'facts.js': ['explore', 'models-facts.client.js'], 'canvas.js': ['explore', 'explore-canvas.client.js'], 'manage.js': ['explore', 'models.client.js'] };
 function api(req: Req, res: Res, url: URL, user: User) {
   const p = url.pathname;
   if (!p.startsWith('/_models/')) return false;
@@ -568,11 +588,12 @@ function api(req: Req, res: Res, url: URL, user: User) {
         if (refused) return json(429, { error: refused });
         try { return json(200, await spots(user, m, !!b.fresh)); } finally { ctx.explore.releaseRun(email); }
       }
-      if (!['query', 'rows', 'values'].includes(taken)) return json(404, { error: 'not found' });
-      if (taken === 'rows' && m.allowExport === false && !canManage(user, m)) return json(403, { error: 'The model owner does not allow access to individual rows.' });
+      if (!['query', 'rows', 'detail', 'values'].includes(taken)) return json(404, { error: 'not found' });
+      if (['rows', 'detail'].includes(taken) && m.allowExport === false && !canManage(user, m)) return json(403, { error: 'The model owner does not allow access to individual rows.' });
       const refused = ctx.explore.takeRun(email);
       if (refused) return json(429, { error: refused });
       try {
+        if (taken === 'detail') return json(200, await detailRows(user, m, b));
         const r = marked(user, m, b, await runView(user, m, taken === 'values' ? Object.assign({}, b.spec, { col: b.col, level: b.level }) : b.spec, taken));
         return json(200, taken === 'rows' ? r : lookOf(user, m, taken === 'values' ? [{ col: b.col, level: b.level }] : (b.spec || {} as Dict).dims, r));
       }

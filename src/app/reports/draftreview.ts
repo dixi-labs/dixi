@@ -125,7 +125,8 @@ function whyOf(it: any) {
 function readsOf(id: string, v: any) {
   try {
     const dir = ctx.cockpit.pkgDirFor(id, v), spec = JSON.parse(fs.readFileSync(path.join(dir, 'spec.json'), 'utf8').replace(/^\uFEFF/, ''));
-    return (spec.queries || []).map((q: Dict) => ({ query: String(q.label || ''), connection: String(q.connection || ''),
+    const rows = Object.keys(spec.detail || {}).map((k) => ({ label: `Detail table: ${spec.detail[k].title || k}`, connection: spec.detail[k].connection, file: spec.detail[k].file }));
+    return (spec.queries || []).concat(rows).map((q: Dict) => ({ query: String(q.label || ''), connection: String(q.connection || ''),
       text: (q.file ? fs.readFileSync(path.join(dir, path.normalize(q.file)), 'utf8') : [q.url, q.spreadsheetId, q.path, q.range].filter(Boolean).join('\n')).slice(0, 20000) }));
   } catch { return []; }
 }

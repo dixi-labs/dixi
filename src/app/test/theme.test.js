@@ -47,7 +47,7 @@ test('without a theme every chart is as it always was, to the letter', () => {
 });
 
 test('the colors of a theme reach every sample chart and every drawing, and nothing of Dixi is left between them', () => {
-  const still = [], INK = ['table', 'sparktable', 'kpi', 'note', 'header', 'filter', 'variance'];      // a variance chart is all good and bad
+  const still = [], INK = ['table', 'sparktable', 'kpi', 'note', 'header', 'filter', 'detail', 'variance'];      // a variance chart is all good and bad
   for (const [name, k] of PALS) {
     for (const t of C.TYPES) { const h = sample(t.id, k); assert.doesNotMatch(h, /NaN|undefined/, t.id); assert.doesNotMatch(h.replace(/--brand-2:[^;"]*/, ''), DIXI, name + ' ' + t.id); if (h === sample(t.id)) still.push(t.id); }
     for (const n of NAMES) { const h = see(n, { pal: k.colors }); assert.doesNotMatch(h, /NaN|undefined/, n); assert.doesNotMatch(h, DIXI, name + ' ' + n); if (!['table', 'kpi', 'kpiline'].includes(n)) assert.notEqual(h, see(n), name + ' ' + n); }

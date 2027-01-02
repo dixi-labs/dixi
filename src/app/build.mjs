@@ -25,7 +25,7 @@ fs.rmSync(path.join(out, 'types'), { recursive: true, force: true });        // 
 // itself there under its own name. A page loads them in order, so a file finds what it needs; what is missing stays undefined.
 const BROWSER = {
   query: { engine: 'DixiQuery', look: 'DixiLook', metric: 'DixiMetric', cohort: 'DixiCohort', grain: 'DixiGrain', timecalc: 'DixiTime', ask: 'DixiAsk', dbt: 'DixiDbt', sqltext: 'DixiSqlText' },
-  viz: { style: 'DixiStyle', marks: 'DixiMarks', steps: 'DixiSteps', retention: 'DixiCohortChart', timeline: 'DixiTimeline', trend: 'DixiTrend', forecast: 'DixiForecast', viz: 'DixiViz', view: 'DixiView', params: 'DixiParams', filters: 'DixiFilters', select: 'DixiSelect', png: 'DixiPng', board: 'DixiBoard' },
+  viz: { style: 'DixiStyle', marks: 'DixiMarks', steps: 'DixiSteps', retention: 'DixiCohortChart', timeline: 'DixiTimeline', trend: 'DixiTrend', forecast: 'DixiForecast', viz: 'DixiViz', view: 'DixiView', params: 'DixiParams', filters: 'DixiFilters', detail: 'DixiDetail', select: 'DixiSelect', png: 'DixiPng', board: 'DixiBoard' },
   builder: { charts: 'DixiCharts', layout: 'DixiLayout' },
   'page-kit': { shapes: 'DixiShapes', rows: 'DixiRows', draw: 'DixiDraw' },
   'chart-library': { library: 'DixiLibrary' },

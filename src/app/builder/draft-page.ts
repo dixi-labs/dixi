@@ -84,6 +84,7 @@ function outline(files: any[], notes?: any[]) {
     const title = String(b.title || ''), wrote = (notes || []).find((n: Dict) => String(n.id) === String(b.id)), asked = wrote && wrote.asked;
     if (b.chart === 'header' || b.chart === 'filter') { if (b.chart === 'filter') blocks.push(Object.assign({ title, chart: 'filter' }, b.filter ? { readers_choose: b.filter.kind === 'period' ? 'a period' : 'values', columns: b.filter.on.map((x: Dict) => x.col) } : {}, asked ? { asked } : {})); continue; }
     if (b.chart === 'note') { blocks.push({ title, chart: 'note', text: b.note || '' }); if (b.note || title) page.push(Object.assign({ chart: 'note', title: title || undefined, text: String(b.note || title).slice(0, 2000) }, size(b))); continue; }
+    if (b.detail) { blocks.push({ title, chart: 'detail', columns: b.detail.columns.map((c: Dict) => c.label), note: 'Single rows, asked of the source when a reader filters. Its settings are "detail" in spec.json: leave them as they are. A page of your own cannot draw it.' }); missing.push(title || b.chart); continue; }
     if (!b.view) { blocks.push(Object.assign({ title, chart: b.chart, no_data: true }, asked ? { asked } : {})); missing.push(title || b.chart); continue; }
     const x: Dict = { title, chart: b.chart }, vis = visuals[String(b.id)] || {}, g = grain[b.label], pub = L.models[b.label] && L.models[b.label].model;
     let made: Dict | null = null;

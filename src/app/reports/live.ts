@@ -25,6 +25,7 @@ import P = require('./period.js');
 import queryspec = require('./queryspec.js');
 import children = require('../lib/children.js');
 import TZ = require('../lib/tz.js');
+import rowsbridge = require('../lib/rowsbridge.js');
 
 const TTL_DEFAULT = 30;
 const TTL_MIN = 10;
@@ -407,7 +408,7 @@ iframe{flex:1;width:100%;border:0;display:block;background:#f8fafc}
 <div class="menu" id="menu" role="menu" hidden></div>
 </div>
 <iframe id="fr" src="${escH(src + C.hash)}" title="${escH(title)}"></iframe>
-<script>${TZ.CLIENT};(${dixiLiveFrame.toString()})(${JSON.stringify(C).replace(/</g, '\\u003c')});</script>
+<script>${TZ.CLIENT};(${dixiLiveFrame.toString()})(${JSON.stringify(C).replace(/</g, '\\u003c')});${rowsbridge.SCRIPT}</script>
 </body></html>`;
 }
 /** For the frame: { ttl, checkedAt, dataAt, error, running } of today's copy. */

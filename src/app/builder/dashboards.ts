@@ -17,6 +17,7 @@ import chartlibrary = require('../chart-library/chartlibrary.js');
 import LIB = require('../chart-library/library.js');
 import LAYOUT = require('./layout.js');               // the places of the blocks
 import FILTERS = require('../viz/filters.js');
+import DETAIL = require('../query/detail.js');
 import STYLE = require('../viz/style.js');             // Format of a chart, Theme of a dashboard
 import reportpage = require('../reports/reportpage.js');  // a layout as the «page» block of a report
 import branding = require('../system/branding.js');   // the logo, name, icon and bar colours of the app (Settings → Branding)
@@ -30,14 +31,15 @@ const MAX_BODY = 512 * 1024;
 const MAX_BLOCKS = 80;
 const MAX_ROW = 20000;          // the lowest row a block may start at: 80 of the highest blocks, one under another
 const MAX_PER_OWNER = 200;
-const LAYOUT_ONLY = ['note', 'header', 'filter'];
+/** Blocks without a format, and without a metric to name. */
+const LAYOUT_ONLY = ['note', 'header', 'filter', 'detail'];
 const MAX_VERSIONS = 1000;
 // usedixi.com only: the address of its public template pages («/templates/»), on the same origin. The Builder then loads
 // their script, which adds «Use this template» and «Share as a template». Unset (every customer): nothing is loaded.
 const TEMPLATES_URL = /^\/[a-z0-9/-]+\/$/i.test(String(process.env.DIXI_TEMPLATES_URL || '')) ? process.env.DIXI_TEMPLATES_URL : undefined;
 const STATIC: Dict = { 'index.html': 'text/html; charset=utf-8', 'builder.js': 'application/javascript; charset=utf-8',
   'builder.css': 'text/css; charset=utf-8', 'charts.js': 'application/javascript; charset=utf-8',
-  'layout.js': 'application/javascript; charset=utf-8', 'format.client.js': 'application/javascript; charset=utf-8',
+  'layout.js': 'application/javascript; charset=utf-8', 'format.client.js': 'application/javascript; charset=utf-8', 'detail.client.js': 'application/javascript; charset=utf-8',
   'theme.client.js': 'application/javascript; charset=utf-8' };
 
 function init(c: any) { ctx = c; fs.mkdirSync(DIR(), { recursive: true }); }
@@ -95,6 +97,9 @@ function clean(sp: Dict) {
     // What a reader can do with the page (viz/filters.ts): the field of a filter, the page of a block, a chart outside the filters.
     const o = blocks[blocks.length - 1], f = b.chart === 'filter' && FILTERS.clean(b.filter);
     if (f) o.filter = f;
+    // A detail table: a model, and the columns of it that readers see (query/detail.ts).
+    const rows = b.chart === 'detail' && o.view && DETAIL.clean(b.detail);
+    if (rows) { o.detail = rows; o.view = { model: b.view.model, modelName: str(b.view.modelName, 120) }; } else if (b.chart === 'detail') delete o.view;
     if (pages.length && b.page !== undefined) o.page = FILTERS.pageOf(b, pages.length);
     if (b.nofilter === true && o.view) o.nofilter = true;
     const name = `"${o.title.slice(0, 60) || (charts.byId as Dict)[b.chart].label}"`, at = placeOf(b, o.w, name);
@@ -156,7 +161,7 @@ function templates() {
   const rankOf = (g: string) => { const i = TEMPLATE_GROUPS.indexOf(g); return i < 0 ? 99 : i; };
   return ds.sort((a, b) => rankOf(a.group) - rankOf(b.group) || String(a.label).localeCompare(String(b.label)));
 }
-const missing = (sp: any) => sp.blocks.filter((b: Dict) => !['note', 'header', 'filter'].includes(b.chart) && !b.meta.metric).length;
+const missing = (sp: any) => sp.blocks.filter((b: Dict) => !LAYOUT_ONLY.includes(b.chart) && !b.meta.metric).length;
 
 /* ── codes, version status, report link (13.12.2026) ───────────────────────
  * Every dashboard gets a code people can say out loud: DB-0001, DB-0002… (own series, never reused, so it cannot
@@ -252,7 +257,7 @@ function saveVersion(user: User, key: any, spec: any, note: string, stay?: boole
 function aiMd(d: Dict, v: Dict, sp: Dict) {
   const cat = charts.catalog();
   const chartIds = [...new Set<any>(sp.blocks.map((b: Dict) => b.chart))];
-  const missing = sp.blocks.filter((b: Dict) => b.chart !== 'note' && b.chart !== 'header' && b.chart !== 'filter' && !b.meta.metric);
+  const missing = sp.blocks.filter((b: Dict) => !LAYOUT_ONLY.includes(b.chart) && !b.meta.metric);
   const L: any[] = [];
   L.push(`# ${versionLabel(d, v.n)} — ${sp.name || d.name || 'Dashboard'}`, '');
   L.push(`Dashboard **${d.code}**, version **${v.n}** (saved by ${v.by} on ${new Date(v.at).toISOString().slice(0, 10)}: “${v.note}”).`);
@@ -269,6 +274,7 @@ function aiMd(d: Dict, v: Dict, sp: Dict) {
     const where = put ? `, columns ${b.x + 1}–${b.x + b.w}, ${b.y * LAYOUT.ROW}px from the top` : '';
     L.push(`${i + 1}. **${b.title || '(no title)'}** — ${t ? t.label : b.chart} (\`${b.chart}\`), width ${b.w}/12, height ${b.h}px${where}${at ? `, page "${pages[at - 1]}"` : ''}`);
     if (b.filter) L.push(`   - readers choose ${b.filter.kind === 'period' ? 'a period' : 'values'} of: ${b.filter.on.map((x: Dict) => `${x.col} (${x.modelName || x.model})`).join(', ')}`);
+    if (b.detail) L.push(`   - rows of ${b.view.modelName || b.view.model}: ${b.detail.cols.join(', ')}. Dixi asks the source when a reader filters. Only «Make report draft» in Dashboard Builder can make this table: leave it out of the package and say so.`);
     const m = b.meta || {};
     if (m.metric) L.push(`   - metric: ${m.metric}`);
     if (m.by) L.push(`   - broken down by: ${m.by}`);
@@ -567,7 +573,7 @@ function mcpGet(user: User, a: Dict) {
   if (a.for_build) markSentToAi(user, d, n);
   return { dashboard: d.code, name: d.name, version: publicVersion(d, d.versions.find((x: Dict) => x.n === n)), current: d.current,
     versions: d.versions.map((x: any) => publicVersion(d, x)), spec: sp, ...(a.for_build ? { page: reportpage.fromLayout(sp) } : {}),
-    missingMetric: sp.blocks.filter((b: Dict) => !['note', 'header', 'filter'].includes(b.chart) && !b.meta.metric).map((b: Dict) => b.title || b.chart) };
+    missingMetric: sp.blocks.filter((b: Dict) => !LAYOUT_ONLY.includes(b.chart) && !b.meta.metric).map((b: Dict) => b.title || b.chart) };
 }
 function mcpSave(user: User, a: Dict) {
   const r = saveVersion(user, a && a.dashboard, a && a.spec, a && a.note);

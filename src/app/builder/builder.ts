@@ -68,7 +68,7 @@
   }
   /** What only some blocks have: a place (a file from before has none), a view from Explore, a format, the field of a filter, its page, standing outside the filters. */
   function more(b: any, o: Dict) {
-    ['x', 'y', 'view', 'style', 'filter', 'page', 'nofilter'].forEach(function (k) { if (b[k] !== undefined && b[k] !== null && b[k] !== false) o[k] = b[k]; });
+    ['x', 'y', 'view', 'style', 'filter', 'detail', 'page', 'nofilter'].forEach(function (k) { if (b[k] !== undefined && b[k] !== null && b[k] !== false) o[k] = b[k]; });
     return o;
   }
   function draftKey() { return 'dixi-builder-draft:' + (S.id || 'new'); }
@@ -234,11 +234,11 @@
     if (S.view) el.removeAttribute('tabindex'); else el.tabIndex = 0;
     el.setAttribute('role', 'group'); el.setAttribute('aria-label', nameOf(b));
     if (ttl.value !== b.title) ttl.value = b.title; ttl.placeholder = t.label; ttl.dataset.empty = b.title ? 0 : 1;
-    html(q('.about'), '<span class="kind">' + esc(t.label) + (b.view && b.view.state || b.filter ? ' · live' : '') + (S.pages.length && b.page === 0 && !S.view ? ' · every page' : '') + '</span>'
+    html(q('.about'), '<span class="kind">' + esc(t.label) + (b.view && b.view.state || b.filter || b.detail ? ' · live' : '') + (S.pages.length && b.page === 0 && !S.view ? ' · every page' : '') + '</span>'
       + (b.view && b.view.state && LIVE && !b.view.q ? '<a class="btn sm" href="' + esc(exploreLink(b)) + '" target="_blank" rel="noopener" title="Open this chart in Explore (requires Build access to its model)">Explore</a>' : ''));
-    var need = b.chart !== 'note' && !b.filter && b.chart !== 'header', said = C.describe(b);
+    var need = b.chart !== 'note' && !b.filter && b.chart !== 'header' && !b.detail, said = C.describe(b);
     info.className = 'info ' + (said ? 'has' : need ? 'miss' : '');
-    info.title = said || (b.chart === 'filter' && FL ? (b.filter ? 'Settings of this filter' : 'Select the field of this filter') : need ? 'No metric. Click to add one.' : 'Metric notes');
+    info.title = said || (b.chart === 'filter' && FL ? (b.filter ? 'Settings of this filter' : 'Select the field of this filter') : b.chart === 'detail' ? (b.detail ? 'Columns of this table' : 'Select the model of this table') : need ? 'No metric. Click to add one.' : 'Metric notes');
     var name = WIDTHS.filter(function (x) { return x[0] === b.w; })[0]; q('.wv').textContent = name ? name[1] : b.w + '/12';
     [].forEach.call(el.querySelectorAll('[data-width]'), function (x: any) { x.setAttribute('aria-checked', String(+x.dataset.width === b.w)); });
     q('[data-fmt]').hidden = PLAIN.indexOf(b.chart) >= 0; q('[data-fmt]').setAttribute('aria-expanded', String(FM.isOpen() && S.sel === b.id));
@@ -287,7 +287,7 @@
     };
     return '<h4>Chart definition</h4>'
       + extras(b, i)
-      + (b.chart === 'filter' && FL ? '' : b.chart === 'note' ? f('note', 'Text', 'Commentary shown in the block', true)
+      + (b.chart === 'filter' && FL ? '' : b.chart === 'detail' && DT ? DT.panel(b) : b.chart === 'note' ? f('note', 'Text', 'Commentary shown in the block', true)
         : HOOK.panel && HOOK.panel(b, i) ? HOOK.panel(b, i)
         : f('metric', 'Metric', 'e.g. Net sales = SUM(net_amount)')
           + f('by', 'Broken down by', 'e.g. Region > Store')
@@ -314,7 +314,7 @@
     return out;
   }
   /** The models of the charts on this dashboard, those a filter can work on. */
-  function usedModels() { var seen: Dict = {}; return S.blocks.filter(function (b: any) { return b.view && b.view.state && !seen[b.view.model] && (seen[b.view.model] = 1); }).map(function (b: any) { return { id: b.view.model, name: (MODELS[b.view.model] || {}).name || b.view.modelName || b.view.model }; }); }
+  function usedModels() { var seen: Dict = {}; return S.blocks.filter(function (b: any) { return b.view && (b.view.state || b.detail) && !seen[b.view.model] && (seen[b.view.model] = 1); }).map(function (b: any) { return { id: b.view.model, name: (MODELS[b.view.model] || {}).name || b.view.modelName || b.view.model }; }); }
   function filterPanel(b: any, i: number, fld: (label: string, ctl: string) => string) {
     var ms = usedModels(), W = window.DixiView, f = b.filter;
     if (!ms.length) return '<p class="note">A filter works on charts of a model. Add one from Explore first ("Add to dashboard").</p>';
@@ -333,6 +333,13 @@
       + '<p class="note">The period chosen on the page replaces the period of each chart.</p>';
     return out + '<p class="note">What is selected now is what the page opens with.</p>';
   }
+  // The settings of a detail table (builder/detail.client.ts).
+  ['change', 'click'].forEach(function (on) {
+    $('#grid').addEventListener(on, function (e: any) {
+      var t = e.target.closest('[data-dt]'); if (!t || !DT || (t.tagName === 'BUTTON') !== (on === 'click')) return;
+      if (/^(INPUT|SELECT)$/.test(t.tagName) || on === 'click') DT.act(t.dataset.dt, S.blocks[+t.closest('.blk').dataset.i], t.type === 'checkbox' ? t.checked : t.value);
+    });
+  });
   $('#grid').addEventListener('change', function (e: any) {
     var x = e.target.dataset && e.target.dataset.x; if (!x) return;
     var p = x.split(':'), b = S.blocks[+p[0]], v = e.target.type === 'checkbox' ? e.target.checked : e.target.value, rest = p.slice(2).join(':'), st = b.view && b.view.state, k = st && (st.kpi = Object.assign({}, st.kpi));
@@ -423,7 +430,7 @@
     if (board && key !== FILTERS) { FILTERS = key; DREW = {}; board.setFilters(fs); }      // the filters work on every chart
     cards().forEach(function (el) {
       var b = S.blocks[+el.dataset.i], bd = el.querySelector('.bd'), had = DREW[b.id], size = bd.clientWidth + 'x' + bd.clientHeight;
-      var from = JSON.stringify([b.chart, b.title, b.meta, b.view, asked(b.filter), b.nofilter, b.page, b.style && b.style.kept]), look = JSON.stringify([b.style, S.theme]);
+      var from = JSON.stringify([b.chart, b.title, b.meta, b.view, b.detail, asked(b.filter), b.nofilter, b.page, b.style && b.style.kept]), look = JSON.stringify([b.style, S.theme]);
       DREW[b.id] = { from: from, size: size, look: look };
       if (!had || had.from !== from) picture(b, bd); else if (had.look !== look) restyled(b, bd); else if (had.size !== size) resized(b, bd);
     });
@@ -439,6 +446,7 @@
   function picture(b: any, el: any) {
     el.classList.remove('flt');
     if (b.view && b.view.state && LIVE) return live(el, b);
+    if (b.detail && b.view && DT) return DT.live(b, el);
     if (b.filter && LIVE) { el.classList.add('flt'); Promise.all(b.filter.on.map(function (x: any) { return model(x.model); })).then(function () { if (el.isConnected) board.draw(el, b); }); return; }
     el.removeAttribute('data-dxb'); el.innerHTML = C.renderBlock(b, el.clientWidth - 20, el.clientHeight - 12, SKIN);
   }
@@ -447,7 +455,7 @@
   /** The same picture at another size: a live chart draws the answer it has, never the sample rows. */
   function resized(b: any, el: any) {
     if (b.view && b.view.state && LIVE) { board.repaint(b.id); return; }
-    if (!(b.filter && LIVE)) picture(b, el);
+    if (!((b.filter || b.detail) && LIVE)) picture(b, el);
   }
 
   /* ── charts from Explore draw their data (v4, A3) ─────────────────────
@@ -456,9 +464,9 @@
    * cell or slice filters the other charts on the same model; ↓ drills down. A report made from this version
    * («Make report draft») behaves the same, on its embedded data. */
   var LIVE = !!(window.DixiBoard && window.DixiView && window.DixiViz && window.DixiQuery);
-  var MODELS: Dict = {}, MLOAD: Dict = {}, QCACHE: Dict = {}, SHAPES: Dict = {}, board: any = null;
+  var MODELS: Dict = {}, MLOAD: Dict = {}, QCACHE: Dict = {}, SHAPES: Dict = {}, board: any = null, DT: any = null;
   if (LIVE) {
-    var st = document.createElement('style'); st.textContent = window.DixiViz.CSS + window.DixiBoard.CSS + '.blk .bd[data-dxb]{padding:6px 8px;overflow:hidden}'; document.head.appendChild(st);
+    var st = document.createElement('style'); st.textContent = window.DixiViz.CSS + window.DixiBoard.CSS + (window.DixiDetail ? window.DixiDetail.CSS : '') + '.blk .bd[data-dxb]{padding:6px 8px;overflow:hidden}'; document.head.appendChild(st);
     board = window.DixiBoard.create({
       models: MODELS, interactive: false,
       run: function (mid: any, spec: any, b?: any) {
@@ -477,7 +485,7 @@
       },
       skin: function () { return SKIN; },
       noModel: 'The model of this chart was deleted or is not shared with you (Build access).',
-      onChange: function () { board.chips($('#xchips')); },
+      onChange: function () { board.chips($('#xchips')); if (DT) DT.refresh(); },
       onDrawn: function (id: string) { if (id === S.sel) FM.refresh(); },      // now the panel knows what this chart can show
       // While editing, the value of a slider is part of the dashboard: a report opens with it. In View it is only a look.
       onParam: function (name: any, expr: any) {
@@ -498,6 +506,8 @@
       }
     });
     board.controls($('#xparams'));
+    if (window.DIXI_DETAILS && window.DixiDetail) DT = window.DIXI_DETAILS.make({ esc: esc, models: MODELS, load: model, used: usedModels, reader: board.reader, queued: queued, redraw: function () { if (S.openMeta) draw(); },
+      changed: function () { markDirty(); draw(); }, today: function () { var d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); } });
   }
   // Explore's guards allow 2 queries at a time per person: run the charts two by two, and wait and retry when told to.
   var RUNNING = 0, WAITING: any[] = [];
@@ -542,7 +552,7 @@
   $('#grid').addEventListener('click', function (e: any) {
     var s = e.target.closest('.dx-filter'), at = s && +s.closest('.blk').dataset.i;      // a filter without a field: choose one
     if (s && !S.view && FL && S.openMeta !== S.blocks[at].id) { S.openMeta = S.blocks[at].id; return draw(); }
-    var t = e.target.closest('button'); if (!t) return;
+    var t = e.target.closest('button'); if (!t || !t.closest('.blk') || t.closest('.dxd,[data-dt]')) return;      // a detail table has buttons of its own
     var d = t.dataset;
     var i = +t.closest('.blk').dataset.i, me = S.blocks[i];
     if (d.wm) return widthMenu(t, true);
@@ -641,7 +651,7 @@
     e.preventDefault();
   });
   /* ── the format of one chart (builder/format.client.ts, viz/style.ts) ── */
-  var PLAIN = ['note', 'header', 'filter'], FWIDE = 900, FPX = 300, FM: any = window.DIXI_FORMAT.make({
+  var PLAIN = ['note', 'header', 'filter', 'detail'], FWIDE = 900, FPX = 300, FM: any = window.DIXI_FORMAT.make({
     el: $('#fmt'), esc: esc, toast: toast, name: nameOf, colors: function () { return window.DixiStyle.palette(S.theme, document.documentElement.dataset.brand); },
     block: function () { return shown().filter(function (b: any) { return b.id === S.sel; })[0] || null; },
     look: function (b: any) {
@@ -957,7 +967,7 @@
     var on = shown(), last = function (id: string) { return on.filter(function (b: any) { return b.chart === id; }).pop(); };
     if (HOOK.added) HOOK.added(blk);
     if (t.id === 'filter') insert(blk, last('filter') || last('header'), true); else insert(blk, on.filter(function (b: any) { return b.id === S.sel; })[0]);
-    S.openMeta = t.id === 'note' || (t.id === 'filter' && FL) || (blk.view && blk.view.q) ? blk.id : '';
+    S.openMeta = t.id === 'note' || (t.id === 'filter' && FL) || (t.id === 'detail' && DT) || (blk.view && blk.view.q) ? blk.id : '';
     $('#dlgAdd').close(); markDirty(); redraw(); pick(blk, true); say(place(blk));
     var el = card(blk.id); el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' }); el.classList.add('new'); setTimeout(function () { el.classList.remove('new'); }, 1200);
   });
@@ -969,7 +979,11 @@
   }
   $('#typeList').addEventListener('click', function (e: any) {
     var b = e.target.closest('[data-to]'); if (!b || typeFor < 0) return;
-    S.blocks[typeFor].chart = b.dataset.to; if (b.dataset.to !== 'filter') delete S.blocks[typeFor].filter; if (HOOK.added) HOOK.added(S.blocks[typeFor]); reseat();
+    var was = S.blocks[typeFor], to = b.dataset.to;
+    // A chart and a table of rows have nothing in common but their place and title.
+    if (to !== was.chart && was.chart === 'detail') { delete was.detail; delete was.view; }
+    if (to !== was.chart && to === 'detail') { delete was.style; delete was.view; }
+    was.chart = to; if (to !== 'filter') delete was.filter; if (HOOK.added) HOOK.added(S.blocks[typeFor]); reseat();
     $('#dlgType').close(); markDirty(); redraw();
   });
 
@@ -986,7 +1000,7 @@
 
   /* ── save / versions ─────────────────────────────────────────────────── */
   function missing() {
-    return S.blocks.filter(function (b: any) { return ['note', 'header', 'filter'].indexOf(b.chart) < 0 && !(b.meta && b.meta.metric); }).length;
+    return S.blocks.filter(function (b: any) { return PLAIN.indexOf(b.chart) < 0 && !(b.meta && b.meta.metric); }).length;
   }
   function openSave() {
     if (S.guest) return toast('Live demo: saving is available in your own installation of Dixi. The draft is stored in this browser.', true);

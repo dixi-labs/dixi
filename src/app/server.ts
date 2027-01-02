@@ -45,6 +45,9 @@ import chartlibrary = require('./chart-library/chartlibrary.js');   // the chart
 import gitpush = require('./reports/gitpush.js');       // reports kept in git: what the command dixi.mjs sends and asks
 import oauth = require('./access/oauth.js');           // OAuth 2.1 for MCP connectors on claude.ai (P2)
 import sharelinks = require('./delivery/sharelinks.js'); // share links /s/<token> with expiry, revocable (12.12.2026)
+import detail = require('./query/detail.js');
+import askpool = require('./datasources/askpool.js');
+import rows = require('./reports/rows.js');              // the rows of a detail table, asked of the source
 import rls = require('./access/rls.js');               // row-level security: each viewer gets a file with only their rows (the row-level security design notes)
 import scopes = require('./access/scopes.js');         // row-level security for all reports: one table of who sees which rows, for every report and model (the RLS scope table design notes)
 import live = require('./reports/live.js');             // «direct» queries: refresh from the source when the report is opened (the DirectQuery / Live design notes)
@@ -117,7 +120,8 @@ const REPORT_TRUSTED = new Set(String(process.env.DIXI_REPORT_TRUSTED || '').toL
 const SANDBOX_CSP = 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-forms allow-modals allow-top-navigation-by-user-activation';
 // A PREVIEW is always sandboxed, even for a trusted report: it holds an unreviewed package (possibly proposed
 // through MCP by an editor), and the admin who opens it to review must not run its scripts on Dixi's origin.
-const canSandbox = (id: string) => /-preview$/.test(String(id)) || (!REPORT_TRUSTED.has('*') && !REPORT_TRUSTED.has(String(id)));
+/** Not trusted, or with a detail table: that one asks for rows through the page around its frame (lib/rowsbridge.ts), trusted or not. */
+const canSandbox = (id: string) => /-preview$/.test(String(id)) || (!REPORT_TRUSTED.has('*') && !REPORT_TRUSTED.has(String(id))) || detail.has(cockpit.specOf(id));
 const isTrusted = (id: string) => REPORT_TRUSTED.has('*') || REPORT_TRUSTED.has(String(id).replace(/-preview$/, ''));
 const QUERY_TIMEOUT_MS = Number(process.env.QUERY_TIMEOUT_MIN || 60) * 60000;
 const BUILD_TIMEOUT_MS = 30 * 60000;
@@ -177,7 +181,7 @@ function reportsUsingConnection(id: string) {
     try {
       const pkg = cockpit.activePkgDir(r) || (path.isAbsolute(r.dir) ? r.dir : path.join(ROOT, r.dir));
       const spec = JSON.parse(fs.readFileSync(path.join(pkg, 'spec.json'), 'utf8').replace(/^\uFEFF/, ''));
-      if ((spec.queries || []).some((q: Dict) => q && q.connection === id)) out.push(r.id);
+      if ((spec.queries || []).concat(Object.values(spec.detail || {})).some((q: Dict) => q && q.connection === id)) out.push(r.id);
     } catch (e) { /* package not on disk yet */ }
   }
   return out;
@@ -217,7 +221,7 @@ function checkPackage(files: Dict) {
   const lookError = appspec.check(spec, files);
   if (lookError) return lookError;
   for (const q of spec.queries) { const problem = queryError(q, seen) || live.checkQuery(q); if (problem) return problem; }
-  const rlsError = rls.checkSpec(spec);
+  const rlsError = rls.checkSpec(spec) || detail.check(spec, seen);
   if (rlsError) return rlsError;
   const periodError = period.check(spec, (file: any) => (files.find((f) => f.path === file) || {} as Dict).content);
   if (periodError) return periodError;
@@ -490,6 +494,8 @@ live.init({ ROOT, WORK, REPORTS, cockpit, rls, datamodel, childEnv, note, vnDate
   isBuilding: (id: string, d: any) => running.has(`${id}|${d}`),
   heapOf: (id: string) => { const r = REPORTS.find((x: Dict) => x.id === id); return r ? heapOf(r) : undefined; },
   postProcess: (file: any) => { try { patchReportHtml(file); } catch (e) { console.log(`[live] post-process failed: ${e.message}`); } } });
+askpool.init({ ROOT, childEnv, connectors });
+rows.init({ WORK, REPORTS, cockpit, rls, connectors, models, explore: explore.runtime, isGuest: isGuest, state, note, today: vnDate });
 areamaps.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin, isGuest: isGuest, models });
 children.init(path.join(process.env.DATA_DIR || path.join(WORK, '_data'), 'limits.json'));
 branding.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), isAdmin: userIsAdmin });
@@ -680,6 +686,8 @@ function answer(req: Req, res: Res, url: URL, user: User) {
   if (req.method === 'GET' && mLive && state[mLive[1]]) return report.liveStatus(r, mLive);
   if (req.method === 'GET' && url.pathname === '/_export/xlsx') return report.exportXlsx(r);
 
+  const mRows = req.method === 'POST' && url.pathname.match(/^\/r\/([a-z0-9-]+)\/_rows$/);
+  if (mRows && state[mRows[1]]) return rows.serve(req, res, mRows[1], user);
   const m = url.pathname.match(/^\/r\/([a-z0-9-]+)$/);
   // A report in Trash: say so plainly instead of a bare 404 that looks like a broken link.
   if (req.method === 'GET' && m && !state[m[1]] && cockpit.inTrash(m[1])) {

@@ -379,6 +379,14 @@ function filter(o: any, block: any) {
   var label = (block && block.title) || 'Filter';
   return '<div class="dx-filter"><span class="dx-fl">' + esc(label) + '</span><span class="dx-fv">All <b>▾</b></span></div>';
 }
+/** Single rows, as a sample: order, store, product, amount. */
+function detail(o: any) {
+  var rows: string[][] = [['A-10482', 'Harbor Road', 'Green tea 500 ml', '4.80'], ['A-10481', 'Mill Lane', 'Oat bread', '3.20'], ['A-10480', 'Station Square', 'Olive oil 1 L', '11.50'], ['A-10479', 'Harbor Road', 'Apples 1 kg', '2.90'],
+    ['A-10478', 'Mill Lane', 'Ground coffee', '7.40'], ['A-10477', 'Old Market', 'Rice 2 kg', '5.60'], ['A-10476', 'Station Square', 'Dark chocolate', '2.10'], ['A-10475', 'Old Market', 'Yoghurt 4 pack', '3.70']];
+  var tall = o.h >= 200;      // a card of the library has room for the rows only
+  return (tall ? '<div class="dx-filter" style="margin-bottom:6px"><span class="dx-fl">Order no.</span><span class="dx-fv">starts with A-10</span></div>' : '') + '<table class="dx-table"><thead><tr><th>Order no.</th><th>Store</th><th>Product</th><th class="n">Amount</th></tr></thead><tbody>'
+    + rows.slice(0, Math.max(1, Math.floor((o.h - (tall ? 90 : 30)) / 28))).map(function (r) { return '<tr>' + r.map(function (x, i) { return '<td' + (i === 3 ? ' class="n"' : '') + '>' + esc(x) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+}
 function variance(o: any) {
   var w = o.w, h = o.h, rows: [string, number][] = [['East', 85e3], ['West', 79e3], ['North', 57e3], ['Central', -12e3], ['South', -78e3]],
     write = writer(o.st, 'money'), off = o.st.labels === 'off', values = rows.map(function (r) { return (r[1] > 0 ? '+' : '') + write(r[1]); });
@@ -561,7 +569,11 @@ TYPES.push(
   { id: 'filter', label: 'Filter', group: 'Layout', render: filter, size: { w: 3, h: 80 },
     useWhen: 'A slicer that limits the page by date range, region or category.',
     avoidWhen: 'For a fixed filter, state it in the chart notes.',
-    shape: { dims: [1, 1], metrics: [0, 0], time: false } });
+    shape: { dims: [1, 1], metrics: [0, 0], time: false } },
+  { id: 'detail', label: 'Detail table', group: 'Layout', render: detail, size: { w: 12, h: 400 },
+    useWhen: 'Single rows of a large table, such as orders. Rows stay in the source, which is asked when a reader filters.',
+    avoidWhen: 'Totals or a ranking: use a table chart, which is faster and works in e-mails and downloads.',
+    shape: { dims: [1, 40], metrics: [0, 0], time: false } });
 var BY_ID: Dict = {};
 TYPES.forEach(function (t) { BY_ID[t.id] = t; });
 

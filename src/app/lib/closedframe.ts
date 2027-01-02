@@ -7,6 +7,7 @@
 // Used by the route of a report and by share links. The address the reader sees and copies does not change.
 
 import type { Dict, Req } from '../types/core.js';
+import rowsbridge = require('./rowsbridge.js');
 
 const esc = (s: string) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Dict<string>)[c]);
 
@@ -20,8 +21,8 @@ function alone(req: Req, url: URL): boolean {
 
 /** What the frame may show: Dixi, and the addresses an admin allowed (a form may be sent there). */
 const frameSrc = (hosts: string[]) => `frame-src ${["'self'", ...hosts].join(' ')}`;
-/** For Dixi's page around a closed page. */
-const policy = (hosts: string[]) => `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; ${frameSrc(hosts)}`;
+/** For Dixi's page around a closed page. rows: it also asks Dixi for the rows of a detail table (lib/rowsbridge.ts). */
+const policy = (hosts: string[], rows = false) => `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; ${rows ? "connect-src 'self'; " : ''}${frameSrc(hosts)}`;
 
 /** Runs in Dixi's page. The part after # goes to the report and back: «may edit» stays over a reload and is not in a copied address, as in
  *  reports/page-model.client.ts. */
@@ -34,13 +35,13 @@ const CLIENT = `(function (src) {
 })`;
 
 /** The page. `name` is the last part of the address: the id of a report, or the token of a link. The frame is called dixi_page: that is how the
- *  lines after a report (system/brandmark.ts) know it is this frame and not the one of a live report. */
-function page(name: string, url: URL, title: string, head = ''): string {
+ *  lines after a report (system/brandmark.ts) know it is this frame and not the one of a live report. rows: for a reader who is signed in, and a report with a detail table. */
+function page(name: string, url: URL, title: string, head = '', rows = false): string {
   const q = new URLSearchParams(url.search); q.set('frame', '1');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>${head}
 <style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style></head><body>
 <iframe id="r" name="dixi_page" title="${esc(title)}" allow="clipboard-write *; fullscreen *"></iframe>
-<script>${CLIENT}(${JSON.stringify(`${encodeURIComponent(name)}?${q}`).replace(/</g, '\\u003c')});</script></body></html>`;
+<script>${CLIENT}(${JSON.stringify(`${encodeURIComponent(name)}?${q}`).replace(/</g, '\\u003c')});${rows ? rowsbridge.SCRIPT : ''}</script></body></html>`;
 }
 
 export = { alone, page, policy, frameSrc };

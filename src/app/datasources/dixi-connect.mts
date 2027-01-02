@@ -96,6 +96,17 @@ async function dbxToken(c: Dict) {
 }
 const DBX_TYPE: Dict = { INT: 'number', BIGINT: 'number', SMALLINT: 'number', TINYINT: 'number', LONG: 'number', SHORT: 'number', BYTE: 'number',
   DOUBLE: 'number', FLOAT: 'number', DECIMAL: 'number', BOOLEAN: 'boolean' };
+/** A question of a reader (ask-worker.mts) can be stopped: they chose another filter, or closed the page. `stop` ends it AT THE SOURCE, where it would
+ *  go on and cost money. → the function that forgets about it */
+function onStop(req: Dict, stop: () => any) {
+  const s: AbortSignal | undefined = req.signal, f = () => { Promise.resolve().then(stop).catch(() => { /* it may be over already */ }); };
+  if (!s) return () => {};
+  if (s.aborted) f(); else s.addEventListener('abort', f, { once: true });
+  return () => s.removeEventListener('abort', f);
+}
+const stopped = (req: Dict) => !!(req.signal && req.signal.aborted), STOPPED = 'The query was stopped.';
+/** Waiting for a source that works: a reader looks at the screen, a refresh does not. */
+const pause = (req: Dict, n: number, ms: number) => sleep(req.signal ? Math.min(1000, 150 * 1.4 ** n) : ms);
 async function queryDatabricks(c: Dict, req: Dict) {
   if (!req.sql) throw new Error('Databricks: SQL is empty.');
   const host = String(c.config.host || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
@@ -105,14 +116,17 @@ async function queryDatabricks(c: Dict, req: Dict) {
   const H = { authorization: `Bearer ${tok}`, 'content-type': 'application/json' };
   let st = await readJson(await fetch(`https://${host}/api/2.0/sql/statements`, {
     method: 'POST', headers: H,
-    body: JSON.stringify({ statement, warehouse_id: c.config.warehouseId, wait_timeout: '50s',
-      on_wait_timeout: 'CONTINUE', disposition: 'EXTERNAL_LINKS', format: 'JSON_ARRAY',
+    body: JSON.stringify({ statement, warehouse_id: c.config.warehouseId, wait_timeout: req.signal ? '0s' : '50s',      // 0 s: the number of the statement comes at once, and without it nobody can stop it
+      on_wait_timeout: 'CONTINUE', disposition: req.signal ? 'INLINE' : 'EXTERNAL_LINKS', format: 'JSON_ARRAY',
       ...(c.config.catalog ? { catalog: c.config.catalog } : {}), ...(c.config.schema ? { schema: c.config.schema } : {}) }),
   }), 'Databricks');
   const deadline = Date.now() + (req.timeoutMs || 60 * 60_000);
-  while (['PENDING', 'RUNNING'].includes(st.status && st.status.state)) {
-    if (Date.now() > deadline) throw new Error('Databricks: statement timed out');
-    await sleep(3000);
+  for (let n = 0; ['PENDING', 'RUNNING'].includes(st.status && st.status.state); n++) {
+    if (stopped(req) || Date.now() > deadline) {
+      await fetch(`https://${host}/api/2.0/sql/statements/${st.statement_id}/cancel`, { method: 'POST', headers: H }).catch(() => {});
+      throw new Error(stopped(req) ? STOPPED : 'Databricks: statement timed out');
+    }
+    await pause(req, n, 3000);
     st = await readJson(await fetch(`https://${host}/api/2.0/sql/statements/${st.statement_id}`, { headers: H }), 'Databricks');
   }
   if (st.status.state !== 'SUCCEEDED') throw new Error(`Databricks: ${st.status.state} — ${(st.status.error && st.status.error.message) || ''}`.trim());
@@ -166,15 +180,20 @@ async function queryBigQuery(c: Dict, req: Dict) {
   const base = `https://bigquery.googleapis.com/bigquery/v2/projects/${encodeURIComponent(project)}`;
   let j = await readJson(await fetch(`${base}/queries`, {
     method: 'POST', headers: H,
-    body: JSON.stringify({ query: req.sql, useLegacySql: false, timeoutMs: 50_000, maxResults: 50_000,
+    body: JSON.stringify({ query: req.sql, useLegacySql: false, timeoutMs: req.signal ? 500 : 50_000, ...(req.maxBytes ? { maximumBytesBilled: String(req.maxBytes) } : {}), maxResults: 50_000,
       ...(c.config.location ? { location: c.config.location } : {}) }),
   }), 'BigQuery');
   const job = j.jobReference;
   const locationArg = job.location ? `&location=${encodeURIComponent(job.location)}` : '';
   const deadline = Date.now() + (req.timeoutMs || 60 * 60_000);
   while (!j.jobComplete) {
-    if (Date.now() > deadline) throw new Error('BigQuery: job timed out');
-    j = await readJson(await fetch(`${base}/queries/${job.jobId}?timeoutMs=50000&maxResults=50000${locationArg}`, { headers: H }), 'BigQuery');
+    if (stopped(req) || Date.now() > deadline) {
+      // The token of a query may only read, and that is not enough to stop a job: this one is asked for at this moment and for nothing else.
+      const may = sa && await googleToken(sa, 'https://www.googleapis.com/auth/bigquery').catch(() => '');
+      await fetch(`${base}/jobs/${job.jobId}/cancel${job.location ? `?location=${encodeURIComponent(job.location)}` : ''}`, { method: 'POST', headers: may ? { ...H, authorization: `Bearer ${may}` } : H }).catch(() => {});
+      throw new Error(stopped(req) ? STOPPED : 'BigQuery: job timed out');
+    }
+    j = await readJson(await fetch(`${base}/queries/${job.jobId}?timeoutMs=${req.signal ? 1000 : 50000}&maxResults=50000${locationArg}`, { headers: H }), 'BigQuery');
   }
   const fields = (j.schema && j.schema.fields) || [];
   const cols = fields.map((f: Dict) => ({ name: f.name, type: f.mode === 'REPEATED' || f.type === 'RECORD' ? 'object' : (BQ_TYPE[f.type] || 'string') }));
@@ -324,6 +343,10 @@ async function queryPostgres(c: Dict, req: Dict) {
     types: { getTypeParser: (oid, fmt) => ([1082, 1083, 1114, 1184, 1266].includes(oid) ? same : pg.types.getTypeParser(oid, fmt)) },
   });
   await client.connect();
+  const forget = onStop(req, async () => {
+    const other = new pg.Client({ ...canDb(c, name, red ? 5439 : 5432), ssl: tlsOptions(c.config.sslMode), application_name: 'dixi', connectionTimeoutMillis: 20000 });
+    await other.connect(); try { await other.query('SELECT pg_cancel_backend($1)', [(client as any).processID]); } finally { await other.end(); }
+  });
   try {
     if (red) await client.query(`SET statement_timeout TO ${Math.round(req.timeoutMs || 60 * 60_000)}`);
     await client.query(red ? 'BEGIN READ ONLY' : 'BEGIN TRANSACTION READ ONLY');
@@ -337,6 +360,7 @@ async function queryPostgres(c: Dict, req: Dict) {
     })));
     return { columns: cols, rows, meta: {} as Dict };
   } finally {
+    forget();
     await client.query('ROLLBACK').catch(() => {});
     await client.end().catch(() => {});
   }
@@ -347,10 +371,12 @@ async function queryMySql(c: Dict, req: Dict) {
   if (!req.sql) throw new Error('MySQL: SQL is empty.');
   const mysql = (await import('mysql2/promise')).default;
   const tls = tlsOptions(c.config.sslMode);
-  const conn = await mysql.createConnection({
+  const open = () => mysql.createConnection({
     ...canDb(c, 'MySQL', 3306), ...(tls ? { ssl: tls } : {}), connectTimeout: 20000,
     dateStrings: true, supportBigNumbers: true, bigNumberStrings: true, rowsAsArray: true, multipleStatements: false,
   });
+  const conn = await open();
+  const forget = onStop(req, async () => { const other = await open(); try { await other.query(`KILL QUERY ${Number(conn.threadId)}`); } finally { await other.end(); } });
   try {
     await conn.query('START TRANSACTION READ ONLY');
     const [rowsRaw, fields] = await conn.query({ sql: stripLastSemicolon(req.sql), timeout: req.timeoutMs || 60 * 60_000 });
@@ -363,6 +389,7 @@ async function queryMySql(c: Dict, req: Dict) {
     })));
     return { columns: cols, rows, meta: {} as Dict };
   } finally {
+    forget();
     await conn.query('ROLLBACK').catch(() => {});
     await conn.end().catch(() => {});
   }
@@ -410,6 +437,7 @@ async function querySqlServer(c: Dict, req: Dict) {
   });
   await pool.connect();
   const tx = new sql.Transaction(pool);
+  let forget = () => {};
   try {
     await tx.begin();                                 // second layer: anything that slips past readOnlySql gets a ROLLBACK
     // The Test button only needs a few rows. SQL Server has no LIMIT, and wrapping SELECT TOP around a statement with WITH/ORDER BY
@@ -417,6 +445,7 @@ async function querySqlServer(c: Dict, req: Dict) {
     if (req.limit) await new sql.Request(tx).batch(`SET ROWCOUNT ${Math.max(1, Math.floor(Number(req.limit)) || 20)}`);
     const rq = new sql.Request(tx);
     rq.arrayRowMode = true;
+    forget = onStop(req, () => rq.cancel());
     const r = (await rq.query(readOnlySql(req.sql, 'SQL Server')) as any);
     const meta = (r.columns && r.columns[0]) || [];
     const rowsRaw = (r.recordsets && (r.recordsets as Dict)[0]) || [];
@@ -434,6 +463,7 @@ async function querySqlServer(c: Dict, req: Dict) {
     })));
     return { columns: cols, rows, meta: {} as Dict };
   } finally {
+    forget();
     await tx.rollback().catch(() => {});
     await pool.close().catch(() => {});
   }
@@ -490,17 +520,20 @@ async function querySnowflake(c: Dict, req: Dict) {
     'x-snowflake-authorization-token-type': c.secret.token ? 'PROGRAMMATIC_ACCESS_TOKEN' : 'KEYPAIR_JWT' };
   const base = `https://${host}/api/v2/statements`;
   const seconds = Math.min(3600, Math.ceil((req.timeoutMs || 60 * 60_000) / 1000));
-  let res = await fetch(base, { method: 'POST', headers: H, body: JSON.stringify({
+  let res = await fetch(req.signal ? `${base}?async=true` : base, { method: 'POST', headers: H, body: JSON.stringify({
     statement: readOnlySql(req.sql, 'Snowflake'), timeout: seconds,
     ...(c.config.warehouse ? { warehouse: c.config.warehouse } : {}), ...(c.config.database ? { database: c.config.database } : {}),
     ...(c.config.schema ? { schema: c.config.schema } : {}), ...(c.config.role ? { role: c.config.role } : {}),
     parameters: { MULTI_STATEMENT_COUNT: '1' } }) });
   const deadline = Date.now() + seconds * 1000 + 60_000;
   // 202 = statement still running → poll statementStatusUrl until it returns 200 (or an error).
-  while (res.status === 202) {
+  for (let n = 0; res.status === 202; n++) {
     const j = await res.json();
-    if (Date.now() > deadline) throw new Error('Snowflake: statement timed out');
-    await sleep(2000);
+    if (stopped(req) || Date.now() > deadline) {
+      await fetch(`${base}/${j.statementHandle}/cancel`, { method: 'POST', headers: H }).catch(() => {});
+      throw new Error(stopped(req) ? STOPPED : 'Snowflake: statement timed out');
+    }
+    await pause(req, n, 2000);
     res = await fetch(`https://${host}${j.statementStatusUrl}`, { headers: H });
   }
   const j = await readJson(res, 'Snowflake');
@@ -632,7 +665,7 @@ async function queryExcel365(c: Dict, req: Dict, opts: Dict) {
 const DRIVER: Dict = { dixi: queryDixi, excel365: queryExcel365, databricks: queryDatabricks, bigquery: queryBigQuery, gsheet: queryGSheet, http: queryHttp,
   postgres: queryPostgres, redshift: queryPostgres, mysql: queryMySql, sqlserver: querySqlServer, snowflake: querySnowflake,
   clickhouse: queryClickHouse, trino: queryTrino, athena: queryAthena, oracle: queryOracle, files: queryFiles };
-const HELPERS = { MAX_ROWS, safeNumber, readOnlySql, googleToken };
+const HELPERS = { MAX_ROWS, safeNumber, readOnlySql, googleToken, onStop };
 initMore(HELPERS); initFiles(HELPERS);
 
 // ── Private networks (15.12.2026) ───────────────────────────────────────────────────────────────

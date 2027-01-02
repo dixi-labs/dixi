@@ -192,6 +192,27 @@ Click **Theme** in the bar at the top. The panel opens where **Format** does. Fo
 - Charts of two models: select the matching field of the other model in the same panel. A chart that a filter cannot reach says *Not filtered by …*.
 - One chart should stay as it is, for example a total of the company? Click its **ⓘ** and tick **Ignore the filters of the page**.
 
+### Show the single rows of a large table
+
+A chart shows totals. Some readers need the rows behind them: one order, one delivery, one customer, in a table of millions of rows.
+**Dashboard builder → Add chart → Detail table**, then click **ⓘ** and select the **Model** and the **Columns**.
+
+- **The rows stay in your database.** The report file does not contain them. Dixi asks the database when a reader opens or filters the table, and shows
+  at most 1,000 rows with the number of all rows. Readers see *Charts as of …* and *Rows as of …* when the two were read at different times.
+- **Select the date of the rows** and the period the table opens with. Databases read less, and answer faster, when a question has a period. Best is the
+  column your table is partitioned or clustered by. A period filter of the page on this date takes its place.
+- **Look up** lets readers find a value in all dates, such as an order number. Select it only for columns where one value has a few rows.
+- The filters of the page work on the table too. A click on a chart does not: the table then says *Not filtered by …*.
+- **Row-level security is the same as in the charts.** A reader never gets the rows of another store, whatever they type. If a model limits rows, the
+  dashboard needs at least one chart of a model with the same limit.
+- Readers must be signed in. In a share link, an e-mail or a downloaded file the table says *Sign in to Dixi to see the rows.*
+- Dixi refuses the draft when the model has **access to individual rows** switched off, or when its connection works with the sign-in of one person.
+- An AI cannot make a detail table yet. It can change the rest of a report that has one, and a second person checks every change to the table.
+
+Each new question is a query on your database, which may cost money. The same question is asked once: its answer is used again until the
+report is refreshed, and at most until the end of the day. **Refresh** under the table asks again.
+Limits: [settings.md](settings.md).
+
 ### Several pages
 
 Click **＋ Add page** above the charts. Readers see tabs. New charts go to the page that is open; click **ⓘ** on a chart to move it to another page, or to
@@ -215,6 +236,7 @@ dashboard again, and the changes of the AI are no longer in it. They stay in the
 | A filter shows no field to select | The dashboard has no chart of a model yet. Add one from **Explore** first. |
 | **The period to compare with begins before the data of this report** | Click the date filter in the builder and choose an earlier **Earliest period in a report**, then make the draft again. |
 | A reader sees no numbers | There is no rule for this person, or its value does not match the data (`North` is not `north region`). |
+| A detail table is slow | Select a shorter period, and a date the table is partitioned or clustered by. A data warehouse that was idle needs a moment to start. |
 | The report is not refreshed | The **Activity** tab shows the reason. Admins also see it under **Health**. |
 
 ## Read more

@@ -9,6 +9,7 @@ import { baseIdOf } from './labels.js';
 import { ICONS, COLORS } from '../lib/appicons.js';
 import appspec = require('../reports/appspec.js');
 import appnet = require('../lib/appnet.js');
+import detail = require('../query/detail.js');
 import { specOf, activePath, activePeriod, resolveKey, isClosed } from './periods.js';
 import { scheduleOf } from './schedule.js';
 import { activateVersion, closedVersion, packageOf, pkgDirFor } from './packages.js';
@@ -74,9 +75,10 @@ const setLook = (id: string, icon: string, color: string) => save(id, { icon, co
 /** The addresses an admin allowed for this item (lib/appnet.ts). Only that list decides: a package cannot ask for one by itself. */
 const hostsOf = (id: string): string[] => appnet.clean(entry(id).hosts || []).hosts;
 const setHosts = (id: string, hosts: string[]) => save(id, { hosts });
-/** May this page only talk to the addresses an admin allowed? Every app, every draft, and what an AI or a token sent (closedVersion).
+/** May this page only talk to the addresses an admin allowed? Every app, every draft, what an AI or a token sent (closedVersion), and
+ *  a report with a detail table, which can ask for rows that are not in its file.
  *  `period` as in the address of the report, '' = the copy everybody sees. */
-const closed = (id: string, period?: any): boolean => id !== baseIdOf(id) || typeOf(id) === 'app' || isClosed(id, resolveKey(id, period));
+const closed = (id: string, period?: any): boolean => id !== baseIdOf(id) || typeOf(id) === 'app' || isClosed(id, resolveKey(id, period)) || detail.has(specOf(id));
 /** What the browser is told about the page, '' = nothing. */
 const netPolicy = (id: string, period?: any): string => (closed(id, period) ? appnet.policy(hostsOf(id)) : '');
 /** The page somebody wrote, without data: of a package its builder, of an uploaded file the file. '' = Dixi draws the page, or it cannot be read.
@@ -94,7 +96,7 @@ function pageText(id: string): string {
 function outsideOf(id: string): { addresses: string[]; closed: boolean; later: boolean } {
   const g = baseIdOf(id), draft = id !== g;
   return { addresses: appnet.blocked(pageText(id), hostsOf(id)), closed: closed(id, activePeriod(id)),
-    later: typeOf(id) === 'app' || (draft ? closedVersion(g, (books.pendingPkg[g] || {} as Dict).v) : closedVersion(g)) };
+    later: typeOf(id) === 'app' || detail.has(specOf(id)) || (draft ? closedVersion(g, (books.pendingPkg[g] || {} as Dict).v) : closedVersion(g)) };
 }
 /** The same for files that are about to be sent, for the answer to the sender. */
 const outsideIn = (id: string, files: Dict[]): string[] => appnet.blocked(files.filter((f) => String(f.path).startsWith('builder/')).map((f) => f.content).join('\n'), hostsOf(id));

@@ -6,6 +6,7 @@ import fs = require('node:fs');
 import path = require('node:path');
 import { isDeepStrictEqual } from 'node:util';
 import { ctx, books, writeJson, versionsFile } from './books.js';
+import DETAIL = require('../query/detail.js');
 import { mail } from '../lib/http-util.js';
 import { setPending, inTrash } from './library.js';
 import { canEdit, mayDraft } from './access.js';
@@ -52,6 +53,7 @@ function receivePackage(id: string, files: any[], o: Dict): Dict {
   const stored = files.map((f: Dict) => ({ path: f.path, content: /\.(mjs|json)$/.test(f.path) ? ctx.applyRenames(f.content) : f.content }));
   let spec: Dict = {};
   try { spec = JSON.parse(stored.filter((f: Dict) => f.path === 'spec.json')[0].content.replace(new RegExp('^' + BOM), '')); } catch (e) { /* optional */ }
+  if (o.closed && strangeRows(id, spec, stored)) return { error: 'A detail table ("detail" in spec.json) can be added or changed only in Dashboard Builder. Keep the ones of this report as they are, with their queries/*.sql files.' };
   const specVersion = String(spec.version || '');
   const name = String(o.title || spec.title || id).slice(0, 120);
   // Change description. The two strings below are PATH labels the app fills in itself when nobody
@@ -70,6 +72,17 @@ function receivePackage(id: string, files: any[], o: Dict): Dict {
   const pid = openDraft(id, { v, title: name, heapMb: heap, moi: !ctx.state[id], meta });
   const weakens = ctx.rls && ctx.rls.weakens(id, pkgDirFor(id, v));
   return { id, version: v, preview: pid, files: stored.length, title: name, ...(weakens ? { rls_warning: ctx.rls.weakensText(weakens) } : {}) };
+}
+
+/** A detail table asks the source again whenever somebody reads it, with the account of the connection. An AI or a token may leave the ones
+ *  that are there, letter by letter, or take them out. */
+function strangeRows(id: string, spec: Dict, files: Dict[]): boolean {
+  const text = (f: string) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+  const was = [(books.versions[id] || {} as Dict).active, (books.pendingPkg[id] || {} as Dict).v].filter((v) => v && v !== 'src').map((v) => {
+    const dir = pkgDirFor(id, v); let s = null; try { s = JSON.parse(text(path.join(dir, 'spec.json'))); } catch { /* not on this disk */ }
+    return { spec: s, read: (f: string) => text(path.join(dir, path.normalize(f))) };
+  });
+  return DETAIL.moved(spec, (f) => String((files.find((x) => x.path === f) || {} as Dict).content), was);
 }
 
 /** Why this person may not send a draft under this code ('' = they may). For the ways that accept no code for the server: an AI

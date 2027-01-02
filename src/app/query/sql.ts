@@ -102,6 +102,10 @@ function colType(dt: any) {
 }
 
 // ── filters ─────────────────────────────────────────────────────────────────────────────────────────
+/** A text inside LIKE, where % and _ are only characters. LIKE of Snowflake has no escape sign of its own; ^ needs no doubling in a text.
+ *  For SQL Server [ is a sign too: it opens a set of characters. */
+const likeText = (t: string, v: any) => String(v).replace(t === 'snowflake' ? /[%_^]/g : t === 'sqlserver' ? /[%_\\[]/g : /[%_\\]/g, (x) => (t === 'snowflake' ? '^' : '\\') + x);
+const likeEscape = (t: string) => (t === 'snowflake' ? " ESCAPE '^'" : BACKSLASH.has(t) ? '' : " ESCAPE '\\'");
 /** One WHERE condition. f: { op, values?, value? }; expr = the (already quoted / bucketed) column expression. */
 function conditionExpr(t: string, f: Dict, expr: string, type: any) {
   // «(empty)» in a list is a value like any other: SQL needs it said apart.
@@ -111,13 +115,13 @@ function conditionExpr(t: string, f: Dict, expr: string, type: any) {
     case 'notin': if (none) return vals.length ? `${expr} NOT IN (${vals.map((v: any) => qVal(t, v, type)).join(', ')})` : `${expr} IS NOT NULL`; if (!vals.length) return ''; return `(${expr} NOT IN (${vals.map((v: any) => qVal(t, v, type)).join(', ')}) OR ${expr} IS NULL)`;
     case 'gte': return f.value === '' || f.value == null ? '' : `${expr} >= ${qVal(t, f.value, type)}`;
     case 'lte': return f.value === '' || f.value == null ? '' : `${expr} <= ${qVal(t, f.value, type)}`;
+    // A text that starts like this, as it is written: a source can skip what it need not read, which it cannot do for LOWER(…).
+    case 'prefix': return f.value ? `${expr} LIKE ${qStr(t, likeText(t, f.value) + '%')}${likeEscape(t)}` : '';
     case 'contains': {
       if (!f.value) return '';
-      const esc = t === 'snowflake' ? '^' : '\\';      // LIKE of Snowflake has no escape sign of its own; ^ needs no doubling in a text
-      const s = String(f.value).replace(t === 'snowflake' ? /[%_^]/g : /[%_\\]/g, (x) => esc + x);
       const lower = t === 'dixi' ? `LOWER(${expr})` : t === 'sqlserver' ? `LOWER(CAST(${expr} AS NVARCHAR(4000)))` : t === 'bigquery' ? `LOWER(CAST(${expr} AS STRING))`
         : t === 'mysql' ? `LOWER(CAST(${expr} AS CHAR))` : t === 'trino' ? `LOWER(CAST(${expr} AS VARCHAR))` : t === 'clickhouse' ? `lowerUTF8(toString(${expr}))` : `LOWER(CAST(${expr} AS VARCHAR(4000)))`;
-      return `${lower} LIKE ${qStr(t, '%' + s.toLowerCase() + '%')}${t === 'snowflake' ? " ESCAPE '^'" : BACKSLASH.has(t) ? '' : " ESCAPE '\\'"}`;
+      return `${lower} LIKE ${qStr(t, '%' + likeText(t, f.value).toLowerCase() + '%')}${likeEscape(t)}`;
     }
     case 'isnull': return `${expr} IS NULL`;
     case 'notnull': return `${expr} IS NOT NULL`;
@@ -478,10 +482,19 @@ function compileRows(t: any, k: any, model: Dict, spec: Dict, opts: any) {
   const sel = vis.map((c: Dict) => (c.t || c.src || hasJoins(model) || c.utc ? `${P.ex(c)} AS ${qId(t, c.name)}` : qId(t, c.name))).concat(calc.map((c) => `${P.ex(c)} AS ${qId(t, c.name)}`)).join(', ');
   return { sql: limit(t, `SELECT ${sel} FROM ${P.from()}${P.W}`, MAX_ROWS + 1), cols: vis.concat(calc), max: MAX_ROWS };
 }
+/** Columns of a model as a table of their own, without a filter or a limit: query/detail.ts puts both around it. raw: the date column that is
+ *  also given as it is stored, under the name rawName, when the clock of the installation moves it. → { sql, cols, raw } */
+function compileColumns(t: string, k: any, model: Dict, names: string[], opts: { utcMin?: number, raw?: string, rawName?: string }) {
+  const used = new Set<any>(), plain = (c: Dict) => { if (c.t) used.add(c.t); return colExpr(t, model, c); }, moved = (c: Dict) => !!(c.utc && opts.utcMin);
+  const cols = names.map((n) => { const c = (model.columns || []).find((x: Dict) => x.name === n); if (!c) throw new Error(`No field "${String(n).slice(0, 60)}" in this model.`); return c; });
+  const sel = cols.map((c) => `${moved(c) ? shiftMinutes(t, plain(c), opts.utcMin!) : plain(c)} AS ${qId(t, c.name)}`), r = opts.raw && cols.find((c) => c.name === opts.raw && moved(c));
+  if (r) sel.push(`${plain(r)} AS ${qId(t, opts.rawName)}`);
+  return { sql: `SELECT ${sel.join(', ')} FROM ${modelMeasure(t, k, model, used)}`, cols, raw: !!r };
+}
 /** Values of one field for a filter list, with row counts (the asker's row-level security + the given filters). */
 function compileValues(t: any, k: any, model: any, col: any, level: any, opts: Dict) {
   return compileView(t, k, model, { dims: [{ col, level }], measures: [{ fn: 'count' }], filters: (opts && opts.filters) || [], calcs: opts && opts.calcs, limit: 1000 }, opts);
 }
 
 export { BACKSLASH, TYPED, DOUBLE, qId, qStr, qVal, qDate, isNumber, bucket, limit, split, tableRef, colType, condition, conditionExpr,
-  aggSql, modelCols, fieldOf, measureAst, resolver, modelMeasure, colExpr, compileView, compileRows, compileValues, needsDate, MAX_GROUPS, MAX_ROWS };
+  aggSql, modelCols, fieldOf, measureAst, resolver, modelMeasure, colExpr, compileView, compileRows, compileColumns, compileValues, needsDate, MAX_GROUPS, MAX_ROWS };

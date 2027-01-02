@@ -59,6 +59,13 @@ function create(o: BoardOptions) {
     x.on.forEach(function (y) { var c = chosen(y.f), q = FL.toFilter(y.f.filter, y.col, c, today()); if (y.f.filter.kind === 'period') FL.without(S, F, y.col); if (q) { fs.push(q); text.push(nameOf(y.f) + ': ' + FL.said(y.f.filter, c, fieldOf(y.f))); } });
     return { fs: fs, text: text, off: x.off.filter(function (f) { return f.filter.kind === 'period' || (chosen(f).vals || []).length; }).map(nameOf) };
   }
+  /** What the page asks of a table of rows that is no chart (viz/detail.ts): block = { id, page?, nofilter?, view: { model }, date? }. off also
+   *  has what was chosen by a click on a chart: that stays among the charts. */
+  function reader(block: any) {
+    var fs: Filter[] = [], period = false, x = FL.split(B.filters, block);
+    x.on.forEach(function (y) { var q = FL.toFilter(y.f.filter, y.col, chosen(y.f), today()); if (q) fs.push(q); if (y.f.filter.kind === 'period' && y.col === block.date) period = true; });
+    return { filters: fs, period: period, off: x.off.filter(function (f) { return f.filter.kind === 'period' || (chosen(f).vals || []).length; }).map(nameOf).concat(B.xf.map(function (c) { return c.text; })) };
+  }
   function setFilters(list: any[]) { close(); B.filters = list.filter(function (b) { return b.filter; }); fels = {}; }
   function drawFilter(el: any, f: any) { fels[f.id] = el; el.innerHTML = FL.button(f.id, f.filter, chosen(f), nameOf(f), fieldOf(f)); }
   var changed = function () { return B.filters.filter(function (f) { return B.chosen[f.id] && !FL.same(B.chosen[f.id], f.filter.start || FL.choice(f.filter.kind, null)); }); };
@@ -277,7 +284,7 @@ function create(o: BoardOptions) {
   document.addEventListener('mousemove', onMove);
   document.addEventListener('scroll', function () { if (tip) tip.style.display = 'none'; }, true);
 
-  return { draw: draw, repaint: paint, restyle: restyle, look: look, chips: chips, controls: controls, setFilters: setFilters, forget: function (id: string) { delete B.chosen[id]; delete VALS[id]; }, reset: reset, state: B, setInteractive: function (v: any) { B.interactive = !!v; var was = B.xf.length || changed().length; B.chosen = {}; if (!v) B.xf = []; if (was) redrawAll(); } };
+  return { draw: draw, reader: reader, repaint: paint, restyle: restyle, look: look, chips: chips, controls: controls, setFilters: setFilters, forget: function (id: string) { delete B.chosen[id]; delete VALS[id]; }, reset: reset, state: B, setInteractive: function (v: any) { B.interactive = !!v; var was = B.xf.length || changed().length; B.chosen = {}; if (!v) B.xf = []; if (was) redrawAll(); } };
 }
 
 var CSS = P.CSS + FL.CSS + '.dxb-ctl{margin:0 0 10px;padding:8px 12px;background:var(--surface,#fff);border:1px solid var(--line,#e3e6ef);border-radius:10px}[data-dxb]{position:relative}.dxb-png{position:absolute;right:4px;bottom:4px;width:26px;height:26px;padding:0;border:1px solid var(--line,#e3e6ef);border-radius:6px;background:var(--surface,#fff);color:var(--text,#16123F);cursor:pointer;opacity:0}[data-dxb]:hover .dxb-png,.dxb-png:focus{opacity:1}@media(hover:none){.dxb-png{opacity:.55}}@media print{.dxb-png{display:none}}.dxb-top{display:flex;align-items:center;gap:6px;min-height:24px;margin-bottom:4px;flex-wrap:wrap}.dxb-c{overflow:auto}.dxb-bot{max-height:44px;margin-top:4px;overflow:auto}.dxb-n{font-size:11.5px;line-height:15px;max-height:30px;overflow:hidden;color:var(--muted,#7a849c)}'

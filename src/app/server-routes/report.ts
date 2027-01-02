@@ -11,6 +11,7 @@ import branding = require('../system/branding.js');
 import rls = require('../access/rls.js');
 import live = require('../reports/live.js');
 import closedframe = require('../lib/closedframe.js');
+import detail = require('../query/detail.js');
 import assistant = require('../ai/assistant.js');
 
 export = (server: Dict) => {
@@ -161,9 +162,10 @@ export = (server: Dict) => {
         // «Download .html»: a file, never a page that opens.
         if (url.searchParams.has('download')) res.setHeader('content-disposition', 'attachment');
         else if (closedframe.alone(req, url)) {
-          res.setHeader('content-security-policy', `${ownCsp}; ${closedframe.policy(cockpit.hostsOf(m[1]))}`);
+          const rows = detail.has(cockpit.specOf(m[1]));
+          res.setHeader('content-security-policy', `${ownCsp}; ${closedframe.policy(cockpit.hostsOf(m[1]), rows)}`);
           const r = REPORTS.find((x: Dict) => x.id === m[1]);
-          return send(200, 'text/html; charset=utf-8', closedframe.page(m[1], url, String(cockpit.titleOf(m[1]) || (r && r.title) || m[1]), branding.faviconTag()));
+          return send(200, 'text/html; charset=utf-8', closedframe.page(m[1], url, String(cockpit.titleOf(m[1]) || (r && r.title) || m[1]), branding.faviconTag(), rows));
         }
         res.setHeader('content-security-policy', `${ownCsp}; ${net}; ${SANDBOX_CSP}`);
       }

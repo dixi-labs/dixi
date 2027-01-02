@@ -59,6 +59,7 @@ footer{color:var(--muted);font-size:11.5px;margin-top:14px}
 <script>/*@FILTERS@*/</script>
 <script>/*@LAYOUTJS@*/</script>
 <script>/*@BOARD@*/</script>
+<script>/*@DETAIL@*/</script>
 <script>
 /* Dixi calls this with the embedded data: base64 of gzip of {"name":"<label>.json","data":{meta,columns,rows}}.
    Declared at the top level: the embedder looks for «function ingestInlineGz». */
@@ -70,7 +71,7 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
   var L = JSON.parse(document.getElementById('dixi-dashboard').textContent);
   var Q = window.DixiQuery, Gr = window.DixiGrain, W = window.DixiView, V = window.DixiViz;
   var MAPS = JSON.parse(document.getElementById('dixi-maps').textContent);      // areas of filled maps: nothing is loaded from outside
-  var DATA = {}, META = {}, board = null, G = {}, FL = window.DixiFilters, page = 1, names = FL.pages(L.pages), filters = L.blocks.filter(function (b) { return b.filter; });
+  var DATA = {}, META = {}, board = null, G = {}, FL = window.DixiFilters, TABLES = {}, page = 1, names = FL.pages(L.pages), filters = L.blocks.filter(function (b) { return b.filter; });
   // Own order and colours of values: only those of the values in this file (query/look.js).
   var look = JSON.parse(document.getElementById('dixi-look').textContent);
   Object.keys(look).forEach(function (lab) { L.models[lab].model.fields.forEach(function (f) { Object.assign(f, window.DixiLook.own(look[lab], f.name)); }); });
@@ -80,6 +81,7 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
   var esc = V.esc;
   document.getElementById('t').textContent = L.title || 'Dashboard';
   var css = document.createElement('style'); css.textContent = window.DixiBoard.CSS; document.head.appendChild(css);
+  if (window.DixiDetail) { var dcss = document.createElement('style'); dcss.textContent = window.DixiDetail.CSS; document.head.appendChild(dcss); }
   if (L.skin && L.skin.ground) { var ground = document.createElement('style'); ground.textContent = window.DixiStyle.sheet(L.skin); document.head.appendChild(ground); }
   if (L.skin) document.body.style.cssText = L.skin.css;      // the theme of the dashboard, worked out when the draft was made (viz/style.ts)
 
@@ -99,6 +101,10 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
     var today = runDate ? new Date(runDate + 'T00:00:00Z') : new Date();
     // Which dates the data covers and when it was read: Dixi's line (period.js), embedded with the data.
     document.getElementById('sub').innerHTML = [L.code ? esc(L.code + ' v' + L.version) : '', window.DIXI_PERIOD ? '<span data-dixi="period">' + esc(window.DIXI_PERIOD.text) + '</span>' : runDate ? 'Data of ' + esc(runDate) : ''].filter(Boolean).join(' · ');
+    // The charts stand still; a table asks for the day it is now.
+    var now = new Date(), two = function (x) { return (x < 10 ? '0' : '') + x; }, asked = now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate());
+    var readAt = String((window.DIXI_PERIOD || {}).readAt || ''), day = (readAt || runDate).slice(0, 10).split('-').reverse().join('/');
+    var chartsAsOf = readAt ? (readAt.slice(0, 10) === asked ? '' : day + ' ') + readAt.slice(11, 16) : day;
     var models = {}, byModel = {}, problems = [];
     Object.keys(L.models).forEach(function (lab) {
       var md = L.models[lab], pub = md.model;
@@ -125,12 +131,18 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
       canDrill: function (mid, col) { var g = G[byModel[mid]]; return !!g && g.has(col); },
       values: function (mid, col) { return Gr.values(DATA[byModel[mid]] || [], G[byModel[mid]], col); },
       kpiGrow: true, skin: function () { return L.skin || null; },
-      onChange: function () { board.chips($('#chips')); }
+      onChange: function () { board.chips($('#chips')); Object.keys(TABLES).forEach(function (id) { TABLES[id].refresh(); }); }
+    });
+    // The rows of a detail table are not in this file: the page of Dixi around this one asks the source (viz/detail.ts).
+    L.blocks.forEach(function (b) {
+      if (!b.detail) return;
+      var at = { id: b.id, page: b.page, nofilter: b.nofilter, view: { model: b.detail.model }, date: b.detail.date };
+      TABLES[b.id] = window.DixiDetail.make({ id: b.id, def: b.detail, ask: window.DixiDetail.wire(b.id), today: asked, asOf: chartsAsOf, page: function () { return board.reader(at); } });
     });
     board.controls($('#params'));
     FL.tabs($('#tabs'), names, function () { return page; }, function (n) { page = n; layout(); });
     layout();
-    var foot = 'Created from dashboard ' + esc(L.code || '') + ' v' + esc(L.version) + '. Click a bar, cell or slice to filter the other charts. Values are calculated from the data in this file.';
+    var foot = 'Created from dashboard ' + esc(L.code || '') + ' v' + esc(L.version) + '. Click a bar, cell or slice to filter the other charts. ' + (Object.keys(TABLES).length ? 'Charts are calculated from the data in this file; detail tables ask the source when you open or filter them.' : 'Values are calculated from the data in this file.');
     if (problems.length) foot = '<b style="color:var(--err)">' + problems.map(esc).join(' ') + '</b> ' + foot;
     document.getElementById('foot').innerHTML = foot;
   }
@@ -150,11 +162,13 @@ async function ingestInlineGz(list) { return window.__dixiIngest(list); }
       if (b.chart === 'header') return '<section class="blk hdr" style="grid-column:1/-1"><h2>' + esc(b.title || '') + '</h2></section>';
       if (b.chart === 'note') return '<section class="blk note" style="' + st + '">' + (b.title ? '<h3>' + esc(b.title) + '</h3>' : '') + '<div class="bd">' + esc(b.note || '') + '</div></section>';
       if (b.filter) return '<section class="blk flt" style="' + st + '"><h3>' + esc(b.title || '') + '</h3><div class="bd" data-bi="' + i + '"></div></section>';
+      if (b.detail) return '<section class="blk" style="' + st + '"><h3>' + esc(b.title || '') + '</h3><div class="bd" data-table="' + esc(b.id) + '"></div></section>';
       if (!b.view) return '<section class="blk nodata" style="' + st + '">' + (b.title ? '<h3>' + esc(b.title) + '</h3>' : '') + '<div class="bd">No data: this chart was not created from a model.</div></section>';
       return '<section class="blk" style="' + st + '"><h3>' + esc(b.title || '') + (b.info || []).slice(0, 3).map(function (m) { return '<span data-dixi-info="' + esc(m) + '"></span>'; }).join('') + '</h3><div class="bd" data-bi="' + i + '"></div></section>';
     }).join('');
     if (f.placed) [].forEach.call(g.children, function (el, k) { Object.assign(el.style, LY.css(f.blocks[k])); });
     [].forEach.call(g.querySelectorAll('[data-bi]'), function (el) { board.draw(el, L.blocks[+el.getAttribute('data-bi')]); });
+    Object.keys(TABLES).forEach(function (id) { var el = g.querySelector('[data-table="' + id + '"]'); if (el) TABLES[id].mount(el); });
     board.chips($('#chips'));
   }
   var rz;

@@ -129,6 +129,18 @@ function diff(a: Dict, b: Dict) {
   qa.forEach((q, l) => { if (!qb.has(l)) add('query-removed', l); });
   if (kept(sa, sb) !== kept(sb, sa)) add('other', 'queries', { field: 'order of the queries' });
 
+  // ── the detail tables: rows a reader can ask the source for ──
+  const da = isObj(A.detail) ? A.detail : {}, db = isObj(B.detail) ? B.detail : {}, names = (x: Dict) => listOf(x && x.columns).map((c: Dict) => String(c.label || c.name)), called = (k: string) => String((db[k] || da[k]).title || k);
+  Object.keys(db).forEach((k) => {
+    const o = da[k], n = db[k]; if (!isObj(n)) return;
+    if (!isObj(o)) return add('detail-added', called(k), { to: names(n).join(', ') });
+    const more = names(n).filter((x) => !names(o).includes(x)), less = names(o).filter((x) => !names(n).includes(x));
+    if (more.length || less.length) add('detail-columns', called(k), { from: less.join(', '), to: more.join(', ') });
+    if (o.connection !== n.connection || (a.files || {})[o.file] !== (b.files || {})[n.file]) add('detail-source', called(k));
+    else if (!same(o, n) && !more.length && !less.length) add('detail-settings', called(k));
+  });
+  Object.keys(da).forEach((k) => { if (!(k in db)) add('detail-removed', called(k)); });
+
   // ── who sees which rows, which dates, what the report is called ──
   if (!same(A.rls, B.rls)) add('rls', '', { from: rlsText(A.rls), to: rlsText(B.rls) });
   change('period', '', A.period, B.period);
@@ -147,7 +159,7 @@ function diff(a: Dict, b: Dict) {
   }
 
   // ── files nobody has looked at above, then settings nobody has a name for ──
-  const both = ownPage(A) && ownPage(B), seen = (p: Dict) => new Set(['spec.json', both ? p.builder : ''].concat(listOf(p.queries).map((x) => x && x.file)).filter(Boolean));
+  const both = ownPage(A) && ownPage(B), seen = (p: Dict) => new Set(['spec.json', both ? p.builder : ''].concat(listOf(p.queries).map((x) => x && x.file), isObj(p.detail) ? Object.values<any>(p.detail).map((x) => x && x.file) : []).filter(Boolean));
   const fa = a.files || {}, fb = b.files || {}, na = seen(A), nb = seen(B);
   qb.forEach((q, l) => {                          // the text of a query is read up to a limit; its file is compared whole
     const o = qa.get(l), x = (sa.get(l) || {} as Dict).file, y = (sb.get(l) || {} as Dict).file;
@@ -222,7 +234,7 @@ function visualChanges(vx: any, vy: any, add: any) {
 /** spec.json without every field looked at above. What is left and differs has no name yet: a field added to Dixi later cannot slip through. */
 function rest(spec: any) {
   const s = structuredClone(spec), drop = (o: any, ks: any[]) => { if (isObj(o)) ks.forEach((k: string | number) => delete o[k]); return o; };
-  drop(s, ['title', 'version', 'note', 'changelog', 'heapMb', 'period', 'rls', 'builder', 'type', 'icon', 'color']);           // version, note, changelog: about the package, not the report
+  drop(s, ['title', 'version', 'note', 'changelog', 'heapMb', 'period', 'rls', 'builder', 'type', 'icon', 'color', 'detail']);           // version, note, changelog: about the package, not the report
   if (Array.isArray(s.queries)) s.queries = Object.fromEntries(s.queries.map((q: Dict, i: any) => [isObj(q) ? q.label : i, drop(q, ['label', 'file', 'connection', 'mode', 'ttl', 'time', 'clock', 'window', 'range', 'path'])]));
   if (isObj(s.model)) {
     const m = drop(s.model, ['scope', 'tables', 'datasets', 'reconcile']);
