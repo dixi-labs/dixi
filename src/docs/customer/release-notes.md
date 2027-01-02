@@ -6,13 +6,17 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
-## Next version
+## 1.10.0 — 2 January 2027
+
+**Before you upgrade:** nobody gains or loses access, and the reports you already have do not change. There are four new settings for the new Detail table, all with
+a default: see `DIXI_ROWS_…` in [settings.md](settings.md). Coming from 1.8.2 or earlier? Version 1.8.3 closes two security gaps, so upgrade soon and read its notes
+too. Take a backup, as always.
 
 **Detail table: single rows of a large table, in a report**
 - **Dashboard builder → Add chart → Detail table** shows the orders, deliveries or customers behind a chart, out of millions of rows. The rows stay in your
   database, which is asked when a reader opens, filters or sorts the table. The report file does not grow.
 - Row-level security of the report also limits the table. Readers must be signed in.
-- Each question is a query on your database. There are limits per person and per day. See [build-reports.md](build-reports.md#show-the-single-rows-of-a-large-table).
+- Each question is a query on your database. One person can ask 60 a minute, and one report 5,000 a day; you can change both. See [build-reports.md](build-reports.md#show-the-single-rows-of-a-large-table).
 
 ## 1.9.0 — 2 January 2027
 
