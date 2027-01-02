@@ -6,7 +6,11 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
-## Next version
+## 1.11.0 — 2 January 2027
+
+**Before you upgrade:** no new settings, and nobody gains or loses access. The pages under **Access** look different: the table below says where each one is now, so
+tell your admins and report owners. Coming from 1.8.2 or earlier? Version 1.8.3 closes two security gaps, so upgrade soon and read its notes too. Take a backup, as
+always.
 
 **Access: three tabs instead of six**
 - **People & groups:** click a person and see everything in one panel: which reports they open, where the access comes from, and which rows they see. This replaces
@@ -16,7 +20,7 @@ whether a backup comes first.
 - **Row rules:** the table of row-level security. Files, the database sync and the download are under **Import / export**, the levels under **Dimensions**.
 - **History** is one button for every change of access, and now also lists changes of reports, groups and admins. Those are recorded from this version on.
 - Report owners who are not admins see **Reports** only, with their own reports and links.
-- **After you upgrade:** nothing to do. Nobody gains or loses access, and saved addresses still work.
+- Saved addresses still work.
 
 | You look for | It is now in |
 |---|---|
