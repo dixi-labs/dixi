@@ -205,7 +205,7 @@
   /** Draw a part of the page again without losing the keyboard: the button or link that had the focus gets it back. */
   function redraw(box: any, html: string) {
     var a: any = document.activeElement, key = '';
-    if (a && a !== box && box.contains(a)) ['id', 'data-lock', 'data-go', 'data-more', 'data-name', 'data-nhom', 'data-period', 'data-manage', 'data-look'].some(function (k) { var v = a.getAttribute(k); if (v) key = '[' + k + '="' + CSS.escape(v) + '"]'; return !!v; });
+    if (a && a !== box && box.contains(a)) ['id', 'data-side', 'data-acf', 'data-lcopy', 'data-lrevoke', 'data-lock', 'data-go', 'data-more', 'data-name', 'data-nhom', 'data-period', 'data-manage', 'data-look'].some(function (k) { var v = a.getAttribute(k); if (v) key = '[' + k + '="' + CSS.escape(v) + '"]'; return !!v; });
     box.innerHTML = html;
     if (key && (a = box.querySelector(key))) a.focus({ preventScroll: true });
   }

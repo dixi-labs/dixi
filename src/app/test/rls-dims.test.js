@@ -216,7 +216,7 @@ test('the pages of an admin: people, reports', async () => {
   const l = await ok(call('/_scopes/people?full=1&q=ana')), me = l.people[0];
   assert.deepEqual([l.total, me.who, me.rows, me.access.map((a) => [a.dimension, a.count, a.values[0].value, a.values[0].unknown])], [1, ANA, 3, [['category', 1, '*', false], ['region', 2, 'Nort', true]]], 'an unknown value first');
   const region = l.dims.find((d) => d.key === 'region'); assert.deepEqual(region.odd, ['Nort']);
-  const a = (await ok(call('/_scopes/reports'))).reports.find((r) => r.id === 'two');
+  const a = (await ok(call('/_access_rows'))).reports.find((r) => r.id === 'two');
   assert.deepEqual([a.dims, a.viewers, a.none, a.names, a.stale], [['region', 'category'], 4, 3, [LEO, MIA, NEW], false]);
   for (const p of ['/people', '/person?who=' + ANA, '/reports', '/level?dimension=store']) assert.equal((await call('/_scopes' + p, { as: ANA })).status, 403, p);
   assert.equal((await call('/_rls/try?id=two&who=' + ANA, { as: LEO })).status, 403);
@@ -253,7 +253,7 @@ test('a period that was kept without one of the dimensions is refused to people 
   removeDir(path.join(dir, kept, 'views'));              // Dixi may still be writing one there, after the publish above
   fs.writeFileSync(f, JSON.stringify(Object.assign({}, m, { cfg: { dimension: 'region', datasets: { sales: 'region' }, public: ['targets', 'lines'] }, values: ['North', 'South'] })));
   assert.equal(await sees(ANA, 'two'), 403);
-  assert.equal((await ok(call('/_scopes/reports'))).reports.find((r) => r.id === 'two').stale, true);
+  assert.equal((await ok(call('/_access_rows'))).reports.find((r) => r.id === 'two').stale, true);
   assert.equal(await sees(ADMIN, 'two'), 'l#lost l#n1 l#s2 s#n-dairy s#n-fresh s#none-fresh s#s-dairy s#s-fresh t#n t#s');
   fs.writeFileSync(f, JSON.stringify(m));
   assert.equal(await sees(ANA, 'two'), 's#n-dairy t#n');
@@ -354,6 +354,6 @@ test('review 8, 10, 12: a package that cannot be read, and a period kept before 
   const g = pkgSpec('widen'), k = fs.readFileSync(g, 'utf8'), now = JSON.parse(k);
   await ok(sc('/add', { who: ANA, dimension: 'category', values: ['Fresh'] })); assert.equal(await sees(ANA, 'widen'), 's#n-fresh t#n');
   now.rls.datasets.targets.category = 'mark'; fs.writeFileSync(g, JSON.stringify(now));
-  assert.equal(await sees(ANA, 'widen'), 403); assert.equal((await ok(call('/_scopes/reports'))).reports.find((r) => r.id === 'widen').stale, true);
+  assert.equal(await sees(ANA, 'widen'), 403); assert.equal((await ok(call('/_access_rows'))).reports.find((r) => r.id === 'widen').stale, true);
   fs.writeFileSync(g, k); assert.equal(await sees(ANA, 'widen'), 's#n-fresh t#n');
 });

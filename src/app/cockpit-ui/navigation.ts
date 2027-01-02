@@ -1,15 +1,16 @@
 /* Going from one screen to another, framed pages, data-age labels. Part of the cockpit page: see index.js. */
   // The address of each page, so F5, Back and a sent link land on the page that was open. The Library has none (it is the first page),
   // except for somebody whose start page is another one: #library. Explore writes its own #explore=… (the question being asked).
-  var HASH: Record<string, string> = { reports: 'reports', apps: 'apps', bo: 'workspaces', people: 'people', acl: 'access', scopes: 'scopes', admins: 'admins', nhom: 'groups', lich: 'schedules',
-    usage: 'usage', trash: 'trash', settings: 'settings', account: 'account', metrics: 'catalog', charts: 'charts', explore: 'explore', conn: 'connections', tele: 'telegram', shares: 'shares', entry: 'entry', health: 'health' };
+  var HASH: Record<string, string> = { reports: 'reports', apps: 'apps', bo: 'workspaces', people: 'people', acl: 'access', scopes: 'scopes', lich: 'schedules',
+    usage: 'usage', trash: 'trash', settings: 'settings', account: 'account', metrics: 'catalog', charts: 'charts', explore: 'explore', conn: 'connections', tele: 'telegram', entry: 'entry', health: 'health' };
   // Older addresses that still work.
-  var HASH_OLD: Record<string, string> = { library: 'catalog', tools: 'apps', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore' };
+  var HASH_OLD: Record<string, string> = { library: 'catalog', tools: 'apps', portal: 'entry', forms: 'entry', uploads: 'entry', channels: 'tele', analysis: 'explore', groups: 'people', admins: 'people', shares: 'acl' };
   // The drafts of each tab of the Library (S.drafts) are places too: the mail to an admin and the guides lead to #drafts.
   var HASH_DRAFTS: Record<string, string> = { catalog: 'drafts', reports: 'reports-drafts', apps: 'apps-drafts' };
   function draftsView(hash: string) { return Object.keys(HASH_DRAFTS).filter(function (v) { return '#' + HASH_DRAFTS[v] === hash; })[0] || ''; }
   function startPage() { return (((S.data || {}).me || {}).profile || {}).start || 'catalog'; }
   function hashOf(view: any) {
+    if (view === 'people' && S.pplKind === 'groups') return '#groups';
     var h = S.drafts && HASH_DRAFTS[view] ? HASH_DRAFTS[view] : view === 'lock' ? HASH[S.lock] : view === 'catalog' ? (startPage() === 'catalog' ? '' : 'library') : HASH[view];
     return h ? '#' + h : '';
   }
@@ -29,9 +30,15 @@
     if (view === 'entry' && !me.isGuest) return !!t.entry;
     return !!$('#nav [data-go="' + view + '"]');
   }
+  /** What an address of Access shows first: #groups, and the pages that became a filter (#admins, #shares). */
+  function accessPlace(hash: string) {
+    S.pplKind = hash === '#groups' ? 'groups' : 'people'; S.acq = ''; S.acs = hash === '#admins' ? { role: 'admin' } : {}; S.acf = hash === '#shares' ? { link: true } : {};
+    $$('#pplWrap,#aclReports').forEach(function (b) { b.dataset.frame = ''; });      // the search field starts empty
+  }
   /** Open the page of the current address. In the live demo a locked page is an address too. */
   function goToAddress(how: string) {
     var view = location.hash ? viewOfHash(location.hash) : startPage();
+    if (tabsOf(view) === 'access') accessPlace(location.hash);
     if (view && mayOpen(view)) return go(view, how, !!draftsView(location.hash));
     if (view && S.data.me.isGuest && LOCKS[view]) { S.lock = view; return go('lock', how); }
     go('catalog', 'replace');
@@ -40,7 +47,7 @@
   window.addEventListener('popstate', function () {
     if (!S.data || !S.hashXong) return;
     if (location.hash && !viewOfHash(location.hash)) return;
-    $('#modal').classList.remove('on');
+    $('#modal').classList.remove('on'); sideClose(true);
     if (S.cur) closeDrawer();
     goToAddress('stay');
   });
@@ -50,11 +57,11 @@
     catalog: 'read-reports', mine: 'read-reports', bo: 'share-a-report#workspaces', charts: 'choose-a-chart',
     explore: 'explore-data', metrics: 'metrics-catalog', conn: 'connect-your-data',
     entry: 'data-entry', lich: 'schedule-a-report', tele: 'schedule-a-report#send-to-telegram-slack-or-teams',
-    shares: 'share-a-report#send-a-share-link-to-somebody-without-an-account', people: 'who-can-do-what', acl: 'who-can-do-what', admins: 'who-can-do-what#only-admins',
-    scopes: 'data-scopes', nhom: 'share-a-report#groups', health: 'maintain-dixi#read-the-health-page', usage: 'manage-reports#see-who-reads-it',
+    people: 'who-can-do-what', acl: 'share-a-report', scopes: 'data-scopes', health: 'maintain-dixi#read-the-health-page', usage: 'manage-reports#see-who-reads-it',
     trash: 'manage-reports#delete-and-restore', settings: 'maintain-dixi#the-settings-page',
   };
   function go(view: any, how?: string, drafts?: boolean) {
+    if (how === undefined && view !== S.view && tabsOf(view) === 'access') accessPlace('');      // a click begins without the filters of last time
     S.view = view; S.drafts = !!drafts && isLibrary(view);
     var addr = hashOf(view);
     if (how !== 'stay' && addr !== location.hash && !(view === 'explore' && viewOfHash(location.hash) === 'explore')) {
@@ -68,7 +75,8 @@
     if ($('#helpLink')) $('#helpLink').href = 'help/' + (GUIDES[view] || GUIDES[section] || '');
     if (section === 'account') renderAccount();
     if (section === 'people') renderPeople();
-    if (section === 'scopes' && window.DIXI_SCOPES) window.DIXI_SCOPES.render($('#scopesWrap'), { confirm: confirmBox, toast: toast });
+    if (section === 'scopes' && window.DIXI_SCOPES) window.DIXI_SCOPES.render($('#scopesWrap'), scopesKit());
+    if (section === 'acl') renderReportsTab();
     if (section === 'catalog') renderCatalog();
     if (section === 'usage') renderUsage();
     if (section === 'trash') renderTrash();
@@ -78,7 +86,6 @@
     if (section === 'explore') { if (window.DIXI_HUB) window.DIXI_HUB.render($('#exWrap')); else if (window.DIXI_EXPLORE) window.DIXI_EXPLORE.render($('#exWrap')); }
     if (section === 'metrics' && window.DIXI_CATALOG) window.DIXI_CATALOG.render($('#ctWrap'));
     if (section === 'charts' && window.DIXI_CHARTS) window.DIXI_CHARTS.render($('#clWrap'));
-    if (section === 'nhom') renderGroups();
     if (section === 'bo') renderSets();
     if (section === 'lich') renderSchedules();
     if (section === 'settings') { var kit = { admin: !!(S.data && S.data.me && S.data.me.isAdmin), toast: toast, confirm: confirmBox }; renderSettings(); drawBackup(); drawBranding(); drawDesign(); if (window.DIXI_ASSISTANT) window.DIXI_ASSISTANT.settings($('#aiWrap'), kit); if (window.DIXI_MAPS) window.DIXI_MAPS.settings($('#mapWrap'), kit); }

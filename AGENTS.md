@@ -27,7 +27,7 @@ Edit `src/app/`, never `src/build/`: the build writes that folder again each tim
 ## Rules that matter most
 
 1. **Rights are checked on the server**, in every address, before anything is read or changed. Hiding a button is not a check.
-2. **Rows a person may not see never leave the server.** Row rules live in one place, **Access → Row-level security** (`access/scopes.ts`, `access/rls.ts`): do not add
+2. **Rows a person may not see never leave the server.** Row rules live in one place, **Access → Row rules** (`access/scopes.ts`, `access/rls.ts`): do not add
    a second one. A scope of `null` means every row, an empty list means no row (`types/access.ts`).
 3. **AI proposes, a person publishes.** What comes in through MCP is a draft. No MCP tool publishes a report.
 4. **No new dependency, framework or bundler** without an issue first. Charts are drawn by Dixi as SVG.

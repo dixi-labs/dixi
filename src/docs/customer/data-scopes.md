@@ -3,7 +3,7 @@
 Set up row-level security (RLS) once, in one table, for every report.
 
 **For** admins. A report with row-level security shows each person only their own rows: a store manager sees one
-store, a regional manager sees one region. **Access → Row-level security** is a single table that defines row access for every
+store, a regional manager sees one region. **Access → Row rules** is a single table that defines row access for every
 report and every model that uses the same dimension. Rows are added manually, from an Excel file, from your own
 database, or from all three.
 
@@ -12,7 +12,7 @@ Permission to **open** a report is separate and is managed on the report's **Sha
 Is the report already in use, and does everyone still see everything? [add-row-security.md](add-row-security.md) shows the whole way with an example,
 from an empty table in the database to the check that each person sees the right numbers.
 
-![Access, Row-level security: two groups see all data, three store managers see one region each](img/scopes.png)
+![Access, Row rules: two groups see all data, three store managers see one region each](img/scopes.png)
 
 ## How a row works
 
@@ -33,7 +33,7 @@ from an empty table in the database to the check that each person sees the right
 - **Editors are limited too.** An editor who does not see every row reads that a refresh failed, not why: the reason and the log can name
   files, columns or values outside their rows. Ask the owner or an admin.
 - **Until** is required for people outside your organization (`DIXI_EMAIL_DOMAINS` in `.env`), one year at most. The
-  last day is included. Ended rows remain in the list under “Ended” and grant no access.
+  last day is included. Ended rows remain in the list, under the filter **Ended**, and grant no access.
 - A row can be limited to one report. Rules defined on a report's Sharing tab are rows of this type.
 
 ## Several limits at once
@@ -64,7 +64,7 @@ figures.
 
 Let a lower dimension belong to an upper one, and give people the upper one only:
 
-1. Open **Access → Row-level security → Dimensions**, click **store**, and under **Belongs to** select the **Upper dimension** region.
+1. Open **Access → Row rules → Dimensions**, click **store**, and under **Belongs to** select the **Upper dimension** region.
 2. Provide the list of stores and their region: paste two columns from Excel, upload a file, or enter a query that returns
    `value` and `parent` and runs once a day.
 3. Check the result, then **Save list**.
@@ -79,7 +79,7 @@ protection as the table below.
 
 ## From a file
 
-**Upload a file → Download a template**: an Excel file with the columns `email`, `dimension`, `value`, `report`,
+**Access → Row rules → Import / export → Download a template**: an Excel file with the columns `email`, `dimension`, `value`, `report`,
 `valid_to`, `note`. Only the first three are needed. Write a group as `group:Finance`.
 
 Dixi checks every row first. If any row contains an error, the whole file is rejected and the rows to correct are listed.
@@ -110,7 +110,7 @@ For several dimensions, combine them with `UNION ALL`. A person with two regions
 all data.
 
 **2. Connect it.** Add the database under **Data → Connections** with a read-only account that may select from this view
-(see [connect-your-data.md](connect-your-data.md)). Then **Access → Row-level security → Database sync**: choose the connection,
+(see [connect-your-data.md](connect-your-data.md)). Then **Access → Row rules → Import / export → Set up**: choose the connection,
 enter `SELECT email, dimension, value FROM v_dixi_scope`, click **Test query**, save, and click **Sync now**.
 
 **3. Daily sync.** Dixi copies the view once a day at the time you choose. Opening a report does not query your database, so
@@ -131,17 +131,18 @@ After a genuine change, such as a reorganization, click **Apply changes…**. An
 
 ## Checking
 
-- **Access → Row-level security → Check a person**: enter an address to see the values this person has, where they come from, and the number
-  of rows in each report. **Open as this person** shows the report exactly as they receive it.
-- **Access → Row-level security → Reports**: every report that limits rows, and who would open it and see nothing. Check it before you share.
-- **Access → Row-level security → Dimensions**: values given to people that exist in no report (usually a spelling mistake), and values in a
+- **Access → People & groups**: click a person, or enter an address that is not in the list. You see the reports this person opens, the number of rows in each,
+  the values they have, and where those come from. **Open as this person** shows the report exactly as they receive it.
+- **Access → Reports**: the column **Would see it empty** counts the people who can open a report and would see nothing in it. Check it before you share.
+- **Access → Row rules → Dimensions**: values given to people that exist in no report (usually a spelling mistake), and values in a
   report that are missing from the list of regions and stores.
 - A report **→ Sharing → Row-level security**: its own rules, and the people who have access but would see no data.
 - **In the report itself**, a person who sees part of the data gets a small label, “Your data: region North”, also on paper,
   so that a partial total is not taken for the company total.
-- **History**: every addition, removal, upload and undo, with its author, and the changes made by each sync.
+- **History**, at the top right of every tab: every addition, removal, upload and undo, with its author, and the changes made by each sync. Select
+  **Row rules** to see only these.
 
-![Check a person: a store manager sees the North, its three stores, and 216 of 648 rows of the report](img/scopes-person.png)
+![One person: a store manager sees the North, its three stores, and 216 of 648 rows of the report](img/scopes-person.png)
 
 The table is stored in Dixi's data folder (`rls.sqlite`), is included in every backup, and is not accessible from reports or the
 Dashboard Builder. Only admins can open the page.
@@ -151,8 +152,8 @@ Dashboard Builder. Only admins can open the page.
 | What you see | Why, and what to do |
 |---|---|
 | Somebody opens a report and sees no data | They have access to the report but no row here. Add one, or add their group |
-| Their row is there and they still see nothing | The value is written differently from the report's data (another case, an extra space, a missing accent), or the row has ended. **Dimensions** lists values that exist in no report; ended rows are under “Ended” |
-| Somebody sees more than you allowed | Rows add up. Another row, a group or `*` gives the rest: **Check a person** shows each source. Admins and report owners see every row |
+| Their row is there and they still see nothing | The value is written differently from the report's data (another case, an extra space, a missing accent), or the row has ended. **Dimensions** lists values that exist in no report; the filter **Ended** lists ended rows |
+| Somebody sees more than you allowed | Rows add up. Another row, a group or `*` gives the rest: open the person in **People & groups** to see each source. Admins and report owners see every row |
 | You removed a row and it came back | It comes from your database. Remove it there, or change the query of the sync |
 | Dixi asks for an end date | The person is outside your organization. Set **Until**, one year at most |
 

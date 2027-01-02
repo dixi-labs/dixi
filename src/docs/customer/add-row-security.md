@@ -90,7 +90,7 @@ What to write in each column:
 | `valid_to` | No | The last day of access. Empty means no end | Dixi does not read this column. The query in step 4 does |
 | `note` | No | Why the person has this row | For you, a year from now |
 
-For somebody outside your company, always set `valid_to`. In rows that you type in or upload under **Access → Row-level security** Dixi insists on an end date for them. In rows from a database it does not.
+For somebody outside your company, always set `valid_to`. In rows that you type in or upload under **Access → Row rules** Dixi insists on an end date for them. In rows from a database it does not.
 
 Rows add up: more rows show more. To take access away, remove the row or set `valid_to`.
 
@@ -102,7 +102,7 @@ One row in the example has a mistake. Leave it in for now: step 5 shows how Dixi
 |---|---|---|
 | **In your database** | People change often, or HR already has the list | Continue here |
 | **In Dixi, as an uploaded file** | You have no database, or you want to practice | [Skip to the file](#no-database-keep-the-table-in-dixi) |
-| **Typed in** | There are only a few people | **Access → Row-level security → + Add access**, then go on with step 5 |
+| **Typed in** | There are only a few people | **Access → Row rules → ＋ Add row rule**, then go on with step 5 |
 
 ### In your database
 
@@ -155,7 +155,7 @@ Leave **Who can upload** empty. Then only admins can change the list.
 
 ## 4. Let Dixi read the table every day
 
-Open **Access → Row-level security → Database sync**.
+Open **Access → Row rules → Import / export** and click **Set up** under **Database sync**.
 
 1. **Connection:** your database. For the uploaded file: **Dixi tables**.
 2. **Query:**
@@ -243,9 +243,9 @@ Click **Publish**.
 
 ## 8. Check it like the reader
 
-**Access → Row-level security → Check a person**, enter Ana's address.
+Open **Access → People & groups** and click Ana.
 
-![Check a person: Ana sees 24 of 72 rows by month and 72 of 216 rows by store](img/rows-check.png)
+![Ana sees 24 of 72 rows by month and 72 of 216 rows by store](img/rows-check.png)
 
 Click **Open as this person**. This is the page Ana receives:
 
@@ -282,7 +282,7 @@ Tell them before you publish. Otherwise the first question is why the numbers ar
 
 | What you see | Why, and what to do |
 |---|---|
-| Somebody sees an empty report | No row, a row that has ended, or a value written differently. **Check a person** shows which |
+| Somebody sees an empty report | No row, a row that has ended, or a value written differently. Open the person in **Access → People & groups** to see which |
 | Everybody sees everything | The published version has no `rls` block. Repeat step 6 and read the **Row-level security** line in step 7 |
 | You see everything, and it should be limited | You are an admin or the owner. Use **Open as this person** |
 | **… is not in rls.datasets or rls.public** when you paste the answer | The AI forgot a query. Send it the message, Dixi has already written it |

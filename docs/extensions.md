@@ -59,8 +59,8 @@ Reports and edit rights that already exist are never touched by these hooks, so 
 
 ### `beforeGrantEdit(ctx)`
 
-Same return convention and the same 402. Called when a save would make someone an **editor or owner**, from the Sharing tab
-and from "Set owner".
+Same return convention and the same 402. Called when a save would make someone an **editor or owner**, from the Sharing tab,
+from "Set owner" and, once per report, from **Access → People & groups → Give access**.
 
 `ctx`:
 

@@ -87,26 +87,21 @@ function page(user: User) {
     </section>
 
     <section class="view" data-view="people">
-      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub" id="pplSub"></span><span class="spacer"></span></div>
-      <div id="pplWrap"><div class="empty">Loading…</div></div>
+      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="spacer"></span>
+        <button type="button" class="btn" data-side="history">History</button><button type="button" class="btn primary" id="acNew" data-side="give">＋ Add person</button></div>
+      <div id="pplWrap"></div>
     </section>
 
     <section class="view" data-view="acl">
-      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">Report access list</span><span class="spacer"></span>
-        <a class="btn" href="_acl_export">Download access file</a></div>
-      <div id="aclGroups"></div>
+      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="spacer"></span>
+        <button type="button" class="btn" data-side="history">History</button><button type="button" class="btn primary" id="acLink" data-side="link">＋ New link</button></div>
       <div id="aclReports"></div>
     </section>
 
     <section class="view" data-view="scopes">
-      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">Who sees which rows, for all reports</span><span class="spacer"></span></div>
+      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="spacer"></span>
+        <button type="button" class="btn" data-side="history">History</button><button type="button" class="btn primary" data-side="add">＋ Add row rule</button></div>
       <div id="scopesWrap"></div>
-    </section>
-
-    <section class="view" data-view="nhom">
-      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">Grant access to multiple people at once</span><span class="spacer"></span>
-        <button class="btn primary" id="nhomMoi">＋ New group</button></div>
-      <div id="nhomWrap"></div>
     </section>
 
     <section class="view" data-view="bo">
@@ -158,11 +153,6 @@ function page(user: User) {
       <div id="accWrap" style="max-width:720px"></div>
     </section>
 
-    <section class="view" data-view="admins">
-      <div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">Admins have full access to Dixi</span><span class="spacer"></span></div>
-      <div id="admWrap"></div>
-    </section>
-
     <section class="view" data-view="settings">
       <div class="toolbar"><h1>Settings</h1><span class="spacer"></span></div>
       <div id="setWrap"></div>
@@ -174,7 +164,6 @@ function page(user: User) {
 
     <section class="view khung" data-view="conn"><iframe class="khung-f" data-src="connections" title="Connections"></iframe></section>
     <section class="view khung" data-view="tele"><div class="toolbar"><h1>Schedules</h1><span class="seg" data-ptabs role="group" aria-label="Schedules"></span><span class="sub">Report delivery · Telegram, Slack, Microsoft Teams</span></div><iframe class="khung-f" data-src="telegram" title="Channels"></iframe></section>
-    <section class="view khung" data-view="shares"><div class="toolbar"><h1>Access</h1><span class="seg" data-ptabs role="group" aria-label="Access"></span><span class="sub">For people without a Dixi account</span></div><iframe class="khung-f" data-src="shares" title="Share links"></iframe></section>
     <section class="view khung" data-view="health"><div class="toolbar"><h1>Health</h1><span class="seg" data-ptabs role="group" aria-label="Health"></span><span class="sub">System and data status</span></div><iframe class="khung-f" data-src="health" title="Health"></iframe></section>
     <section class="view khung" data-view="entry"><iframe class="khung-f" data-src="entry" title="Data entry"></iframe></section>
 
@@ -208,6 +197,12 @@ function page(user: User) {
     <section class="pane" data-pane="hist" id="paneLog"></section>
     <section class="pane" data-pane="act" id="paneAct"></section>
   </div>
+</aside>
+<!-- Access: a person, a group, a form, the history (cockpit-ui/access-panel.ts). It may lie over the panel of a report. -->
+<div class="scrim" id="sideScrim"></div>
+<aside class="drawer" id="side" role="dialog" aria-modal="true" aria-labelledby="sideTitle" aria-hidden="true">
+  <div class="d-head"><div class="d-top"><button type="button" class="x-btn" id="sideX" data-sideclose title="Close" aria-label="Close">&times;</button></div><h2 id="sideTitle"></h2><div class="note" id="sideSub"></div></div>
+  <div class="d-body" id="sideBody"></div><div class="side-f" id="sideFoot" hidden></div>
 </aside>
 <div class="ar-scrim" id="ar" role="dialog" aria-modal="true" aria-labelledby="arTitle">
   <div class="ar-box">

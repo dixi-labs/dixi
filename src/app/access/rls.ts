@@ -350,10 +350,10 @@ function without(id: string) {
   }
   return { viewers: grants.length, list };
 }
-/** Every report with row-level security, for Access → Row-level security → Reports. */
-function audit() {
+/** Reports that limit their rows, and who would open them and see nothing: Access → Reports. `of`: only these. */
+function audit(of?: (id: string) => boolean) {
   const groups = ctx.cockpit.listGroups() || [];
-  return secured().map((r: Dict) => {
+  return secured().filter((r: Dict) => !of || of(r.id)).map((r: Dict) => {
     const w = without(r.id), period = ctx.cockpit.activePeriod(r.id) || '', c = cfgOf(r.id), m = period && metaOf(r.id, period);
     return { id: r.id, name: nameOf(r.id), dims: c ? c.dimensions : [], locked: !c, stale: !!c && !!period && (!m || !covers(m.cfg, c)), viewers: w.viewers, none: w.list.length,
       names: w.list.slice(0, 12).map((x) => (x.kieu === 'all' ? 'Everyone' : x.kieu === 'nhom' ? (groups.find((y: Dict) => y.id === x.id) || {} as Dict).ten || x.id : x.id)) };

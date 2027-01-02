@@ -1,8 +1,10 @@
 // cockpit-api/people.ts — people: own profile, the People screen, groups, admins.
-// /_profile · /_people · /_people_revoke · /_groups · /_admins
+// /_profile · /_people · /_people_give · /_people_revoke · /_groups · /_admins
 
 import type { Dict } from '../types/core.js';
 import { mail, readBody, failed } from '../lib/http-util.js';
+import { logAccess, logGroup } from '../cockpit-core/access-log.js';
+import { refusal } from '../cockpit-core/limits.js';
 import { books, ctx, EMAIL_RE, writeJson, profilesFile, groupsFile, addedAdminsFile } from '../cockpit-core/books.js';
 import { cleanName, codeOf } from '../cockpit-core/labels.js';
 import {
@@ -43,7 +45,7 @@ export = () => {
 
     // People (menu Sharing → People, 14.12.2026): one row per person Dixi knows — signed in at least once,
     // granted access by name, or admin — with what they can open. Person-centric view of the same grants that
-    // «Check access» explains for one person. Admins only. The guest account of the public page is left out.
+    // The panel of a person explains. Admins only. The guest account of the public page is left out.
     if (req.method === 'GET' && p === '/_people') {
       if (!admin) { json(403, { error: 'Only admins can view people.' }); return true; }
       const ai = new Set(Object.keys(books.visits));
@@ -90,6 +92,56 @@ export = () => {
       return true;
     }
 
+    // «Give access»: some people, on several reports and groups at once. It writes what the Sharing tab, Groups and the admin list write.
+    // Everything is checked before anything is saved, so a mistake in one line never leaves half of it done.
+    if (req.method === 'POST' && p === '/_people_give') {
+      if (!admin) { json(403, { error: 'Only admins can give access here.' }); return true; }
+      readBody(req).then((b) => {
+        if (!b) return json(400, { error: 'Invalid body.' });
+        const typed = String(b.emails || '').split(/[\s,;]+/).filter(Boolean), emails = [...new Set(typed.map(mail))];
+        if (!emails.length) return json(422, { error: 'Enter an email address.' });
+        if (emails.length > 200) return json(422, { error: 'At most 200 people at once.' });
+        const wrong = emails.find((e) => !EMAIL_RE.test(e) || !DOMAIN_OK_RE.test(e));
+        if (wrong) return json(422, { error: `${wrong.slice(0, 80)} is not an email address at ${DOMAIN_TEN}.` });
+        const ids = [...new Set((Array.isArray(b.reports) ? b.reports : []).map(String))] as string[], gids = [...new Set((Array.isArray(b.groups) ? b.groups : []).map(String))] as string[];
+        if (!ids.length && !gids.length && b.admin !== true) return json(422, { error: 'Choose a report, a group or admin.' });
+        if (ids.some((id) => !ctx.REPORTS.some((r: Dict) => r.id === id && !r.preview))) return json(404, { error: 'No such report.' });
+        if (gids.some((gid) => !Object.hasOwn(books.groupBook, gid) || books.groupBook[gid].loai === 'quyTac')) return json(422, { error: 'People cannot be added to this group.' });
+        const role = b.role || 'xem', until = String(b.until || '');
+        if (!Object.hasOwn(LEVEL_OF, role)) return json(422, { error: 'Choose a role.' });
+        if (until && (!/^\d{4}-\d{2}-\d{2}$/.test(until) || until < ctx.vnDate())) return json(422, { error: 'The end date must be today or later.' });
+        // Extensions (beforeGrantEdit), as on the Sharing tab: the reports these people could edit afterwards, also through a group.
+        const edits = ctx.REPORTS.filter((r: Dict) => !r.preview && ((role !== 'xem' && ids.includes(r.id)) || grantsOf(r.id).some((g) => g.kieu === 'nhom' && gids.includes(g.id) && g.vai !== 'xem' && !isExpired(g))));
+        for (const r of edits) { const no = refusal('beforeGrantEdit', { reportId: r.id, user: user.email, emails, domainRule: false }); if (no) return json(402, { error: no }); }
+        const fresh = b.admin === true ? emails.filter((e) => !ctx.isAdmin({ email: e })) : [];
+        if (books.addedAdmins.length + fresh.length > 50) return json(422, { error: 'At most 50 admins can be added in Dixi.' });
+        let kept = 0; const lists: Dict[] = [], teams: Dict[] = [];
+        for (const id of ids) {
+          const ds = grantsOf(id).map((g) => Object.assign({}, g)); let any = false;
+          for (const e of emails) {
+            const g = ds.find((x) => x.kieu === 'nguoi' && mail(x.id) === e);
+            // Giving never takes away: a higher role stays, and so does the same role that lasts longer.
+            if (g && !isExpired(g) && (LEVEL_OF[g.vai] > LEVEL_OF[role] || (g.vai === role && (!g.den || (!!until && g.den >= until))))) { kept++; continue; }
+            if (g) Object.assign(g, { vai: role, den: until }); else ds.push({ kieu: 'nguoi', id: e, vai: role, den: until });
+            any = true;
+          }
+          if (ds.length > 200) return json(422, { error: `${codeOf(id) || id} can be shared with at most 200 people and groups. Put these people in a group and share it with the group.` });
+          if (any) lists.push({ id, ds });
+        }
+        for (const gid of gids) {
+          const g = books.groupBook[gid], all = (g.emails || []).concat(emails.filter((e) => !inGroup(g, e))); if (all.length === (g.emails || []).length) continue;
+          if (all.length > 2000) return json(422, { error: `The group ${g.ten || gid} can have at most 2,000 members.` });
+          teams.push({ gid, was: g, next: Object.assign({}, g, { emails: all, by: user.email }) });
+        }
+        for (const { id, ds } of lists) { setGrants(id, ds, user.email); ctx.note(id, `${user.email} gave access to ${emails.length === 1 ? emails[0] : emails.length + ' people'} (People page)`); }
+        for (const { gid, next } of teams) books.groupBook[gid] = next;
+        if (teams.length) { writeJson(groupsFile(), books.groupBook); teams.forEach((x) => logGroup(x.was, x.next, user.email)); }
+        if (fresh.length) { books.addedAdmins = books.addedAdmins.concat(fresh); writeJson(addedAdminsFile(), books.addedAdmins); fresh.forEach((e) => logAccess(user.email, 'admin', `made ${e} an admin`)); }
+        json(200, { ok: true, kept, message: 'Access saved.' + (kept ? ' Access that was already higher or longer is unchanged.' : '') });
+      }).catch((e) => json(500, { error: String((e && e.message) || e) }));
+      return true;
+    }
+
     // People → «Revoke access»: removes every grant made to this person BY NAME, on every report, and optionally takes them
     // out of groups with a member list. Access through a domain group or «Everyone» cannot be removed here — the screen says so.
     // A report where this person is the ONLY owner is skipped: a report must never be left without an owner.
@@ -120,7 +172,7 @@ export = () => {
           if (!g || g.loai === 'quyTac' || !Array.isArray(g.emails)) continue;
           const before = g.emails.length;
           g.emails = g.emails.filter((x: any) => mail(x) !== em);
-          if (g.emails.length !== before) droppedGroups.push(g.ten || gid);
+          if (g.emails.length !== before) { droppedGroups.push(g.ten || gid); logAccess(user.email, 'group', `changed the group ${g.ten || gid}: removed ${em}`); }
         }
         if (droppedGroups.length) writeJson(groupsFile(), books.groupBook);
         // Claude, ChatGPT and other AI apps of this person: they sign in with a token of their own, not through the sign-in page.
@@ -152,13 +204,14 @@ export = () => {
               ? Object.keys(books.visits).filter((e) => inGroup(books.groupBook[gid], e)).length
               : (books.groupBook[gid].emails || []).length;
             return json(422, {
-              error: `This group (${memberCount} people) has access to ${usedIn.map((x: string) => x.toUpperCase()).join(', ')}. `
+              error: `This group (${memberCount} ${memberCount === 1 ? 'person' : 'people'}) has access to ${usedIn.map((x: string) => x.toUpperCase()).join(', ')}. `
                 + 'Remove it from those reports first.',
             });
           }
           const current = books.groupBook[gid];
           delete books.groupBook[gid];
           writeJson(groupsFile(), books.groupBook);
+          logGroup(current, null, user.email);
           return json(200, { ok: true, message: `Deleted group “${current.ten}”.` });
         }
         const kind = b.loai === 'quyTac' ? 'quyTac' : 'tay';
@@ -171,7 +224,7 @@ export = () => {
         // Paste the whole list at once: split by newline, comma or semicolon.
         const parsed = parseEmails(b.emails);
         const emails = parsed.ok;
-        const dropped = kind === 'tay' ? parsed.bo.length : 0;
+        const dropped = kind === 'tay' ? parsed.bo.length : 0, was = books.groupBook[gid] || null;
         books.groupBook[gid] = {
           ten: String(b.ten || gid).trim().slice(0, 80),
           moTa: String(b.moTa || '').trim().slice(0, 200),
@@ -180,6 +233,7 @@ export = () => {
           by: user.email, at: (books.groupBook[gid] && books.groupBook[gid].at) || Date.now(),
         };
         writeJson(groupsFile(), books.groupBook);
+        logGroup(was, books.groupBook[gid], user.email);
         json(200, {
           ok: true, id: gid,
           bo: parsed.bo, trung: parsed.trung, so: emails.length,
@@ -203,10 +257,12 @@ export = () => {
         if ((ctx.ADMINS || []).map(mail).includes(e)) {
           return json(422, { error: `${e} is a built-in admin and cannot be changed here.` });
         }
+        if (b.xoa && !books.addedAdmins.includes(e)) return json(200, { ok: true, ds: books.addedAdmins.slice(), message: `${e} is not an admin.` });
         if (b.xoa) books.addedAdmins = books.addedAdmins.filter((x: string) => x !== e);
         else if (!books.addedAdmins.includes(e)) books.addedAdmins = books.addedAdmins.concat([e]).slice(0, 50);
         else return json(200, { ok: true, ds: books.addedAdmins.slice(), message: `${e} is already an admin.` });
         writeJson(addedAdminsFile(), books.addedAdmins);
+        logAccess(user.email, 'admin', b.xoa ? `removed admin rights from ${e}` : `made ${e} an admin`);
         json(200, { ok: true, ds: books.addedAdmins.slice(), message: b.xoa ? `Removed admin rights from ${e}.` : `${e} is now an admin.` });
       }).catch((err) => json(500, { error: `Updating the admin list failed: ${(err && err.message) || err}` }));
       return true;

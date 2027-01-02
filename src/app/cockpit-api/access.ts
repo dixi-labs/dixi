@@ -1,5 +1,5 @@
 // cockpit-api/access.ts — who may open a report: owner, grants, the public switch, «Check access».
-// /_owner · /_grants · /_acl · /_acl_export · /_nhu
+// /_owner · /_grants · /_acl · /_acl_export · /_nhu · /_access_rows · /_access_history
 const extensions = require('../extensions.js');
 import type { Grant } from '../types/access.js';
 import type { Dict, User } from '../types/core.js';
@@ -9,6 +9,7 @@ import {
   outsiderIn, ORG_, DOMAIN_TEN, grantsOf, isExpired, accessOf, canOwn, ownersOf, setGrants, grantsMarkOf, setAcl, hasVisited, DOMAIN_OK_RE,
 } from '../cockpit-core/access.js';
 import { refusal } from '../cockpit-core/limits.js';
+import { history } from '../cockpit-core/access-log.js';
 
 export = () => {
   /** Does this list leave anyone able to view — besides admins. Expired rows
@@ -24,11 +25,13 @@ export = () => {
     return (ds || []).some((g: Grant) => g.vai === 'chu' && (g.kieu === 'nguoi' || g.kieu === 'nhom') && !isExpired(g));
   }
 
+  const ownedBy = (user: User) => new Set<string>(ctx.REPORTS.filter((r: Dict) => !r.preview && canOwn(user, r.id)).map((r: Dict) => r.id));
+
   /** View as another person: you can only inspect reports YOU manage, so nobody can
    *  use this box to probe what other people can open outside their own scope. */
   function viewAs(user: User, email: string) {
     const e = mail(email);
-    const isAdmin = (ctx.ADMINS || []).map(mail).includes(e);
+    const isAdmin = !!ctx.isAdmin({ email: e });
     const out: any[] = [];
     for (const r of ctx.REPORTS) {
       if (r.preview || !canOwn(user, r.id)) continue;
@@ -166,6 +169,22 @@ export = () => {
       // If you manage no report you cannot inspect anyone — say so plainly instead of returning an empty table.
       if (!out.reports.length) { json(403, { error: 'Only report owners and admins can check the access of other people.' }); return true; }
       json(200, Object.assign({ ok: true }, out));
+      return true;
+    }
+
+    // Access → Reports: which reports limit rows, and who would open one and see nothing. An owner gets this for the reports they own.
+    if (req.method === 'GET' && p === '/_access_rows') {
+      const own = ownedBy(user);
+      if (!admin && !own.size) { json(403, { error: 'Only report owners and admins can see this.' }); return true; }
+      json(200, { reports: ctx.rls ? ctx.rls.audit((id: string) => own.has(id)) : [] });
+      return true;
+    }
+    // Who changed what, newest first. An owner: the access and the links of the reports they own.
+    if (req.method === 'GET' && p === '/_access_history') {
+      const own = ownedBy(user);
+      if (!admin && !own.size) { json(403, { error: 'Only report owners and admins can see this.' }); return true; }
+      const kind = String(url.searchParams.get('kind') || '');
+      json(200, history({ mine: admin ? null : own, kind: ['access', 'link', 'group', 'admin', 'row'].includes(kind) ? kind : '', before: Number(url.searchParams.get('before')) || 0 }));
       return true;
     }
 

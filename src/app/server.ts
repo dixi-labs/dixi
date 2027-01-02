@@ -346,6 +346,8 @@ cockpit.init({
     healthSeen = { at: Date.now(), n };
     return n;
   },
+  // Access → History: what the book of share links and the table of row rules know of their own changes.
+  reportName: (id: string) => cockpit.titleOf(id) || (REPORTS.find((r: Dict) => r.id === id) || {} as Dict).title || '', shareHistory: () => sharelinks.history(), rowHistory: () => scopes.history(),
   enqueue, stopBuild, runsNow, note, newState, findReport, rls, sources, metrics, compare, assistant, review: draftreview, checks: reportchecks,
   addFromStore: (e: any) => addReportFromStore(e),   // Trash → Restore of an app-built report
   // External reports added/removed at runtime, not via reports.json and without redeploying.
@@ -485,7 +487,7 @@ rls.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, REPORTS
   postProcess: (file: any) => { try { patchReportHtml(file); } catch (e) { console.log(`[rls] post-process failed: ${e.message}`); } } });
 scopes.init({ DATA: process.env.DATA_DIR || path.join(WORK, '_data'), ROOT, isAdmin: userIsAdmin, connectors, childEnv, datasets, xlsx: exportx.xlsx, lint: models._lintSql,
   groups: () => cockpit.listGroups(), inGroup: (gid: any, e: any) => cockpit.inGroupId(gid, e), domainOk: (e: any) => cockpit.emailOk(e),
-  dims: rls.dims, dimOf: rls.dimOf, dimsOf: rls.dimsOf, changed: rls.changed, tryAll: rls.tryAll, audit: rls.audit,
+  dims: rls.dims, dimOf: rls.dimOf, dimsOf: rls.dimsOf, changed: rls.changed, tryAll: rls.tryAll,
   reportOf: (x: any) => { const t = String(x).trim().toLowerCase(), r = REPORTS.find((y: Dict) => !y.preview && (y.id === t || cockpit.codeOf(y.id).toLowerCase() === t)); return r ? r.id : ''; },
   reportName: (id: string) => { const r = REPORTS.find((y: Dict) => y.id === id); return r ? cockpit.titleOf(id) || r.title || id : id; },
   reportList: () => REPORTS.filter((r: Dict) => !r.preview && rls.dimOf(r.id)).map((r: Dict) => ({ id: r.id, name: cockpit.titleOf(r.id) || r.title || r.id, dimension: rls.dimOf(r.id), dims: rls.dimsOf(r.id) })) });

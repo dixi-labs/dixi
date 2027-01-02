@@ -31,7 +31,6 @@ import P = require('../reports/period.js');
 import TZ = require('../lib/tz.js');
 import closedframe = require('../lib/closedframe.js');
 import crypto = require('node:crypto');
-import { CSS as FRAME_CSS, TIP_JS } from '../system/dixi-ui.js';
 import { readBody, jsonTo } from '../lib/http-util.js';
 import { sameAll } from '../lib/samevalue.js';
 
@@ -240,8 +239,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
     return true;
   }
   if (req.method === 'GET' && p === '/shares') {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(page());
+    res.writeHead(302, { location: './#shares', 'cache-control': 'no-store' }); res.end();      // a page of its own until 02.01.2027
     return true;
   }
   if (req.method === 'GET' && p === '/_shares') {
@@ -332,127 +330,13 @@ function api(req: Req, res: Res, url: URL, user: User) {
   return true;
 }
 
-// ── page (runs INSIDE the cockpit frame, view «shares») ──────────────────────
-function page() {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Share links</title>
-<script src="_i18n.js"></script>
-<script>if (window.top === window) location.replace('./#shares');</script>
-<style>${FRAME_CSS()}
-.st{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600}.st i{width:8px;height:8px;border-radius:50%;display:inline-block}
-.st.active i{background:var(--ok)}.st.expired i,.st.revoked i,.st.gone i,.st.orphaned i{background:var(--muted)}.st.active{color:var(--ok)}
-.st.expired,.st.revoked,.st.gone,.st.orphaned{color:var(--muted)}
-tr.dim td{opacity:.6}
-.form{display:grid;grid-template-columns:150px 1fr;gap:10px 14px;align-items:center;max-width:620px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
-.form select,.form input{font:inherit;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);width:100%}
-.out{margin-top:12px;max-width:620px;background:var(--ok-soft);border:1px solid var(--ok);border-radius:10px;padding:12px 14px}
-.out code{display:block;margin:8px 0;padding:8px;word-break:break-all;font-size:12.5px}
-#flash{position:fixed;top:12px;right:16px;padding:8px 12px;border-radius:8px;display:none;z-index:9}#flash.on{display:block}
-#flash.ok{background:var(--ok-soft);color:var(--ok)}#flash.bad{background:var(--err-soft);color:var(--err)}
-</style></head><body>
-<div id="flash" role="status" aria-live="polite"></div>
-<div class="toolbar"><span class="sub">Anyone with the link can open the report without signing in until it expires or is revoked.</span><span class="spacer"></span><button class="pri" id="moi">+ New link</button></div>
-<div id="warn"></div>
-
-<div id="out"></div>
-<!-- The create form stays folded behind «+ New link» so the list of links comes first (UX review 12.12.2026). -->
-<section id="newSec" hidden><div class="sec-h"><h2>New link</h2></div>
-<div class="form">
- <label for="fR">Report</label><select id="fR"></select>
- <label for="fP">Period</label><select id="fP"></select>
- <label for="fD">Expires after</label><select id="fD"></select>
- <span id="fSx" hidden></span>
- <label for="fN">Note</label><input id="fN" maxlength="120" placeholder="e.g. Board pack, Acme Corp">
- <span></span><div><button class="pri" id="tao">Create link</button> <button id="huy">Cancel</button></div>
-</div></section>
-
-<section><div class="sec-h"><h2>Links</h2><span class="spacer"></span><label class="note"><input type="checkbox" id="hienHet"> Show expired and revoked</label></div>
-<table class="fit"><thead><tr><th>Report</th><th style="width:18%">Note</th><th class="c3" style="width:150px">Created</th><th style="width:150px">Expires</th><th class="c2 c3" style="width:70px">Views</th><th class="c2" style="width:105px">Status</th><th style="width:180px"></th></tr></thead>
-<tbody id="ds"><tr><td colspan="7" class="note">Loading…</td></tr></tbody></table></section>
-
-<script>
-var $ = function (s) { return document.querySelector(s); };
-var S = {};
-var STATUS_NAMES = { active: 'Active', expired: 'Expired', revoked: 'Revoked', gone: 'Report deleted', orphaned: 'Owner lost access' };
-function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]; }); }
-function dayText(ms){ if (!ms) return '—'; var d = new Date(ms); return d.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) + ' ' + d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }); }
-var flashT; function flash(msg, bad){ var f = $('#flash'); f.className = 'on ' + (bad ? 'bad' : 'ok'); f.textContent = msg; clearTimeout(flashT); flashT = setTimeout(function(){ f.className = ''; }, bad ? 7000 : 3500); }
-function post(p, b){ return fetch(p, { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify(b) })
-  .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); }); }
-function load(){ return fetch('_shares').then(function (r) { return r.json(); }).then(function (d) { S = d; render(); }); }
-function drawPeriods(){ var r = (S.reports || []).filter(function (x) { return x.id === $('#fR').value; })[0];
-  // One field per dimension that limits the rows of this report.
-  Array.prototype.forEach.call(document.querySelectorAll('.fscope'), function (x) { x.remove(); });
-  ((r && r.rls) || []).forEach(function (d, i) { $('#fSx').insertAdjacentHTML('beforebegin', '<label class="fscope" for="fS' + i + '"><span>Data scope</span> (<span translate="no">' + esc(d) + '</span>)</label><input class="fscope" id="fS' + i + '" data-d="' + esc(d) + '" maxlength="2000" placeholder="e.g. North, Central, or * for all data">'); });
-  $('#fP').innerHTML = '<option value="">Latest (follows new periods)</option>' + ((r && r.periods) || []).map(function (p) { return '<option value="' + esc(p.id) + '">Pinned: ' + esc(p.ten) + '</option>'; }).join(''); }
-function render(){
-  if (!$('#fR').options.length) {
-    $('#fR').innerHTML = S.reports.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.title) + '</option>'; }).join('');
-    $('#fD').innerHTML = [1, 7, 30, 90, 365].filter(function (n) { return n <= S.maxDays; }).concat(S.maxDays).filter(function (n, i, a) { return a.indexOf(n) === i; })
-      .map(function (n) { return '<option value="' + n + '"' + (n === 7 ? ' selected' : '') + '>' + n + (n === 1 ? ' day' : ' days') + '</option>'; }).join('');
-    drawPeriods();
-    if (!S.reports.length) { $('#tao').disabled = true; $('#fR').innerHTML = '<option>No reports to share</option>'; }
-  }
-  $('#warn').innerHTML = S.base ? '' : '<div class="warn amber">DIXI_PUBLIC_URL is not set. Links are relative paths until it is set.</div>';
-  var showExpired = $('#hienHet').checked;
-  var list = (S.items || []).filter(function (it) { return showExpired || it.status === 'active'; });
-  $('#ds').innerHTML = list.length ? list.map(function (it) {
-    var live = it.status === 'active';
-    return '<tr' + (live ? '' : ' class="dim"') + '><td class="nm"><b>' + esc(it.title) + '</b><div class="hint"><span>' + (it.period ? esc(it.period.replace(/T(..)(..)$/, ' $1:$2')) : 'Latest') + '</span>' + (it.replaced ? ' · <span>Refreshed after the link was created</span>' : '') + '</div></td><td>' + esc(it.note || '—') + (it.scope ? '<br><small><span>Data scope:</span> <span translate="no">' + esc(it.scope.join(', ')) + '</span></small>' : '') + '</td>'
-      + '<td class="c3">' + dayText(it.at) + '<div class="hint">' + esc(it.by) + '</div></td>'
-      + '<td><span class="ph"><span>Expires</span> </span>' + dayText(it.exp) + '</td><td class="c2 c3">' + it.opens + (it.lastAt ? '<div class="hint">last ' + dayText(it.lastAt) + '</div>' : '') + '</td>'
-      + '<td class="' + (live ? 'c2' : '') + '"><span class="st ' + it.status + '"><i></i>' + STATUS_NAMES[it.status] + '</span>' + (it.revokedBy ? '<div class="hint">by ' + esc(it.revokedBy) + '</div>' : '')
-      + (it.copies ? '<div class="hint" title="Every copy is logged">Copied ' + it.copies + '× · last ' + esc(it.lastCopy ? it.lastCopy.by : '') + '</div>' : '') + '</td>'
-      + '<td class="act">' + (live ? (it.copyable ? '<button data-chep="' + esc(it.lid) + '">Copy link</button> '
-        : '<span class="hint" title="Links created before 16 Dec 2026 cannot be copied again. Revoke the link and create a new one.">Shown once</span> ')
-        + '<button class="del" data-thu="' + esc(it.lid) + '">Revoke</button>' : '') + '</td></tr>';
-  }).join('') : '<tr><td colspan="7" class="note">' + (showExpired ? 'No links.' : 'No active links.') + '</td></tr>';
+/** Links created and revoked, for Access → History (cockpit-core/access-log.ts). */
+function history() {
+  return book.items.flatMap((it: Dict) => {
+    const what = it.note ? `: ${it.note}` : '', of = { kind: 'link', report: it.report };
+    return [{ ...of, at: it.at, by: it.by, text: `created a share link${what}` }, ...(it.revokedAt ? [{ ...of, at: it.revokedAt, by: it.revokedBy || '', text: `revoked a share link${what}` }] : [])];
+  });
 }
-${TIP_JS}
-$('#fR').addEventListener('change', drawPeriods);
-$('#moi').addEventListener('click', function () { $('#newSec').hidden = false; $('#out').innerHTML = ''; $('#fR').focus(); });
-$('#huy').addEventListener('click', function () { $('#newSec').hidden = true; });
-$('#hienHet').addEventListener('change', render);
-$('#tao').addEventListener('click', function () {
-  var b = { report: $('#fR').value, period: $('#fP').value, days: Number($('#fD').value), note: $('#fN').value.trim() };
-  var fs = document.querySelectorAll('input.fscope');
-  if (fs.length === 1) b.scope = fs[0].value; else if (fs.length) { b.scope = {}; Array.prototype.forEach.call(fs, function (x) { b.scope[x.getAttribute('data-d')] = x.value; }); }
-  $('#tao').disabled = true;
-  post('_shares', b).then(function (j) {
-    var link = j.url || new URL(j.path, location.href).href;
-    $('#out').innerHTML = '<div class="out"><b>' + (j.item.copyable ? 'Link created. It can also be copied from the list below.' : 'Link created. Copy it now. It is displayed only once.') + '</b><code id="lk">' + esc(link) + '</code>'
-      + '<button class="pri" id="chep">Copy link</button> <span class="note">Expires ' + dayText(j.item.exp) + '</span></div>';
-    $('#chep').addEventListener('click', function () {
-      (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(function () { flash('Copied.'); },
-        function () { var r = document.createRange(); r.selectNodeContents($('#lk')); getSelection().removeAllRanges(); getSelection().addRange(r); flash('Press Ctrl+C to copy.'); });
-    });
-    $('#fN').value = ''; $('#newSec').hidden = true;
-    return load();
-  }).catch(function (e) { flash(e.message, true); }).then(function () { $('#tao').disabled = false; });
-});
-$('#ds').addEventListener('click', function (e) {
-  var cl = e.target && e.target.getAttribute('data-chep');
-  if (cl) {
-    var button = e.target; button.disabled = true;
-    var getUrl = post('_shares/copy', { lid: cl }).then(function (j) { return j.url || new URL(j.path, location.href).href; });
-    // Safari only lets a page write the clipboard inside the click itself: hand it a ClipboardItem whose text is still
-    // on its way. Elsewhere (or if that is refused) write the text once it is here; last resort, show it to copy by hand.
-    var copied = (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write)
-      ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': getUrl.then(function (l) { return new Blob([l], { type: 'text/plain' }); }) })])
-      : Promise.reject();
-    return copied.catch(function () { return getUrl.then(function (l) { return navigator.clipboard ? navigator.clipboard.writeText(l) : Promise.reject(); }); })
-      .then(function () { flash('Link copied.'); },
-        function () { return getUrl.then(function (l) { window.prompt('Copy the link:', l); }); })
-      .catch(function (x) { flash(x.message, true); }).then(function () { button.disabled = false; return load(); });
-  }
-  var revokeId = e.target && e.target.getAttribute('data-thu'); if (!revokeId) return;
-  if (!confirm('Revoke this link? It stops working immediately. This action cannot be undone.')) return;
-  post('_shares/revoke', { lid: revokeId }).then(function () { flash('Link revoked.'); return load(); }).catch(function (e) { flash(e.message, true); });
-});
-load().catch(function (e) { flash('Could not load: ' + e.message, true); });
-</script></body></html>`;
-}
-
 /** lid → the owner's note for that link (Usage shows «Share link · <note>»). */
 const names = () => Object.fromEntries(book.items.map((it) => [it.lid, it.note || ctx.cockpit.codeOf(it.report)]));
-export { init, serve, api, names, pinned };
+export { init, serve, api, names, pinned, history };

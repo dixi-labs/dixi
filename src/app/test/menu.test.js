@@ -49,7 +49,7 @@ const menu = (page) => page.js(`(()=>{const o={};let g;for(const e of document.q
 const seen = (page) => page.js(`(()=>{const v=document.querySelector('.view.on'),s=[...v.querySelectorAll('[data-ptabs] button')].filter(b=>b.offsetParent);const on=document.querySelector('#nav [aria-current="true"] span');
   return {view:v.dataset.view,h1:(v.querySelector('h1')||{}).textContent,tabs:s.map(b=>b.textContent),tab:(s.find(b=>b.getAttribute('aria-current'))||{}).textContent||'',item:on?on.textContent.trim():''}})()`);
 const go = async (page, hash) => { await page.js(`location.hash=${JSON.stringify(hash)}`); await page.sleep(120); return seen(page); };
-const ACCESS = ['People', 'Groups', 'Share links', 'By report', 'Row-level security', 'Admins'];
+const ACCESS = ['People & groups', 'Reports', 'Row rules'];
 
 it('an admin sees twelve items in three groups, without scrolling', async () => {
   const page = await tab(ADMIN), m = await menu(page);
@@ -60,20 +60,24 @@ it('an admin sees twelve items in three groups, without scrolling', async () => 
 });
 it('every address of before opens its page, with the tabs beside it and the item highlighted', async () => {
   const page = await tab(ADMIN);
-  for (const [hash, view, item, tabName, tabs] of [['people', 'people', 'Access', 'People', ACCESS], ['groups', 'nhom', 'Access', 'Groups', ACCESS], ['shares', 'shares', 'Access', 'Share links', ACCESS], ['access', 'acl', 'Access', 'By report', ACCESS],
-    ['scopes', 'scopes', 'Access', 'Row-level security', ACCESS], ['admins', 'admins', 'Access', 'Admins', ACCESS], ['schedules', 'lich', 'Schedules', 'Schedules', ['Schedules', 'Channels']], ['telegram', 'tele', 'Schedules', 'Channels', ['Schedules', 'Channels']],
+  for (const [hash, view, item, tabName, tabs] of [['people', 'people', 'Access', 'People & groups', ACCESS], ['groups', 'people', 'Access', 'People & groups', ACCESS], ['shares', 'acl', 'Access', 'Reports', ACCESS], ['access', 'acl', 'Access', 'Reports', ACCESS],
+    ['scopes', 'scopes', 'Access', 'Row rules', ACCESS], ['admins', 'people', 'Access', 'People & groups', ACCESS], ['schedules', 'lich', 'Schedules', 'Schedules', ['Schedules', 'Channels']], ['telegram', 'tele', 'Schedules', 'Channels', ['Schedules', 'Channels']],
     ['channels', 'tele', 'Schedules', 'Channels', ['Schedules', 'Channels']], ['health', 'health', 'Health', 'Health', ['Health', 'Usage']], ['usage', 'usage', 'Health', 'Usage', ['Health', 'Usage']]]) {
     assert.deepEqual(await go(page, hash), { view, h1: item, tabs, tab: tabName, item }, '#' + hash); await shot(page, 'admin-' + hash);
   }
   assert.equal((await go(page, 'charts')).view, 'charts'); assert.equal((await go(page, 'trash')).item, 'Trash');
-  await page.js("document.querySelector('#nav [data-go=people]').click()"); await page.js("document.querySelector('.view.on [data-ptabs] [data-go=tele], .view.on [data-ptabs] [data-go=shares]').click()"); await page.sleep(150);
-  assert.equal(await page.js('location.hash'), '#shares', 'a tab is an address'); await page.js('history.back()'); await page.sleep(250); assert.equal((await seen(page)).view, 'people', 'Back goes to the tab before');
+  await page.js("document.querySelector('#nav [data-go=people]').click()"); await page.js("document.querySelector('.view.on [data-ptabs] [data-go=acl]').click()"); await page.sleep(150);
+  assert.equal(await page.js('location.hash'), '#access', 'a tab is an address'); await page.js('history.back()'); await page.sleep(250); assert.equal((await seen(page)).view, 'people', 'Back goes to the tab before');
   assert.deepEqual(page.errors, []); await page.close();
 });
-it('a report owner gets Share links only, a reader neither; what is not theirs falls back to the Library', async () => {
+it('a report owner gets Reports only, with their own, a reader nothing; what is not theirs falls back to the Library', async () => {
   let page = await tab(OWNER), m = await menu(page); assert.deepEqual(m.System, ['Schedules', 'Access', 'Trash']);
   await page.js("[...document.querySelectorAll('#nav .nav-i')].find(b=>/Access/.test(b.textContent)).click()"); await page.sleep(150);
-  assert.deepEqual(await seen(page), { view: 'shares', h1: 'Share links', tabs: [], tab: '', item: 'Access' }); await shot(page, 'owner-shares');
+  assert.deepEqual(await seen(page), { view: 'acl', h1: 'Reports you own', tabs: [], tab: '', item: 'Access' });
+  await page.until("document.querySelector('#repList tr.ac-row')", 'the report of this owner'); assert.deepEqual(await page.js("[...document.querySelectorAll('#repList .ac-open')].map(b=>b.dataset.side)"), ['report:sample-sales']); await shot(page, 'owner-reports');
+  await page.click('.view.on [data-side=history]'); await page.until("document.querySelector('#side .ac-li li')", 'the history of this report');
+  assert.deepEqual(await page.js("[...document.querySelectorAll('#hiKind option')].map(o=>o.innerText)"), ['All changes', 'Access', 'Share links']); assert.equal(await page.js("document.querySelector('#side a[href=_acl_export]')"), null); await page.key('Escape');
+  assert.equal((await go(page, 'shares')).view, 'acl', 'the address of before');
   assert.deepEqual(await go(page, 'schedules'), { view: 'lich', h1: 'Schedules', tabs: [], tab: '', item: 'Schedules' });
   for (const h of ['people', 'groups', 'telegram', 'usage', 'health', 'admins']) assert.equal((await go(page, h)).view, 'catalog', '#' + h);
   await page.close(); page = await tab(READER); m = await menu(page); assert.deepEqual(m.Content, ['Workspaces', 'Library']); assert.deepEqual(m.System, ['Schedules']);
@@ -83,8 +87,8 @@ it('a report owner gets Share links only, a reader neither; what is not theirs f
 it('the live demo has the same menu, and a locked page shows its tabs', async () => {
   const page = await tab(GUEST), m = await menu(page); assert.deepEqual(m, { Content: ['Workspaces', 'Library', 'Dashboard builder'], Data: ['Connections', 'Explore', 'Catalog', 'Data entry'], System: ['Schedules', 'Access', 'Health', 'Trash', 'Settings'] });
   await page.js("document.querySelector('#nav [data-lock=people]').click()"); await page.sleep(120);
-  assert.deepEqual(await seen(page), { view: 'lock', h1: 'Access', tabs: ['People', 'Groups', 'Share links'], tab: 'People', item: 'Access' }); await shot(page, 'guest-access');
-  await page.js("document.querySelector('.view.on [data-lock=shares]').click()"); await page.sleep(120); const s = await seen(page); assert.deepEqual([s.tab, s.item], ['Share links', 'Access']); assert.match(await page.js("document.querySelector('#lockWrap h3').innerText"), /Share links/);
+  assert.deepEqual(await seen(page), { view: 'lock', h1: 'Access', tabs: ACCESS, tab: 'People & groups', item: 'Access' }); await shot(page, 'guest-access');
+  await page.js("document.querySelector('.view.on [data-lock=acl]').click()"); await page.sleep(120); const s = await seen(page); assert.deepEqual([s.tab, s.item], ['Reports', 'Access']); assert.match(await page.js("document.querySelector('#lockWrap h3').innerText"), /Reports/);
   assert.equal((await go(page, 'usage')).item, 'Health'); const c = await go(page, 'connections'); assert.deepEqual([c.h1, c.tabs], ['Connections', []]); assert.deepEqual(page.errors, []); await page.close();
 });
 it('Library: All, Reports and Apps, and ＋ Add holds everything there is to begin', async () => {
@@ -92,9 +96,40 @@ it('Library: All, Reports and Apps, and ＋ Add holds everything there is to beg
   await page.click('#catAdd [data-more=add]'); assert.deepEqual(await page.js("[...document.querySelectorAll('#mm-add.on [data-new]')].filter(b=>b.offsetParent).map(b=>b.innerText)"), ['Build with AI', 'Report', 'App', 'Dashboard']); await shot(page, 'library-add');
   await page.click('#aiOpen'); await page.until("document.querySelector('#modal.on #aiHop').children.length", 'Build with AI'); assert.deepEqual(page.errors, []); await page.close();
 });
+/** Into an empty or a filled field, as a person does it. */
+const put = async (page, sel, text) => { await page.js(`(e=>{e.focus();e.select()})(document.querySelector(${JSON.stringify(sel)}))`); await page.type(text); await page.sleep(80); };
+/** A click once the panel has finished sliding in or out. */
+const hit = async (page, sel) => { await page.sleep(350); await page.click(sel); };
+const side = (page) => page.js("document.querySelector('#side.on')&&document.querySelector('#sideTitle').innerText");
+it('People & groups: one panel for a person, old addresses set the filter, and a form asks before it drops what was typed', async () => {
+  const page = await tab(ADMIN, '#people'), rows = () => page.js("[...document.querySelectorAll('.view.on .ac-open')].map(b=>b.dataset.side)"); await page.until("document.querySelector('#pplList tr.ac-row')", 'the people');
+  assert.match(await page.js("document.querySelector('#pplN').innerText"), /^3 people$/); await put(page, '#pplQ', 'reader'); await page.sleep(150); assert.equal(await page.js("document.querySelector('#pplN').innerText"), '1 person');
+  await page.js("document.querySelector('#pplList tr.ac-row td:last-child').click()"); await page.until("document.querySelector('#side.on .sc-per')", 'the panel of a person'); assert.match(await page.js("document.querySelector('#sideBody').innerText"), /Reports \(1 of \d\)[^]*Viewer/); await shot(page, 'access-person');
+  await hit(page, '#side [data-side^="give:"]'); await put(page, '#gvMail', 'x'); await page.key('Escape'); await page.until("document.querySelector('#modal.on')", 'the question'); assert.match(await page.js("document.querySelector('#modal').innerText"), /Discard changes\?/); assert.ok(await side(page));
+  await page.key('Escape'); await page.sleep(150); assert.ok(await side(page), 'Keep editing'); await page.js("document.querySelector('#sideX').click()"); await page.sleep(100); await page.js("[...document.querySelectorAll('#modal button')].find(b=>/Discard/.test(b.innerText)).click()"); await page.sleep(150); assert.ok(!await side(page));
+  await go(page, 'admins'); await page.sleep(200); assert.deepEqual(await rows(), ['person:' + ADMIN]); assert.equal(await page.js("document.querySelector('#pplQ').value"), '', 'the search does not follow');
+  await go(page, 'groups'); await hit(page, '#acNew'); await put(page, '#nTen', 'Quản lý cửa hàng'); assert.equal(await page.js("document.querySelector('#nId').value"), 'quan-ly-cua-hang'); await page.js("document.querySelector('#nEmails').value='" + READER + "'"); await hit(page, '#nSave');
+  await page.until("/Quản lý/.test((document.querySelector('#side.on #sideTitle')||{}).innerText||'')&&document.querySelector('#side .ac-li')", 'the new group'); await page.key('Escape'); assert.deepEqual(await rows(), ['group:quan-ly-cua-hang']); await shot(page, 'access-groups');
+  await go(page, 'people'); await put(page, '#pplQ', 'nobody@example.com'); await page.sleep(150); await hit(page, '#pplList [data-side]'); await page.until("/No access to any report/.test(document.querySelector('#sideBody').innerText)", 'a person who is not in the list'); await page.key('Escape');
+  await hit(page, '#acNew'); await put(page, '#gvMail', 'nobody@example.com'); await hit(page, '#gvReps input'); await hit(page, '#gvSave'); await page.until("/Reports \\(1 of \\d\\)/.test(document.querySelector('#sideBody').innerText)", 'access given');
+  await page.key('Escape'); await hit(page, '.view.on [data-side=history]'); await page.until("document.querySelector('#side .ac-li li')", 'the history'); assert.match(await page.js("document.querySelector('#side .ac-li').innerText"), /gave nobody@example\.com access as Viewer[^]*created the group/); await shot(page, 'access-history');
+  assert.deepEqual(page.errors, []); await page.close();
+});
+it('Reports and Row rules: a link made and revoked in the panel of the report, a rule added and removed in the panel of the person', async () => {
+  const page = await tab(ADMIN, '#access'); await page.until("document.querySelector('#repList [data-side=\"report:sample-sales\"]')", 'the reports'); await hit(page, '#repList [data-side="report:sample-sales"]'); await page.until("document.querySelector('#paneLinks [data-side]')", 'its links');
+  await hit(page, '#paneLinks [data-side]'); await page.until("document.querySelector('#lkSave')", 'the form of a link'); await page.js("document.querySelector('#lkNote').value='Board pack'"); if (await page.js("!!document.querySelector('#lkS0')")) await put(page, '#lkS0', '*'); await hit(page, '#lkSave');
+  await page.until("document.querySelector('#lkCopy')", 'the link'); assert.match(await page.js("document.querySelector('#side pre').innerText"), /\/s\//); await page.key('Escape'); await page.until("/Board pack/.test(document.querySelector('#paneLinks').innerText)", 'in the list'); await shot(page, 'access-links');
+  await hit(page, '#paneLinks [data-lrevoke]'); await page.sleep(100); await page.js("[...document.querySelectorAll('#modal button')].find(b=>/Revoke/.test(b.innerText)).click()"); await page.until("!/Board pack/.test(document.querySelector('#paneLinks').innerText)", 'revoked');
+  await go(page, 'shares'); assert.equal(await page.js("document.querySelector('[data-acf=link]').getAttribute('aria-pressed')"), 'true'); assert.equal(await page.js("document.querySelectorAll('#repList tr.ac-row').length"), 0, 'no report has a link any more');
+  await go(page, 'scopes'); await hit(page, '.view.on .toolbar [data-side=add]'); await page.until("document.querySelector('#side #scWho')&&document.querySelector('#side .sc-pick input')", 'the form'); await put(page, '#scWho', READER); await put(page, '#side .sc-pick input', 'North'); await page.key('Enter'); await hit(page, '#side [data-sc=addgo]');
+  await page.until("/North/.test((document.querySelector('#side .sc-per')||{}).innerText||'')&&/" + READER + "/.test(document.querySelector('#scList').innerText)", 'the rule, in the panel and the table'); await shot(page, 'access-rule');
+  await hit(page, '#side [data-sc=remove]'); await page.sleep(150); await page.js("[...document.querySelectorAll('#modal button')].find(b=>/Remove/.test(b.innerText)).click()"); await page.until("/No rule for this person/.test(document.querySelector('#side').innerText)", 'removed'); await page.key('Escape');
+  for (const k of ['#scDims', '#scIo']) { await hit(page, k); await page.until("document.querySelector('#side.on #sideBody').innerText.length>40", k); await page.key('Escape'); await page.sleep(100); }
+  assert.deepEqual(page.errors, []); await page.close();
+});
 it('on a phone the tabs scroll sideways and the page stays as wide as the screen', async () => {
-  const page = await tab(ADMIN, '#admins', 375, 740); await page.sleep(200);
-  for (const h of ['admins', 'shares', 'telegram', 'usage', 'apps']) {
+  const page = await tab(ADMIN, '#people', 375, 740); await page.sleep(200);
+  for (const h of ['admins', 'groups', 'shares', 'scopes', 'telegram', 'usage', 'apps']) {
     await go(page, h); assert.ok(await page.js('document.documentElement.scrollWidth<=innerWidth'), '#' + h); await shot(page, 'phone-' + h);
     assert.ok(await page.js("(()=>{const v=document.querySelector('.view.on'),b=v.querySelector('.seg [aria-current=page]'),r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()"), h + ': the open tab is on the screen');
   }

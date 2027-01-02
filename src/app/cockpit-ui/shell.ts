@@ -56,10 +56,12 @@
     renderNav();
     renderCatalog();
     renderMine();
-    if (S.view === 'nhom') renderGroups();
+    if (S.view === 'people' && S.pplKind === 'groups') drawGroups();
+    if (S.view === 'acl') drawReports();
     if (S.view === 'lich') renderSchedules();      // schedule status changes every minute, redraw on the same beat
     renderSets();                       // everyone has the Workspaces page, not only admins
-    if (d.me.isAdmin) { renderAclPage(); renderAdmins(); renderSettings(); }
+    if (d.me.isAdmin) renderSettings();
+    if ($('#acLink')) $('#acLink').style.display = d.env.share === false ? 'none' : '';
     if (S.view === 'trash') renderTrash();
     // First draw: the page the address stands for (navigation.js), else the start page of this person.
     if (!S.hashXong) {
@@ -132,18 +134,20 @@
 
   /** One menu item, several pages: they are tabs of each other. The key is the item, its first tab the person may open is where it leads. */
   var NAV_TABS: Record<string, string[][]> = {
-    access: [['people', 'People'], ['nhom', 'Groups'], ['shares', 'Share links'], ['acl', 'By report'], ['scopes', 'Row-level security'], ['admins', 'Admins']],
+    access: [['people', 'People & groups'], ['acl', 'Reports'], ['scopes', 'Row rules']],
     lich: [['lich', 'Schedules'], ['tele', 'Channels']],
     health: [['health', 'Health'], ['usage', 'Usage']],
   };
+  /** A tab that stands alone: its own heading. */
+  var NAV_ALONE: Record<string, string> = { acl: 'Reports you own' };
   var NAV_TITLE: Record<string, string> = { access: 'Access', lich: 'Schedules', health: 'Health' };
   /** The menu item a page belongs to, '' for a page without tabs. */
   function tabsOf(view: any) { return Object.keys(NAV_TABS).filter(function (k) { return NAV_TABS[k].some(function (t) { return t[0] === view; }); })[0] || ''; }
-  /** Report owners make share links; Schedules is for everybody; the other tabs are for admins. In the live demo they are locked. */
+  /** Report owners see who opens their reports, and share them by link; Schedules is for everybody; the other tabs are for admins. In the live demo they are locked. */
   function tabOpen(view: string) {
     var d = S.data, me = d.me;
     if (me.isGuest) return false;
-    if (view === 'shares') return d.env.share !== false && (me.isAdmin || (d.reports || []).some(function (r: any) { return r.canOwn && !r.isPreview; }));
+    if (view === 'acl') return !!me.isAdmin || ownReports().length > 0;
     return view === 'lich' || !!me.isAdmin;
   }
   function openTabs(item: string) { return NAV_TABS[item].filter(function (t) { return tabOpen(t[0]); }); }
@@ -152,7 +156,7 @@
     var locked = view === 'lock', cur = locked ? S.lock : view, item = tabsOf(cur), box = $('.view[data-view="' + view + '"]'), el = box && box.querySelector('[data-ptabs]'); if (!el) return;
     if (!item) { el.hidden = true; return; }
     var tabs = locked ? NAV_TABS[item].filter(function (t) { return LOCKS[t[0]]; }) : openTabs(item);
-    box.querySelector('h1').textContent = tabs.length > 1 ? NAV_TITLE[item] : tabs.length ? tabs[0][1] : NAV_TITLE[item];
+    box.querySelector('h1').textContent = tabs.length > 1 ? NAV_TITLE[item] : tabs.length ? NAV_ALONE[tabs[0][0]] || tabs[0][1] : NAV_TITLE[item];
     el.hidden = tabs.length < 2;
     redraw(el, tabs.map(function (t) {
       return '<button data-go="' + (locked ? 'lock" data-lock="' : '') + t[0] + '"' + (t[0] === cur ? ' aria-current="page"' : '') + '>' + esc(t[1]) + '</button>';
@@ -226,12 +230,12 @@
       h: ['Report', 'Schedule', 'Retention', 'Next run'], r: [['Weekly sales review', 'Mondays 07:30', 'every week', 'Mon 22/12'], ['Store scorecard', 'daily 09:30', '24 periods', 'tomorrow'], ['Inventory health', 'daily 06:00', '24 periods', 'tomorrow']] },
     tele: { t: 'Channels', d: 'Send reports by email or Telegram after each refresh, with key figures in the message and a link to the report.',
       h: ['Channel', 'Kind', 'Reports'], r: [['Store managers', 'Email · 38 people', 'Store scorecard'], ['Leadership', 'Telegram group', 'Weekly sales review']] },
-    people: { t: 'People', d: 'See who can open what. Grant edit and owner access per report, to individual people or groups.',
-      h: ['Person', 'Role', 'Reports', 'Last seen'], r: [['ana@harborlane.example', 'Admin', 'all', 'today'], ['ben@harborlane.example', 'Editor', '4', 'yesterday'], ['store.manager.12@harborlane.example', 'Viewer', '2', 'today']] },
-    nhom: { t: 'Groups', d: 'Grant access to an entire team at once, such as store managers, finance or leadership. Access follows the group membership.',
-      h: ['Group', 'People', 'Reports'], r: [['Store managers', '38', '3'], ['Finance', '6', '9'], ['Leadership', '5', '4']] },
-    shares: { t: 'Share links', d: 'A link with an expiry date that opens one report without an account, for example for a supplier, an auditor or a board member.',
-      h: ['Report', 'Link', 'Expires'], r: [['Store scorecard', '…/s/7Kq2…', '31/12'], ['Weekly sales review', '…/s/Lm9x…', 'in 7 days']] },
+    people: { t: 'People & groups', d: 'See who can open what, and why. Give access to one person, or to an entire team at once, such as store managers, finance or leadership.',
+      h: ['Person', 'Role', 'Can open', 'Last signed in'], r: [['ana@harborlane.example', 'Admin', 'All 12', 'today'], ['ben@harborlane.example', 'Editor', '4 of 12', 'yesterday'], ['store.manager.12@harborlane.example', 'Viewer', '2 of 12', 'today']] },
+    acl: { t: 'Reports', d: 'For each report: who can open it, and its share links. A share link opens one report without an account until it expires, for example for a supplier, an auditor or a board member.',
+      h: ['Report', 'Who can open it', 'Share links', 'Limited by'], r: [['Store scorecard', '1 group', '2 active', 'region'], ['Weekly sales review', 'Everyone', '1 active', '—'], ['Inventory health', '2 groups', '—', 'region, category']] },
+    scopes: { t: 'Row rules', d: 'One report for everybody, and each person sees only their rows, for example one region. The rules come from your own database, an Excel file, or are entered by hand.',
+      h: ['Person or group', 'Limited by', 'Sees'], r: [['store.manager.12@harborlane.example', 'region', 'North'], ['Finance', 'region', 'All data'], ['Store managers', 'category', 'Fresh food, Drinks']] },
     health: { t: 'Health', d: 'Status, duration and errors of every refresh, with a warning when the data of a report is late.',
       h: ['Report', 'Last refresh', 'Time', 'State'], r: [['Weekly sales review', '15/12 07:30', '41 s', 'OK'], ['Store scorecard', '16/12 09:30', '12 s', 'OK'], ['Inventory health', '16/12 06:00', '2 min', 'Slow']] },
     usage: { t: 'Usage', d: 'Report views by person and date, to identify the reports in use and the reports that can be retired.',

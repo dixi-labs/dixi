@@ -11,7 +11,8 @@
   document.addEventListener('input', function (e) {
     if (!e.target || !e.target.id) return;
     if (e.target.id === 'nEmails') drawEmailCount();
-    if (e.target.id === 'pplQ') { S.pplQ = e.target.value; drawPeople(); }
+    if (/^(ppl|grp|rep)Q$/.test(e.target.id)) { S.acq = e.target.value; if (e.target.id === 'repQ') drawReports(); else if (e.target.id === 'grpQ') drawGroups(); else drawPeople(); }
+    if (SIDE.form && e.target.closest('#side')) SIDE.dirty = true;
     if (e.target.id === 'nDuoi') drawRuleMatches();
     if (e.target.id === 'exTitle2') paintLook();
   });
@@ -30,8 +31,16 @@
     if (moreBtn) { if (openedMenu) moreBtn.setAttribute('aria-expanded', String(openedMenu.classList.toggle('on'))); return; }
     if (t!.id === 'avatar' || t!.closest('#avatar')) { $('#meMenu').classList.toggle('on'); return; }
 
+    if (t!.closest('[data-sideclose]') || t!.id === 'sideScrim') return sideClose();
+    var opener = t!.closest('[data-side]') || (!t!.closest('a,button,input,select') && t!.closest('tr.ac-row') && t!.closest('tr.ac-row').querySelector('[data-side]'));
+    if (opener) { if (opener !== t) opener.focus({ preventScroll: true }); return sideGo(opener.dataset.side); }
+    var chipBtn = t!.closest('[data-acf]');
+    if (chipBtn) { S.acf = S.acf || {}; S.acf[chipBtn.dataset.acf] = !S.acf[chipBtn.dataset.acf]; return S.view === 'acl' ? drawReports() : drawPeople(); }
+    if (t!.dataset && t!.dataset.kind) return showKind(t!.dataset.kind);
+    if (t!.dataset && t!.dataset.lcopy) { t!.disabled = true; return copyLink(t!.dataset.lcopy); }
+    if (t!.dataset && t!.dataset.lrevoke) return revokeLink(t!.dataset.lrevoke);
     var nav = t!.closest('[data-go]');
-    if (nav) { if (nav.tagName === 'A') e.preventDefault(); if (nav.closest('#modal')) $('#modal').classList.remove('on'); if (nav.closest('#drawer')) closeDrawer(); if (nav.dataset.lock) S.lock = nav.dataset.lock; return go(nav.dataset.go, '', nav.dataset.drafts !== undefined); }
+    if (nav) { sideClose(true); if (nav.tagName === 'A') e.preventDefault(); if (nav.closest('#modal')) $('#modal').classList.remove('on'); if (nav.closest('#drawer')) closeDrawer(); if (nav.dataset.lock) S.lock = nav.dataset.lock; return go(nav.dataset.go, '', nav.dataset.drafts !== undefined); }
     var answerBtn = t!.closest('[data-asky]');
     if (answerBtn) {
       var askRow = answerBtn.closest('[data-ask]'), chosen = askRow.querySelector('[data-askrep]'), allow = !!answerBtn.dataset.asky;
@@ -90,13 +99,6 @@
       }).catch(function (e: any) { toast('Backup failed: ' + e.message, true); drawBackup(); });
       return;
     }
-    if (t!.dataset && t!.dataset.checkas) {
-      var em = t!.dataset.checkas; go('acl');
-      setTimeout(function () { if ($('#nhuIn')) { $('#nhuIn').value = em; if ($('#nhuXem')) $('#nhuXem').click(); } }, 50);
-      return;
-    }
-    var pplRow = t!.closest('[data-pplmo]');
-    if (pplRow && !t!.closest('button,a,input,select')) return openPerson(pplRow.dataset.pplmo);
     var revokeBtn = t!.closest('[data-pplthuhoi]');
     if (revokeBtn) {
       var revokeEmail = revokeBtn.dataset.pplthuhoi;
@@ -111,8 +113,7 @@
         function () {
           var uncheckedGroups = $$('[data-pplnhom]').filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.pplnhom; });
           post('_people_revoke', { email: revokeEmail, groups: uncheckedGroups })
-            .then(function (j: any) { toast(j.message); S.pplCt = ''; S.sig = ''; return load(); })
-            .then(function () { renderPeople(); if (S.pplMo === revokeEmail) { S.pplMo = null; openPerson(revokeEmail); } })
+            .then(function (j: any) { toast(j.message); return accessChanged(); })
             .catch(function (err: any) { toast(err.message, true); });
         }, 'Revoke access');
     }
@@ -195,13 +196,6 @@
           : 'Schedule paused.');
         return load();
       }).catch(function (err: any) { toast(err.message, true); });
-    }
-    var segb = t!.closest('#aclSeg button');
-    if (segb) {
-      $$('#aclSeg button').forEach(function (b) { b.setAttribute('aria-pressed', b === segb ? 'true' : 'false'); });
-      $('#aclReports').style.display = segb.dataset.s === 'reports' ? '' : 'none';
-      $('#aclGroups').style.display = segb.dataset.s === 'groups' ? '' : 'none';
-      return;
     }
     var fix = t!.closest('[data-aclfix]');
     if (fix) return openDrawer(fix.dataset.aclfix, 'acl');
@@ -352,60 +346,24 @@
       if (existing) existing.vai = role; else S.ds.push(entry);
       inp.value = ''; renderQuyen(); return saveGrants();
     }
-    var viewGroup = t!.closest('[data-nxem]');
-    if (viewGroup) {
-      var gx = (S.data.nhoms || []).filter(function (x: any) { return x.id === viewGroup.dataset.nxem; })[0] || {};
-      var ems = gx.emails || [];
-      return confirmBox('<h3>Members of group “' + esc(gx.ten || '') + '”</h3>'
-        + (ems.length
-          ? '<div class="chips">' + ems.map(function (e: any) {
-            var n = knownPerson(e);
-            return '<span class="chip' + (n ? '' : ' cho') + '" title="' + esc(e) + '">' + esc(n && n.ten ? n.ten : e.split('@')[0])
-              + (n ? '' : ' <i>never signed in</i>') + '</span>';
-          }).join('') + '</div>'
-          : '<p class="note">This group has no members.</p>'), null, '', 'Close');
-    }
-    var useGroup = t!.closest('[data-ndung]');
-    if (useGroup) {
-      var gid2 = useGroup.dataset.ndung;
-      var gy = (S.data.nhoms || []).filter(function (x: any) { return x.id === gid2; })[0] || {};
-      var rows = (S.data.reports || []).map(function (r: any) {
-        var c = (r.quyen || []).filter(function (x: any) { return x.kieu === 'nhom' && x.id === gid2; })[0];
-        return c ? '<tr><td>' + esc(r.title) + '</td><td><b>' + esc(S.data.env.vaiTen[c.vai] || c.vai) + '</b></td>'
-          + '<td class="note">' + (c.den ? 'until ' + esc(fmtD(c.den)) : 'No expiry') + '</td></tr>' : '';
-      }).filter(Boolean).join('');
-      return confirmBox('<h3>Reports accessible to group “' + esc(gy.ten || gid2) + '”</h3>'
-        + (rows ? '<table class="t"><thead><tr><th>Report</th><th>Role</th><th>Expiry</th></tr></thead><tbody>' + rows + '</tbody></table>'
-          : '<p class="note">No access to any report you manage.</p>'), null, '', 'Close');
-    }
     var adx = t!.closest('[data-adxoa]');
     if (adx) {
       var removeEmail = adx.dataset.adxoa;
       return confirmBox('<h3>Remove admin rights from ' + esc(removeEmail) + '?</h3>'
         + '<p class="note">Access granted on individual reports is kept.</p>', function () {
         post('_admins', { email: removeEmail, xoa: true })
-          .then(function (j: any) { toast(j.message); return load(); })
+          .then(function (j: any) { toast(j.message); return accessChanged(); })
           .catch(function (err: any) { toast(err.message, true); });
       }, 'Remove admin');
     }
-    if (t!.id === 'admThem') {
-      var newAdmin = ($('#admIn').value || '').trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newAdmin)) return toast('Enter an email address.', true);
+    if (t!.dataset && t!.dataset.admake) {
+      var newAdmin = t!.dataset.admake;
       return confirmBox('<h3>Make ' + esc(newAdmin) + ' an admin?</h3>'
         + '<p class="note">Admins can manage every report, its access, and other admins.</p>', function () {
         post('_admins', { email: newAdmin })
-          .then(function (j: any) { toast(j.message); $('#admIn').value = ''; return load(); })
+          .then(function (j: any) { toast(j.message); return accessChanged(); })
           .catch(function (err: any) { toast(err.message, true); });
       }, 'Make admin');
-    }
-    if (t!.id === 'nhuXem') {
-      var asEmail = ($('#nhuIn').value || '').trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(asEmail)) return toast('Enter an email address.', true);
-      $('#nhuRa').innerHTML = '<p class="note">Loading…</p>';
-      return fetch('_nhu?email=' + encodeURIComponent(asEmail))
-        .then(okJson)
-        .then(renderViewAs)
-        .catch(function (err: any) { $('#nhuRa').innerHTML = ''; toast(err.message, true); });
     }
     if (t!.id === 'boMoi') return setDialog(null);
     var editSet = t!.closest('[data-bsua]');
@@ -461,18 +419,12 @@
           .catch(function (err: any) { toast(err.message, true); });
       }, 'Delete workspace');
     }
-    if (t!.id === 'nhomMoi') { groupDialog(null); return setTimeout(onGroupKind, 0); }
-    var editGroup = t!.closest('[data-nsua]');
-    if (editGroup) {
-      var gg = (S.data.nhoms || []).filter(function (x: any) { return x.id === editGroup.dataset.nsua; })[0];
-      groupDialog(gg); return setTimeout(onGroupKind, 0);
-    }
     var deleteGroup = t!.closest('[data-nxoa]');
     if (deleteGroup) {
       var g2 = (S.data.nhoms || []).filter(function (x: any) { return x.id === deleteGroup.dataset.nxoa; })[0] || {};
       return confirmBox('<h3>Delete group “' + esc(g2.ten || deleteGroup.dataset.nxoa) + '”?</h3>', function () {
         post('_groups', { id: deleteGroup.dataset.nxoa, xoa: true })
-          .then(function (j: any) { toast(j.message || 'Deleted.'); return load(); })
+          .then(function (j: any) { toast(j.message || 'Deleted.'); return accessChanged(); })
           .catch(function (err: any) { toast(err.message, true); });
       }, 'Delete group');
     }
@@ -539,7 +491,7 @@
     if (cpt) {
       // If copying works, say so; if not (old browser, page not on https) show the text to copy — never claim it was copied.
       var copied = cpt.dataset.copytext; $$('.more-menu').forEach(function (m) { m.classList.remove('on'); });
-      return (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(copied) : Promise.reject()).then(function () { toast('Copied: ' + copied); }, function () { window.prompt('Copy:', copied); });
+      return copyText(copied).then(function () { toast('Copied: ' + copied); }, function () { window.prompt('Copy:', copied); });
     }
     if (t!.id === 'suaExt' || t!.id === 'suaTen') {
       var rx = rep(S.cur) || {};
@@ -618,14 +570,14 @@
     if (e.key === 'Escape' && !e.defaultPrevented) {
       var openMenu = $('.more-menu.on');
       if ($('#modal').classList.contains('on')) $('#modal').classList.remove('on');
+      else if (SIDE.key) sideClose();
       else if (openMenu) { closeMenus(); openMenu.parentElement.querySelector('[data-more]').focus(); }
       else { closeDrawer(); $('#nav').classList.remove('on'); }
     }
+    if (e.key === 'Tab') sideTab(e);
     if (e.key === '/' && !e.ctrlKey && !e.metaKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement!.tagName)) { e.preventDefault(); $('#q').focus(); }
-    // Enter in «Check a person's access» / «Add a person or group» = press the button next to it.
-    if (e.key === 'Enter' && e.target && (e.target.id === 'nhuIn' || e.target.id === 'qIn')) {
-      e.preventDefault(); var button = $(e.target.id === 'nhuIn' ? '#nhuXem' : '#qThem'); if (button) button.click();
-    }
+    // Enter in «Add a person or group» = press the button next to it.
+    if (e.key === 'Enter' && e.target && e.target.id === 'qIn') { e.preventDefault(); if ($('#qThem')) $('#qThem').click(); }
   });
   $('#q').addEventListener('input', function (e: any) {
     S.q = e.target.value.trim().toLowerCase();
@@ -682,9 +634,9 @@
     if (qv) { S.ds[Number(qv.dataset.qvai)].vai = qv.value; return saveGrants(); }
     var untilInput = e.target && e.target.closest && e.target.closest('[data-qden]');
     if (untilInput) { S.ds[Number(untilInput.dataset.qden)].den = untilInput.value || ''; S.qDenMo = null; renderQuyen(); return saveGrants(); }
-    if (e.target && e.target.id === 'pplLoc') { S.pplLoc = e.target.value; return drawPeople(); }
-    if (e.target && e.target.id === 'aclLocChung') { S.aclLocChung = e.target.value; return renderAclPage(); }
-    if (e.target && e.target.id === 'aclLocChu') { S.aclLocChu = e.target.value; return renderAclPage(); }
+    if (SIDE.form && e.target && e.target.closest && e.target.closest('#side')) SIDE.dirty = true;
+    if (e.target && e.target.dataset && e.target.dataset.acs) { S.acs = S.acs || {}; S.acs[e.target.dataset.acs] = e.target.value; return S.view === 'acl' ? drawReports() : drawPeople(); }
+    if (e.target && e.target.id === 'lkAll') { S.linksAll = e.target.checked; return drawLinks(); }
     if (e.target && e.target.id === 'aclPub' && $('#viewerWrap')) {
       $('#viewerWrap').style.display = e.target.checked ? 'none' : '';
       return;

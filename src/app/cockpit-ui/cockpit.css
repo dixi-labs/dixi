@@ -169,6 +169,21 @@ a.a-n::after{content:'';position:absolute;inset:0;border-radius:inherit}a.a-n:fo
 tr.dong-mo{cursor:pointer}tr.dong-mo:hover td{background:var(--surface-2)}
 .acl-loc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 10px}
 .d-body{flex:1;overflow:auto;padding:20px}
+/* ── Access: one frame for its three tabs (search, filters, table) and the panel that everything opens in (access-panel.ts) ── */
+#sideScrim{z-index:32}#side{z-index:33;width:min(600px,100%)}#side .d-head{padding-bottom:14px}#side h3{font-size:14px;margin:22px 0 8px}#side .d-body>h3:first-child{margin-top:0}
+.side-f{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 20px;border-top:1px solid var(--line)}.side-f[hidden]{display:none}
+#side .field input:not([type=checkbox]),#side .field .sel,#side .field textarea{width:100%;max-width:none;box-sizing:border-box}#side .field textarea{border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface);color:var(--text);font:inherit}#side .field .lb{display:block;font-size:13px;font-weight:600;margin-bottom:4px}#side .check{display:flex;gap:8px;align-items:center;padding:4px 0}#side .check[hidden]{display:none}
+#side .d-body>p:first-child,#side .sc-per{margin-top:0;padding-top:0}#side pre.code{white-space:pre-wrap;word-break:break-all}.ac-acts{display:flex;gap:8px;align-items:center}
+#side .check input{height:auto;width:auto;margin:0}#side .ac-pick .check{margin:0;padding:5px 0;font-size:13.5px;font-weight:400;color:var(--text)}
+.ac-pick{max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px 10px;margin-top:6px}
+.ac-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.ac-q{flex:1 1 200px;max-width:380px;min-width:0;text-align:left;cursor:text}.ac-flt{display:contents}.ac-flt .sp{flex:1}
+.ac-chip{height:32px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);padding:0 12px;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}.ac-chip:hover{border-color:var(--brand)}.ac-chip[aria-pressed="true"]{background:var(--brand-soft);border-color:var(--brand);color:var(--brand);font-weight:600}
+.seg.soft button[aria-pressed="true"]{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.ac-open{border:0;background:none;padding:0;color:var(--text);font:inherit;font-weight:600;text-align:left;cursor:pointer;overflow-wrap:anywhere}.ac-open:hover{color:var(--brand);text-decoration:underline}
+.ac-row .badge{margin-top:3px}.ac-n{margin:10px 2px 0}.ac-err{color:var(--err);font-size:13px;margin:8px 0 0}.ac-err:empty{display:none}
+.ac-li{list-style:none;margin:0;padding:0;font-size:13.5px}.ac-li li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}.ac-li li:last-child{border-bottom:0}.ac-li .g{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.ac-v{display:inline-block;background:var(--brand-soft);color:var(--brand);border-radius:6px;padding:0 8px;font-size:12.5px;line-height:20px}
+@media(max-width:560px){.ac-q{flex-basis:100%;max-width:none}.ac-flt .sp{display:none}.ac-flt .sel{flex:1 1 40%;min-width:0}}
 .pane{display:none}.pane.on{display:block}
 .card{border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:16px;background:var(--surface)}
 .card h3{font-size:12px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
@@ -204,7 +219,9 @@ pre.code{background:var(--surface-2);border-radius:8px;padding:10px;max-height:3
 .modal .box{background:var(--surface);border-radius:12px;padding:20px;width:min(520px,100%);box-shadow:var(--shadow);margin:auto}
 .modal .box.wide{width:min(720px,100%)}
 .modal h3{margin:0 0 8px;font-size:16px}
-#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:50;width:min(520px,calc(100% - 32px))}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:50;width:min(520px,calc(100% - 32px));pointer-events:none}
+.toast.undo{pointer-events:auto}
+body:has(#side.on) #toast{bottom:84px}      /* above the buttons of the panel */
 .toast{background:var(--text);color:var(--bg);padding:10px 14px;border-radius:8px;font-size:13px;box-shadow:var(--shadow)}
 .toast.err{background:var(--err);color:#fff}
 .toast.undo{display:flex;align-items:center;gap:12px}.toast.undo span{flex:1}

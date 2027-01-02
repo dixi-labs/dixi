@@ -23,30 +23,6 @@
         + '<p class="note">Restoring a report also restores its access, row-level security, schedule, share links, versions and data periods. While a report is in Trash, its schedule does not run and its links show that it was deleted.</p>'
       : '<div class="empty">Trash is empty. A deleted report stays here for 30 days.</div>';
   }
-  function renderAdmins() {
-    var envAdmins = S.data.env.admins || [];
-    var addedAdmins = S.data.env.adminThem || [];
-    var adminRow = function (e: any, isExtra: boolean) {
-      var n = knownPerson(e);
-      return '<tr><td class="nm"><b>' + esc(n && n.ten ? n.ten : String(e).split('@')[0]) + '</b>'
-        + (n ? '' : ' <span class="badge b-warn">never signed in</span>') + '<div class="note" translate="no">' + esc(e) + '</div></td>'
-        + '<td>' + (isExtra ? '<span class="badge b-brand">Built-in</span>' : '<span class="badge b-mute">Added in Dixi</span>') + '</td>'
-        + '<td class="act">' + (isExtra ? '' : '<button class="btn sm danger" data-adxoa="' + esc(e) + '">Remove admin</button>') + '</td></tr>';
-    };
-    $('#admWrap').innerHTML = '<div class="card">'
-      + '<p class="note" style="margin-top:0">' + (envAdmins.length + addedAdmins.length) + ' people. Admins can manage every report.</p>'
-      + '<div><table class="t fit"><thead><tr><th>Person</th><th style="width:140px">Type</th><th style="width:150px"></th></tr></thead><tbody>'
-      + envAdmins.map(function (e: any) { return adminRow(e, true); }).join('')
-      + addedAdmins.map(function (e: any) { return adminRow(e, false); }).join('')
-      + '</tbody></table></div>'
-      + '<div class="actions" style="margin-top:12px">'
-      + '<input class="btn" style="flex:1;min-width:240px" id="admIn" list="admGoiY" placeholder="Email address at ' + window.DIXI_CFG.org + '">'
-      + '<datalist id="admGoiY">' + (S.data.nguoiDaVao || []).map(function (x: any) {
-        return '<option value="' + esc(x.email) + '">' + esc(x.ten || '') + '</option>';
-      }).join('') + '</datalist>'
-      + '<button class="btn primary" id="admThem">Make admin</button></div>'
-      + '<p class="note"><b>Built-in</b> admins are defined in <code>ADMIN_EMAILS</code> and cannot be removed here.</p></div>';
-  }
   /** Settings: app-wide lists that are not about people. Topics (report kinds before) used to live on the Admins page,
    *  which is about who administers the app — unrelated (UX review 12.12.2026). */
   // ── Version (Settings) and «Powered by Dixi» state.
@@ -274,6 +250,7 @@
     confirmOrigin();
     S.quyenV = (r && r.quyenV) || '';
     renderDrawer();
+    if ($('#paneLinks')) loadLinks(true).then(drawLinks).catch(function (e: any) { toast(e.message, true); });
     $('#drawer').classList.add('on'); $('#scrim').classList.add('on');
   }
   function closeDrawer(skippedText?: boolean) {

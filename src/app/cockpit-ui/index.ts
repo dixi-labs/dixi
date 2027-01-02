@@ -15,6 +15,7 @@ const FILES = [
   'base.js',
   'shell.js',
   'access-save.js',
+  'access-panel.js',
   'groups.js',
   'usage.js',
   'activity.js',

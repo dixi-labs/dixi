@@ -27,6 +27,15 @@ Row-level security works beside the role: it limits the **rows**, also for edito
 
 ![The Sharing tab: the owner, two groups as viewers and one as editor](img/panel-sharing.png)
 
+## Add a new person
+
+There is no list of accounts to fill in inside Dixi. A new person needs two things:
+
+1. **To sign in.** With single sign-on (Microsoft, Google, Okta), everybody with an email address of your organization can sign in; you add nobody.
+   With name and password, the person who runs the server adds a line for the new name: see [install.md](install.md#name-and-password-default-dixi-auth-basic).
+2. **To see reports.** Add the person, or a group they belong to, on the [Sharing](share-a-report.md) tab of a report. For several reports and groups at once,
+   an admin clicks **Access → People & groups → ＋ Add person**. **Make admin** is in the panel of the person.
+
 ## Only admins
 
 - People, groups and other admins.
@@ -36,6 +45,18 @@ Row-level security works beside the role: it limits the **rows**, also for edito
   lets editors upload and publish such packages; leave it off unless every editor may run programs there.
 
 Give the admin role to at least two people and to no more than you need.
+
+## Access: what everybody can open
+
+| Tab | What it answers |
+|---|---|
+| **People & groups** | What one person can open, where the access comes from, and which rows they see. Groups and their members. The filter **Role** lists the admins |
+| **Reports** | Who can open each report, its share links, what limits its rows, and who would see it empty |
+| **Row rules** | Which rows a person or a group sees, in all reports: [data-scopes.md](data-scopes.md) |
+
+**History**, at the top right, lists every change of access and who made it. It begins with the version of Dixi that brought it.
+
+A report owner who is not an admin sees only **Reports**, with their own reports and the links of those.
 
 ## People without an account
 

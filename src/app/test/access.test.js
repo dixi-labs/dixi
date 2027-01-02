@@ -86,7 +86,7 @@ test('a caller without the proxy secret is never admin', async () => {
 });
 
 // Pages and APIs only an admin may open. Each must answer 200 for the admin and 401/403 for everyone else.
-const ADMIN_ONLY = ['/_people', '/_health/board', '/_usage?days=30', '/_telegram', '/_connections', '/_fs', '/_acl_export', '/_backup/list', '/health', '/telegram'];
+const ADMIN_ONLY = ['/_people', '/_health/board', '/_usage?days=30', '/_telegram', '/_connections', '/_fs', '/_acl_export', '/_access_history', '/_access_rows', '/_backup/list', '/health', '/telegram'];
 for (const p of ADMIN_ONLY) {
   test(`admin only: ${p}`, async () => {
     assert.equal((await call(p)).status, 200, 'admin should get 200');

@@ -179,7 +179,7 @@ const book = {
     return raw;
   },
   gone,
-  /** Every token of one person (Access → People → Revoke access). Returns how many were still alive. */
+  /** Every token of one person (Access → People & groups → Revoke access). Returns how many were still alive. */
   revokePerson(email: string, by: string) {
     loadBook();
     let n = 0;
@@ -1055,7 +1055,7 @@ spec.json "rls": { "dimension": "region", "datasets": { "<label>": "<scope colum
 (region AND category): "rls": { "dimensions": ["region", "category"], "datasets": { "<label>": { "region": "<column>", "category":
 "<column>" } } }; every dataset answers every dimension, false = it has no such column and stays unlimited by it (say so to the
 person). A row must match all of them. Aggregate BY every scope column; when you change a report that has "rls", keep the block (without it only its Owner can publish, after a warning); never ship company-wide totals in a scoped dataset (sum them in the page from the rows the viewer got). Rules (who
-sees which values) are set in Dixi — by the report Owner, or once for every report in Access → Row-level security, matched by the
+sees which values) are set in Dixi — by the report Owner, or once for every report in Access → Row rules, matched by the
 "dimension" name, so reuse the name other reports have — you cannot set them; no rule = zero rows.
 
 ## Workflow

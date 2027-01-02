@@ -85,14 +85,14 @@ script when Dixi starts, so they share functions without `import`; `cockpit-ui/i
 | *Add report*, uploads | `cockpit-ui/upload.ts` | `cockpit-api/periods.ts` (a finished file), `packages.ts` (a package) |
 | Workspaces | `cockpit-ui/workspaces.ts` | `cockpit-api/workspaces.ts`, the `/a/…` page in `server-routes/workspace.ts` |
 | Schedules | `cockpit-ui/schedules.ts` | `cockpit-core/schedule.ts`, `reports/period.ts` |
-| People, Groups, access overview | `cockpit-ui/people.ts`, `groups.ts`, `access.ts` | `cockpit-api/people.ts`, `access.ts` |
-| Row-level security, for one report and for all | `access/scopes.client.ts`, `access/rls.client.ts` | `access/scopes.ts`, `access/scope-levels.ts`, `access/rls.ts` |
+| Access: People & groups, Reports, share links, History | `cockpit-ui/people.ts`, `groups.ts`, `access.ts`, `access-panel.ts` (the panel on the right) | `cockpit-api/people.ts`, `access.ts`, `cockpit-core/access-log.ts`, `delivery/sharelinks.ts` |
+| Row rules, for one report and for all | `access/scopes.client.ts`, `access/rls.client.ts` | `access/scopes.ts`, `access/scope-levels.ts`, `access/rls.ts` |
 | Usage | `cockpit-ui/usage.ts` | `system/usage.ts` |
 | Settings, Trash, branding, backup | `cockpit-ui/settings.ts` | `cockpit-api/reports.ts`, `people.ts`, `system/branding.ts`, `system/backup.ts` |
 | Account settings, personal AI tokens | `cockpit-ui/account.ts` | `cockpit-api/people.ts`, `ai/mcp.ts` |
 | What happens on a click | `cockpit-ui/events.ts` | – |
 | Colours, spacing, layout | `cockpit-ui/cockpit.css` | – |
-| Connections, Channels, Share links, Health | – (each is its own page) | `datasources/connectors.ts`, `delivery/telegram.ts`, `delivery/sharelinks.ts`, `system/health.ts` |
+| Connections, Channels, Health | – (each is its own page) | `datasources/connectors.ts`, `delivery/telegram.ts`, `system/health.ts` |
 | Data entry (uploads and forms) | `datasources/datasets-entry.client.ts`, `datasources/datasets-formfill.client.ts` | `datasources/datasets.ts` |
 | Explore, Models, Catalog | `explore/explore*.client.ts`, `explore/models.client.ts`, `catalog/catalog.client.ts` | `explore/explore.ts`, `explore/models.ts`, `explore/analyses.ts` (saved analyses), `catalog/metrics.ts`, `query/` |
 | Company handbook (*Catalog → Handbook*) | `catalog/handbook.client.ts` | `catalog/handbook.ts` |

@@ -66,7 +66,8 @@ For charts that color your own areas, such as sales regions, provinces or store 
 
 - **Reports nobody opens:** **Health → Usage** lists the views of each report. See [manage-reports.md](manage-reports.md#see-who-reads-it).
 - **People who left:** remove their sign-in ([install.md](install.md#4-people-and-sign-in)), then look in **Connections** for one that uses their account.
-- **Share links:** **Access → Share links** lists every active link and when it ends.
+- **Share links:** **Access → Reports**, filter **Has link**, lists the reports with an active link and when the next one ends. Click a report to see its links.
+- **People who left:** **Access → People & groups** has the filters **Not seen for 90 days** and **Never signed in**. Open a person and click **Revoke access…**.
 
 ## Common problems
 

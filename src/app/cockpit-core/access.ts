@@ -6,6 +6,7 @@ import type { Dict, User } from '../types/core.js';
 import { mail } from '../lib/http-util.js';
 import branding = require('../system/branding.js');
 import { ctx, books, writeJson, EMAIL_RE, aclFile, grantsFile, visitsFile } from './books.js';
+import { logGrants } from './access-log.js';
 
 // ── Dixi: customer organization and accepted email domains — set in .env, not hard-coded ──
 //   DIXI_ORG_NAME        name shown in «Everyone at …» (default "your organization")
@@ -203,6 +204,7 @@ function setGrants(id: string, ds: Grant[], by: string) {
     viewers: out.filter((g) => g.kieu === 'nguoi').map((g) => g.id),
   };
   try { writeJson(aclFile(), books.acl); } catch { /* only a copy for older builds: the access itself is saved */ }
+  logGrants(id, before, books.grantBook[id], by);
   return books.grantBook[id];
 }
 /** Signature of a report's access ledger. The browser sends it back on save; a mismatch means
@@ -221,11 +223,6 @@ function setAcl(id: string, next: Dict, by: any) {
     .concat(next.public ? [{ kieu: 'all', id: '', vai: 'xem' }] : [])
     .concat(viewers.map((e) => ({ kieu: 'nguoi', id: e, vai: 'xem' }))), by);
 }
-
-// ── access change log ────────────────────────────────────────────────────────
-// The access ledger only keeps the final state, so it cannot answer «who granted whom, and
-// when». This ledger keeps a human-readable description sentence, plus before/after snapshots
-// for the recent entries so they can still be checked when there is a dispute.
 
 // ── who has ever opened the cockpit ──────────────────────────────────────────
 /** Record that someone just opened Dixi: any page, also only the link of a report (server.ts asks). Writes AT MOST ONCE PER DAY per person:

@@ -162,6 +162,14 @@ test('an extension that refuses gets HTTP 402 on report creation and on edit gra
     assert.equal((await setAccess(s, 'fine-b', [OWNER, { kieu: 'nguoi', id: OK_USER, vai: 'sua', den: '' }])).status, 200);
     const o = await s.post('/_owner', { id: 'fine-b', email: BLOCKED });
     assert.equal(o.status, 402, o.text);
+    // Access → Give access asks the same question, and a refusal leaves the report as it was.
+    const give = (role) => s.post('/_people_give', { emails: BLOCKED, reports: ['fine-b'], role });
+    const has = async () => (await s.call('/_access_history')).json.rows.some((x) => x.text.includes(BLOCKED) && /access as Editor/.test(x.text));
+    const opens = async () => (await s.call('/_cockpit', { as: BLOCKED })).json.reports.find((x) => x.id === 'fine-b');
+    const g = await give('sua'); assert.equal(g.status, 402, g.text);
+    assert.equal(await opens(), undefined, 'nothing was saved'); assert.equal(await has(), false);
+    const v = await give('xem'); assert.equal(v.status, 200, v.text);
+    assert.ok(await opens(), 'a viewer is fine');
     // Settings: the extension's card and About lines reach the admin, and only the admin.
     const c = await s.call('/_cockpit');
     assert.deepEqual(c.json.env.ext.cards, [{ id: 'license', title: 'License', html: '<p>Fake plan</p>' }]);

@@ -29,7 +29,7 @@ required: without it, use [Explore](explore-data.md).
   names given with `AS` in `ORDER BY`. Only names that the connection may read are listed.
 - Ctrl+Space opens the list. Tab takes the first name. Enter takes a name only after you moved to it with an arrow key; otherwise it starts a new line.
 - Tab indents, Shift+Tab goes back, Ctrl+/ turns lines into comments. Press Esc, then Tab, to leave the editor.
-- The query boxes under **Access → Row-level security** use the same editor; Ctrl+Enter tests the query there.
+- The query boxes under **Access → Row rules → Import / export** use the same editor; Ctrl+Enter tests the query there.
 
 ## Limits
 

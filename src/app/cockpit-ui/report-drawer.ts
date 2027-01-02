@@ -376,6 +376,12 @@
         // grants(): the access list as edited above (unsaved too) — the card suggests these people and warns about viewers with no rule.
         window.DIXI_RLS.render(r.id, rlsBox, { grants: function () { return S.cur === r.id ? S.ds : []; } });
       }
+      // Share links (access.ts): the links of this report, kept between redraws and read again each time the panel opens.
+      if (canEditGrants && !r.isPreview && S.data.env.share !== false) {
+        var linkBox = document.createElement('div'); linkBox.id = 'paneLinks'; linkBox.className = 'card';
+        $('#paneAcl').insertBefore(linkBox, $('#paneAcl').children[2] || null);
+        drawLinks();
+      }
     } else {
       $('#paneAcl').innerHTML = '<p class="note">'
         + (r.isPreview ? 'A preview uses the access of its base report.' : 'Only the report owner can see access.') + '</p>';

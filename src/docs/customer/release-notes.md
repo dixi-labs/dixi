@@ -6,6 +6,26 @@ whether a backup comes first.
 - **Your version** is under **Settings → About**, and at `https://<your Dixi address>/_dixi/version`.
 - **How to upgrade:** [install.md](install.md#8-upgrade). Take a backup first: **Settings → Backups → Back up now**, then download it.
 
+## Next version
+
+**Access: three tabs instead of six**
+- **People & groups:** click a person and see everything in one panel: which reports they open, where the access comes from, and which rows they see. This replaces
+  **Check access** and **Check a person**. **＋ Add person** gives access to several reports and groups at once.
+- **Reports:** one line per report: who can open it, its share links, what limits its rows, and who would see it empty. Share links are now made and revoked on the
+  **Sharing** tab of the report.
+- **Row rules:** the table of row-level security. Files, the database sync and the download are under **Import / export**, the levels under **Dimensions**.
+- **History** is one button for every change of access, and now also lists changes of reports, groups and admins. Those are recorded from this version on.
+- Report owners who are not admins see **Reports** only, with their own reports and links.
+- **After you upgrade:** nothing to do. Nobody gains or loses access, and saved addresses still work.
+
+| You look for | It is now in |
+|---|---|
+| Admins | **People & groups**, filter **Role: Admin** |
+| Groups | **People & groups → Groups** |
+| Share links | **Reports**, filter **Has link**, or the **Sharing** tab of the report |
+| By report | **Reports** |
+| Row-level security | **Row rules** |
+
 ## 1.10.0 — 2 January 2027
 
 **Before you upgrade:** nobody gains or loses access, and the reports you already have do not change. There are four new settings for the new Detail table, all with

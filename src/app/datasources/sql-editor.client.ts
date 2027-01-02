@@ -1,6 +1,6 @@
 // sql-editor.client.ts — a place to write SQL: colours, line numbers, suggestions, errors beside the line, and Run with its result.
 // Served as _models/sql-editor.js after _models/sqltext.js, which does the reading. Two doors:
-//   DIXI_SQL.attach(textarea, { conn, type, run, runs })  the editor around a text box of any form (Access → Row-level security);
+//   DIXI_SQL.attach(textarea, { conn, type, run, runs })  the editor around a text box of any form (Access → Row rules);
 //   DIXI_SQL.bench({ value, conn, type, change, use })    the editor with Run and the result under it (Explore → Models).
 //
 // What a person writes in stays a real <textarea>: typing, undo, input methods, screen readers and phones work as in any other box. Its

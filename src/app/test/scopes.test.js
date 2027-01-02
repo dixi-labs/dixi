@@ -175,13 +175,13 @@ test('the database: copied, followed, and never allowed to empty the table by ac
   assert.ok((await ok(call('/_health/board'))).issues.some((i) => i.key === 'scopes:error'));
   await ok(sc('/sync/off', { remove: true }));
   assert.equal(await sees(ANA, 'one'), ''); assert.equal((await ok(call('/_scopes?source=sync'))).total, 0);
-  const acts = (await ok(call('/_scopes/log'))).log.map((x) => x.action);
-  for (const a of ['move', 'add', 'remove', 'report', 'file', 'undo', 'sync', 'sync_held', 'sync_error', 'sync_set']) assert.ok(acts.includes(a), 'history has no «' + a + '»');
+  const acts = (await ok(call('/_access_history?kind=row'))).rows.map((x) => x.text);
+  for (const a of [/^Moved \d/, /may see region/, /row\(s\) removed: /, /^Rules of report/, /^File ".*row\(s\) added/, /^File ".*undone/, /^Sync: /, /^Sync held/, /^Sync failed/, /^Sync set/]) assert.ok(acts.some((x) => a.test(x)), 'history has nothing like ' + a);
 });
 
 test('only admins; a package cannot read the table', async () => {
   for (const who of [EDITOR, ANA]) {
-    for (const u of ['/_scopes', '/_scopes/log', '/_scopes/export']) assert.equal((await call(u, { as: who })).status, 403);
+    for (const u of ['/_scopes', '/_scopes/people', '/_scopes/export']) assert.equal((await call(u, { as: who })).status, 403);
     for (const u of ['/add', '/remove', '/file/check', '/sync/run', '/sync/save']) assert.equal((await sc(u, {}, who)).status, 403);
   }
   assert.equal((await ok(call('/_rls?id=one'))).admin, true);

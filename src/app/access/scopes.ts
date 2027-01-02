@@ -1,4 +1,4 @@
-// scopes.ts — Access → Row-level security: ONE table that says who sees which rows, read by every report and model with row-level
+// scopes.ts — Access → Row rules: ONE table that says who sees which rows, read by every report and model with row-level
 // security (the RLS scope table design notes).
 //
 // A row = principal (a person or a Dixi group) · dimension («region») · value («North», or «*» = all) · where it came from:
@@ -186,7 +186,7 @@ function readValue(x: any) {
 const LIVE = "(until = '' OR until >= ?)";
 const EVERY = { kieu: 'all', id: '' };
 /** Rules of one report's Sharing tab. One dimension: [{ kieu, id, values }]. Several: [{ kieu, id, scope: { region: [...] } }].
- *  Rows on any other dimension are not rules of the tab: those above are made in Access → Row-level security, and those the report no longer uses
+ *  Rows on any other dimension are not rules of the tab: those above are made in Access → Row rules, and those the report no longer uses
  *  count for nothing («category = *» must not become «region = *» when a package drops category). `beyond` counts both. */
 function own(report: any, dims: any) {
   if (!DatabaseSync) return [];
@@ -374,6 +374,7 @@ function list(o: Dict) {
 }
 /** The same table, one line per person or group: what most people ask of it is «what may Ana see». */
 const PEOPLE = 50, CHIPS = 12;
+const countOf = (state: string): number => { const w = where({ state }); return open().prepare(`SELECT COUNT(DISTINCT principal) AS n FROM scope WHERE ${w.sql}`).get(...w.args).n; };
 function people(o: Dict) {
   nameDims();
   const w = where(o), total = open().prepare(`SELECT COUNT(DISTINCT principal) AS n FROM scope WHERE ${w.sql}`).get(...w.args).n, page = pageOf(o);
@@ -382,12 +383,13 @@ function people(o: Dict) {
     const ds = new Map(), rows = shape(open().prepare(`${ROWS} s.principal = ? AND ${w.sql} ORDER BY s.report <> '', s.dkey, s.value LIMIT 3000`).all(p.principal, ...w.args));
     for (const r of rows) {
       const k = r.report + '\n' + key(r.dimension);
-      if (!ds.has(k)) ds.set(k, { dimension: r.dimension, report: r.report, reportName: r.reportName, values: new Map() });
-      const v = ds.get(k).values; if (!v.has(r.value) || r.unknown) v.set(r.value, { value: r.value, unknown: r.unknown });
+      if (!ds.has(k)) ds.set(k, { dimension: r.dimension, report: r.report, reportName: r.reportName, values: new Map(), sources: new Set(), ends: [], n: 0, over: 0 });
+      const d = ds.get(k), v = d.values; d.sources.add(r.source); d.n++; if (r.until) d.ends.push(r.until); if (r.expired) d.over++;
+      if (!v.has(r.value) || r.unknown) v.set(r.value, { value: r.value, unknown: r.unknown });
     }
     const until = rows.map((r: Dict) => r.until).filter(Boolean).sort();
     return { principal: p.principal, who: label(p.principal), group: p.principal.startsWith('group:') || p.principal === '*', rows: p.n,
-      access: [...ds.values()].map((d) => { const vs = [...d.values.values()].sort((a, b) => (b.unknown ? 1 : 0) - (a.unknown ? 1 : 0)), star = vs.find((v) => v.value === '*'); return Object.assign(d, { count: vs.length, values: star ? [star] : vs.slice(0, CHIPS) }); }),
+      access: [...ds.values()].map((d) => { const vs = [...d.values.values()].sort((a, b) => (b.unknown ? 1 : 0) - (a.unknown ? 1 : 0)), star = vs.find((v) => v.value === '*'); return { dimension: d.dimension, report: d.report, reportName: d.reportName, count: vs.length, values: star ? [star] : vs.slice(0, CHIPS), sources: [...d.sources], until: d.ends.sort()[0] || '', untilAll: d.ends.length === d.n, expired: d.over === d.n }; }),
       until: until[0] || '', untilAll: until.length === rows.length, expired: rows.length > 0 && rows.every((r: Dict) => r.expired), sources: [...new Set(rows.map((r: Dict) => r.source))] };
   }) };
 }
@@ -630,6 +632,11 @@ function dimsForPage() {
       odd: odd.slice(0, 20), oddCount: odd.length, unlisted: listed ? d.found.filter((v: any) => !listed.has(v)).slice(0, 20) : [], free: above.length ? [] : (d.found || []).filter((v: any) => !given.has(v)).slice(0, 20) };
   });
 }
+/** Changes of the table, for Access → History (cockpit-core/access-log.ts). */
+function history() {
+  if (!DatabaseSync || !ctx) return [];
+  return q('logAll', 'SELECT at, actor, summary FROM log ORDER BY id DESC LIMIT 5000').all().map((r: Dict) => ({ at: r.at, by: r.actor, kind: 'row', text: r.summary }));
+}
 const COLS = ['email', 'dimension', 'value', 'report', 'valid_to', 'note'];
 function api(req: Req, res: Res, url: URL, user: User) {
   const p = url.pathname;
@@ -655,11 +662,10 @@ function api(req: Req, res: Res, url: URL, user: User) {
       } else if (part === '/people') {
         const out = people({ q: g('q'), dimension: g('dimension'), source: g('source'), where: g('where'), state: g('state'), page: g('page') });
         if (g('full')) Object.assign(out, { dims: dimsForPage(), groups: (ctx.groups() || []).map((x: Dict) => x.ten || x.id), sync: Object.assign(syncState(), { running }),
-          files: q('files', 'SELECT * FROM batch ORDER BY at DESC LIMIT 30').all(), all: open().prepare('SELECT COUNT(*) AS n FROM scope').get().n,
+          files: q('files', 'SELECT * FROM batch ORDER BY at DESC LIMIT 30').all(), all: open().prepare('SELECT COUNT(*) AS n FROM scope').get().n, counts: { ending: countOf('ending'), expired: countOf('expired') },
           reports: ctx.reportList(), connections: ctx.connectors.listFor(user).filter((c: Dict) => ctx.connectors.isSql(c.id)).map((c: Dict) => ({ id: c.id, name: c.name || c.id, type: c.type })) });
         json(200, out);
       } else if (part === '/person') json(200, person(g('who')));
-      else if (part === '/reports') json(200, { reports: ctx.audit() });
       else if (part === '/level') {
         const d = LV.get(g('dimension')); if (!d) throw bad('This dimension does not belong to another one.', 404);
         json(200, { name: d.name, parentName: d.parentName, rows: LV.rows(g('dimension'), 2000) });
@@ -668,7 +674,7 @@ function api(req: Req, res: Res, url: URL, user: User) {
         const buf = ctx.xlsx([{ name: 'List', columns: [d.name, d.parentName], rows: LV.rows(g('dimension')).map((r: Dict) => [r.value, r.pvalue]) }]);
         res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="${key(d.name).replace(/[^a-z0-9]+/g, '-')}-list.xlsx"`, 'content-length': buf.length, 'cache-control': 'no-store' });
         res.end(buf);
-      } else if (part === '/log') json(200, { log: q('logGet', 'SELECT at, actor, action, summary FROM log ORDER BY id DESC LIMIT 200').all() });
+      }
       else if (part === '/template' || part === '/export') {
         const dim1 = (dimNames()[0] || { name: 'region' }).name;
         const rows = part === '/export' ? list({ all: true }).rows.map((r: Dict) => [r.group ? `group:${r.who}` : r.who, r.dimension, r.value, r.report, r.until, r.note, r.source])
@@ -730,4 +736,4 @@ function api(req: Req, res: Res, url: URL, user: User) {
   return true;
 }
 
-export = { init, api, own, ownCount, ownCounts, beyond, setOwn, clearOwn, grants, valuesOf, shared, missing, hadRow, dimNames, issues, tick, sync, up: (d: any) => LV.up(d), _suspicious: suspicious };
+export = { init, api, own, ownCount, ownCounts, beyond, setOwn, clearOwn, grants, valuesOf, shared, missing, hadRow, dimNames, issues, tick, sync, history, up: (d: any) => LV.up(d), _suspicious: suspicious };
